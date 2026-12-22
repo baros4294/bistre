@@ -292,39 +292,21 @@ class _SideAnswerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final answer = ctrl.sideAnswer;
-    final height = MediaQuery.sizeOf(context).height;
-    final insetB = MediaQuery.viewInsetsOf(context).bottom;
-    final padV = MediaQuery.paddingOf(context).vertical;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final answer = controller.sideAnswer;
+    final availH = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height -
+          MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.paddingOf(context).vertical,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(1.0);
     final viewportCap = math.min(
-      420.0,
-      math.max(0.0, height - insetB - padV) * 0.38,
+      scale > 1.0 ? 480.0 : 420.0,
+      availH * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
     );
-    final maxBodyHeight = math.min(
-      MediaQuery.textScalerOf(context).scale(kSideAnswerMaxHeight),
-      viewportCap,
-    );
-    final headerRow = _buildHeader(l10n, answer);
-    final questionText = InkText.caption(
-      ctrl.sideQuestion,
-      color: theme.inkSecondary,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    );
-    final answerView = answer == null
-        ? InkText.compact(
-            l10n.t(L10nKey.composerSideAnswering),
-            color: theme.inkMuted,
-          )
-        : MarkdownFolioView(
-            markdown: answer,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            renderMath: ctrl.uiPrefs.renderMathFormulas,
-          );
     final compactViewport = viewportCap < 96.0;
     return FolioSurface(
       tone: FolioTone.elevated,
@@ -338,11 +320,29 @@ class _SideAnswerCard extends StatelessWidget {
       ),
       child: _buildBody(
         theme: theme,
-        headerRow: headerRow,
-        questionText: questionText,
-        answerView: answerView,
+        headerRow: _buildHeader(l10n, answer),
+        questionText: InkText.caption(
+          controller.sideQuestion,
+          color: theme.inkSecondary,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        answerView: answer == null
+            ? InkText.compact(
+                l10n.t(L10nKey.composerSideAnswering),
+                color: theme.inkMuted,
+              )
+            : MarkdownFolioView(
+                markdown: answer,
+                onCopyCode: controller.copyCode,
+                onOpenLink: controller.openLink,
+                renderMath: controller.uiPrefs.renderMathFormulas,
+              ),
         hasAnswer: answer != null,
-        maxBodyHeight: maxBodyHeight,
+        maxBodyHeight: math.min(
+          scaler.scale(kSideAnswerMaxHeight),
+          viewportCap,
+        ),
         compact: compactViewport,
       ),
     ).constrain(maxHeight: viewportCap);
