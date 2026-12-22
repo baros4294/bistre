@@ -39,6 +39,25 @@ repositories {
     }
 }
 
+val robolectricSdkVersions = listOf(
+    "14-robolectric-10818077-i7",
+    "15-robolectric-12650502-i7",
+)
+val robolectricSdkConfigurations = robolectricSdkVersions.mapIndexed { index, sdkVersion ->
+    configurations.create("robolectricSdk$index") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+        isTransitive = false
+        dependencies.add(project.dependencies.create("org.robolectric:android-all-instrumented:$sdkVersion"))
+    }
+}
+
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdks")
+val stageRobolectricSdks by tasks.registering(Sync::class) {
+    robolectricSdkConfigurations.forEach { from(it) }
+    into(robolectricSdkDir)
+}
+
 configurations.configureEach {
     val isTestConfig = name.startsWith("test") ||
         name.contains("UnitTest") ||
@@ -126,12 +145,23 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            val robolectricOffline =
+                providers.gradleProperty("robolectric.offline")
+                    .orElse(providers.systemProperty("robolectric.offline"))
+                    .orElse("true")
+                    .get()
             val robolectricRepoUrl =
                 providers.gradleProperty("robolectric.dependency.repo.url")
                     .orElse(providers.systemProperty("robolectric.dependency.repo.url"))
                     .orNull
-            if (!robolectricRepoUrl.isNullOrBlank()) {
-                all {
+            all {
+                it.dependsOn(stageRobolectricSdks)
+                it.systemProperty(
+                    "robolectric.dependency.dir",
+                    robolectricSdkDir.get().asFile.absolutePath,
+                )
+                it.systemProperty("robolectric.offline", robolectricOffline)
+                if (!robolectricRepoUrl.isNullOrBlank()) {
                     it.systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
                 }
             }

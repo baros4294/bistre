@@ -1174,6 +1174,33 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertEqual(fail_proc.returncode, 1)
             self.assertEqual(fail_attempts, 1)
 
+    def test_android_gradle_prestages_robolectric_sdks_offline(self) -> None:
+        root_gradle = (REPO_ROOT / "apps" / "bistre_app" / "android" / "build.gradle.kts").read_text(
+            encoding="utf-8"
+        )
+        app_gradle = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "app" / "build.gradle.kts"
+        ).read_text(encoding="utf-8")
+        verification_xml = (
+            REPO_ROOT / "apps" / "bistre_app" / "android" / "gradle" / "verification-metadata.xml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", root_gradle)
+        self.assertIn('includeModule("org.robolectric", "android-all-instrumented")', root_gradle)
+        self.assertIn("stageRobolectricSdks", app_gradle)
+        self.assertIn('"robolectric.dependency.dir"', app_gradle)
+        self.assertIn('"robolectric.offline"', app_gradle)
+        self.assertIn("14-robolectric-10818077-i7", app_gradle)
+        self.assertIn("15-robolectric-12650502-i7", app_gradle)
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="14-robolectric-10818077-i7"',
+            verification_xml,
+        )
+        self.assertIn(
+            'group="org.robolectric" name="android-all-instrumented" version="15-robolectric-12650502-i7"',
+            verification_xml,
+        )
+
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
     def setUp(self) -> None:
