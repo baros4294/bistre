@@ -106,14 +106,6 @@ pub struct CronPollOutcome {
     pub next_due_ms: Option<i64>,
 }
 
-/// Reconciles durable `cron_jobs` rows stuck in `"started"`/`"triggered"` once their backing
-/// `agent_runs` row has reached a terminal state (completed, failed, cancelled, or interrupted).
-pub fn reconcile_cron_job_statuses(storage: &StorageHandle) -> BistreResult<u32> {
-    let mut guard = lock_or_recover(&CRON_CLAIM_GUARD, "cron_claim");
-    let mut jobs = storage.list_cron_jobs()?;
-    reconcile_cron_job_statuses_in_place(storage, &mut jobs, &mut guard)
-}
-
 fn reconcile_cron_job_statuses_in_place(
     storage: &StorageHandle,
     jobs: &mut [CronJobRecord],
@@ -198,15 +190,6 @@ fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &
     release_cron_claim(storage, job_id);
 }
 
-/// Polls and atomically claims all enabled `cron_jobs` due at or before `now_unix_ms` using
-/// [`MisfirePolicy::CoalesceOne`] and a strict non-overlap claim guard (`3B D4-6`, `D4-7`).
-pub fn poll_due_cron_jobs(
-    storage: &StorageHandle,
-    now_unix_ms: i64,
-) -> BistreResult<Vec<CronJobRecord>> {
-    poll_due_cron_jobs_with_misfire(storage, now_unix_ms, MisfirePolicy::CoalesceOne)
-}
-
 /// Polls and atomically claims due cron jobs under [`MisfirePolicy::CoalesceOne`], returning
 /// both the claimed jobs and the earliest enabled `next_run_ms` from a single `list_cron_jobs` pass.
 pub fn poll_due_cron_jobs_with_next_due(
@@ -214,16 +197,6 @@ pub fn poll_due_cron_jobs_with_next_due(
     now_unix_ms: i64,
 ) -> BistreResult<CronPollOutcome> {
     poll_due_cron_jobs_with_misfire_inner(storage, now_unix_ms, MisfirePolicy::CoalesceOne)
-}
-
-/// Polls and atomically claims due cron jobs under an explicit [`MisfirePolicy`].
-/// A job whose prior run is still active or claimed NEVER launches an overlapping second run.
-pub fn poll_due_cron_jobs_with_misfire(
-    storage: &StorageHandle,
-    now_unix_ms: i64,
-    policy: MisfirePolicy,
-) -> BistreResult<Vec<CronJobRecord>> {
-    Ok(poll_due_cron_jobs_with_misfire_inner(storage, now_unix_ms, policy)?.due_jobs)
 }
 
 fn poll_due_cron_jobs_with_misfire_inner(
@@ -250,11 +223,8 @@ fn poll_due_cron_jobs_with_misfire_inner(
             let already_running =
                 claims.contains_key(&claim_key) || is_inflight_status(&job.last_status);
             match evaluate_misfire(&job.schedule_expr, job.next_run_ms, now_unix_ms, policy) {
-                Ok(decision) => {
-                    let (MisfireDecision::FireOnce { next_run_ms }
-                    | MisfireDecision::SkipAndAdvance { next_run_ms }) = decision;
-                    let fire =
-                        !already_running && matches!(decision, MisfireDecision::FireOnce { .. });
+                Ok(MisfireDecision::FireOnce { next_run_ms }) => {
+                    let fire = !already_running;
                     job.next_run_ms = next_run_ms;
                     if fire {
                         "started".clone_into(&mut job.last_status);
