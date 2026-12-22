@@ -547,11 +547,15 @@ pub(crate) fn query_all<T, P: rusqlite::Params>(
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
-pub(crate) fn query_opt<T, P: rusqlite::Params>(
+pub(crate) fn query_opt<
+    T,
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+>(
     conn: &Connection,
     sql: &str,
     p: P,
-    f: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    f: F,
 ) -> BistreResult<Option<T>> {
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
