@@ -247,24 +247,6 @@ void QuickAskWindow::HandleHostCall(
     result->Success(flutter::EncodableValue(std::move(out)));
     return;
   }
-  if (method == "getQuickAskBounds") {
-    RECT rect{};
-    if (GetHandle() != nullptr && GetWindowRect(GetHandle(), &rect)) {
-      flutter::EncodableMap map;
-      map[flutter::EncodableValue("x")] =
-          flutter::EncodableValue(static_cast<int32_t>(rect.left));
-      map[flutter::EncodableValue("y")] =
-          flutter::EncodableValue(static_cast<int32_t>(rect.top));
-      map[flutter::EncodableValue("width")] = flutter::EncodableValue(
-          static_cast<int32_t>(rect.right - rect.left));
-      map[flutter::EncodableValue("height")] = flutter::EncodableValue(
-          static_cast<int32_t>(rect.bottom - rect.top));
-      result->Success(flutter::EncodableValue(std::move(map)));
-      return;
-    }
-    result->Success();
-    return;
-  }
   if (method == "setQuickAskBounds" && args != nullptr) {
     HWND hwnd = GetHandle();
     if (hwnd != nullptr) {

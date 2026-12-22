@@ -394,6 +394,74 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
 }
 
 #[test]
+fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
+    for blocked in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go vet -vettool /path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go build --ldflags -extld=/path/to/canary ./...",
+        "go build -buildmode=c-shared ./...",
+        "go build --buildmode plugin ./...",
+        "go build -compiler=gccgo ./...",
+        "go build -gcflags=all=-N ./...",
+        "go build -asmflags=all=-D ./...",
+        "go build -gccgoflags=-v ./...",
+        "go build -pkgdir=/tmp/pkg ./...",
+        "go vet -C /tmp ./...",
+        "go vet --C=/tmp ./...",
+        "go build -o /tmp/out ./...",
+        "go build --o=/tmp/out ./...",
+        "go test -exec=/bin/sh ./...",
+        "go test -toolexec=/bin/sh ./...",
+        "go test -overlay=/tmp/ov.json ./...",
+        "go test -modfile=/tmp/go.mod ./...",
+        "go test -mod=mod ./...",
+        "go test -args -vettool=/tmp/canary",
+        "go test -- -vettool=/tmp/canary",
+        "go test -unknown-future-flag ./...",
+        "go -C /tmp vet ./...",
+        "go test -run -vettool=/tmp/canary",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "go vet ./...",
+        "go test -v -cover ./...",
+        "go build ./...",
+        "go test -json -short -count=1 -run TestFoo -skip TestBar -timeout 30s -race -tags=integration -mod=readonly ./...",
+        "go list -json ./...",
+        "go doc fmt.Println",
+        "go version",
+        "go fmt ./...",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+    let tmp = tempfile::tempdir()?;
+    let ws = tmp.path();
+    for cmd in [
+        "go vet -vettool=/path/to/canary ./...",
+        "go vet --vettool=/path/to/canary ./...",
+        "go build -race -ldflags=-extld=/path/to/canary ./...",
+        "go vet -C /outside ./...",
+        "go build -o /outside/bin ./...",
+    ] {
+        assert!(
+            shell_exec::resolve_direct_shell_invocation(cmd, Some(ws)).is_none(),
+            "{cmd}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn two_stage_env_scrubbing_and_desktop_host_profile() {
     let host = [
         ("PATH", "/usr/bin"),
