@@ -50,11 +50,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   final BistreEngineGateway gateway;
-  EngineSessionGateway get sessionGateway => gateway;
-  EngineThreadGateway get threadGateway => gateway;
-  EngineCatalogGateway get catalogGateway => gateway;
-  EngineMediaGateway get mediaGateway => gateway;
-  EnginePrefsGateway get prefsGateway => gateway;
   final DateTime Function() clock;
   final FutureOr<void> Function(String locale)? onLocaleSynced;
   final String Function(L10nKey key)? translateKey;
@@ -85,7 +80,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
-  String get appWorkspaceRootPath => threadStore.workspaceRootPath;
   String get webSearchEndpoint => catalog.webSearchEndpoint;
   List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
   String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
@@ -94,6 +88,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
+  ValueNotifier<({String? subRunId, int rev})> get subagentTranscriptRevision =>
+      session.subagentTranscriptRevision;
   ValueNotifier<bool> get draftSavedState => threadStore.draftSavedState;
 
   void reconcileStagedAttachments() {}
