@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/features/quick_ask/quick_ask_app.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -29,6 +30,7 @@ abstract final class GallerySize {
   static const Size narrowSplit = Size(760, 820);
   static const Size narrow640 = Size(640, 820);
   static const Size compactDesktop = Size(600, 600);
+  static const Size phone320 = Size(320, 640);
   static const Size phone = Size(390, 844);
   static const Size phoneLandscape = Size(844, 390);
 }
@@ -100,6 +102,8 @@ class GalleryShooter {
     double viewInsetBottom = 0.0,
     String locale = 'en',
     String? theme,
+    bool highContrast = false,
+    bool quickAsk = false,
     bool connected = true,
     bool seed = true,
     bool settle = true,
@@ -113,6 +117,12 @@ class GalleryShooter {
       viewInsetBottom: viewInsetBottom,
       registerTearDown: false,
     );
+    if (highContrast) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+    } else {
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    }
     // A fresh tree per scene: no widget keeps state from the previous capture.
     await tester.pumpWidget(const SizedBox.shrink());
 
@@ -142,7 +152,9 @@ class GalleryShooter {
     await tester.pumpWidget(
       RepaintBoundary(
         key: key,
-        child: BistreApp(l10nController: l10n, folioController: ctrl),
+        child: quickAsk
+            ? BistreQuickAskApp(l10nController: l10n, folioController: ctrl)
+            : BistreApp(l10nController: l10n, folioController: ctrl),
       ),
     );
     await tester.pumpAndSettle();
@@ -188,6 +200,7 @@ void resetGalleryView(WidgetTester tester) {
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetViewInsets);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
 }
 
 /// Reply metadata the way core writes it (model, provider, usage, thinking).
@@ -359,52 +372,6 @@ void seedStressFixtures(GalleryGateway gw) {
         ),
       ),
     );
-}
-
-/// Seeds active, awaiting-approval, and conflict-preserved subagents for gallery Runs Dock.
-void seedSubagentRuns(GalleryGateway gw) {
-  final now = galleryClock().millisecondsSinceEpoch;
-  final runs = <EngineAgentRun>[
-    EngineAgentRun(
-      id: 'sub-worker-1',
-      threadId: 't-1',
-      parentRunId: 'run-main',
-      subRunId: 'sub-worker-1',
-      mode: 'worker',
-      status: 'running',
-      stepIndex: 3,
-      maxSteps: 10,
-      unattendedPolicy: 'ask',
-      lastHeartbeatMs: now - 2000,
-      costMicros: 420000,
-      spawnDepth: 1,
-      heldBy: 'orchestrator',
-      createdAtMs: now - 42000,
-      updatedAtMs: now - 2000,
-    ),
-    EngineAgentRun(
-      id: 'sub-verify-2',
-      threadId: 't-1',
-      parentRunId: 'sub-worker-1',
-      subRunId: 'sub-verify-2',
-      mode: 'verifier',
-      status: 'conflict_preserved',
-      stepIndex: 4,
-      maxSteps: 8,
-      unattendedPolicy: 'ask',
-      worktreePath: '/tmp/bistre-wt-verify',
-      lastHeartbeatMs: now - 5000,
-      costMicros: 180000,
-      spawnDepth: 2,
-      heldBy: 'user',
-      createdAtMs: now - 30000,
-      updatedAtMs: now - 5000,
-    ),
-  ];
-  gw.on<List<EngineAgentRun>>('listAgentRuns', (c) {
-    final onlyActive = c.named['onlyActive'] == true;
-    return onlyActive ? runs.where((r) => r.isActive).toList() : runs;
-  });
 }
 
 /// Seeds skill states and context categories (skills, memory, rules, cache hit) for gallery.

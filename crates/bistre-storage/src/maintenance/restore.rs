@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    restrict_file_permissions, unique_sibling_tmp,
+    rename_with_sharing_retry_sync, restrict_file_permissions, unique_sibling_tmp,
 };
 use rusqlite::Connection;
 
@@ -167,7 +167,7 @@ pub(crate) fn swap_live_database(
     staged: StagedRestore,
 ) -> BistreResult<SwappedRestoreState> {
     swap_live_database_with_rename(writer_conn, db_path, staged, |src, dst, _| {
-        std::fs::rename(src, dst)
+        rename_with_sharing_retry_sync(src, dst)
     })
 }
 

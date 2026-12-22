@@ -87,26 +87,92 @@ pub(crate) fn provider_reason(body: &str) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
+fn value_as_code(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
+        .or_else(|| v.as_i64().map(|n| n.to_string()))
+}
+
+const RETRYABLE_CODES: &[&str] = &[
+    "overloaded_error",
+    "api_error",
+    "timeout_error",
+    "server_error",
+    "rate_limit_exceeded",
+    "rate_limit_error",
+    "unavailable",
+    "internal",
+    "resource_exhausted",
+    "deadline_exceeded",
+    "upstream_error",
+    "service_unavailable",
+    "bad_gateway",
+    "gateway_timeout",
+    "too_many_requests",
+];
+
+const RETRYABLE_TEXT_MARKERS: &[&str] = &[
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+    "529",
+    "rate limit",
+    "rate_limit",
+    "overloaded",
+    "temporarily",
+    "timeout",
+    "bad gateway",
+    "service unavailable",
+    "try again",
+];
+
+fn is_retryable_error_code(code: &str) -> bool {
+    let trimmed = code.trim();
+    if let Ok(status) = trimmed.parse::<u16>() {
+        return matches!(status, 408 | 409 | 425 | 429 | 500..=599);
+    }
+    RETRYABLE_CODES
+        .iter()
+        .any(|c| trimmed.eq_ignore_ascii_case(c))
+}
+
+pub(crate) fn error_from_raw_text(raw: &str) -> FinishKind {
+    let clean = sanitize_reason(raw);
+    let lower = raw.to_ascii_lowercase();
+    let retryable =
+        is_retryable_error_code(&lower) || RETRYABLE_TEXT_MARKERS.iter().any(|m| lower.contains(m));
+    FinishKind::Error {
+        retryable,
+        code: if clean.is_empty() {
+            "error".to_owned()
+        } else {
+            clean
+        },
+    }
+}
+
 fn error_kind(err: &Value) -> FinishKind {
-    let code = err
-        .get("type")
-        .or_else(|| err.get("code"))
-        .or_else(|| err.get("status"))
-        .and_then(Value::as_str)
-        .unwrap_or("error")
-        .to_owned();
-    let retryable = matches!(
-        code.as_str(),
-        "overloaded_error"
-            | "api_error"
-            | "timeout_error"
-            | "server_error"
-            | "rate_limit_exceeded"
-            | "rate_limit_error"
-            | "UNAVAILABLE"
-            | "INTERNAL"
-            | "RESOURCE_EXHAUSTED"
-    );
+    if let Some(s) = err.as_str() {
+        return error_from_raw_text(s);
+    }
+    let fields = [
+        err.get("type").and_then(value_as_code),
+        err.get("code").and_then(value_as_code),
+        err.get("status").and_then(value_as_code),
+    ];
+    let retryable = fields.iter().flatten().any(|c| is_retryable_error_code(c));
+    let code = fields
+        .iter()
+        .flatten()
+        .find(|c| c.as_str() != "error")
+        .or_else(|| fields.iter().flatten().next())
+        .cloned()
+        .unwrap_or_else(|| "error".to_owned());
     FinishKind::Error { retryable, code }
 }
 
@@ -116,6 +182,10 @@ fn from_chat_reason(reason: &str) -> Option<FinishKind> {
         "length" => FinishKind::Length,
         "tool_calls" | "function_call" => FinishKind::ToolUse,
         "content_filter" => FinishKind::Refusal,
+        "error" => FinishKind::Error {
+            retryable: true,
+            code: "error".to_owned(),
+        },
         _ => return None,
     })
 }
@@ -149,7 +219,11 @@ fn openai_finish_of_frame(kind: &str, val: &Value) -> Option<FinishKind> {
             val.pointer("/response/incomplete_details/reason")
                 .and_then(Value::as_str),
         )),
-        "response.failed" => Some(openai_failed_finish(val.pointer("/response/error"))),
+        "response.failed" | "response.error" => Some(openai_failed_finish(
+            val.pointer("/response/error")
+                .or_else(|| val.get("error"))
+                .or(Some(val)),
+        )),
         "" if val.get("output").is_some() || val.get("status").is_some() => {
             match val.get("status").and_then(Value::as_str) {
                 Some("completed") => Some(FinishKind::Stop),
@@ -242,18 +316,46 @@ fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
     }
 }
 
+/// The finish this frame reports, including SSE `event: error` headers.
+pub(crate) fn finish_of_frame_with_event(
+    dialect: ProviderDialect,
+    sse_event: Option<&str>,
+    val: &Value,
+) -> Option<FinishKind> {
+    finish_of_frame(dialect, val).or_else(|| {
+        sse_event
+            .is_some_and(|e| e.eq_ignore_ascii_case("error"))
+            .then(|| {
+                error_kind(
+                    val.get("error")
+                        .or_else(|| val.pointer("/response/error"))
+                        .unwrap_or(val),
+                )
+            })
+    })
+}
+
 /// The finish this frame reports, if it is a terminal (or error) frame.
 pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
-    // A plain JSON error body (often with HTTP 200) in any dialect.
-    if let Some(err) = val.get("error").filter(|e| e.is_object())
+    // A plain JSON error body (often with HTTP 200) in any dialect, including string envelopes.
+    if let Some(err) = val
+        .get("error")
+        .filter(|e| e.is_object() || e.as_str().is_some_and(|s| !s.trim().is_empty()))
         && val
             .get("type")
             .and_then(Value::as_str)
-            .is_none_or(|t| t == "error")
+            .is_none_or(|t| matches!(t, "error" | "response.error"))
     {
         return Some(error_kind(err));
     }
     let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
+    if kind == "response.error" {
+        return Some(openai_failed_finish(
+            val.pointer("/response/error")
+                .or_else(|| val.get("error"))
+                .or(Some(val)),
+        ));
+    }
     match dialect {
         ProviderDialect::Anthropic => match kind {
             "message_delta" => match val.pointer("/delta/stop_reason").and_then(Value::as_str)? {
