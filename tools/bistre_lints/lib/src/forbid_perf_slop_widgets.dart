@@ -45,26 +45,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     'onOpenLink',
   };
 
-  /// Monotonically shrinking pre-2E allowlist for untouched legacy `IntrinsicWidth` recursion.
-  static const Set<String> _pre2eIntrinsicAllowlist = <String>{
-    'apps/bistre_app/lib/features/chat/markdown/math_folio_view.dart',
-  };
-
-  /// Monotonically shrinking pre-2E allowlist for untouched small popover/picker `shrinkWrap: true`.
-  /// ZERO exemption for `message_nav_rail.dart` or unbounded message lists.
-  static const Set<String> _pre2eShrinkWrapAllowlist = <String>{
-    'apps/bistre_app/lib/design/layout/vertical_fuzzy_picker.dart',
-    'apps/bistre_app/lib/features/chat/composer/composer_trigger_menu.dart',
-    'apps/bistre_app/lib/features/chat/overlays/chat_overlays.dart',
-    'apps/bistre_app/lib/features/settings/appearance/appearance_settings_view.dart',
-    'apps/bistre_app/lib/features/settings/providers/model_picker_field.dart',
-    'apps/bistre_app/lib/features/settings/providers/provider_share_import.dart',
-    'apps/bistre_app/lib/features/settings/shell/updates_storage_settings_view.dart',
-    'apps/bistre_app/lib/features/shell/chrome/command_palette.dart',
-    'apps/bistre_app/lib/features/shell/chrome/model_picker_popover.dart',
-    'apps/bistre_app/lib/features/shell/chrome/tab_switcher_modal.dart',
-  };
-
   /// Monotonically shrinking pre-2E allowlist for untouched legacy Markdown inline closures.
   static const Set<String> _pre2eMarkdownClosureAllowlist = <String>{
     'apps/bistre_app/lib/features/chat/composer/composer_asides.dart',
@@ -104,10 +84,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     if (target == null) return false;
 
     if (target.typeName == 'IntrinsicWidth' && target.ctorName == null) {
-      if (repoRelPath != null &&
-          _pre2eIntrinsicAllowlist.contains(repoRelPath)) {
-        return false;
-      }
       if (_hasAncestorCall(node, 'IntrinsicWidth', prefixes) ||
           _isRecursiveWidgetIntrinsic(node, args, prefixes)) {
         return true;
@@ -116,10 +92,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
 
     if (_scrollableListWidgets.contains(target.typeName) &&
         _hasBoolNamedArg(args, 'shrinkWrap', true)) {
-      if (repoRelPath != null &&
-          _pre2eShrinkWrapAllowlist.contains(repoRelPath)) {
-        return false;
-      }
       return true;
     }
 

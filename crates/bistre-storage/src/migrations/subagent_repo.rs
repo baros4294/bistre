@@ -9,9 +9,9 @@ use crate::schema::add_column_if_missing;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
 
-/// Applies the backward-compatible `v21 -> v22` Expand migration adding nullable subagent
+/// Applies the backward-compatible `v22 -> v23` Expand migration adding nullable subagent
 /// worktree and profile columns to `agent_runs`.
-pub(crate) fn apply_v21_to_v22_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+pub(crate) fn apply_v22_to_v23_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     for (col, def) in [
         ("base_commit_sha", "TEXT"),
         ("conflict_diff", "TEXT"),
@@ -203,11 +203,7 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let Some(mut msg) = query_opt(
                 tx,
-                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-                 FROM subagent_mailbox
-                 WHERE sub_run_id = ?1 AND consumed_at IS NULL
-                 ORDER BY seq ASC
-                 LIMIT 1",
+                "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND consumed_at IS NULL ORDER BY seq ASC LIMIT 1",
                 [&sub_run_id],
                 map_mailbox_row,
             )?
@@ -216,9 +212,7 @@ impl StorageHandle {
             };
             exec_cached(
                 tx,
-                "UPDATE subagent_mailbox
-                 SET consumed_at = ?2, consumed_by_step = ?3
-                 WHERE id = ?1",
+                "UPDATE subagent_mailbox SET consumed_at = ?2, consumed_by_step = ?3 WHERE id = ?1",
                 params![msg.id, now, step_index],
             )?;
             msg.consumed_at = Some(now);
@@ -226,6 +220,7 @@ impl StorageHandle {
             Ok(Some(msg))
         })
     }
+
     /// Lists durable FIFO steering mailbox messages for `sub_run_id` in monotonic sequence order.
     pub fn list_subagent_mailbox(
         &self,
@@ -233,18 +228,12 @@ impl StorageHandle {
         only_unconsumed: bool,
     ) -> BistreResult<Vec<SubagentMailboxMessage>> {
         let conn = self.open_reader()?;
-        let sql = if only_unconsumed {
-            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-             FROM subagent_mailbox
-             WHERE sub_run_id = ?1 AND consumed_at IS NULL
-             ORDER BY seq ASC"
-        } else {
-            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step
-             FROM subagent_mailbox
-             WHERE sub_run_id = ?1
-             ORDER BY seq ASC"
-        };
-        query_all(&conn, sql, [sub_run_id], map_mailbox_row)
+        query_all(
+            &conn,
+            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND (?2 = 0 OR consumed_at IS NULL) ORDER BY seq ASC",
+            params![sub_run_id, i64::from(only_unconsumed)],
+            map_mailbox_row,
+        )
     }
 
     /// Updates `provider_meta_json` on the most recent transcript node for `sub_run_id`

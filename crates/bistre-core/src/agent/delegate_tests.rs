@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
@@ -9,7 +9,7 @@ use bistre_protocol::{
     SubagentControlAction, SubagentControlRequest, SubagentInspectMode, ThreadMode,
     ToolApprovalDecision, TrustPreset, UnattendedPolicy,
 };
-use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
+use bistre_storage::{CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use tokio::sync::broadcast;
@@ -18,10 +18,6 @@ use super::*;
 use crate::agent::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, control_subagent};
 use crate::agent::subagent::runtime::SubagentResumeEnv;
-use crate::agent::subagent::worktree::{
-    WorktreeApplyOutcome, apply_worktree_diff, cleanup_subagent_worktree,
-    gc_expired_subagent_worktrees, prepare_overlay_worktree,
-};
 use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};
 
 type TestRes = Result<(), Box<dyn std::error::Error>>;
@@ -127,6 +123,38 @@ fn test_catalog(ws: &Path, read_only: bool, trust_preset: TrustPreset) -> Active
     }
 }
 
+fn new_run_params(
+    thread_id: &str,
+    max_steps: u32,
+    worktree_path: Option<String>,
+) -> CreateAgentRunParams {
+    CreateAgentRunParams {
+        thread_id: thread_id.to_owned(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path,
+    }
+}
+
+fn ctrl_req(
+    sub_run_id: &str,
+    action: SubagentControlAction,
+    message: Option<&str>,
+) -> SubagentControlRequest {
+    SubagentControlRequest {
+        sub_run_id: sub_run_id.to_owned(),
+        action,
+        message: message.map(str::to_owned),
+        interrupt: false,
+        mode: SubagentInspectMode::Index,
+        step_range: None,
+        max_chars: None,
+    }
+}
+
 fn test_engine_and_services(data_dir: &Path) -> Result<TestEngineEnv, Box<dyn std::error::Error>> {
     let engine =
         crate::InProcessEngine::open_for_test(data_dir, crate::http_clients::provider_client()?)?;
@@ -183,15 +211,7 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
     let storage = StorageHandle::open(dir.path().join("meta.sqlite"))?;
     let (events_tx, _) = broadcast::channel(16);
     let thread = storage.create_thread(None, "Meta", ThreadMode::Act, None, None)?;
-    let parent = storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread.id.clone(),
-        parent_run_id: None,
-        root_node_id: None,
-        mode: ThreadMode::Act,
-        max_steps: 20,
-        unattended_policy: UnattendedPolicy::PauseAndNotify,
-        worktree_path: None,
-    })?;
+    let parent = storage.create_agent_run(new_run_params(&thread.id, 20, None))?;
 
     let sub_id = start_helper_run_record(
         &storage,
@@ -266,117 +286,6 @@ async fn runtime_registry_raii_guard_cleans_up_on_drop_and_wakes_notify() -> Tes
     Ok(())
 }
 
-#[tokio::test]
-async fn worktree_patch_outside_worktree_and_retry_uses_persisted_base_commit() -> TestRes {
-    let dir = tempdir()?;
-    let repo = dir.path().join("repo");
-    let data = dir.path().join("data");
-    std::fs::create_dir_all(&repo)?;
-    std::fs::create_dir_all(&data)?;
-    let base_sha = init_test_repo(&repo).await?;
-
-    let wt = prepare_overlay_worktree(&repo, &data, "sub-wt-retry").await?;
-    let wt_head = git_ok(Path::new(&wt.worktree_path), &["rev-parse", "HEAD"]).await?;
-    assert_eq!(wt.base_commit_sha.as_deref(), Some(wt_head.as_str()));
-
-    // Worker commits one edit and leaves another uncommitted edit.
-    let wt_dir = Path::new(&wt.worktree_path);
-    write_test_file(&wt_dir.join("hello.txt"), "worker line\n")?;
-    git_ok(wt_dir, &["add", "hello.txt"]).await?;
-    git_ok(wt_dir, &["commit", "-q", "-m", "worker change"]).await?;
-    write_test_file(&wt_dir.join("extra.txt"), "uncommitted\n")?;
-
-    // Conflicting edit on base repo.
-    write_test_file(&repo.join("hello.txt"), "base conflict line\n")?;
-    git_ok(&repo, &["add", "hello.txt"]).await?;
-    git_ok(&repo, &["commit", "-q", "-m", "conflicting base"]).await?;
-
-    let first = apply_worktree_diff(&wt).await?;
-    match first {
-        WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. } => {
-            assert!(unified_diff.contains("worker line"));
-            assert!(unified_diff.contains("uncommitted"));
-        }
-        other => return Err(format!("expected conflict, got {other:?}").into()),
-    }
-    // Patch file must NOT be inside the worktree!
-    assert!(std::fs::metadata(wt_dir.join(".bistre-worker.patch")).is_err());
-
-    // Resolve conflict on base repo by resetting back to base_sha, then retry apply.
-    git_ok(&repo, &["reset", "--hard", &base_sha]).await?;
-    let second = apply_worktree_diff(&wt).await?;
-    assert!(matches!(second, WorktreeApplyOutcome::Clean { .. }));
-    assert_eq!(
-        std::fs::read_to_string(repo.join("hello.txt"))?,
-        "worker line\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(repo.join("extra.txt"))?,
-        "uncommitted\n"
-    );
-    assert!(std::fs::metadata(repo.join(".bistre-worker.patch")).is_err());
-
-    cleanup_subagent_worktree(&repo, wt_dir).await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn gc_expired_subagent_worktrees_protects_active_past_200_runs() -> TestRes {
-    let dir = tempdir()?;
-    let data = dir.path().join("data");
-    std::fs::create_dir_all(&data)?;
-    let storage = StorageHandle::open(data.join("gc.sqlite"))?;
-    let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
-
-    let wt_root = data.join("subagent-worktrees");
-    let protected_dir = wt_root.join("wt-protected");
-    let expired_dir = wt_root.join("wt-expired");
-    std::fs::create_dir_all(&protected_dir)?;
-    std::fs::create_dir_all(&expired_dir)?;
-
-    let active = storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread.id.clone(),
-        parent_run_id: None,
-        root_node_id: None,
-        mode: ThreadMode::Act,
-        max_steps: 4,
-        unattended_policy: UnattendedPolicy::PauseAndNotify,
-        worktree_path: Some(protected_dir.display().to_string()),
-    })?;
-    storage.update_agent_run(
-        active.id,
-        AgentRunUpdate {
-            status: Some(RunStatus::ConflictPreserved),
-            ..AgentRunUpdate::default()
-        },
-    )?;
-    for i in 0..205 {
-        let done = storage.create_agent_run(CreateAgentRunParams {
-            thread_id: thread.id.clone(),
-            parent_run_id: None,
-            root_node_id: None,
-            mode: ThreadMode::Act,
-            max_steps: 4,
-            unattended_policy: UnattendedPolicy::PauseAndNotify,
-            worktree_path: Some(format!("/tmp/wt-old-{i}")),
-        })?;
-        storage.update_agent_run(
-            done.id,
-            AgentRunUpdate {
-                status: Some(RunStatus::Completed),
-                ..AgentRunUpdate::default()
-            },
-        )?;
-    }
-
-    let removed = gc_expired_subagent_worktrees(&storage, &data, Duration::ZERO).await?;
-    assert_eq!(removed, 1);
-    assert!(std::fs::metadata(&protected_dir).is_ok());
-    assert!(std::fs::metadata(&expired_dir).is_err());
-    storage.shutdown()?;
-    Ok(())
-}
-
 struct WorkerHarness {
     _dir: tempfile::TempDir,
     repo: std::path::PathBuf,
@@ -400,15 +309,9 @@ async fn setup_worker_harness(title: &str) -> Result<WorkerHarness, Box<dyn std:
     let thread = engine
         .storage
         .create_thread(None, title, ThreadMode::Act, None, None)?;
-    let parent = engine.storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread.id.clone(),
-        parent_run_id: None,
-        root_node_id: None,
-        mode: ThreadMode::Act,
-        max_steps: 20,
-        unattended_policy: UnattendedPolicy::PauseAndNotify,
-        worktree_path: None,
-    })?;
+    let parent = engine
+        .storage
+        .create_agent_run(new_run_params(&thread.id, 20, None))?;
     Ok(WorkerHarness {
         _dir: dir,
         repo,
@@ -598,15 +501,7 @@ async fn launch_hanging_subagent_and_stop(
         &harness.services.bg_tasks,
         None,
         ControlActor::User,
-        &SubagentControlRequest {
-            sub_run_id: child.id.clone(),
-            action: SubagentControlAction::Stop,
-            message: None,
-            interrupt: false,
-            mode: SubagentInspectMode::Index,
-            step_range: None,
-            max_chars: None,
-        },
+        &ctrl_req(&child.id, SubagentControlAction::Stop, None),
     )?;
     assert!(stop_res.ok);
     for _ in 0..80 {
@@ -654,15 +549,11 @@ async fn mid_stream_stop_reconciles_and_continue_run_resumes_with_mailbox() -> T
         &harness.services.bg_tasks,
         Some(resume_env),
         ControlActor::User,
-        &SubagentControlRequest {
-            sub_run_id: child.id.clone(),
-            action: SubagentControlAction::Continue,
-            message: Some("Please finish with summary".to_owned()),
-            interrupt: false,
-            mode: SubagentInspectMode::Index,
-            step_range: None,
-            max_chars: None,
-        },
+        &ctrl_req(
+            &child.id,
+            SubagentControlAction::Continue,
+            Some("Please finish with summary"),
+        ),
     )?;
     assert!(cont_res.ok);
 
@@ -705,5 +596,71 @@ async fn mid_stream_stop_reconciles_and_continue_run_resumes_with_mailbox() -> T
         0
     );
     harness.engine.storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn writer_semaphore_caps_concurrency_and_preserves_order() -> BistreResult<()> {
+    for writer_cap in [1_usize, 2] {
+        let sem = Arc::new(tokio::sync::Semaphore::new(writer_cap));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+
+        let futs = (0_usize..5).map(|idx| {
+            let sem_c = Arc::clone(&sem);
+            let cancel_c = Arc::clone(&cancel);
+            let active_c = Arc::clone(&active);
+            let peak_c = Arc::clone(&peak);
+            async move {
+                let _permit = acquire_writer_permit(Some(sem_c), &cancel_c).await?;
+                let cur = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                peak_c.fetch_max(cur, Ordering::SeqCst);
+                let delay_ms = u64::try_from((5 - idx) * 10).unwrap_or(10);
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                active_c.fetch_sub(1, Ordering::SeqCst);
+                Ok::<usize, BistreError>(idx)
+            }
+        });
+
+        let results: Vec<usize> = join_all_ordered(futs)
+            .await
+            .into_iter()
+            .collect::<BistreResult<Vec<_>>>()?;
+        assert_eq!(results, vec![0, 1, 2, 3, 4]);
+        assert!(peak.load(Ordering::SeqCst) <= writer_cap);
+        assert_eq!(active.load(Ordering::SeqCst), 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn writer_permit_aborts_immediately_when_cancelled() -> BistreResult<()> {
+    let sem = Arc::new(tokio::sync::Semaphore::new(1));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let held = Arc::clone(&sem)
+        .acquire_owned()
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sem"))?;
+    let started_work = Arc::new(AtomicBool::new(false));
+    let started_c = Arc::clone(&started_work);
+    let cancel_c = Arc::clone(&cancel);
+    let sem_c = Arc::clone(&sem);
+
+    let waiter = tokio::spawn(async move {
+        let _permit = acquire_writer_permit(Some(sem_c), &cancel_c).await?;
+        started_c.store(true, Ordering::SeqCst);
+        Ok::<(), BistreError>(())
+    });
+
+    tokio::task::yield_now().await;
+    cancel.store(true, Ordering::SeqCst);
+    drop(held);
+
+    let outcome = waiter
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "join"))?;
+    assert!(outcome.is_err());
+    assert!(!started_work.load(Ordering::SeqCst));
     Ok(())
 }

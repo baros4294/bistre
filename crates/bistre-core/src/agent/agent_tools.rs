@@ -516,7 +516,7 @@ pub(crate) async fn dispatch_with_progress(
     }
     if call.name == "subagent_control" {
         return crate::agent::subagent::runtime::dispatch_subagent_control_tool(
-            storage, services, events_tx, helper, catalog, args,
+            storage, services, events_tx, helper, catalog, thread_id, run_id, args,
         );
     }
     if call.name == "task_control" {

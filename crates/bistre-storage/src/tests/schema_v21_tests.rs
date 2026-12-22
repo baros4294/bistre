@@ -32,7 +32,7 @@ fn v20_to_v21_migrates_prompt_presets_without_hardcoded_starters_and_purges_lega
             "DROP TABLE IF EXISTS prompt_templates;
              DELETE FROM kv_meta WHERE key = 'prompts_builtin_seeded_v1';",
         )?;
-        conn.pragma_update(None, "user_version", 20_i64)?;
+        conn.pragma_update(None, "user_version", 20_u32)?;
     }
 
     let upgraded = StorageHandle::open(&db_path)?;

@@ -124,7 +124,7 @@ pub(crate) async fn prepare_child_worktree_session(
         Err(err) => tracing::warn!(
             key = err.key.as_key(),
             sub_run_id = srid,
-            "failed to persist subagent worktree metadata"
+            "persist worktree metadata failed"
         ),
     }
     Some(state)
@@ -167,7 +167,7 @@ pub(crate) async fn finalize_child_worktree_session(
                     Err(err) => tracing::warn!(
                         key = err.key.as_key(),
                         sub_run_id = srid,
-                        "failed to mark conflict_preserved"
+                        "mark conflict_preserved failed"
                     ),
                 }
             }
@@ -199,12 +199,18 @@ pub(crate) async fn finalize_child_worktree_session(
 }
 
 /// Dispatches the parent-agent `subagent_control` tool call, attaching `SubagentResumeEnv` on Continue.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, services, events, helper context, catalog, caller identity, and args."
+)]
 pub(crate) fn dispatch_subagent_control_tool(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,
     helper: &HelperContext<'_>,
     catalog: &ActiveToolCatalog,
+    thread_id: &str,
+    run_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
     let req: SubagentControlRequest = serde_json::from_value(args.clone()).map_err(|_| {
@@ -218,7 +224,7 @@ pub(crate) fn dispatch_subagent_control_tool(
         &services.subagent_registry,
         &services.bg_tasks,
         resume_env,
-        crate::agent::subagent::control::ControlActor::Parent,
+        crate::agent::subagent::control::ControlActor::Parent { thread_id, run_id },
         &req,
     )?;
     let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
@@ -352,17 +358,12 @@ async fn attach_or_prepare_resume_worktree(
 }
 
 fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
-    let stored_nodes = match storage.list_subagent_transcript_nodes(sub_run_id) {
-        Ok(nodes) => nodes,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "failed loading subagent transcript for resume"
-            );
+    storage
+        .list_subagent_transcript_nodes(sub_run_id)
+        .unwrap_or_else(|err| {
+            tracing::warn!(key = err.key.as_key(), "load subagent transcript failed");
             Vec::new()
-        }
-    };
-    stored_nodes
+        })
         .into_iter()
         .map(|n| NodeRecord {
             id: n.id,

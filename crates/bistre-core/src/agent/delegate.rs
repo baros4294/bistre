@@ -175,7 +175,7 @@ pub(crate) async fn run_helpers(
     let (tasks, handoff_ledgers) =
         prepare_subagent_handoff(storage, thread_id, args, profile.blind_verifier, tasks);
     let host_resources = HostResources::probe_live();
-    let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
+    let writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let build_env = services.subagent_scheduler.build_env(host_resources);
     let mut system_prompt = profile.system_prompt.clone();
     if let Some(note) = services.workspace_env.unavailable_summary(run_id) {
@@ -233,6 +233,8 @@ pub(crate) async fn run_helpers(
             )
         })
         .collect();
+    let writer_semaphore =
+        use_worktree.then(|| Arc::new(tokio::sync::Semaphore::new(writer_cap.max(1))));
     let runs = tasks
         .iter()
         .zip(sub_run_ids.iter())
@@ -241,55 +243,70 @@ pub(crate) async fn run_helpers(
             let tools_base = tools.clone();
             let cfg = helper_cfg.clone();
             let model_ref = effective_model.as_str();
+            let writer_sem = writer_semaphore.clone();
             async move {
-                let mut child_tools = tools_base;
-                let wt_state = if use_worktree {
-                    prepare_child_worktree_session(
-                        storage,
-                        services,
-                        events_tx,
-                        run_id,
-                        sub_rid.as_deref(),
-                        &mut child_tools,
-                    )
-                    .await
-                } else {
-                    None
-                };
-                let child_ctx = HelperContext {
-                    provider: ctx.provider,
-                    keys: ctx.keys,
-                    model: model_ref,
-                    cancel_flag: ctx.cancel_flag,
-                };
-                let outcome = run_helper_task(
-                    storage,
-                    services,
-                    events_tx,
-                    &child_ctx,
-                    &child_tools,
-                    thread_id,
-                    run_id,
-                    sub_rid.as_deref(),
-                    Uuid::now_v7().to_string(),
-                    index + 1,
-                    cfg,
-                    task,
-                )
-                .await;
-                let conflict_preserved = if let Some(ref state) = wt_state {
-                    finalize_child_worktree_session(
-                        storage,
-                        events_tx,
-                        sub_rid.as_deref(),
-                        state,
-                        outcome.result.is_ok(),
-                        outcome.child_stopped,
-                    )
-                    .await
-                } else {
-                    false
-                };
+                let (outcome, conflict_preserved) =
+                    match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
+                        Ok(_writer_permit) => {
+                            let mut child_tools = tools_base;
+                            let wt_state = if use_worktree {
+                                prepare_child_worktree_session(
+                                    storage,
+                                    services,
+                                    events_tx,
+                                    run_id,
+                                    sub_rid.as_deref(),
+                                    &mut child_tools,
+                                )
+                                .await
+                            } else {
+                                None
+                            };
+                            let child_ctx = HelperContext {
+                                provider: ctx.provider,
+                                keys: ctx.keys,
+                                model: model_ref,
+                                cancel_flag: ctx.cancel_flag,
+                            };
+                            let outcome = run_helper_task(
+                                storage,
+                                services,
+                                events_tx,
+                                &child_ctx,
+                                &child_tools,
+                                thread_id,
+                                run_id,
+                                sub_rid.as_deref(),
+                                Uuid::now_v7().to_string(),
+                                index + 1,
+                                cfg,
+                                task,
+                            )
+                            .await;
+                            let conflict_preserved = if let Some(ref state) = wt_state {
+                                finalize_child_worktree_session(
+                                    storage,
+                                    events_tx,
+                                    sub_rid.as_deref(),
+                                    state,
+                                    outcome.result.is_ok(),
+                                    outcome.child_stopped,
+                                )
+                                .await
+                            } else {
+                                false
+                            };
+                            (outcome, conflict_preserved)
+                        }
+                        Err(err) => (
+                            HelperRunOutcome {
+                                result: Err(err),
+                                child_stopped: false,
+                                total_cost: MoneyMicros::ZERO,
+                            },
+                            false,
+                        ),
+                    };
                 finish_helper_run_record(
                     storage,
                     events_tx,
@@ -426,7 +443,6 @@ async fn run_background_helper_task(mut job: BgHelperJob) {
         overflow_path: None,
     });
 }
-
 #[expect(
     clippy::too_many_arguments,
     reason = "Clones immutable run context and profile settings into detached background helper tasks."
@@ -643,6 +659,26 @@ pub(crate) fn finish_helper_run_record(
         }
     }
     (bg_status, summary_text)
+}
+
+fn cancelled() -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+}
+
+async fn acquire_writer_permit(
+    semaphore: Option<Arc<tokio::sync::Semaphore>>,
+    cancel_flag: &AtomicBool,
+) -> BistreResult<Option<tokio::sync::OwnedSemaphorePermit>> {
+    let Some(sem) = semaphore else {
+        return Ok(None);
+    };
+    let permit = sem.acquire_owned().await.map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
+    })?;
+    if cancel_flag.load(Ordering::SeqCst) {
+        return Err(cancelled());
+    }
+    Ok(Some(permit))
 }
 
 #[cfg(test)]

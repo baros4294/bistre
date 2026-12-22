@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -14,6 +15,7 @@ EngineAgentRun _drawerSubRun({
   required String id,
   String threadId = 'thread-1',
   String status = 'running',
+  String? worktreePath,
 }) => EngineAgentRun(
   id: id,
   threadId: threadId,
@@ -28,6 +30,7 @@ EngineAgentRun _drawerSubRun({
   lastHeartbeatMs: 16000,
   costMicros: 250000,
   spawnDepth: 1,
+  worktreePath: worktreePath,
   createdAtMs: 1000,
   updatedAtMs: 16000,
 );
@@ -296,6 +299,57 @@ void registerSubagentLiveDrawerTests() {
       expect(builtRows, lessThan(40));
       expect(find.textContaining('tool_0'), findsOneWidget);
       expect(find.textContaining('tool_239'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SubagentInspectorSection loads conflict diff from getSubagentConflictDiff without scraping transcript',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Conflict RPC', updatedAtMs: 2000);
+      final run = _drawerSubRun(
+        id: 'sub-conflict-rpc',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-rpc',
+      );
+      const expectedDiff =
+          'diff --git a/src/direct.rs b/src/direct.rs\n'
+          '--- a/src/direct.rs\n'
+          '+++ b/src/direct.rs\n'
+          '@@ -1 +1 @@\n-old\n+new\n';
+      gw.on<String>('getSubagentConflictDiff', (_) => expectedDiff);
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => SingleChildScrollView(
+                child: SubagentInspectorSection(
+                  controller: ctrl,
+                  subagents: [run],
+                ),
+              ),
+            ),
+          ],
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+
+      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
+      expect(
+        gw.callsTo('getSubagentConflictDiff').single.arg(0),
+        'sub-conflict-rpc',
+      );
+      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
+      expect(find.textContaining('src/direct.rs'), findsWidgets);
     },
   );
 }
