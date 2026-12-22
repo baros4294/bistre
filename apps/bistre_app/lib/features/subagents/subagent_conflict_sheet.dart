@@ -113,8 +113,14 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          BistreLiveStatus.announcer(announcement: errorAnnouncement),
-          const FolioDivider(),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BistreLiveStatus.announcer(announcement: errorAnnouncement),
+              const FolioDivider(),
+            ],
+          ),
           Flexible(
             child: ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
