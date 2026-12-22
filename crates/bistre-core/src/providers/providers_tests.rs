@@ -181,7 +181,6 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
         ProviderDialect::CustomOpenAi,
         &format!("{}/v1", server.base()),
     );
-    // nextest runs each test in its own process, so the round-robin starts at key-a.
     let ring = keys(&["key-a", "key-b"]);
     let cancel = AtomicBool::new(false);
     let outcome = stream_completion(
@@ -207,14 +206,14 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
             .any(|(k, _)| *k == DiagnosticKey::ProviderRequestHealed)
     );
     let auth: Vec<_> = seen.iter().map(|r| r.header("authorization")).collect();
-    assert_eq!(
-        auth,
-        [
-            Some("Bearer key-a"),
-            Some("Bearer key-b"),
-            Some("Bearer key-b")
-        ]
-    );
+    let [first, second, third] = auth.as_slice() else {
+        return Err(format!("expected 3 auth headers, got {}", auth.len()).into());
+    };
+    assert_ne!(first, second, "401 must fail over to the other key");
+    assert_eq!(second, third, "HTTP 400 heal must stay on the working key");
+    let mut used = [*first, *second];
+    used.sort_unstable();
+    assert_eq!(used, [Some("Bearer key-a"), Some("Bearer key-b")]);
     let [_, req1, req2] = seen.as_slice() else {
         return Err(format!("expected 3 requests, got {}", seen.len()).into());
     };

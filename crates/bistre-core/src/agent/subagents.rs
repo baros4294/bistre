@@ -141,50 +141,35 @@ pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResu
     Ok(())
 }
 
-/// Upper bound on a subagent summary returned to its parent run (`4 KiB`).
-pub(crate) const MAX_SUBAGENT_SUMMARY_BYTES: usize = 4 * 1024;
+pub(crate) use bistre_protocol::stage_handoff::{cap_subagent_summary, format_helper_results};
 
-/// Bounds a subagent summary to [`MAX_SUBAGENT_SUMMARY_BYTES`] on a UTF-8 char boundary so a
-/// subagent can never flood its parent context window.
-#[must_use]
-pub(crate) fn cap_subagent_summary(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.len() <= MAX_SUBAGENT_SUMMARY_BYTES {
-        return trimmed.to_owned();
-    }
-    let cut = trimmed.floor_char_boundary(MAX_SUBAGENT_SUMMARY_BYTES);
-    let mut out = trimmed.get(..cut).unwrap_or(trimmed).to_owned();
-    out.push_str("\n...[truncated]");
-    out
-}
-
-pub(crate) fn format_helper_results(
-    tasks: &[String],
-    results: Vec<BistreResult<String>>,
-    cancelled: bool,
-) -> (bool, String) {
-    let mut text = String::new();
-    let mut any_ok = false;
-    for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
-        let title: String = task.chars().take(80).collect();
-        let body = match result {
-            Ok(summary) => {
-                any_ok = true;
-                cap_subagent_summary(&summary)
+/// Runs every future concurrently and returns their outputs in input order.
+pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
+    let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
+    let mut done: Vec<Option<F::Output>> = (0..set.len()).map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        let mut pending = false;
+        for (slot, fut) in done.iter_mut().zip(set.iter_mut()) {
+            if slot.is_none() {
+                match fut.as_mut().poll(cx) {
+                    std::task::Poll::Ready(out) => *slot = Some(out),
+                    std::task::Poll::Pending => pending = true,
+                }
             }
-            Err(err) => format!("Helper failed: {err}"),
-        };
-        let number = (index + 1).to_string();
-        text.extend(["## Helper ", &number, ": ", &title, "\n", &body, "\n\n"]);
-    }
-    if cancelled {
-        text.push_str("Stopped before every helper finished.\n");
-    }
-    (any_ok, text.trim_end().to_owned())
+        }
+        if !pending {
+            return std::task::Poll::Ready(());
+        }
+        std::task::Poll::Pending
+    })
+    .await;
+    done.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES;
+
     use super::*;
     use tempfile::tempdir;
 
@@ -199,6 +184,15 @@ mod tests {
         let capped = cap_subagent_summary(&long);
         assert!(capped.ends_with("\n...[truncated]"));
         assert!(capped.len() <= MAX_SUBAGENT_SUMMARY_BYTES + "\n...[truncated]".len());
+
+        let with_ledgers = format!(
+            "{}\n\n## Solved & Locked\n- Preserve cap-std confinement\n\n## Dismissed / Working-as-Intended\n- Raw std::fs fallback (blocked by policy)",
+            "detail line ".repeat(600)
+        );
+        let capped_ledgers = cap_subagent_summary(&with_ledgers);
+        assert!(capped_ledgers.len() <= MAX_SUBAGENT_SUMMARY_BYTES);
+        assert!(capped_ledgers.contains("Preserve cap-std confinement"));
+        assert!(capped_ledgers.contains("Raw std::fs fallback (blocked by policy)"));
     }
 
     #[tokio::test]
