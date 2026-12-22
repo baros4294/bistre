@@ -1,4 +1,4 @@
-//! Tests for Schema v22 (`steering_queue.lane` migration, lane-scoped draining,
+//! Tests for Schema v23 (`steering_queue.lane` migration, lane-scoped draining,
 //! non-destructive promotion, and race-safe pull-to-composer).
 
 use bistre_protocol::{SteeringLane, ThreadMode};
@@ -10,9 +10,9 @@ use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v21_to_v22_migration_defaults_existing_steering_rows_to_follow_up_without_loss() -> TestResult {
+fn v22_to_v23_migration_defaults_existing_steering_rows_to_follow_up_without_loss() -> TestResult {
     let dir = tempdir()?;
-    let db_path = dir.path().join("upgrade_v21.sqlite");
+    let db_path = dir.path().join("upgrade_v22.sqlite");
     let thread_id = {
         let storage = StorageHandle::open(&db_path)?;
         let thread =

@@ -105,6 +105,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
     matches!(
         method,
         "health"
+            | "daemon_version_probe"
             | "boot_snapshot"
             | "list_projects"
             | "list_prompt_templates"

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
@@ -273,6 +275,143 @@ void main() {
         await t.tap(find.byKey(const ValueKey<String>('composer_stop')));
         await _pump50(t);
         expect(gw.callsTo('cancelActiveRun').length, 1);
+      });
+    },
+  );
+
+  testWidgets(
+    'FloatingVoicePill Live Voice error renders Retry, Settings, End Live, and single HoverHint',
+    (tester) async {
+      var micStarts = false;
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? micStarts : true,
+      );
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.toggleLiveVoiceSession();
+        await tester.pump();
+
+        final pill = find.byType(FloatingVoicePill);
+        final retry = find.descendant(
+          of: pill,
+          matching: find.text(shell.t(L10nKey.commonRetry)),
+        );
+        final settings = find.descendant(
+          of: pill,
+          matching: iconButtonByLabel(shell.t(L10nKey.sidebarSettings)),
+        );
+        final endLive = find.descendant(
+          of: pill,
+          matching: iconButtonByLabel(shell.t(L10nKey.voicePillEndLive)),
+        );
+        expect(retry, findsOneWidget);
+        expect(settings, findsOneWidget);
+        expect(endLive, findsOneWidget);
+        expect(
+          find.descendant(
+            of: pill,
+            matching: iconButtonByLabel(shell.t(L10nKey.voicePillContinue)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: pill, matching: find.byType(HoverHint)),
+          findsNWidgets(3),
+        );
+        for (final btn in [settings, endLive]) {
+          expect(
+            find.descendant(of: btn, matching: find.byType(HoverHint)),
+            findsOneWidget,
+          );
+          expect(
+            find.ancestor(of: btn, matching: find.byType(HoverHint)),
+            findsNothing,
+          );
+        }
+
+        final callsBefore = shell.gateway
+            .callsTo('startLiveVoiceSession')
+            .length;
+        micStarts = true;
+        await tester.tap(retry);
+        await pumpFrames(tester, 4);
+        expect(
+          shell.gateway.callsTo('startLiveVoiceSession').length,
+          callsBefore + 1,
+        );
+        expect(ctrl.liveVoiceError, isNull);
+        expect(ctrl.liveVoiceActive, isTrue);
+
+        shell.gateway.emit(
+          LiveVoiceStateEvent(
+            sessionId: ctrl.liveVoiceSessionId!,
+            state: 'error',
+            detail: 'diag.provider.request_failed',
+          ),
+        );
+        await tester.pump();
+        await tester.tap(settings);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(ctrl.liveVoiceError, isNull);
+        expect(ctrl.settingsOpen, isTrue);
+        expect(ctrl.settingsTab, SettingsTab.providers);
+        expect(pill, findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'FloatingVoicePill Live Voice error stays single-row across phone, desktop, RTL, and 200% text',
+    (tester) async {
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? false : true,
+      );
+      await withShell(tester, layout: ShellLayout.phone, (shell) async {
+        final ctrl = shell.controller;
+        for (final (layout, locale, scale) in const [
+          (ShellLayout.phone, 'en', 1.0),
+          (ShellLayout.desktop, 'en', 1.0),
+          (ShellLayout.phone, 'en', 2.0),
+          (ShellLayout.phone, 'ar', 1.0),
+        ]) {
+          tester.view.physicalSize = layout.size;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          shell.l10n.setLocale(locale);
+          await ctrl.toggleLiveVoiceSession();
+          await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+          final pill = find.byType(FloatingVoicePill);
+          expect(pill, findsOneWidget);
+          expect(
+            tester.getRect(pill).height,
+            lessThanOrEqualTo(scale > 1.5 ? 72.0 : 54.0),
+          );
+          expect(
+            find.descendant(
+              of: pill,
+              matching: find.text(shell.t(L10nKey.commonRetry)),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: pill,
+              matching: iconButtonByLabel(shell.t(L10nKey.sidebarSettings)),
+            ),
+            findsOneWidget,
+          );
+          final endLive = find.descendant(
+            of: pill,
+            matching: iconButtonByLabel(shell.t(L10nKey.voicePillEndLive)),
+          );
+          expect(endLive, findsOneWidget);
+          await tester.tap(endLive);
+          await tester.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(pill, findsNothing);
+          expect(tester.takeException(), isNull);
+        }
       });
     },
   );

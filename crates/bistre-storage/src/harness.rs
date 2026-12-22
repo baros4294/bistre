@@ -378,7 +378,7 @@ impl StorageHandle {
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
     pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
-        self.write_tx(move |tx| crate::schema_v22::drain_steering_on(tx, &thread_id, None))
+        self.write_tx(move |tx| crate::schema_v23::drain_steering_on(tx, &thread_id, None))
     }
 
     /// Cancels and removes a pending steering message before it is injected.

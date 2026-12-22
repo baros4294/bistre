@@ -72,13 +72,6 @@ class _FolioComposerState extends State<FolioComposer> {
   String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
-  void _setComposerText(String text) {
-    _textController.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
   /// an inserted skill), updates the saved draft. A restored draft is not saved back.
   void _onComposerTextChanged() {
@@ -109,18 +102,7 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _handleTextChanged(String text) {
-    final trimmedStart = text.trimLeft();
-    String nextTrigger = '', nextQuery = '';
-    if (trimmedStart.startsWith('/') && !trimmedStart.contains(' ')) {
-      nextTrigger = '/';
-      nextQuery = trimmedStart.substring(1);
-    } else {
-      final match = RegExp(r'(?:^|\s)@([a-zA-Z0-9._/-]*)$').firstMatch(text);
-      if (match != null) {
-        nextTrigger = '@';
-        nextQuery = match.group(1) ?? '';
-      }
-    }
+    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
@@ -141,7 +123,9 @@ class _FolioComposerState extends State<FolioComposer> {
     final ctrl = widget.controller;
     _clearTriggerMenu();
     if (token == '@mount') {
-      _setComposerText(_textController.text.replaceFirst(_mentionTailRe, ''));
+      _textController.setTextCollapsed(
+        _textController.text.replaceFirst(_mentionTailRe, ''),
+      );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
     }
@@ -157,7 +141,9 @@ class _FolioComposerState extends State<FolioComposer> {
       );
       return;
     }
-    _setComposerText(_textController.text.replaceFirst(_mentionTailRe, token));
+    _textController.setTextCollapsed(
+      _textController.text.replaceFirst(_mentionTailRe, token),
+    );
     widget.focusNode.requestFocus();
   }
 
@@ -198,7 +184,9 @@ class _FolioComposerState extends State<FolioComposer> {
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
     final restored = widget.controller.restoredDraft;
     _lastDraftText = restored;
-    if (_textController.text != restored) _setComposerText(restored);
+    if (_textController.text != restored) {
+      _textController.setTextCollapsed(restored);
+    }
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
@@ -209,7 +197,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (isImeComposing(_textController.value)) return;
     _syncedInsertEpoch = insert.epoch;
     final typed = _textController.text.trimRight();
-    _setComposerText(typed.isEmpty ? insert.text : '$typed\n\n${insert.text}');
+    _textController.setTextCollapsed(
+      typed.isEmpty ? insert.text : '$typed\n\n${insert.text}',
+    );
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
@@ -226,7 +216,9 @@ class _FolioComposerState extends State<FolioComposer> {
     if (current == sent) {
       _textController.value = TextEditingValue.empty;
     } else if (current.startsWith(sent)) {
-      _setComposerText(current.substring(sent.length).trimLeft());
+      _textController.setTextCollapsed(
+        current.substring(sent.length).trimLeft(),
+      );
     }
   }
 
@@ -238,7 +230,7 @@ class _FolioComposerState extends State<FolioComposer> {
     }
     final cur = _textController.text;
     final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
-    _setComposerText(next);
+    _textController.setTextCollapsed(next);
     _handleTextChanged(next);
   }
 
@@ -250,7 +242,7 @@ class _FolioComposerState extends State<FolioComposer> {
       return;
     final cur = _textController.text.trimRight();
     final next = cur.isEmpty ? pulled.content : '$cur\n\n${pulled.content}';
-    _setComposerText(next);
+    _textController.setTextCollapsed(next);
     _handleTextChanged(next);
     widget.focusNode.requestFocus();
   }
@@ -390,7 +382,6 @@ class _FolioComposerState extends State<FolioComposer> {
 
   Widget _buildCompactRow(
     BuildContext context,
-    BistreLocalizationController l10n,
     FolioController ctrl,
     EngineModelCatalogInfo? info,
     Widget composerField,
@@ -434,28 +425,17 @@ class _FolioComposerState extends State<FolioComposer> {
             final hasText =
                 _textController.text.trim().isNotEmpty ||
                 ctrl.attachments.isNotEmpty;
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 4,
-              children: [
-                if (ctrl.isStreaming && hasText)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.composerSteerNowAction),
-                    compact: true,
-                    onPressed: () => unawaited(
-                      _submit(fromSendButton: true, steeringLane: 'steer'),
-                    ),
-                  ),
-                ComposerSendActions(
-                  streaming: ctrl.isStreaming,
-                  hasText: hasText,
-                  dictating: ctrl.dictatingActive,
-                  canDictate: BistreDesktopHost.canDictate,
-                  onSend: () => unawaited(_submit(fromSendButton: true)),
-                  onStop: () => unawaited(ctrl.cancelStreaming()),
-                  onDictate: () => unawaited(_dictate()),
-                ),
-              ],
+            return ComposerSendActions(
+              streaming: ctrl.isStreaming,
+              hasText: hasText,
+              dictating: ctrl.dictatingActive,
+              canDictate: BistreDesktopHost.canDictate,
+              onSend: () => unawaited(_submit(fromSendButton: true)),
+              onSteerNow: () => unawaited(
+                _submit(fromSendButton: true, steeringLane: 'steer'),
+              ),
+              onStop: () => unawaited(ctrl.cancelStreaming()),
+              onDictate: () => unawaited(_dictate()),
             );
           },
         ),
@@ -466,9 +446,8 @@ class _FolioComposerState extends State<FolioComposer> {
   Widget _buildCompactTray(
     BuildContext context,
     EngineModelCatalogInfo? info,
-    Widget Function() attachButton,
-    Widget Function() promptsButton,
-    Widget Function(bool) liveButton,
+    List<Widget> Function() baseLeadingButtons,
+    Widget Function() liveButton,
     Widget Function(bool) gaugeFor,
   ) {
     final theme = BistreTheme.of(context), ctrl = widget.controller;
@@ -487,10 +466,8 @@ class _FolioComposerState extends State<FolioComposer> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    attachButton(),
-                    promptsButton(),
-                    ComposerFolderButton(controller: ctrl),
-                    if (BistreDesktopHost.canCaptureMic) liveButton(true),
+                    ...baseLeadingButtons(),
+                    if (BistreDesktopHost.canCaptureMic) liveButton(),
                     BistreSpacing.sym(2).pad(
                       SizedBox(
                         width: 1,
@@ -532,7 +509,7 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton(bool compact) => ValueListenableBuilder<int>(
+    Widget liveButton() => ValueListenableBuilder<int>(
       valueListenable: ctrl.voiceState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
@@ -547,26 +524,26 @@ class _FolioComposerState extends State<FolioComposer> {
 
     final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget attachButton() => BistreIconButton(
-      icon: BistreUiIcon.paperclip,
-      size: 15,
-      dimension: 30,
-      semanticsLabel: attachLabel,
-      onPressed: () => unawaited(
-        ctrl.pickComposerAttachment(
-          title: attachLabel,
-          filterLabel: attachLabel,
+    List<Widget> baseLeadingButtons() => <Widget>[
+      BistreIconButton(
+        icon: BistreUiIcon.paperclip,
+        size: 15,
+        dimension: 30,
+        semanticsLabel: attachLabel,
+        onPressed: () => unawaited(
+          ctrl.pickComposerAttachment(
+            title: attachLabel,
+            filterLabel: attachLabel,
+          ),
         ),
       ),
-    );
-    Widget promptsButton() =>
-        buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+      buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
+      ComposerFolderButton(controller: ctrl),
+    ];
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          attachButton(),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
+          ...baseLeadingButtons(),
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
@@ -774,7 +751,6 @@ class _FolioComposerState extends State<FolioComposer> {
                             compact
                                 ? _buildCompactRow(
                                     context,
-                                    l10n,
                                     ctrl,
                                     info,
                                     composerField,
@@ -786,8 +762,7 @@ class _FolioComposerState extends State<FolioComposer> {
                             _buildCompactTray(
                               context,
                               info,
-                              attachButton,
-                              promptsButton,
+                              baseLeadingButtons,
                               liveButton,
                               gaugeFor,
                             )

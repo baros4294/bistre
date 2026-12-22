@@ -13,6 +13,7 @@ mod shutdown_drain_tests;
 mod slot_and_agent_tests;
 mod steering_dual_lane_tests;
 mod storage_and_ipc_tests;
+mod subagent_control_tests;
 pub(crate) mod test_support;
 mod wallet_and_resilience_tests;
 pub(crate) mod wallet_flow_tests;
