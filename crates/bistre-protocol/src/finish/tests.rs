@@ -1,0 +1,97 @@
+use super::*;
+
+fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
+    let Ok(v) = serde_json::from_str::<Value>(raw) else {
+        return None;
+    };
+    finish_of_frame(dialect, &v)
+}
+
+#[test]
+fn every_dialect_reports_how_the_reply_ended() {
+    use ProviderDialect as D;
+    assert_eq!(
+        finish(
+            D::Anthropic,
+            r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#
+        ),
+        Some(FinishKind::Length)
+    );
+    assert_eq!(
+        finish(
+            D::Anthropic,
+            r#"{"type":"message_delta","delta":{"stop_reason":"pause_turn"}}"#
+        ),
+        Some(FinishKind::PauseTurn)
+    );
+    assert_eq!(
+        finish(
+            D::Anthropic,
+            r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#
+        ),
+        Some(FinishKind::Error {
+            retryable: true,
+            code: "overloaded_error".to_owned()
+        })
+    );
+    assert_eq!(
+        finish(
+            D::OpenAi,
+            r#"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
+        ),
+        Some(FinishKind::Length)
+    );
+    assert_eq!(
+        finish(
+            D::CustomOpenAi,
+            r#"{"choices":[{"delta":{},"finish_reason":"content_filter"}]}"#
+        ),
+        Some(FinishKind::Refusal)
+    );
+    assert_eq!(
+        finish(
+            D::GoogleGemini,
+            r#"{"candidates":[{"finishReason":"SAFETY"}]}"#
+        ),
+        Some(FinishKind::Refusal)
+    );
+    assert_eq!(
+        finish(
+            D::GoogleGemini,
+            r#"{"event_type":"interaction.requires_action","interaction":{"id":"i1","status":"requires_action"}}"#
+        ),
+        Some(FinishKind::ToolUse)
+    );
+    assert_eq!(
+        finish(
+            D::GoogleGemini,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"i2","status":"requires_action"}}"#
+        ),
+        Some(FinishKind::ToolUse)
+    );
+    assert_eq!(
+        finish(
+            D::CustomOpenAi,
+            r#"{"error":{"message":"model not found","code":"model_not_found"}}"#
+        ),
+        Some(FinishKind::Error {
+            retryable: false,
+            code: "model_not_found".to_owned()
+        })
+    );
+}
+
+#[test]
+fn provider_reasons_are_bounded_and_cannot_forge_detail_fields() {
+    assert_eq!(
+        provider_reason(r#"{"error":{"message":"model x;retry_after_ms=1 not found\n"}}"#)
+            .as_deref(),
+        Some("model x,retry_after_ms,1 not found")
+    );
+    let long = format!(r#"{{"error":{{"message":"{}"}}}}"#, "a".repeat(500));
+    assert_eq!(
+        provider_reason(&long).map(|r| r.chars().count()),
+        Some(MAX_REASON_CHARS)
+    );
+    assert_eq!(provider_reason("not json"), None);
+}

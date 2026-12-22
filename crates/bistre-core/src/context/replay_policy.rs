@@ -85,6 +85,13 @@ pub fn parse_turn_wire_meta(meta_json: Option<&str>) -> ParsedTurnWireMeta {
     crate::context::parsed_history::parse_turn_wire_meta_streaming(meta_json)
 }
 
+fn same_prefix(orig: &TurnOriginMeta, target: &ReplayContext) -> bool {
+    orig.dialect == target.dialect
+        && orig.provider_id == target.provider_id
+        && orig.system_hash == target.system_hash
+        && orig.tools_hash == target.tools_hash
+}
+
 /// True when `origin` and `target` are on the same Google Gemini provider, allowing Gemini
 /// Interactions `thought` steps to replay across same-provider model switches per official docs.
 #[must_use]
@@ -93,15 +100,9 @@ pub fn can_replay_gemini_thought(
     target: &ReplayContext,
     history_contains_compaction: bool,
 ) -> bool {
-    if history_contains_compaction || target.dialect != ProviderDialect::GoogleGemini {
-        return false;
-    }
-    origin.is_some_and(|orig| {
-        orig.dialect == ProviderDialect::GoogleGemini
-            && orig.provider_id == target.provider_id
-            && orig.system_hash == target.system_hash
-            && orig.tools_hash == target.tools_hash
-    })
+    !history_contains_compaction
+        && target.dialect == ProviderDialect::GoogleGemini
+        && origin.is_some_and(|orig| same_prefix(orig, target))
 }
 
 /// Returns `true` ONLY when stored opaque reasoning blocks/signatures are cryptographically safe
@@ -112,17 +113,8 @@ pub fn can_replay_opaque_reasoning(
     target: &ReplayContext,
     history_contains_compaction: bool,
 ) -> bool {
-    if history_contains_compaction {
-        return false;
-    }
-    let Some(orig) = origin else {
-        return false;
-    };
-    orig.dialect == target.dialect
-        && orig.provider_id == target.provider_id
-        && orig.model_id == target.model_id
-        && orig.system_hash == target.system_hash
-        && orig.tools_hash == target.tools_hash
+    !history_contains_compaction
+        && origin.is_some_and(|orig| same_prefix(orig, target) && orig.model_id == target.model_id)
 }
 
 /// Returns `Some(server_id)` ONLY when stateful chaining (`previous_response_id` /
@@ -237,16 +229,17 @@ pub fn without_null_fields(value: &Value) -> Value {
     strip(value, 32)
 }
 
+fn is_compaction_node(n: &NodeRecord) -> bool {
+    n.role == NodeRole::CompactionSummary
+        || (n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]"))
+}
+
 /// When the history was last compacted: the newest summary marker's time, if any.
 #[must_use]
 pub fn latest_compaction_ms(history: &[NodeRecord]) -> Option<i64> {
     history
         .iter()
-        .filter(|n| {
-            n.role == NodeRole::CompactionSummary
-                || (n.role == NodeRole::User
-                    && n.content.starts_with("[Earlier conversation summary]"))
-        })
+        .filter(|n| is_compaction_node(n))
         .map(|n| n.created_at_ms)
         .max()
 }
@@ -262,10 +255,7 @@ pub fn made_before_compaction(compaction_at: Option<i64>, node: &NodeRecord) -> 
 /// conversation prefix and therefore invalidates prefix-bound signatures on earlier turns).
 #[must_use]
 pub fn history_has_client_compaction(history: &[NodeRecord]) -> bool {
-    history.iter().any(|n| {
-        n.role == NodeRole::CompactionSummary
-            || (n.role == NodeRole::User && n.content.starts_with("[Earlier conversation summary]"))
-    })
+    history.iter().any(is_compaction_node)
 }
 
 /// Filters `reasoning_blocks` for `node` according to strict provenance and prefix-binding rules.

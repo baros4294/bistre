@@ -324,41 +324,38 @@ pub(crate) async fn execute_tool_batch(
                         request: request.clone(),
                     },
                 );
-                let patch = AgentRunUpdate {
-                    status: Some(RunStatus::WaitingApproval),
-                    ..AgentRunUpdate::default()
+                let set_run_status = |tag: &'static str, status: RunStatus| {
+                    note_write(
+                        tag,
+                        transition_agent_run(
+                            storage,
+                            run_id,
+                            AgentRunUpdate {
+                                status: Some(status),
+                                ..AgentRunUpdate::default()
+                            },
+                        ),
+                    );
                 };
-                note_write(
-                    "agent_run_waiting_approval",
-                    transition_agent_run(storage, run_id, patch),
-                );
-                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-                let (response, cancelled_while_waiting) = {
-                    let _paused = services.power.pause_for_user();
+                let emit_power = || {
                     emit(
                         events_tx,
                         EngineEvent::PowerStatusChanged {
                             status: services.power.status(),
                         },
                     );
+                };
+                set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
+                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+                let (response, cancelled_while_waiting) = {
+                    let _paused = services.power.pause_for_user();
+                    emit_power();
                     wait_for_decision(rx, cancel_flag, &services.wake).await
                 };
                 cancelled |= cancelled_while_waiting;
                 lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-                let patch = AgentRunUpdate {
-                    status: Some(RunStatus::Running),
-                    ..AgentRunUpdate::default()
-                };
-                note_write(
-                    "agent_run_resume_running",
-                    transition_agent_run(storage, run_id, patch),
-                );
-                emit(
-                    events_tx,
-                    EngineEvent::PowerStatusChanged {
-                        status: services.power.status(),
-                    },
-                );
+                set_run_status("agent_run_resume_running", RunStatus::Running);
+                emit_power();
                 match response.decision {
                     ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                         record_approval_grants(
