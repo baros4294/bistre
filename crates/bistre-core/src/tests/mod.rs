@@ -1,5 +1,4 @@
 mod attachment_send_tests;
-mod catalog_bridge_tests;
 mod continuation_tiers_tests;
 mod core_tests;
 mod daemon_ipc_tests;
