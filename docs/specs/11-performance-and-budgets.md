@@ -47,7 +47,7 @@ Every budget above is targeted for these hardware classes:
 | Everyday Android | Current-generation `arm64-v8a` Android phone | On-device manual checks |
 
 - Low-memory mode: When host RAM is < 4 GB (desktop) or Android `ActivityManager.isLowRamDevice()` is true, Bistre caps streaming redraw at `30 fps`, skips overlay drop shadows, decodes attachments at most 2560 px a side off the UI thread, and caps the Skia GPU resource cache at 32 MiB (48 MiB on normal hosts, via `SystemChannels.skia` `Skia.setResourceCacheMaxBytes`).
-- Bundled fonts: All bundled OFL font files together stay ≤ 2.0 MB (OFL-compliant subsetting preserving Latin, Vietnamese, prose, code, and math coverage); `NotoSansMath` registers lazily on the first rendered math block.
+- Bundled fonts: OFL-subsetted ≤ 2.0 MB total (Latin, Vietnamese, prose, code, math); `NotoSansMath` registers lazily on first math block (§7).
 - SQLite WAL: `PRAGMA journal_size_limit = 8388608` (8 MiB) + `wal_autocheckpoint = 1000`; tool outputs > 32 KiB spill to `tool_blobs/`; `reclaim_storage()` runs `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` (Spec 01).
 
 ## 4. Workspace Build & Storage QC Budgets

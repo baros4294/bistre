@@ -308,32 +308,6 @@ pub(crate) fn build_release_manifest(
     })
 }
 
-/// Release side (`src/bin/ota_manifest.rs verify`), run before publishing (fail closed): the
-/// signature verifies with `public_key_b64`, the app's own parser accepts the manifest, expiry
-/// is present and unexpired, every target has an asset, and each listed file matches digest/size.
-pub(crate) fn verify_release_dir(
-    dist: &Path,
-    manifest_bytes: &[u8],
-    signature_text: &str,
-    public_key_b64: &str,
-) -> BistreResult<OtaManifestV2> {
-    bistre_crypto::verify_minisign_bytes(public_key_b64, manifest_bytes, signature_text)?;
-    let manifest = OtaManifestV2::parse(manifest_bytes)?;
-    manifest.validate_freshness(crate::turn_context::utc_now_unix_ms(), true)?;
-    for target in OtaTarget::ALL {
-        let asset = manifest.asset_for(Some(target))?;
-        let name = asset.url.rsplit('/').next().unwrap_or_default();
-        if name.is_empty() || name.contains("..") || name.contains('\\') {
-            return Err(crate::diag_err(DiagnosticKey::OtaCheckFailed, "asset_name"));
-        }
-        let (sha256, size) = hash_file(&dist.join(name))?;
-        if sha256 != asset.sha256.as_str() || size != asset.size_bytes.get() {
-            return Err(crate::err_ota_integrity("asset_mismatch"));
-        }
-    }
-    Ok(manifest)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,9 +399,6 @@ mod tests {
             m.asset_for(Some(OtaTarget::LinuxX64))?.url,
             "https://github.com/owner/repo/releases/download/v0.3.0/bistre-v0.3.0-linux-x64.AppImage"
         );
-        // The verifier needs a valid signature first: a wrong one fails closed.
-        let bytes = serde_json::to_vec(&m)?;
-        assert!(verify_release_dir(dir.path(), &bytes, "not a signature", "RWQx").is_err());
 
         std::fs::remove_file(
             dir.path()
