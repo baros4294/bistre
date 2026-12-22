@@ -99,20 +99,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
           reloadSettings: false,
         );
 
-  Future<EngineProvider?> createCustomProvider({
-    required String name,
-    required String baseUrl,
-    required String defaultModel,
-    String? apiKey,
-  }) => createProvider(
-    name: name,
-    dialect: 'custom_openai',
-    baseUrl: baseUrl,
-    defaultModel: defaultModel,
-    iconSlug: 'server',
-    apiKey: apiKey,
-  );
-
   /// Persists [rawKey], verifies it live via `fetchProviderModels`, and rolls it back on failure.
   Future<bool> verifyAndSaveProviderApiKey(String providerId, String rawKey) =>
       verifyProviderApiKeyFlow(
