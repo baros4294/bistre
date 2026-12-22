@@ -228,6 +228,37 @@ fn apply_snapshot_body<F, T>(
     merge_snapshot_diff(state, snap, on_delta, on_thinking);
 }
 
+fn reasoning_block_matches(
+    a: &crate::replay_policy::ReasoningBlock,
+    b: &crate::replay_policy::ReasoningBlock,
+) -> bool {
+    use crate::replay_policy::ReasoningBlock::{AnthropicThinking, OpenAiReasoning};
+    a == b
+        || match (a, b) {
+            (
+                OpenAiReasoning {
+                    id: a_id,
+                    encrypted_content: a_enc,
+                    ..
+                },
+                OpenAiReasoning {
+                    id: b_id,
+                    encrypted_content: b_enc,
+                    ..
+                },
+            ) => (!a_id.is_empty() && a_id == b_id) || (!a_enc.is_empty() && a_enc == b_enc),
+            (
+                AnthropicThinking {
+                    signature: a_sig, ..
+                },
+                AnthropicThinking {
+                    signature: b_sig, ..
+                },
+            ) => !a_sig.is_empty() && a_sig == b_sig,
+            _ => false,
+        }
+}
+
 fn merge_snapshot_diff<F, T>(
     state: &mut StreamState,
     snap: StreamState,
@@ -259,8 +290,15 @@ fn merge_snapshot_diff<F, T>(
         on_thinking(&snap.out.thinking_text);
         state.out.thinking_text = snap.out.thinking_text;
     }
-    if state.out.reasoning_blocks.is_empty() {
-        state.out.reasoning_blocks = snap.out.reasoning_blocks;
+    for block in snap.out.reasoning_blocks {
+        if !state
+            .out
+            .reasoning_blocks
+            .iter()
+            .any(|existing| reasoning_block_matches(existing, &block))
+        {
+            state.out.reasoning_blocks.push(block);
+        }
     }
     for call in snap.out.tool_calls {
         if !state
@@ -415,47 +453,5 @@ pub(crate) async fn try_resume_background_stream<F, T>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn background_resume_urls_encode_cursor_and_preserve_api_revision() {
-        let oai = build_background_resume_request(
-            ProviderDialect::OpenAi,
-            "https://api.openai.com/v1",
-            AuthMode::Native,
-            "resp_123",
-            None,
-            Some(42),
-            false,
-            false,
-        );
-        let want_oai = "https://api.openai.com/v1/responses/resp_123?stream=true&starting_after=42";
-        assert_eq!(oai.map(|r| r.url).as_deref(), Some(want_oai));
-        let gem = build_background_resume_request(
-            ProviderDialect::GoogleGemini,
-            "https://generativelanguage.googleapis.com",
-            AuthMode::Native,
-            "int_456",
-            Some("ev_77+a/b"),
-            None,
-            false,
-            true,
-        );
-        assert!(gem.is_some());
-        if let Some(gem) = gem {
-            assert_eq!(
-                gem.url,
-                "https://generativelanguage.googleapis.com/v1beta/interactions/int_456?stream=true&last_event_id=ev_77%2Ba%2Fb"
-            );
-            let rev = gem
-                .headers
-                .get("Api-Revision")
-                .and_then(|v| match v.to_str() {
-                    Ok(s) => Some(s),
-                    Err(_) => None,
-                });
-            assert_eq!(rev, crate::request_body::resolved_gemini_api_revision());
-        }
-    }
-}
+#[path = "../tests/background_resume_tests.rs"]
+mod tests;
