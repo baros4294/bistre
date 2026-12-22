@@ -1,7 +1,41 @@
+import 'dart:convert';
+
 import '../../../../bridge/bistre_engine.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
 
 typedef LiveRunRecord = ({String threadId, String nodeId, String? parentRunId});
+
+/// Argument names that say what a tool acts on, in the order they are tried.
+const List<String> _approvalTargetKeys = <String>[
+  'path',
+  'file',
+  'file_path',
+  'url',
+  'command',
+  'query',
+  'pattern',
+  'name',
+];
+
+/// One-line title of a tool waiting for approval: the tool and what it acts on
+/// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
+/// arguments name no target or are not a JSON object.
+String approvalSummary(String toolName, String argumentsJson) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(argumentsJson);
+  } on FormatException {
+    return toolName;
+  }
+  if (decoded is! Map<String, Object?>) return toolName;
+  for (final key in _approvalTargetKeys) {
+    final value = decoded[key];
+    if (value is String && value.trim().isNotEmpty) {
+      return '$toolName ${value.trim().split('\n').first}';
+    }
+  }
+  return toolName;
+}
 
 /// Merges active runs (`onlyActive: true`) with the bounded recent runs page (`A-012`).
 List<EngineAgentRun> mergeActiveAndRecentAgentRuns(
