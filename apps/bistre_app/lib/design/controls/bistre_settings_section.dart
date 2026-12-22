@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/label_control_layout.dart';
@@ -302,13 +301,8 @@ class BistreActionBar extends MultiChildRenderObjectWidget {
       renderObject.update(Directionality.of(context), spacing, primary != null);
 }
 
-class _ActionBarParentData extends ContainerBoxParentData<RenderBox> {}
-
 /// Render object for [BistreActionBar]; [mode] reports the last measured layout mode.
-class RenderBistreActionBar extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _ActionBarParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _ActionBarParentData> {
+class RenderBistreActionBar extends BistreMultiChildRenderBox {
   RenderBistreActionBar({
     required TextDirection textDirection,
     required double spacing,
@@ -337,21 +331,13 @@ class RenderBistreActionBar extends RenderBox
     markNeedsLayout();
   }
 
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _ActionBarParentData) {
-      child.parentData = _ActionBarParentData();
-    }
-  }
-
   BistreActionBarMode _pickMode(List<RenderBox> kids, double maxW) {
     if (!maxW.isFinite) return BistreActionBarMode.inline;
-    final widths = <double>[
+    final widths = [
       for (final c in kids) c.getMaxIntrinsicWidth(double.infinity),
     ];
     final inlineW =
-        widths.fold<double>(0.0, (s, w) => s + w) +
-        (kids.length - 1) * _spacing;
+        widths.fold(0.0, (s, w) => s + w) + (kids.length - 1) * _spacing;
     if (inlineW <= maxW) return BistreActionBarMode.inline;
     final secStart = _hasPrimary ? 1 : 0;
     final secCount = kids.length - secStart;
@@ -365,63 +351,45 @@ class RenderBistreActionBar extends RenderBox
     return BistreActionBarMode.twoColumn;
   }
 
-  Size _measure(RenderBox child, BoxConstraints c, bool dry) => dry
-      ? child.getDryLayout(c)
-      : (child..layout(c, parentUsesSize: true)).size;
-
-  void _place(RenderBox child, double dx, double dy) {
-    (child.parentData! as _ActionBarParentData).offset = Offset(dx, dy);
-  }
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) =>
-      _layout(constraints, dry: true);
-
-  @override
-  void performLayout() {
-    size = _layout(constraints, dry: false);
-  }
-
-  Size _layoutInline(
-    List<RenderBox> kids,
-    BoxConstraints constraints,
-    bool dry,
-  ) {
-    final sizes = <Size>[
-      for (final c in kids)
-        _measure(c, BoxConstraints(maxWidth: constraints.maxWidth), dry),
+  Size _layoutInline(List<RenderBox> kids, BoxConstraints c, bool dry) {
+    final sizes = [
+      for (final k in kids)
+        measureChild(k, BoxConstraints(maxWidth: c.maxWidth), dry),
     ];
     final totalW =
-        sizes.fold<double>(0.0, (s, sz) => s + sz.width) +
-        (kids.length - 1) * _spacing;
-    final rowH = sizes.fold<double>(0.0, (h, sz) => math.max(h, sz.height));
-    final outW = constraints.constrainWidth(totalW);
+        sizes.fold(0.0, (s, sz) => s + sz.width) + (kids.length - 1) * _spacing;
+    final rowH = sizes.fold(0.0, (h, sz) => math.max(h, sz.height));
+    final outW = c.constrainWidth(totalW);
     if (!dry) {
       final rtl = _textDirection == TextDirection.rtl;
       var x = 0.0;
       for (var i = 0; i < kids.length; i++) {
         final sz = sizes[i];
-        _place(kids[i], rtl ? outW - x - sz.width : x, (rowH - sz.height) / 2);
+        placeChild(
+          kids[i],
+          rtl ? outW - x - sz.width : x,
+          (rowH - sz.height) / 2,
+        );
         x += sz.width + _spacing;
       }
     }
-    return constraints.constrain(Size(outW, rowH));
+    return c.constrain(Size(outW, rowH));
   }
 
   Size _layoutRows(
     List<RenderBox> kids,
-    BoxConstraints constraints,
+    BoxConstraints c,
     BistreActionBarMode chosen,
     bool dry,
   ) {
-    final maxW = constraints.maxWidth;
+    final maxW = c.maxWidth;
     final rtl = _textDirection == TextDirection.rtl;
     var y = 0.0;
     final fullC = BoxConstraints.tightFor(width: maxW);
-    void placeFull(RenderBox c) {
+    void placeFull(RenderBox k) {
       if (y > 0) y += _spacing;
-      final sz = _measure(c, fullC, dry);
-      if (!dry) _place(c, 0, y);
+      final sz = measureChild(k, fullC, dry);
+      if (!dry) placeChild(k, 0, y);
       y += sz.height;
     }
 
@@ -431,26 +399,27 @@ class RenderBistreActionBar extends RenderBox
       while (idx < kids.length) {
         placeFull(kids[idx++]);
       }
-      return constraints.constrain(Size(maxW, y));
+      return c.constrain(Size(maxW, y));
     }
     final colW = math.max(0.0, (maxW - _spacing) / 2);
     final colC = BoxConstraints.tightFor(width: colW);
     while (idx + 1 < kids.length) {
       if (y > 0) y += _spacing;
       final a = kids[idx++], b = kids[idx++];
-      final sa = _measure(a, colC, dry), sb = _measure(b, colC, dry);
+      final sa = measureChild(a, colC, dry), sb = measureChild(b, colC, dry);
       final rowH = math.max(sa.height, sb.height);
       if (!dry) {
-        _place(a, rtl ? maxW - colW : 0, y + (rowH - sa.height) / 2);
-        _place(b, rtl ? 0 : colW + _spacing, y + (rowH - sb.height) / 2);
+        placeChild(a, rtl ? maxW - colW : 0, y + (rowH - sa.height) / 2);
+        placeChild(b, rtl ? 0 : colW + _spacing, y + (rowH - sb.height) / 2);
       }
       y += rowH;
     }
     if (idx < kids.length) placeFull(kids[idx]);
-    return constraints.constrain(Size(maxW, y));
+    return c.constrain(Size(maxW, y));
   }
 
-  Size _layout(BoxConstraints constraints, {required bool dry}) {
+  @override
+  Size layoutChildren(BoxConstraints constraints, {required bool dry}) {
     final kids = getChildrenAsList();
     if (kids.isEmpty) {
       if (!dry) _mode = BistreActionBarMode.inline;
@@ -464,35 +433,10 @@ class RenderBistreActionBar extends RenderBox
   }
 
   @override
-  double computeMinIntrinsicWidth(double height) => getChildrenAsList().fold(
-    0.0,
-    (w, c) => math.max(w, c.getMinIntrinsicWidth(height)),
-  );
-
-  @override
   double computeMaxIntrinsicWidth(double height) {
     final kids = getChildrenAsList();
     if (kids.isEmpty) return 0.0;
-    return kids.fold<double>(
-          0.0,
-          (w, c) => w + c.getMaxIntrinsicWidth(height),
-        ) +
+    return kids.fold(0.0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
         (kids.length - 1) * _spacing;
   }
-
-  @override
-  double computeMinIntrinsicHeight(double width) =>
-      computeDryLayout(BoxConstraints(maxWidth: width)).height;
-
-  @override
-  double computeMaxIntrinsicHeight(double width) =>
-      computeDryLayout(BoxConstraints(maxWidth: width)).height;
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
 }

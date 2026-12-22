@@ -170,8 +170,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
 
   List<Widget> _buildShapeAndSizeGroups(
     BistreLocalizationController l10n, {
-    required List<String> ratios,
-    required List<String> sizes,
+    required List<String> defaultRatios,
+    required List<String> defaultSizes,
     required String? aspectRatio,
     required String? resolution,
     required void Function(String? next) onAspectRatio,
@@ -180,7 +180,9 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     _chipGroup<String>(
       l10n,
       L10nKey.chatMediaShape,
-      ratios,
+      widget.info.aspectRatios.isNotEmpty
+          ? widget.info.aspectRatios
+          : defaultRatios,
       aspectRatio,
       (c) => c,
       onAspectRatio,
@@ -198,7 +200,9 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     _chipGroup<String>(
       l10n,
       L10nKey.chatMediaSize,
-      sizes,
+      widget.info.resolutions.isNotEmpty
+          ? widget.info.resolutions
+          : defaultSizes,
       resolution,
       (c) => c,
       onResolution,
@@ -240,20 +244,14 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     BistreLocalizationController l10n,
   ) {
     final img = widget.value.image;
-    final ratios = widget.info.aspectRatios.isNotEmpty
-        ? widget.info.aspectRatios
-        : _kDefaultImageRatios;
-    final sizes = widget.info.resolutions.isNotEmpty
-        ? widget.info.resolutions
-        : _kDefaultImageSizes;
     void emit(ImageMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(image: next));
 
     return _col([
       ..._buildShapeAndSizeGroups(
         l10n,
-        ratios: ratios,
-        sizes: sizes,
+        defaultRatios: _kDefaultImageRatios,
+        defaultSizes: _kDefaultImageSizes,
         aspectRatio: img.aspectRatio,
         resolution: img.resolution,
         onAspectRatio: (c) =>
@@ -336,12 +334,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
 
   Widget _buildVideoControls(BistreLocalizationController l10n) {
     final vid = widget.value.video;
-    final ratios = widget.info.aspectRatios.isNotEmpty
-        ? widget.info.aspectRatios
-        : _kDefaultVideoRatios;
-    final sizes = widget.info.resolutions.isNotEmpty
-        ? widget.info.resolutions
-        : _kDefaultVideoSizes;
     final durations = widget.info.durationsS.isNotEmpty
         ? widget.info.durationsS
         : _kDefaultVideoDurations;
@@ -351,8 +343,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return _col([
       ..._buildShapeAndSizeGroups(
         l10n,
-        ratios: ratios,
-        sizes: sizes,
+        defaultRatios: _kDefaultVideoRatios,
+        defaultSizes: _kDefaultVideoSizes,
         aspectRatio: vid.aspectRatio,
         resolution: vid.resolution,
         onAspectRatio: (c) =>

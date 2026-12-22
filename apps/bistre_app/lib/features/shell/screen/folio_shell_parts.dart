@@ -277,6 +277,8 @@ class HeaderTitleRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final thread = active;
+    final title = thread?.title ?? '';
+    final titleDir = contentDirection(title);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     return Row(
@@ -286,7 +288,7 @@ class HeaderTitleRow extends StatelessWidget {
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
           key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
-          title: thread?.title ?? '',
+          title: title,
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
             if (thread != null) {
@@ -302,16 +304,15 @@ class HeaderTitleRow extends StatelessWidget {
                   cursor: SystemMouseCursors.text,
                   onPressed: thread != null ? startEditing : null,
                   child: OwnDirection(
-                    text: thread?.title ?? '',
+                    text: title,
                     child: InkText(
                       thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
                       role: InkTextRole.titleMedium,
                       singleLine: true,
                       softWrap: false,
                       textAlign:
-                          contentDirection(thread?.title ?? '') != null &&
-                              contentDirection(thread?.title ?? '') !=
-                                  Directionality.of(context)
+                          titleDir != null &&
+                              titleDir != Directionality.of(context)
                           ? TextAlign.end
                           : TextAlign.start,
                     ),

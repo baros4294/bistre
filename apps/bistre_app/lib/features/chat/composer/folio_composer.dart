@@ -761,51 +761,33 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 ctrl.voiceState,
                                               ],
                                             ),
-                                            builder: (context, _) {
-                                              final hasText =
-                                                  _textController.text
-                                                      .trim()
-                                                      .isNotEmpty ||
-                                                  ctrl.attachments.isNotEmpty;
-                                              return Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                spacing: 4,
-                                                children: [
-                                                  if (ctrl.isStreaming &&
-                                                      hasText)
-                                                    EngravedButton(
-                                                      label: l10n.t(
-                                                        L10nKey
-                                                            .composerSteerNowAction,
-                                                      ),
-                                                      compact: true,
-                                                      onPressed: () =>
-                                                          unawaited(
-                                                            _steerNow(),
-                                                          ),
+                                            builder: (context, _) =>
+                                                ComposerSendActions(
+                                                  streaming: ctrl.isStreaming,
+                                                  hasText:
+                                                      _textController.text
+                                                          .trim()
+                                                          .isNotEmpty ||
+                                                      ctrl
+                                                          .attachments
+                                                          .isNotEmpty,
+                                                  dictating:
+                                                      ctrl.dictatingActive,
+                                                  canDictate: BistreDesktopHost
+                                                      .canDictate,
+                                                  onSteerNow: () =>
+                                                      unawaited(_steerNow()),
+                                                  onSend: () => unawaited(
+                                                    _submit(
+                                                      fromSendButton: true,
                                                     ),
-                                                  ComposerSendActions(
-                                                    streaming: ctrl.isStreaming,
-                                                    hasText: hasText,
-                                                    dictating:
-                                                        ctrl.dictatingActive,
-                                                    canDictate:
-                                                        BistreDesktopHost
-                                                            .canDictate,
-                                                    onSend: () => unawaited(
-                                                      _submit(
-                                                        fromSendButton: true,
-                                                      ),
-                                                    ),
-                                                    onStop: () => unawaited(
-                                                      ctrl.cancelStreaming(),
-                                                    ),
-                                                    onDictate: () =>
-                                                        unawaited(_dictate()),
                                                   ),
-                                                ],
-                                              );
-                                            },
+                                                  onStop: () => unawaited(
+                                                    ctrl.cancelStreaming(),
+                                                  ),
+                                                  onDictate: () =>
+                                                      unawaited(_dictate()),
+                                                ),
                                           ),
                                         ],
                                       );

@@ -120,37 +120,29 @@ class BistreQuickAskHost {
   static bool get _canInvoke =>
       debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
 
+  static Map<String, Object?> _tokenArgs(String? token) => <String, Object?>{
+    if (token != null && token.isNotEmpty) 'activationToken': token,
+  };
+
+  static Future<bool> _invokeBool(
+    String method, [
+    Map<String, Object?>? args,
+  ]) => !_canInvoke
+      ? Future<bool>.value(false)
+      : _invoke<bool>(method, args: args, fallback: false);
+
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
-      !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'showQuickAskWindow',
-          args: <String, Object?>{
-            if (activationToken != null && activationToken.isNotEmpty)
-              'activationToken': activationToken,
-          },
-          fallback: false,
-        );
+      _invokeBool('showQuickAskWindow', _tokenArgs(activationToken));
 
-  static Future<bool> hideQuickAskWindow() => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>('hideQuickAskWindow', fallback: false);
+  static Future<bool> hideQuickAskWindow() => _invokeBool('hideQuickAskWindow');
 
-  static Future<bool> setQuickAskPinned(bool pinned) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'setQuickAskPinned',
-          args: <String, Object?>{'pinned': pinned},
-          fallback: false,
-        );
+  static Future<bool> setQuickAskPinned(bool pinned) =>
+      _invokeBool('setQuickAskPinned', <String, Object?>{'pinned': pinned});
 
-  static Future<bool> openInMainWindow({String? threadId}) => !_canInvoke
-      ? Future<bool>.value(false)
-      : _invoke<bool>(
-          'openInMainWindow',
-          args: <String, Object?>{'threadId': threadId ?? ''},
-          fallback: false,
-        );
+  static Future<bool> openInMainWindow({String? threadId}) => _invokeBool(
+    'openInMainWindow',
+    <String, Object?>{'threadId': threadId ?? ''},
+  );
 
   static Future<QuickAskWindowBounds?> readQuickAskBounds() async {
     if (!Platform.isWindows && !Platform.isLinux) return null;
@@ -265,10 +257,7 @@ class BistreQuickAskHost {
       if (!Platform.isLinux) return;
       await _invoke<bool>(
         'presentWindow',
-        args: <String, Object?>{
-          if (activationToken != null && activationToken.isNotEmpty)
-            'activationToken': activationToken,
-        },
+        args: _tokenArgs(activationToken),
         fallback: false,
       );
     } else if (action == 'quick_ask') {
