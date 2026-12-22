@@ -275,7 +275,7 @@ void registerInlineFindAndGlobalSearchTests() {
             c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
             isTrue,
           );
-          expect(c.activeSearchMatch?.nodeId, oldestMatchId);
+          expect(c.search.activeMatch?.nodeId, oldestMatchId);
         });
       },
     );
@@ -321,7 +321,7 @@ void registerInlineFindAndGlobalSearchTests() {
           expect(c.activeThread?.id, 't-alpha');
           expect(c.searchPanelOpen, isTrue);
           expect(c.searchQuery, 'deploy');
-          expect(c.activeSearchMatch?.nodeId, 'n-alpha-ast');
+          expect(c.search.activeMatch?.nodeId, 'n-alpha-ast');
         });
       },
     );

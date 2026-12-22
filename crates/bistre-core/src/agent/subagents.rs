@@ -107,29 +107,6 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
 
 pub(crate) use bistre_protocol::stage_handoff::{cap_subagent_summary, format_helper_results};
 
-/// Runs every future concurrently and returns their outputs in input order.
-pub(crate) async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let mut set: Vec<std::pin::Pin<Box<F>>> = futures.map(Box::pin).collect();
-    let mut done: Vec<Option<F::Output>> = (0..set.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (slot, fut) in done.iter_mut().zip(set.iter_mut()) {
-            if slot.is_none() {
-                match fut.as_mut().poll(cx) {
-                    std::task::Poll::Ready(out) => *slot = Some(out),
-                    std::task::Poll::Pending => pending = true,
-                }
-            }
-        }
-        if !pending {
-            return std::task::Poll::Ready(());
-        }
-        std::task::Poll::Pending
-    })
-    .await;
-    done.into_iter().flatten().collect()
-}
-
 #[cfg(test)]
 mod tests {
     use bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES;
