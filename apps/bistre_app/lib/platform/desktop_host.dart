@@ -177,10 +177,6 @@ class BistreDesktopHost {
   static VoidCallback attachQuickEntryListener(VoidCallback callback) =>
       _addListener(_quickEntryListeners, callback);
 
-  /// Removes [callback] from quick entry listeners.
-  static void detachQuickEntryListener(VoidCallback callback) =>
-      _quickEntryListeners.remove(callback);
-
   /// Registers [combo] (the saved `Ctrl+Alt+B` form) as the system-wide quick entry
   /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere
   /// nothing is registered.

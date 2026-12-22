@@ -43,27 +43,35 @@ class BistreQuickAskHost {
   static Future<bool> Function(String method, Map<String, Object?>? args)?
   debugInvokeOverride;
 
-  static Future<T> _invoke<T>(
-    String method, {
+  static Future<bool> _invokeBool(
+    String method, [
     Map<String, Object?>? args,
-    required T fallback,
-  }) async {
-    if (debugInvokeOverride case final hook?) {
-      final ok = await hook(method, args);
-      return ok is T ? ok as T : fallback;
-    }
-    return invokeHostMethod<T>(
-      _channel,
-      method,
-      args: args,
-      fallback: fallback,
-    );
-  }
+  ]) async => debugInvokeOverride != null
+      ? debugInvokeOverride!(method, args)
+      : invokeHostMethod<bool>(_channel, method, args: args, fallback: false);
+
+  static bool get _canInvoke =>
+      debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
 
   static void _emit<T>(Set<void Function(T)> listeners, T value) {
     for (final cb in List<void Function(T)>.of(listeners)) {
       cb(value);
     }
+  }
+
+  static Future<bool> _invokeDesktop(
+    String method, [
+    Map<String, Object?>? args,
+  ]) => _canInvoke ? _invokeBool(method, args) : Future<bool>.value(false);
+
+  static Map<String, Object?> _activationArgs(String? token) =>
+      <String, Object?>{
+        if (token != null && token.isNotEmpty) 'activationToken': token,
+      };
+
+  static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
+    listeners.add(callback);
+    return () => listeners.remove(callback);
   }
 
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
@@ -92,35 +100,19 @@ class BistreQuickAskHost {
     }
   }
 
-  static VoidCallback _attach<T>(Set<T> set, T cb) {
-    set.add(cb);
-    return () => set.remove(cb);
-  }
-
-  static VoidCallback attachQuickAskShownListener(VoidCallback cb) =>
-      _attach(_quickAskShownListeners, cb);
+  static VoidCallback attachQuickAskShownListener(VoidCallback callback) =>
+      _addListener(_quickAskShownListeners, callback);
 
   static VoidCallback attachQuickAskBoundsListener(
-    void Function(QuickAskWindowBounds bounds) cb,
-  ) => _attach(_quickAskBoundsListeners, cb);
+    void Function(QuickAskWindowBounds bounds) callback,
+  ) => _addListener(_quickAskBoundsListeners, callback);
 
   static VoidCallback attachOpenThreadFromQuickAskListener(
-    void Function(String threadId) cb,
-  ) => _attach(_openThreadFromQuickAskListeners, cb);
-
-  static Future<bool> _invokeDesktop(
-    String method, [
-    Map<String, Object?>? args,
-  ]) => (debugInvokeOverride != null || Platform.isWindows || Platform.isLinux)
-      ? _invoke<bool>(method, args: args, fallback: false)
-      : Future<bool>.value(false);
-
-  static Map<String, Object?> _tokenArgs(String? token) => {
-    if (token?.isNotEmpty ?? false) 'activationToken': token,
-  };
+    void Function(String threadId) callback,
+  ) => _addListener(_openThreadFromQuickAskListeners, callback);
 
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
-      _invokeDesktop('showQuickAskWindow', _tokenArgs(activationToken));
+      _invokeDesktop('showQuickAskWindow', _activationArgs(activationToken));
 
   static Future<bool> hideQuickAskWindow() =>
       _invokeDesktop('hideQuickAskWindow');
@@ -133,15 +125,10 @@ class BistreQuickAskHost {
     <String, Object?>{'threadId': threadId ?? ''},
   );
 
-  static Future<QuickAskWindowBounds?> readQuickAskBounds() async =>
-      (Platform.isWindows || Platform.isLinux)
-      ? QuickAskWindowBounds.tryParseMap(
-          await _invoke<Object?>('getQuickAskBounds', fallback: null),
-        )
-      : null;
-
-  static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) =>
-      _invokeDesktop('setQuickAskBounds', bounds.toHostMap());
+  static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
+    if (!Platform.isWindows && !Platform.isLinux) return;
+    await _invokeBool('setQuickAskBounds', bounds.toHostMap());
+  }
 
   /// Reads the live Linux global hotkey status reported by `bistre-daemon` in `kv_meta`.
   /// Returns `null` if the daemon has not reported status yet or the bridge is unavailable.
@@ -229,17 +216,15 @@ class BistreQuickAskHost {
     String action, {
     String? activationToken,
   }) async {
-    if (action == 'quick_ask') {
+    if (action == 'open') {
+      if (!Platform.isLinux) return;
+      await _invokeBool('presentWindow', _activationArgs(activationToken));
+    } else if (action == 'quick_ask') {
       await showQuickAskWindow(activationToken: activationToken);
-    } else if (action == 'open' && Platform.isLinux) {
-      await _invoke<bool>(
-        'presentWindow',
-        args: _tokenArgs(activationToken),
-        fallback: false,
-      );
-    } else if (action == 'quit' && Platform.isLinux) {
+    } else if (action == 'quit') {
+      if (!Platform.isLinux) return;
       await BistreDesktopHost.cleanupChimeTempFiles();
-      await _invoke<bool>('quitWindow', fallback: false);
+      await _invokeBool('quitWindow');
     }
   }
 

@@ -37,6 +37,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     with PaletteModalStateMixin<GlobalSearchModal> {
   static const Duration _kDebounce = Duration(milliseconds: 120);
 
+  static final _kCjkChar = RegExp(
+    r'[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F\u{20000}-\u{2CEAF}]',
+    unicode: true,
+  );
+  static bool _canDispatch(String q) =>
+      q.runes.length >= 2 || (q.runes.length == 1 && _kCjkChar.hasMatch(q));
+
   @override
   String get initialPaletteQuery => widget.initialQuery;
   @override
@@ -51,7 +58,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   @override
   void initState() {
     super.initState();
-    if (widget.initialQuery.trim().isNotEmpty) unawaited(_runSearch());
+    if (_canDispatch(widget.initialQuery.trim())) unawaited(_runSearch());
   }
 
   @override
@@ -60,16 +67,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     super.dispose();
   }
 
-  void _clearHits() => setState(() {
-    _hits = const <EngineSearchHit>[];
+  void _setHits(List<EngineSearchHit> hits) => setState(() {
+    _hits = hits;
     selectedIndex = 0;
   });
 
   void _scheduleSearch() {
     _debounce?.cancel();
-    if (queryController.text.trim().isEmpty) {
-      _searchSeq++;
-      _clearHits();
+    if (!_canDispatch(queryController.text.trim())) {
+      unawaited(_runSearch());
       return;
     }
     _debounce = Timer(_kDebounce, () => unawaited(_runSearch()));
@@ -79,8 +85,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     _debounce?.cancel();
     final q = queryController.text.trim();
     final seq = ++_searchSeq;
-    if (q.isEmpty) {
-      if (mounted) _clearHits();
+    if (!_canDispatch(q)) {
+      if (mounted) _setHits(const <EngineSearchHit>[]);
       return;
     }
     final createdAfterMs = _selectedDays == null
@@ -94,10 +100,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       createdAfterMs: createdAfterMs,
     );
     if (!mounted || seq != _searchSeq) return;
-    setState(() {
-      _hits = hits;
-      selectedIndex = 0;
-    });
+    _setHits(hits);
   }
 
   void _activateHit(EngineSearchHit hit) {
@@ -211,10 +214,15 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BistreLocalizationController l10n,
     int clampedIndex,
   ) {
-    if (queryController.text.trim().isEmpty) {
+    final trimmed = queryController.text.trim();
+    if (!_canDispatch(trimmed)) {
       return (const EdgeInsetsDirectional.all(BistreSpacing.s24)).pad(
         InkText.compact(
-          l10n.t(L10nKey.searchEmptyPrompt),
+          l10n.t(
+            trimmed.isEmpty
+                ? L10nKey.searchEmptyPrompt
+                : L10nKey.searchMinCharsPrompt,
+          ),
           color: theme.inkMuted,
           textAlign: TextAlign.center,
         ),
