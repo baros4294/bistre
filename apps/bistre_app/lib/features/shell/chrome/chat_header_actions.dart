@@ -79,6 +79,12 @@ String formatHeaderTooltip(
         'shortcut': shortcut.trim(),
       });
 
+typedef _MenuRowCtx = (
+  BistreLocalizationController,
+  bool,
+  void Function({bool immediate}),
+);
+
 /// Adaptive trailing action cluster for the chat header (wide buttons + overflow menu).
 class ChatHeaderActions extends StatelessWidget {
   const ChatHeaderActions({
@@ -119,52 +125,6 @@ class ChatHeaderActions extends StatelessWidget {
   static final Widget _menuDivider = BistreSpacing.symV(4)
       .pad(const FolioDivider());
 
-  List<Widget> _buildExportMenuRows(
-    BuildContext hostContext,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    void Function({bool immediate}) close,
-  ) => [
-    _menuDivider,
-    ContextMenuRow(
-      icon: BistreUiIcon.exportIcon,
-      label: l10n.t(L10nKey.chatInspectorExportSection),
-      onSelected: () {
-        close();
-        unawaited(
-          pushBistreModal(
-            hostContext,
-            (onClose) => ThreadExportSheet(controller: ctrl, onClose: onClose),
-          ),
-        );
-      },
-    ),
-  ];
-
-  ContextMenuRow _row(
-    BistreLocalizationController l10n,
-    bool showKeys,
-    void Function({bool immediate}) close,
-    BistreUiIcon icon,
-    L10nKey key,
-    VoidCallback? fn, {
-    String? sc,
-    bool active = false,
-    bool auto = false,
-  }) => ContextMenuRow(
-    icon: icon,
-    label: l10n.t(key),
-    shortcut: showKeys && sc != null ? controller.shortcutFor(sc) : '',
-    active: active,
-    autofocus: auto,
-    onSelected: fn == null
-        ? null
-        : () {
-            close();
-            fn();
-          },
-  );
-
   List<(BistreUiIcon, L10nKey, VoidCallback, bool, String?)> _headerTools() => [
     (
       BistreUiIcon.search,
@@ -197,103 +157,110 @@ class ChatHeaderActions extends StatelessWidget {
     ),
   ];
 
-  List<Widget> _buildNarrowMenuRows(
-    BistreLocalizationController l10n,
-    bool showKeys,
-    void Function({bool immediate}) close,
-  ) => [
-    for (final (i, (icon, key, onPressed, active, sc))
-        in _headerTools().indexed)
-      _row(
-        l10n,
-        showKeys,
-        close,
-        icon,
-        key,
-        onPressed,
-        sc: sc,
-        active: active,
-        auto: i == 0,
-      ),
-    _menuDivider,
-  ];
+  ContextMenuRow _menuRow(
+    _MenuRowCtx ctx,
+    BistreUiIcon icon,
+    L10nKey key,
+    VoidCallback? fn, {
+    String? sc,
+    bool active = false,
+    bool auto = false,
+  }) => ContextMenuRow(
+    icon: icon,
+    label: ctx.$1.t(key),
+    shortcut: ctx.$2 && sc != null ? controller.shortcutFor(sc) : '',
+    active: active,
+    autofocus: auto,
+    onSelected: fn == null
+        ? null
+        : () {
+            ctx.$3();
+            fn();
+          },
+  );
+
+  List<Widget> _threadMenuRows(BuildContext hostContext, _MenuRowCtx ctx) {
+    final ctrl = controller;
+    final thread = ctrl.activeThread;
+    if (thread == null) return const [];
+    final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
+    final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
+    return [
+      if (thread.isPinned || hasMsg) ...[
+        _menuDivider,
+        _menuRow(
+          ctx,
+          thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+          thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
+          () => unawaited(ctrl.togglePinThread(thread.id)),
+          active: thread.isPinned,
+        ),
+      ],
+      if (hasMsg) ...[
+        _menuRow(
+          ctx,
+          BistreUiIcon.refresh,
+          L10nKey.threadRegenerateTitle,
+          canRegen
+              ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
+              : null,
+        ),
+        _menuDivider,
+        _menuRow(
+          ctx,
+          BistreUiIcon.exportIcon,
+          L10nKey.chatInspectorExportSection,
+          () => unawaited(
+            pushBistreModal(
+              hostContext,
+              (onClose) =>
+                  ThreadExportSheet(controller: ctrl, onClose: onClose),
+            ),
+          ),
+        ),
+      ],
+    ];
+  }
 
   Widget _buildMenuList(
     BuildContext hostContext,
     BuildContext context,
     void Function({bool immediate}) close,
   ) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final thread = ctrl.activeThread;
-    final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
-    final showKeys =
-        !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale;
-    final canRegen =
-        thread != null &&
-        !ctrl.isStreaming &&
-        !ctrl.isGeneratingTitle(thread.id);
+    final ctx = (
+      BistreLocalizations.of(context),
+      !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
+      close,
+    );
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isWide) ..._buildNarrowMenuRows(l10n, showKeys, close),
-          _row(
-            l10n,
-            showKeys,
-            close,
+          if (!isWide) ...[
+            for (final (i, (icon, key, fn, active, sc))
+                in _headerTools().indexed)
+              _menuRow(
+                ctx,
+                icon,
+                key,
+                fn,
+                sc: sc,
+                active: active,
+                auto: i == 0,
+              ),
+            _menuDivider,
+          ],
+          _menuRow(
+            ctx,
             BistreUiIcon.keyboard,
             L10nKey.shortcutPalette,
-            ctrl.toggleCommandPalette,
+            controller.toggleCommandPalette,
             sc: 'palette',
             auto: isWide,
           ),
-          if (thread != null && (thread.isPinned || hasMsg)) ...[
-            _menuDivider,
-            _row(
-              l10n,
-              showKeys,
-              close,
-              thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
-              () => unawaited(ctrl.togglePinThread(thread.id)),
-              active: thread.isPinned,
-            ),
-          ],
-          if (thread != null && hasMsg) ...[
-            _row(
-              l10n,
-              showKeys,
-              close,
-              BistreUiIcon.refresh,
-              L10nKey.threadRegenerateTitle,
-              canRegen
-                  ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
-                  : null,
-            ),
-            ..._buildExportMenuRows(hostContext, l10n, ctrl, close),
-          ],
+          ..._threadMenuRows(hostContext, ctx),
         ],
-      ),
-    );
-  }
-
-  Widget _buildOverflowTrigger(
-    BuildContext hostContext,
-    BistreLocalizationController l10n,
-  ) {
-    final label = l10n.t(L10nKey.shellHeaderChatActions);
-    return BistreOverflowMenuButton(
-      key: const ValueKey<String>('chat_header_overflow'),
-      semanticsLabel: label,
-      tooltip: label,
-      dimension: 34,
-      preferredWidth: 268,
-      reduceMotionOverride: controller.reduceMotionOverride,
-      menuBuilder: (_, close) => ListenableBuilder(
-        listenable: controller,
-        builder: (c, _) => _buildMenuList(hostContext, c, close),
       ),
     );
   }
@@ -304,6 +271,7 @@ class ChatHeaderActions extends StatelessWidget {
     final ctrl = controller;
     final tabs = ctrl.openTabs.length;
     final bg = ctrl.backgroundStreamingCount;
+    final overflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
     final items = <Widget>[
       if (!isWide && (tabs > 1 || bg > 0)) ...[
         CompactTabBadge(
@@ -327,7 +295,18 @@ class ChatHeaderActions extends StatelessWidget {
       if (isWide)
         for (final (icon, key, fn, active, sc) in _headerTools())
           _btn(l10n, icon, key, fn, active, sc),
-      _buildOverflowTrigger(context, l10n),
+      BistreOverflowMenuButton(
+        key: const ValueKey<String>('chat_header_overflow'),
+        semanticsLabel: overflowLabel,
+        tooltip: overflowLabel,
+        dimension: 34,
+        preferredWidth: 268,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        menuBuilder: (_, close) => ListenableBuilder(
+          listenable: ctrl,
+          builder: (c, _) => _buildMenuList(context, c, close),
+        ),
+      ),
       if (isWide && !sidebarOpen)
         _btn(
           l10n,

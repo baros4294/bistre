@@ -226,12 +226,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
         child: const EdgeInsetsDirectional.all(10).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 8,
             children: [
               _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
               _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
               for (final ap in approvals)
-                _buildApprovalCard(theme, l10n, profileLabel, ap),
+                BistreSpacing.only(t: 8)
+                    .pad(_buildApprovalCard(theme, l10n, profileLabel, ap)),
+              const SizedBox(height: 8),
               _buildRowActions(l10n, run, busy),
             ],
           ),
@@ -267,15 +268,17 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
       children: [
-        if (preview.isNotEmpty)
+        if (preview.isNotEmpty) ...[
+          const SizedBox(height: 4),
           InkText.compact(
             preview,
             color: theme.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        ],
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 2,
@@ -301,7 +304,6 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     String profileLabel,
     Color statusColor,
   ) => Row(
-    spacing: 8,
     children: [
       SizedBox.square(
         dimension: 8,
@@ -309,7 +311,9 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
           decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
         ),
       ),
+      const SizedBox(width: 8),
       InkText.label(profileLabel, singleLine: true).exp,
+      const SizedBox(width: 6),
       InkText.caption(
         l10n.t(L10nKey.subagentDepthBadge, {
           'depth': node.run.spawnDepth > 0

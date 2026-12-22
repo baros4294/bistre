@@ -296,10 +296,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           const EdgeInsetsDirectional.all(16).pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
               children: [
-                if (ctrl.activeGitBranch.isNotEmpty)
+                if (ctrl.activeGitBranch.isNotEmpty) ...[
                   WaxSealBadge(label: ctrl.activeGitBranch),
+                  const SizedBox(height: 8),
+                ],
                 if (ctrl.workspaceFolders.isEmpty)
                   InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
@@ -317,6 +318,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       onRemove: () =>
                           unawaited(ctrl.removeWorkspaceFolder(folder)),
                     ),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,

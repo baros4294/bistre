@@ -47,10 +47,13 @@ class PinnedRepliesModal extends StatelessWidget {
       reduceMotionOverride: controller.reduceMotionOverride,
       child: pinned.isEmpty
           ? BistreSpacing.xy(0, BistreSpacing.s24).pad(
-              InkText.compact(
-                l10n.t(L10nKey.chatPinnedEmpty),
-                color: theme.inkMuted,
-              ).centered,
+              Center(
+                heightFactor: 1,
+                child: InkText.compact(
+                  l10n.t(L10nKey.chatPinnedEmpty),
+                  color: theme.inkMuted,
+                ),
+              ),
             )
           : ScrollEdgeFade(
               fadeColor: theme.bgElevated,
@@ -601,6 +604,7 @@ Widget _overlayModalFrame(
   reduceMotionOverride: reduceMotionOverride,
   maxWidth: maxWidth,
   maxHeight: maxHeight,
+  closeIconSize: 15,
   footer: footer,
   child: body,
 );

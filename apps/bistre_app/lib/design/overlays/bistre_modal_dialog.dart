@@ -37,6 +37,7 @@ class BistreModalDialog extends StatelessWidget {
     this.headerTrailing,
     this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s16),
     this.reduceMotionOverride = false,
+    this.closeIconSize = 14,
   });
 
   final String title, closeLabel;
@@ -44,7 +45,7 @@ class BistreModalDialog extends StatelessWidget {
   final BistreUiIcon? icon;
   final VoidCallback onClose;
   final Widget child;
-  final double maxWidth;
+  final double maxWidth, closeIconSize;
   final double? maxHeight;
   final EdgeInsetsGeometry padding;
   final bool reduceMotionOverride, showDivider;
@@ -84,7 +85,7 @@ class BistreModalDialog extends StatelessWidget {
                         bistreCloseButton(
                           closeLabel,
                           onClose,
-                          size: 14,
+                          size: closeIconSize,
                           dimension: 34,
                         ),
                       ],

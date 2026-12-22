@@ -130,7 +130,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      spacing: 4,
       children: [
         Semantics(
           container: true,
@@ -143,7 +142,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   expanded: canExpand ? _expanded : null,
                   onPressed: rowTap,
                   child: Row(
-                    spacing: 6,
                     children: [
                       (failed
                               ? BistreUiIcon.info
@@ -151,7 +149,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                               ? BistreUiIcon.shield
                               : toolIconFor(e.toolName))
                           .glyph(12, iconColor),
-                      if (mcpNs != null) _compactPill(theme, mcpNs),
+                      const SizedBox(width: 6),
+                      if (mcpNs != null) ...[
+                        _compactPill(theme, mcpNs),
+                        const SizedBox(width: 5),
+                      ],
                       Row(
                         spacing: 6,
                         children: [
@@ -174,39 +176,44 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null)
-                        _compactPill(
-                          theme,
-                          l10n.t(
-                            lower == 'grep'
-                                ? L10nKey.chatActivityMatchesCount
-                                : L10nKey.chatActivityFilesCount,
-                            {'count': matchCount},
+                      for (final w in [
+                        if (matchCount != null)
+                          _compactPill(
+                            theme,
+                            l10n.t(
+                              lower == 'grep'
+                                  ? L10nKey.chatActivityMatchesCount
+                                  : L10nKey.chatActivityFilesCount,
+                              {'count': matchCount},
+                            ),
                           ),
-                        ),
-                      if (isWebSearch && searchHits.isNotEmpty)
-                        _compactPill(
-                          theme,
-                          l10n.t(L10nKey.chatActivityResultsCount, {
-                            'count': searchHits.length,
-                          }),
-                        ),
-                      if (diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0))
-                        _diffCountBadges(theme, l10n, diffCounts),
-                      if (e.durationMs > 0)
-                        InkText.caption(
-                          l10n.formatDuration(
-                            e.durationMs,
-                            subSecondDecimals: true,
+                        if (isWebSearch && searchHits.isNotEmpty)
+                          _compactPill(
+                            theme,
+                            l10n.t(L10nKey.chatActivityResultsCount, {
+                              'count': searchHits.length,
+                            }),
                           ),
-                          color: theme.inkMuted,
-                        ),
-                      if (canExpand && (!running || fullShellCmd.isNotEmpty))
+                        if (diffCounts != null &&
+                            (diffCounts.added > 0 || diffCounts.removed > 0))
+                          _diffCountBadges(theme, l10n, diffCounts),
+                        if (e.durationMs > 0)
+                          InkText.caption(
+                            l10n.formatDuration(
+                              e.durationMs,
+                              subSecondDecimals: true,
+                            ),
+                            color: theme.inkMuted,
+                          ),
+                      ]) ...[const SizedBox(width: 6), w],
+                      if (canExpand &&
+                          (!running || fullShellCmd.isNotEmpty)) ...[
+                        const SizedBox(width: 4),
                         (_expanded
                                 ? BistreUiIcon.chevronDown
                                 : BistreUiIcon.chevronEnd)
                             .glyph(11, theme.inkMuted),
+                      ],
                     ],
                   ),
                 ).exp,
@@ -222,6 +229,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           ),
         ),
         if (awaiting) ...[
+          const SizedBox(height: 6),
           if (hasDiff)
             ToolDiffViewer(
               diffText: effectiveDiff,
@@ -232,6 +240,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             _shellCommandBox(theme, l10n, fullShellCmd)
           else if (cleanOutput.isNotEmpty)
             _monoScrollBox(theme, clipText(cleanOutput, 1200)),
+          if (hasDiff || fullShellCmd.isNotEmpty || cleanOutput.isNotEmpty)
+            const SizedBox(height: 8),
           ToolApprovalControls(
             entry: e,
             isActiveApproval: widget.isActiveApproval,
@@ -243,11 +253,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             onStop: widget.onStop,
           ),
         ] else if (_expanded && canExpand) ...[
+          const SizedBox(height: 4),
           if (isWebSearch && searchHits.isNotEmpty)
             _buildWebSearchDropdown(theme, l10n, searchHits)
           else ...[
-            if (fullShellCmd.isNotEmpty)
+            if (fullShellCmd.isNotEmpty) ...[
               _shellCommandBox(theme, l10n, fullShellCmd),
+              if (hasDiff || cleanOutput.isNotEmpty) const SizedBox(height: 6),
+            ],
             if (hasDiff)
               ToolDiffViewer(
                 diffText: effectiveDiff,
