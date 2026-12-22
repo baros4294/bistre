@@ -136,13 +136,6 @@ pub fn contain_with_parent(cmd: &mut std::process::Command) {
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub fn contain_with_parent(_cmd: &mut std::process::Command) {}
 
-/// Win32 `CREATE_NEW_PROCESS_GROUP`: a console Ctrl+C in the app never reaches the child.
-#[cfg(windows)]
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-/// Win32 `CREATE_BREAKAWAY_FROM_JOB`: the child leaves a job the app itself was started in.
-#[cfg(windows)]
-const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-
 pub use bistre_crypto::containment::spawn_detached_daemon;
 
 /// The only children that are NOT contained, because they must outlive the window: the daemon
@@ -183,7 +176,7 @@ pub fn spawn_detached_with_env(
     spawn_detached_platform(build)
 }
 
-fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
+pub(crate) fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
     #[expect(
         clippy::disallowed_methods,
         reason = "Audited detached spawn; containment would kill it with the window."
@@ -192,16 +185,7 @@ fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
-    let mut cmd = build();
-    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
-    if spawn_detached_cmd(cmd).is_ok() {
-        return Ok(());
-    }
-    let mut cmd = build();
-    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-    spawn_detached_cmd(cmd)
-}
+use crate::platform::process_win32::spawn_detached_platform;
 
 #[cfg(not(windows))]
 fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
@@ -303,15 +287,18 @@ async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
     };
     let (mut buf, mut chunk) = (Vec::new(), vec![0_u8; 8 * 1024]);
     while buf.len() < cap {
-        let end = pipe.read(&mut chunk).await?.min(cap - buf.len());
-        let Some(slice) = chunk.get(..end).filter(|s| !s.is_empty()) else {
-            return Ok(buf);
-        };
-        buf.extend_from_slice(slice);
-        if let Some(tx) = &progress
-            && tx.try_send(slice.to_vec()).is_err()
-        {
-            tracing::trace!("progress channel full; output still captured");
+        match pipe.read(&mut chunk).await?.min(cap - buf.len()) {
+            0 => return Ok(buf),
+            end => {
+                if let Some(slice) = chunk.get(..end) {
+                    buf.extend_from_slice(slice);
+                    if let Some(tx) = &progress
+                        && tx.try_send(slice.to_vec()).is_err()
+                    {
+                        tracing::trace!("progress channel full; output still captured");
+                    }
+                }
+            }
         }
     }
     tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
@@ -336,7 +323,7 @@ pub async fn run_bounded_with_progress(
     let (mut child, containment) =
         spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "process_spawn"))?;
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     let pid = child.id();
     let (out, err) = (child.stdout.take(), child.stderr.take());
     let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
@@ -356,8 +343,8 @@ pub async fn run_bounded_with_progress(
     }
     #[cfg(unix)]
     terminate_timed_out_tree(&containment);
-    #[cfg(not(unix))]
-    terminate_timed_out_tree(&containment, pid).await;
+    #[cfg(windows)]
+    crate::platform::process_win32::terminate_timed_out_tree(&containment, pid).await;
     if child.kill().await.is_err() {
         tracing::debug!("timed-out child already exited before the final kill");
     }
@@ -370,31 +357,6 @@ pub async fn run_bounded_with_progress(
 #[cfg(unix)]
 fn terminate_timed_out_tree(containment: &ChildContainment) {
     let _killed = containment.kill_tree();
-}
-
-#[cfg(not(unix))]
-async fn terminate_timed_out_tree(containment: &ChildContainment, pid: Option<u32>) {
-    if let Some(pid) = pid.filter(|_| !containment.kill_tree()) {
-        kill_process_tree(pid).await;
-    }
-}
-
-/// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
-#[cfg(not(unix))]
-async fn kill_process_tree(pid: u32) {
-    let mut killer = resolve_trusted_system_exe("taskkill")
-        .map_or_else(|| no_window_command("taskkill.exe"), no_window_command);
-    killer.args(["/PID", &pid.to_string(), "/T", "/F"]);
-    let Ok((mut child, _guard)) = spawn_contained(&mut killer) else {
-        tracing::warn!("process tree killer could not be spawned");
-        return;
-    };
-    if tokio::time::timeout(Duration::from_secs(5), child.wait())
-        .await
-        .is_err()
-    {
-        tracing::warn!("process tree killer timed out");
-    }
 }
 
 /// Executable / script extensions that Bistre never hands to the OS shell "open" verb (`D1-06`).

@@ -478,69 +478,13 @@ pub fn current_uid() -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
+#[path = "pipe_identity_tests.rs"]
+mod tests;
+
+#[cfg(all(test, windows))]
+mod win32_tests {
     use super::*;
 
-    const LOW_IL: u32 = 0x1000;
-    const MEDIUM_IL: u32 = 0x2000;
-    const HIGH_IL: u32 = 0x3000;
-
-    #[test]
-    fn owner_only_pipe_sddl_includes_protected_dacl_and_medium_sacl() {
-        let pipe_sddl = owner_only_pipe_sddl("S-1-5-21-100-200-300-1001", "", true);
-        assert!(pipe_sddl.starts_with("D:P(A;;GA;;;S-1-5-21-100-200-300-1001)(A;;GA;;;SY)"));
-        assert!(pipe_sddl.ends_with("S:(ML;;NW;;;ME)"));
-
-        let dir_sddl = owner_only_pipe_sddl("S-1-5-21-100-200-300-1001", "OICI", false);
-        assert_eq!(
-            dir_sddl,
-            "D:P(A;OICI;GA;;;S-1-5-21-100-200-300-1001)(A;OICI;GA;;;SY)"
-        );
-    }
-
-    #[test]
-    fn peer_identity_policy_accepts_same_user_medium_and_high_rejects_low_and_appcontainer() {
-        // Same-user Medium and High peers (including Medium-vs-High elevation pairs) are allowed.
-        assert!(peer_identity_allowed(
-            true,
-            false,
-            MEDIUM_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-        assert!(peer_identity_allowed(
-            true,
-            false,
-            HIGH_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-        // Low integrity, AppContainer, and different-user peers are rejected.
-        assert!(!peer_identity_allowed(
-            true,
-            false,
-            LOW_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-        assert!(!peer_identity_allowed(
-            true,
-            true,
-            MEDIUM_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-        assert!(!peer_identity_allowed(
-            true,
-            true,
-            HIGH_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-        assert!(!peer_identity_allowed(
-            false,
-            false,
-            HIGH_IL,
-            MIN_REQUIRED_INTEGRITY_RID
-        ));
-    }
-
-    #[cfg(windows)]
     #[test]
     #[expect(
         unsafe_code,
@@ -576,6 +520,62 @@ mod tests {
     #[test]
     fn current_process_passes_peer_pid_verification() -> BistreResult<()> {
         assert!(peer_pid_is_trusted_current_user(std::process::id())?);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 CreateNamedPipeW/ConnectNamedPipe in live pipe identity unit test."
+    )]
+    fn live_named_pipe_pair_verifies_server_and_client_are_current_user() -> BistreResult<()> {
+        use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Foundation::{
+            ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+        };
+        use windows_sys::Win32::System::Pipes::{
+            ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_TYPE_BYTE, PIPE_WAIT,
+        };
+
+        let pipe_name = format!(r"\\.\pipe\bistre-pipe-identity-test-{}", std::process::id());
+        let wide_name: Vec<u16> = pipe_name
+            .encode_utf16()
+            .chain(core::iter::once(0))
+            .collect();
+        let mut security = OwnerOnlyPipeSecurity::new()?;
+        // SAFETY: `wide_name` is NUL-terminated UTF-16 and `security` outlives the call.
+        let raw_server = unsafe {
+            CreateNamedPipeW(
+                wide_name.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                4096,
+                4096,
+                0,
+                security.as_raw_attributes().cast(),
+            )
+        };
+        assert_ne!(raw_server, INVALID_HANDLE_VALUE);
+        // SAFETY: `raw_server` is a valid owned handle returned by `CreateNamedPipeW`.
+        let server = unsafe { OwnedHandle::from_raw_handle(raw_server.cast()) };
+        let client = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&pipe_name)
+            .map_err(|_| denied("pipe_test_client_open"))?;
+        // SAFETY: `server` is a live named-pipe server handle; client is already connected.
+        let connected =
+            unsafe { ConnectNamedPipe(server.as_raw_handle().cast(), core::ptr::null_mut()) };
+        // SAFETY: `GetLastError` reads thread-local Win32 error state.
+        assert!(connected != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED);
+        assert!(pipe_server_is_current_user(client.as_handle())?);
+        assert!(pipe_client_is_current_user(server.as_handle())?);
         Ok(())
     }
 }

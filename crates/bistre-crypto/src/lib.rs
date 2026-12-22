@@ -9,6 +9,8 @@
 pub mod containment;
 #[cfg(not(target_os = "android"))]
 mod daemon_env;
+#[cfg(windows)]
+mod daemon_env_win32;
 pub mod env_scrub;
 pub mod fs_confinement;
 pub mod pipe_identity;
@@ -17,7 +19,7 @@ pub mod snapshot_cipher;
 #[cfg(unix)]
 mod unix_guard;
 #[cfg(windows)]
-mod windows_child;
+mod windows_child_win32;
 
 use bistre_protocol::lock_or_recover;
 use std::collections::BTreeMap;

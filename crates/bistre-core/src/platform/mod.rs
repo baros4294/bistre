@@ -9,6 +9,8 @@ pub(crate) mod http_clients;
 pub mod net;
 pub(crate) mod path_policy;
 pub mod process_util;
+#[cfg(windows)]
+pub(crate) mod process_win32;
 pub(crate) mod ssrf;
 pub(crate) mod storage_files;
 pub(crate) mod storage_gc;

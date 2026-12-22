@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(unix)]
 use bistre_crypto::containment::UnixProcessGroupGuard;
 #[cfg(windows)]
-use bistre_crypto::containment::{
-    KillOnCloseJob, SpawnedWindowsChild, spawn_contained_windows_process,
-};
+use bistre_crypto::containment::{KillOnCloseJob, SpawnedWindowsChild};
 use tokio::process::Command;
 
 #[cfg(windows)]
@@ -39,7 +37,7 @@ pub struct ContainedChild {
     pub stdout: Option<ContainedStdout>,
     pub stderr: Option<ContainedStderr>,
     #[cfg(windows)]
-    inner: Arc<SpawnedWindowsChild>,
+    pub(crate) inner: Arc<SpawnedWindowsChild>,
     #[cfg(not(windows))]
     inner: tokio::process::Child,
     #[cfg(unix)]
@@ -106,7 +104,7 @@ impl ContainedChild {
 #[derive(Debug, Default)]
 pub struct ChildContainment {
     #[cfg(windows)]
-    job: Option<KillOnCloseJob>,
+    pub(crate) job: Option<KillOnCloseJob>,
     #[cfg(unix)]
     pg_guard: Option<UnixProcessGroupGuard>,
 }
@@ -191,35 +189,8 @@ pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(ContainedChild, Ch
     }
 }
 
-/// Spawns `cmd` with explicit stdio piping and OS containment.
 #[cfg(windows)]
-pub fn spawn_contained_with_stdio(
-    cmd: &mut Command,
-    io_cfg: ContainedStdioConfig,
-) -> std::io::Result<(ContainedChild, ChildContainment)> {
-    let job = KillOnCloseJob::new();
-    let (mut spawned, assigned) = spawn_contained_windows_process(
-        cmd.as_std(),
-        io_cfg.0,
-        crate::process_util::CREATE_NO_WINDOW,
-        job.as_ref(),
-    )?;
-    if !assigned {
-        tracing::warn!("child process could not join a kill-on-close job object");
-    }
-    let child = ContainedChild {
-        stdin: spawned.stdin.take().map(tokio::fs::File::from_std),
-        stdout: spawned.stdout.take().map(tokio::fs::File::from_std),
-        stderr: spawned.stderr.take().map(tokio::fs::File::from_std),
-        inner: Arc::new(spawned),
-    };
-    Ok((
-        child,
-        ChildContainment {
-            job: assigned.then_some(job).flatten(),
-        },
-    ))
-}
+pub use crate::platform::process_win32::spawn_contained_with_stdio;
 
 /// Spawns `cmd` with explicit stdio piping and OS containment.
 #[cfg(not(windows))]

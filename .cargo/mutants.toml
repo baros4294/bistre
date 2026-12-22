@@ -2,4 +2,5 @@
 # mutating them on `ubuntu-24.04` produces unkillable dead-code mutants.
 exclude_globs = [
   "crates/bistre-crypto/src/*_win32.rs",
+  "crates/bistre-core/src/platform/*_win32.rs",
 ]

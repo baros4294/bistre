@@ -491,18 +491,18 @@ async fn drain_and_shutdown_daemon(
     shutdown_and_unlock(engine, lock).await;
 }
 
-async fn shutdown_and_unlock(engine: &InProcessEngine, lock: WriterLock) {
+async fn shutdown_and_unlock(engine: &InProcessEngine, _lock: WriterLock) {
     if let Err(err) = engine.shutdown().await {
         tracing::warn!(key = err.key.as_key(), "engine shutdown checkpoint failed");
     }
-    drop(lock);
 }
 
 fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     #[cfg(windows)]
-    return power_win32::Win32PowerGuard::new();
+    let backend: Arc<dyn PowerGuardBackend> = power_win32::Win32PowerGuard::new();
     #[cfg(target_os = "linux")]
-    return power_linux::LinuxPowerGuard::new();
+    let backend: Arc<dyn PowerGuardBackend> = power_linux::LinuxPowerGuard::new();
     #[cfg(not(any(windows, target_os = "linux")))]
-    Arc::new(bistre_core::power::NoopPowerGuardBackend)
+    let backend: Arc<dyn PowerGuardBackend> = Arc::new(bistre_core::power::NoopPowerGuardBackend);
+    backend
 }

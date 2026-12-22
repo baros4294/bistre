@@ -161,7 +161,17 @@ async fn saturated_windows_ipc_exits_accept_loop_without_blocking_on_acquire_own
 
     let mut clients = Vec::with_capacity(MAX_IPC_CONNECTIONS);
     for _ in 0..MAX_IPC_CONNECTIONS {
-        clients.push(ClientOptions::new().open(&endpoint)?);
+        let mut tries = 0_u32;
+        clients.push(loop {
+            match ClientOptions::new().open(&endpoint) {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(231) && tries < 100 => {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        });
     }
     tokio::time::sleep(Duration::from_millis(100)).await;
 
