@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
@@ -13,6 +14,7 @@ import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -26,6 +28,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, wireOtaCheckGateway;
 import '../support/test_helpers.dart';
+import 'thread_export_test_cases.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _txt(String s) => find.text(s);
@@ -619,4 +622,116 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    (t) async {
+      for (final layout in const [ShellLayout.desktop, ShellLayout.phone]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..seedThread(title: 'Refactor SQLite WAL actor', updatedAtMs: 2000);
+        await withShell(t, gw: gw, layout: layout, scale: 2.0, locale: 'ar', (
+          s,
+        ) async {
+          if (layout == ShellLayout.phone) {
+            await t.tap(find.bySemanticsLabel(s.t(L10nKey.sidebarToggle)));
+            await t.pumpAndSettle();
+          }
+          final sidebar = find.byType(FolioSidebar);
+          final sbRect = t.getRect(sidebar);
+          final tabs = find.descendant(
+            of: sidebar,
+            matching: find.byType(BistreSegmentedControl<SidebarTab>),
+          );
+          final tabsRect = t.getRect(tabs);
+          expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
+          expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+          for (final key in const [
+            L10nKey.sidebarTabAssistant,
+            L10nKey.sidebarTabChat,
+            L10nKey.sidebarTabPinned,
+          ]) {
+            final r = t.getRect(
+              find.descendant(of: tabs, matching: find.text(s.t(key))),
+            );
+            expect(r.left, greaterThanOrEqualTo(tabsRect.left));
+            expect(r.right, lessThanOrEqualTo(tabsRect.right));
+          }
+          final filterRect = t.getRect(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: sidebar,
+                    matching: find.byType(QuillInput),
+                  ),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          );
+          expect(filterRect.left, closeTo(sbRect.left + 12, 1.0));
+          expect(filterRect.right, closeTo(sbRect.right - 12, 1.0));
+          expect(t.takeException(), isNull);
+        });
+      }
+    },
+  );
+
+  testWidgets(
+    'Mobile SettingsErrorBanner renders with live region and clears on subsequent success',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, layout: ShellLayout.phone, (s) async {
+          final ctrl = s.controller;
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final pid = ctrl.providers.first.id;
+          var shouldFail = true;
+          s.gateway.on<EngineProvider>('setProviderApiKey', (_) {
+            if (shouldFail) {
+              throw StateError(
+                'diag.storage.io_error: reason=vault_write_failed',
+              );
+            }
+            return ctrl.providers.first;
+          });
+
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+
+          shouldFail = false;
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-test-mobile-key'),
+            isTrue,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+          expect(
+            (ctrl.settingsDiagnostic, ctrl.lastDiagnosticKey),
+            (null, null),
+          );
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  registerThreadExportTests();
 }

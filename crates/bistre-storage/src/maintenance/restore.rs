@@ -7,7 +7,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
     restrict_file_permissions, unique_sibling_tmp,
 };
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use crate::backup::vacuum_into_atomic;
 use crate::boot_snapshot::health_on;
@@ -172,15 +172,11 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
 
 fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
     for table in ["threads", "nodes", "kv_meta"] {
-        let found: Option<String> = conn
-            .query_row(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1",
-                [table],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(map_sqlite_err)?;
-        if found.is_none() {
+        if !crate::durability::query_exists(
+            conn,
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            table,
+        )? {
             return Ok(false);
         }
     }
@@ -238,6 +234,8 @@ fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHe
     configure_sqlite_connection(&fresh, ConnectionRole::ReadWrite)?;
     fresh.set_prepared_statement_cache_capacity(64);
     verify_db_integrity(&fresh, db_path)?;
+    crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
+    crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
     let _fts_sd = enable_fts5_secure_delete(&fresh)?;
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
     let seed_cursor = harness_recovery::seed_latest_cursor(&fresh)?;

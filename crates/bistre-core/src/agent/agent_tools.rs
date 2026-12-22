@@ -114,7 +114,8 @@ impl ActiveToolCatalog {
 
     /// Formats `canonical_schemas` into the exact wire shape expected by `dialect`.
     pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<Value> {
-        self.canonical_schemas
+        let mut out: Vec<Value> = self
+            .canonical_schemas
             .iter()
             .filter_map(|t| {
                 let name = t.get("name")?.as_str()?;
@@ -148,7 +149,13 @@ impl ActiveToolCatalog {
                     }),
                 })
             })
-            .collect()
+            .collect();
+        if dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty() {
+            out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
+                &self.deferred_mcp_schemas,
+            ));
+        }
+        out
     }
 }
 
@@ -251,23 +258,23 @@ pub(crate) fn load_cached_mcp_tools(
     }
 }
 
+pub(crate) use crate::mcp::agent_dispatch::resolve_mcp_tool_permission;
+
 /// Enabled MCP server tools under deterministic collision-free wire names (`<= 64` chars),
-/// minus the ones turned off, sorted by name (`D2-2`).
+/// minus the ones whose effective three-tier permission is `Off`, sorted by name (`D2-2`).
 fn enabled_mcp_entries(
     storage: &StorageHandle,
     permissions: &HashMap<String, ToolPermission>,
 ) -> Vec<(String, McpServerConfig, McpDiscoveredTool)> {
-    if permissions.get("mcp") == Some(&ToolPermission::Off) {
-        return Vec::new();
-    }
     let mut mcp_entries: Vec<(String, McpServerConfig, McpDiscoveredTool)> = Vec::new();
     for srv in load_enabled_mcp_servers(storage) {
         for def in load_cached_mcp_tools(storage, &srv.id) {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if permissions.get(&exposed) == Some(&ToolPermission::Off) {
-                continue;
+            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
+                != Some(ToolPermission::Off)
+            {
+                mcp_entries.push((exposed, srv.clone(), def));
             }
-            mcp_entries.push((exposed, srv.clone(), def));
         }
     }
     mcp_entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -443,6 +450,17 @@ pub(crate) fn resolve_active_tool_catalog(
         &deferred_mcp_schemas,
     ));
 
+    if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
+        schemas.push(crate::tool_spill::blob_grep_schema());
+    }
+    if schemas
+        .iter()
+        .any(|s| s.get("name").and_then(Value::as_str) == Some("agent_delegate"))
+        && permissions.get("subagent_control") != Some(&ToolPermission::Off)
+    {
+        schemas.push(crate::agent::subagent::control::subagent_control_schema());
+    }
+
     schemas.sort_by(|a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");
         let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
@@ -479,15 +497,48 @@ pub(crate) async fn dispatch_with_progress(
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: &str,
     run_id: &str,
+    node_id: Option<&str>,
     call: &StoredToolCall,
     risk: ToolRiskTier,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    if call.name == "computer_use" {
+        return services
+            .host_actions
+            .execute(events_tx, helper.cancel_flag, thread_id, run_id, args)
+            .await;
+    }
     if call.name == "agent_delegate" {
         return crate::delegate::run_helpers(
             storage, services, events_tx, catalog, helper, thread_id, run_id, args,
         )
         .await;
+    }
+    if call.name == "subagent_control" {
+        let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
+            })?;
+        let res = crate::agent::subagent::control::control_subagent(
+            storage,
+            events_tx,
+            &services.subagent_registry,
+            &services.bg_tasks,
+            crate::agent::subagent::control::ControlActor::Parent,
+            &req,
+        )?;
+        let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
+        return Ok(ToolExecutionOutput {
+            tool_name: "subagent_control".to_owned(),
+            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
+            ok: res.ok,
+            summary: res.message,
+            output_text: out_text,
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        });
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
@@ -502,100 +553,14 @@ pub(crate) async fn dispatch_with_progress(
     }
     if call.name != "shell" {
         return dispatch_single_tool(
-            storage, services, catalog, thread_id, run_id, &call.name, args, None,
+            storage, services, catalog, thread_id, run_id, node_id, &call.name, args, None,
         )
         .await;
     }
-    if !cfg!(target_os = "android") {
-        let force_bg = args
-            .get("background")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let is_daemon = args
-            .get("is_daemon")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
-        let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
-        if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
-            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
-            let cmd = args
-                .get("command")
-                .and_then(Value::as_str)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-            let label = args.get("label").and_then(Value::as_str);
-            let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
-            return services
-                .bg_tasks
-                .run_or_background_shell(
-                    ws,
-                    thread_id,
-                    run_id,
-                    cmd,
-                    label,
-                    wait_ms,
-                    force_bg,
-                    is_daemon,
-                    helper.cancel_flag,
-                )
-                .await;
-        }
-    }
-    if cfg!(target_os = "android") {
-        let settings = storage.load_settings()?;
-        if !settings.termux_bridge_enabled {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "termux_bridge_disabled",
-            ));
-        }
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-        let timeout_secs = args
-            .get("timeout_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(60);
-        return services
-            .host_actions
-            .execute_termux_shell(
-                events_tx,
-                helper.cancel_flag,
-                thread_id,
-                run_id,
-                cmd,
-                catalog.workspace_root.as_deref(),
-                timeout_secs,
-            )
-            .await;
-    }
-    let (tx, rx) = tokio::sync::mpsc::channel(crate::shell_progress::SHELL_PROGRESS_QUEUE);
-    let target = crate::shell_progress::ShellProgressTarget {
-        events_tx,
-        thread_id,
-        run_id,
-        call_id: &call.call_id,
-        arguments_json: &call.arguments_json,
-        summary: crate::tool_batch::running_tool_summary(&call.name, args),
-        risk,
-    };
-    let (out, ()) = tokio::join!(
-        dispatch_single_tool(
-            storage,
-            services,
-            catalog,
-            thread_id,
-            run_id,
-            &call.name,
-            args,
-            Some(tx),
-        ),
-        crate::shell_progress::forward_shell_progress(rx, target),
-    );
-    out
+    super::shell_launch::dispatch_shell_tool(
+        storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk, args,
+    )
+    .await
 }
 
 /// Dispatches a pre-approved read-only tool call concurrently from `tool_batch::prefetch_parallel_reads`.
@@ -603,13 +568,13 @@ pub(crate) async fn dispatch_read_only_prefetch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    thread_id: &str,
-    run_id: &str,
+    run_ids: (&str, &str),
     tool_name: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
+    let (thread_id, run_id) = run_ids;
     dispatch_single_tool(
-        storage, services, catalog, thread_id, run_id, tool_name, args, None,
+        storage, services, catalog, thread_id, run_id, None, tool_name, args, None,
     )
     .await
 }
@@ -622,16 +587,20 @@ pub(crate) async fn dispatch_read_only_prefetch(
     clippy::too_many_arguments,
     reason = "Explicit run context plus the optional shell progress channel (P21)."
 )]
-async fn dispatch_single_tool(
+pub(super) async fn dispatch_single_tool(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     thread_id: &str,
     run_id: &str,
+    node_id: Option<&str>,
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
+    if tool_name == "mcp_search" {
+        return crate::context::mcp_defer::dispatch_mcp_search(catalog, args);
+    }
     if tool_name == "mcp_schema" {
         return crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args);
     }
@@ -680,6 +649,54 @@ async fn dispatch_single_tool(
             crate::off_worker::blocking(move || crate::agent_context::run_skill_load(&roots, &args))
                 .await
         }
+        "skill_search" => {
+            let storage = Arc::clone(storage);
+            let data_dir = services.data_dir.clone();
+            let roots = catalog.workspace_roots.clone();
+            let tid = thread_id.to_owned();
+            let args = args.clone();
+            crate::off_worker::blocking(move || {
+                crate::context::skills::dispatch_skill_search(
+                    &storage, &data_dir, &roots, &tid, &args,
+                )
+            })
+            .await
+        }
+        "skill_unload" => crate::context::skills::dispatch_skill_unload(storage, thread_id, args),
+        "skill_resource" => {
+            let data_dir = services.data_dir.clone();
+            let roots = catalog.workspace_roots.clone();
+            let args = args.clone();
+            crate::off_worker::blocking(move || {
+                crate::context::skills::dispatch_skill_resource(&data_dir, &roots, &args)
+            })
+            .await
+        }
+        "blob_grep" => {
+            let blob_id = args
+                .get("blob_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
+                .to_owned();
+            let pattern = args
+                .get("pattern")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
+                .to_owned();
+            let max_matches = crate::agent_context::opt_usize(args, "max_matches");
+            let data_dir = services.data_dir.clone();
+            let tid = thread_id.to_owned();
+            crate::off_worker::blocking(move || {
+                crate::tool_spill::grep_thread_blob(
+                    &data_dir,
+                    &tid,
+                    &blob_id,
+                    &pattern,
+                    max_matches,
+                )
+            })
+            .await
+        }
         "agent_memory" => crate::agent_context::run_agent_memory(storage, thread_id, args),
         "diff" => {
             let before = crate::agent_context::req_str(args, "before")?;
@@ -708,28 +725,24 @@ async fn dispatch_single_tool(
         "task_control" => {
             crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
         }
-        "read"
-            if args
-                .get("path")
-                .and_then(Value::as_str)
-                .is_some_and(|p| p.trim().starts_with("blob:")) =>
-        {
-            let raw = args
-                .get("path")
-                .and_then(Value::as_str)
-                .map_or("", str::trim);
-            let blob_name = raw.strip_prefix("blob:").unwrap_or("").to_owned();
-            let start = crate::agent_context::opt_usize(args, "start_line");
-            let end = crate::agent_context::opt_usize(args, "end_line");
-            let data_dir = services.data_dir.clone();
-            let tid = thread_id.to_owned();
-            crate::off_worker::blocking(move || {
-                crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
-            })
-            .await
-        }
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
         | "fs_multi_edit" | "fs_move" | "fs_delete" => {
+            if tool_name == "read"
+                && let Some(blob_name) = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(|p| p.trim().strip_prefix("blob:"))
+                    .map(str::to_owned)
+            {
+                let start = crate::agent_context::opt_usize(args, "start_line");
+                let end = crate::agent_context::opt_usize(args, "end_line");
+                let data_dir = services.data_dir.clone();
+                let tid = thread_id.to_owned();
+                return crate::off_worker::blocking(move || {
+                    crate::tool_spill::read_thread_blob(&data_dir, &tid, &blob_name, start, end)
+                })
+                .await;
+            }
             let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
             })?;
@@ -740,6 +753,7 @@ async fn dispatch_single_tool(
                 &catalog.workspace_roots,
                 thread_id,
                 Some(run_id),
+                node_id,
                 tool_name,
                 args,
                 progress,
@@ -768,6 +782,7 @@ async fn dispatch_workspace_builtin(
     workspace_roots: &[PathBuf],
     thread_id: &str,
     run_id: Option<&str>,
+    node_id: Option<&str>,
     tool_name: &str,
     args: &Value,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
@@ -793,6 +808,7 @@ async fn dispatch_workspace_builtin(
     };
     let thread = thread_id.to_owned();
     let run = run_id.map(str::to_owned);
+    let node = node_id.map(str::to_owned);
     let name = tool_name.to_owned();
     let args = args.clone();
     let data_dir = data_dir.map(Path::to_path_buf);
@@ -804,6 +820,7 @@ async fn dispatch_workspace_builtin(
                 roots: &roots,
                 thread_id: &thread,
                 run_id: run.as_deref(),
+                node_id: node.as_deref(),
                 data_dir: data_dir.as_deref(),
             },
             &name,

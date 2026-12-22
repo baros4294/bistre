@@ -17,6 +17,7 @@ import 'features/chat/markdown/code_syntax_highlighter.dart';
 import 'features/chat/markdown/markdown_folio_view.dart';
 import 'features/chat/timeline/tool_timeline_view.dart'
     show clearTimelineMemoCaches;
+import 'features/quick_ask/quick_ask_app.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -88,7 +89,8 @@ Directory? _findRepoRoot(Directory start) {
   return null;
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  final isQuickAsk = args.contains('--quick-ask');
   final bootClock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   // Bound decoded image memory (8 MiB normal on 8 GB hosts; lowered to 4 MiB on < 4 GB).
@@ -151,12 +153,21 @@ Future<void> main() async {
       l10nController: l10nController,
       folioController: folioController,
       perfProbe: perfProbe,
+      isQuickAsk: isQuickAsk,
     ),
   );
 
   perfProbe?.recordRunApp();
   runApp(
-    BistreApp(l10nController: l10nController, folioController: folioController),
+    isQuickAsk
+        ? BistreQuickAskApp(
+            l10nController: l10nController,
+            folioController: folioController,
+          )
+        : BistreApp(
+            l10nController: l10nController,
+            folioController: folioController,
+          ),
   );
 }
 
@@ -164,6 +175,7 @@ Future<void> _bootstrapAfterFirstFrame({
   required BistreLocalizationController l10nController,
   required FolioController folioController,
   required BistrePerfProbe? perfProbe,
+  bool isQuickAsk = false,
 }) async {
   final dirSw = perfProbe == null ? null : (Stopwatch()..start());
   final (_, (dataDir, isDevEnv)) = await (
@@ -194,10 +206,15 @@ Future<void> _bootstrapAfterFirstFrame({
     ..defaultThreadTitle = l10nController.t(L10nKey.sidebarNewFolio)
     ..attachPendingCrashReport(CrashRecorder.readAndClearPending(dataDir.path));
 
-  await folioController.bootstrap(dataDir.path, deferPostBoot: true);
-  if (Platform.isLinux) {
+  await folioController.bootstrap(
+    dataDir.path,
+    deferPostBoot: true,
+    restoreMainWindowBounds: !isQuickAsk,
+  );
+  if (!isQuickAsk && Platform.isLinux) {
     unawaited(
       BistreDesktopHost.setTrayLabels(
+        quickAsk: l10nController.t(L10nKey.trayQuickAsk),
         open: l10nController.t(L10nKey.trayOpen),
         quit: l10nController.t(L10nKey.trayQuit),
       ),
@@ -242,6 +259,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     if (_isDesktop) {
       unawaited(
         BistreDesktopHost.setTrayLabels(
+          quickAsk: widget.l10nController.t(L10nKey.trayQuickAsk),
           open: widget.l10nController.t(L10nKey.trayOpen),
           quit: widget.l10nController.t(L10nKey.trayQuit),
         ),
@@ -407,7 +425,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       ctrl.isStreaming
           ? L10nKey.appWindowTitleReplying
           : L10nKey.appWindowTitle,
-      <String, Object?>{'title': title},
+      {'title': title},
     );
   }
 

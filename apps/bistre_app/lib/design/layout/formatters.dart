@@ -1,3 +1,5 @@
+import 'dart:ui' show TextDirection;
+
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../controls/bistre_dropdown.dart';
@@ -41,6 +43,17 @@ String formatMicrosUsd(
   return isolateLtr ? bidiIsolateLtr(formatted) : formatted;
 }
 
+/// Formats micro-USD with sub-cent precision and RTL LTR-isolation derived from [l10n].
+String formatLocalizedUsd(
+  BistreLocalizationController l10n,
+  int micros, {
+  bool showSubCent = true,
+}) => formatMicrosUsd(
+  micros,
+  showSubCent: showSubCent,
+  isolateLtr: l10n.textDirection == TextDirection.rtl,
+);
+
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
 String normalizeTrustPreset(String raw) => switch (raw) {
   'off' => 'off',
@@ -54,19 +67,19 @@ String normalizeTrustPreset(String raw) => switch (raw) {
 List<BistreDropdownOption<String>> trustPresetOptions(
   BistreLocalizationController l10n,
 ) => <BistreDropdownOption<String>>[
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'off',
     label: l10n.t(L10nKey.settingsTrustOffLabel),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'strict',
     label: l10n.t(L10nKey.settingsTrustParchment),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'guided_craft',
     label: l10n.t(L10nKey.settingsTrustGuided),
   ),
-  BistreDropdownOption<String>(
+  BistreDropdownOption(
     value: 'unchained_sandbox',
     label: l10n.t(L10nKey.settingsTrustUnchained),
   ),

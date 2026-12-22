@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/formatters.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
@@ -10,8 +11,11 @@ import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
+import 'package:bistre_app/features/settings/library/assistant_icon_tile.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -21,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'approval_controls_test_cases.dart';
 
 void main() {
   testWidgets(
@@ -559,4 +564,133 @@ void main() {
       );
     },
   );
+
+  testWidgets('Studio file cards omit BLAKE3 hashes and show timestamps', (
+    t,
+  ) async {
+    final createdDt = DateTime(2026, 6, 15, 14, 30);
+    for (final locale in const <String>['en', 'vi', 'ar']) {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final cps = <EngineCheckpoint>[];
+      gw.on<List<EngineCheckpoint>>('listCheckpoints', (_) => cps);
+      await withShell(t, gw: gw, locale: locale, (h) async {
+        final tid = h.controller.activeThread!.id;
+        cps.addAll(<EngineCheckpoint>[
+          EngineCheckpoint(
+            id: 'cp-created',
+            threadId: tid,
+            filePath: 'lib/new_widget.dart',
+            preHashBlake3: kAbsentFileDigest,
+            postHashBlake3: '1122334455667788',
+            createdAtMs: createdDt.millisecondsSinceEpoch,
+          ),
+          EngineCheckpoint(
+            id: 'cp-edited',
+            threadId: tid,
+            filePath: 'lib/existing.dart',
+            preHashBlake3: 'aabbccdd11223344',
+            postHashBlake3: '9988776655443322',
+            createdAtMs: 0,
+          ),
+        ]);
+        final expectedTime = h.l10n.formatClockTime(
+          createdDt,
+          use24Hour: false,
+        );
+        await pumpFresh(
+          t,
+          SizedBox(
+            width: 312,
+            height: 600,
+            child: ListenableBuilder(
+              listenable: h.controller,
+              builder: (_, _) => ChatFilesTab(controller: h.controller),
+            ),
+          ),
+          textScale: 2.0,
+          locale: locale,
+          settle: true,
+        );
+        expect(find.textContaining('11223344'), findsNothing);
+        expect(find.textContaining('aabbccdd'), findsNothing);
+        expect(find.textContaining('99887766'), findsNothing);
+        expect(find.textContaining(expectedTime), findsOneWidget);
+        expect(find.text(h.t(L10nKey.studioCommentAdd)), findsNWidgets(2));
+        expect(find.text(h.t(L10nKey.toolRewind)), findsNWidgets(2));
+        expect(t.takeException(), isNull);
+      });
+    }
+  });
+
+  testWidgets(
+    'Settings pickers render overflow-free at 320dp width, 200% text scale, and RTL',
+    (tester) async {
+      Finder checkIconsIn(Finder root) => find.descendant(
+        of: root,
+        matching: find.byWidgetPredicate(
+          (w) => w is BistreIcon && w.icon == BistreUiIcon.check,
+        ),
+      );
+      final emojiController = TextEditingController();
+      final emojiFocusNode = FocusNode();
+      addTearDown(emojiController.dispose);
+      addTearDown(emojiFocusNode.dispose);
+
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) => SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AccentSwatchPill(
+                        label: 'Warm Sepia Accent Label',
+                        swatch: BistreThemeData.warmSepia.accentWax,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      AccentSwatchPill(
+                        label: 'Brass',
+                        swatch: BistreThemeData.warmSepia.accentBrass,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  ThemePresetChoices(
+                    activePresetId: 'night',
+                    l10n: BistreLocalizations.of(context),
+                    onSelectPreset: (_) {},
+                  ),
+                  AssistantIconPickerRow(
+                    iconSlug: AssistantPresetIcon.values.first.storedSlug,
+                    open: true,
+                    emojiController: emojiController,
+                    emojiFocusNode: emojiFocusNode,
+                    onToggleOpen: () {},
+                    onSelectPreset: (_) {},
+                    onEmojiChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        locale: 'ar',
+        textScale: 2.0,
+      );
+      expect(tester.takeException(), isNull);
+      expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
+      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
+      expect(checkIconsIn(find.byType(AssistantIconPickerRow)), findsOneWidget);
+    },
+  );
+
+  registerApprovalControlsTests();
 }

@@ -17,8 +17,7 @@ class BistreSelectionControls extends TextSelectionControls
     with TextSelectionHandleControls {
   BistreSelectionControls();
 
-  static const double _handleHitSize = 32;
-  static const double _handleDotSize = 14;
+  static const double _handleHitSize = 32, _handleDotSize = 14;
 
   @override
   Widget buildHandle(
@@ -34,31 +33,28 @@ class BistreSelectionControls extends TextSelectionControls
       child: SizedBox(
         width: _handleHitSize,
         height: _handleHitSize,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: SizedBox(
-              width: _handleDotSize,
-              height: _handleDotSize,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.accentWax,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: theme.bgElevated, width: 1.5),
+        child: (const EdgeInsets.only(top: 4))
+            .pad(
+              SizedBox(
+                width: _handleDotSize,
+                height: _handleDotSize,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.accentWax,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: theme.bgElevated, width: 1.5),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ),
+            )
+            .align(Alignment.topCenter),
       ),
     );
   }
 
   @override
-  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
-    return const Offset(_handleHitSize / 2, 4);
-  }
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) =>
+      const Offset(_handleHitSize / 2, 4);
 
   @override
   Size getHandleSize(double textLineHeight) =>
@@ -163,31 +159,21 @@ Widget _bistreContextMenu(
       topInset: mediaPadding.top,
       bottomInset: bottomInset,
     ),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
-      child: FolioSurface(
-        tone: FolioTone.elevated,
-        borderRadius: 10,
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: BistreSpacing.s8,
-          vertical: BistreSpacing.s4,
-        ),
-        child: ScrollEdgeFade.singleChild(
-          child: Wrap(
-            spacing: BistreSpacing.s4,
-            runSpacing: BistreSpacing.s4,
-            children: [
-              for (final (label, onPressed) in visible)
-                EngravedButton(
-                  label: label,
-                  compact: true,
-                  onPressed: onPressed,
-                ),
-            ],
-          ),
+    child: FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: 10,
+      padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
+      child: ScrollEdgeFade.singleChild(
+        child: Wrap(
+          spacing: BistreSpacing.s4,
+          runSpacing: BistreSpacing.s4,
+          children: [
+            for (final (label, onPressed) in visible)
+              EngravedButton(label: label, compact: true, onPressed: onPressed),
+          ],
         ),
       ),
-    ),
+    ).constrain(maxWidth: maxW, maxHeight: maxH),
   );
 }
 
@@ -217,8 +203,7 @@ Offset computeBistreSelectionToolbarOffset({
           .clamp(minDy, double.infinity);
 
   final aboveDy = primaryAnchor.dy - toolbarSize.height - aboveGap;
-  final double dy;
-  final double anchorX;
+  final double dy, anchorX;
   if (aboveDy >= minDy && aboveDy <= maxDy) {
     dy = aboveDy;
     anchorX = primaryAnchor.dx;
@@ -247,8 +232,7 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
 
   final Offset primaryAnchor;
   final Offset? secondaryAnchor;
-  final double topInset;
-  final double bottomInset;
+  final double topInset, bottomInset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>

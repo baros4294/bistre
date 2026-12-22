@@ -22,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../subagents/subagent_inspector_suite.dart' as subagent_suite;
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -295,6 +296,7 @@ void main() {
       }
     },
   );
+  subagent_suite.main();
 
   testWidgets(
     'PopoverPlacement verticalPlacementFor and sidePlacementFor ignore unrelated MediaQuery changes',
@@ -649,7 +651,7 @@ void main() {
   );
 
   testWidgets(
-    'ChatFilesTab rewindCheckpoint requires two presses without shifting sibling Add comment button',
+    'ChatFilesTab rewind button opens diff-backed rewind menu without immediate rewind or shifting sibling Add comment button',
     (t) async {
       final gw = RecordingStubGateway();
       gw.on<String>('rewindCheckpoint', (_) => 'lib/app.dart');
@@ -679,18 +681,18 @@ void main() {
       final addCommentFinder = find.text(l10n.t(L10nKey.studioCommentAdd));
       final beforeRect = t.getRect(addCommentFinder);
 
-      await t.tap(find.text(l10n.t(L10nKey.toolRewind)));
+      await t.tap(find.byKey(const ValueKey<String>('checkpoint_rewind_cp_1')));
       await t.pump();
       expect(gw.callsTo('rewindCheckpoint'), isEmpty);
-      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsOneWidget);
+      expect(c.rewindMenuOpen, isTrue);
+      expect(c.rewindCheckpointId, 'cp_1');
+      expect(c.workspaceRootPath, '/tmp/workspace');
       expect(t.getRect(addCommentFinder), beforeRect);
 
-      await t.tap(find.text(l10n.t(L10nKey.toolRewindConfirm)));
-      await t.pumpAndSettle();
-      expect(find.text(l10n.t(L10nKey.toolRewindConfirm)), findsNothing);
-      expect(c.workspaceRootPath, '/tmp/workspace');
-      expect(gw.callsTo('rewindCheckpoint'), hasLength(1));
-      expect(t.getRect(addCommentFinder), beforeRect);
+      c.closeRewindMenu();
+      await t.pump();
+      expect(c.rewindMenuOpen, isFalse);
+      expect(c.rewindCheckpointId, isNull);
     },
   );
 }

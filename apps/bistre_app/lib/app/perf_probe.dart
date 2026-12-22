@@ -21,12 +21,12 @@ final class BistrePerfProbe {
   final int Function() currentRssBytes;
   final bool streamProbeEnabled;
 
-  final List<int> _startupBuildUs = <int>[];
-  final List<int> _startupRasterUs = <int>[];
-  final List<int> _startupVsyncUs = <int>[];
+  final List<int> _startupBuildUs = [];
+  final List<int> _startupRasterUs = [];
+  final List<int> _startupVsyncUs = [];
   bool _recordingStartup = false;
 
-  static const List<String> _streamBurstChunks = <String>[
+  static const List<String> _streamBurstChunks = [
     '# Streaming Performance Benchmark\n\n',
     'This passage exercises headings, **bold**, _italic_, and `inline_code` ',
     'while streaming incremental Markdown blocks at 120 Hz.\n\n',

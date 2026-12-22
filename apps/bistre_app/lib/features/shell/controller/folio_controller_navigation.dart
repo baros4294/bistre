@@ -25,8 +25,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> ensureSystemFontsLoaded() async {
     if (prefs.systemFontsLoaded || prefs.loadingSystemFonts) return;
     prefs.loadingSystemFonts = true;
-    final fonts = await BistreFontManager.discoverSystemFonts();
-    prefs.systemFonts = fonts;
+    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
     prefs.systemFontsLoaded = true;
     prefs.loadingSystemFonts = false;
     if (!session.disposed) notify(StoreMask.prefs);
@@ -95,8 +94,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> persistCurrentWindowBounds() async {
     if (session.bootState != BootState.ready) return;
     final bounds = await BistreDesktopHost.readWindowBounds();
-    if (bounds == null) return;
-    await persistWindowBounds(bounds, immediate: true);
+    if (bounds != null) await persistWindowBounds(bounds, immediate: true);
   }
 
   /// A resize sends bounds on every tick; they join the serialized settings patch pipeline
@@ -108,9 +106,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final encoded = bounds.toJsonString();
     if (encoded == prefs.settings.windowBoundsJson &&
-        prefs.pendingQuietSettings == null) {
+        prefs.pendingQuietSettings == null)
       return;
-    }
     await applySettingsPatch(
       (s) => s.copyWith(windowBoundsJson: encoded),
       quiet: !immediate,
@@ -162,9 +159,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;
-    if (prefs.settings.theme == 'system') {
-      notify(StoreMask.prefsAppearance);
-    }
+    if (prefs.settings.theme == 'system') notify(StoreMask.prefsAppearance);
   }
 
   // --- Open Chat Tabs ---
@@ -216,12 +211,9 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> cycleTab(int delta) async {
     final tabs = openTabs;
     if (tabs.length < 2) return;
-    final activeId = threadStore.activeThread?.id;
-    final here = tabs.indexWhere((t) => t.id == activeId);
-    final start = here < 0 ? 0 : here;
-    final next = (start + delta) % tabs.length;
-    final wrapped = next < 0 ? next + tabs.length : next;
-    await selectThread(tabs[wrapped].id);
+    final here = tabs.indexWhere((t) => t.id == threadStore.activeThread?.id);
+    final next = ((here < 0 ? 0 : here) + delta) % tabs.length;
+    await selectThread(tabs[next < 0 ? next + tabs.length : next].id);
   }
 
   void _setBoolFlag(bool current, void Function() update) {
@@ -291,10 +283,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void setSearchAllThreads(bool allThreads) {
-    search.update(allThreads: allThreads);
-    if (search.query.isNotEmpty) unawaited(updateSearch(search.query));
-  }
+  void _setGlobalSearch(bool open) => _setBoolFlag(
+    prefs.globalSearchOpen != open,
+    () => prefs.globalSearchOpen = open,
+  );
+  void openGlobalSearch() => _setGlobalSearch(true);
+  void closeGlobalSearch() => _setGlobalSearch(false);
+  void toggleGlobalSearch() => _setGlobalSearch(!prefs.globalSearchOpen);
 
   String? get pendingSettingsSectionKey => prefs.pendingSettingsSectionKey;
 
@@ -306,13 +301,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
     required String appTitle,
     String? defaultThreadTitle,
   }) {
-    if (prefs.settings.maskWindowTitleAndNotifications || prefs.settingsOpen) {
+    if (prefs.settings.maskWindowTitleAndNotifications || prefs.settingsOpen)
       return appTitle;
-    }
     final raw = threadStore.activeThread?.title.trim() ?? '';
     final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
-    if (raw.isEmpty || raw == def) return appTitle;
-    return '$raw — $appTitle';
+    return raw.isEmpty || raw == def ? appTitle : '$raw — $appTitle';
   }
 
   void syncPrivacyWindowTitle({required String appTitle}) {
@@ -341,6 +334,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
   }) {
     prefs.openSettingsState(
       tab: tab,
@@ -348,17 +342,24 @@ mixin FolioNavigationMixin on FolioControllerBase {
       anchorKey: anchorKey,
       disclosureId: disclosureId,
       settingKey: settingKey,
+      providerId: providerId,
     );
     setSettingsTab(tab);
   }
 
   void openAssistantEditor([String? assistantId]) {
     catalog.editingAssistantId = assistantId;
-    openSettings(SettingsTab.assistants);
+    prefs.openInlineEditor(project: false);
+    notify(StoreMask.catalog | StoreMask.prefs);
   }
 
-  void closeSettings() =>
-      _setBoolFlag(prefs.settingsOpen, () => prefs.settingsOpen = false);
+  void closeSettings() {
+    if (!prefs.settingsOpen) return;
+    prefs.settingsOpen = false;
+    final hadDiag = session.settingsDiagnostic != null;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.prefs | (hadDiag ? StoreMask.session : 0));
+  }
 
   void setSettingsTab(SettingsTab tab) {
     prefs.settingsTab = tab;
@@ -376,26 +377,31 @@ mixin FolioNavigationMixin on FolioControllerBase {
     () => prefs.commandPaletteOpen = false,
   );
 
+  void closeRewindMenu() => _setBoolFlag(prefs.rewindMenuOpen, () {
+    prefs.rewindMenuOpen = false;
+    prefs.rewindCheckpointId = null;
+  });
+
   /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
   void handleEscape() {
-    final actions = <(bool, VoidCallback)>[
+    for (final (open, dismiss) in <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
+      (prefs.projectEditorOpen, dismissProjectEditor),
+      (prefs.assistantEditorOpen, dismissAssistantEditor),
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.tabSwitcherOpen, closeTabSwitcher),
+      (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.sessionTreeOpen, closeSessionTree),
+      (prefs.globalSearchOpen, closeGlobalSearch),
       (prefs.commandPaletteOpen, closeCommandPalette),
       (prefs.settingsOpen, closeSettings),
       (threadStore.quotedExcerpt != null, clearQuote),
       (prefs.searchPanelOpen, toggleSearchPanel),
       (prefs.inspectorOpen, toggleInspector),
       (prefs.studioPaneOpen, toggleStudioPane),
-    ];
-    for (final (open, dismiss) in actions) {
-      if (open) {
-        dismiss();
-        return;
-      }
+    ]) {
+      if (open) return dismiss();
     }
   }
 
@@ -412,9 +418,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Opens a web source in the default browser, and says so when none opened it.
   Future<void> openWebLink(String url) async {
-    if (!await BistreDesktopHost.openWebLink(url)) {
+    if (!await BistreDesktopHost.openWebLink(url))
       showToast(L10nKey.chatSourceOpenFailed, tone: ToastTone.error);
-    }
   }
 
   Future<void> copyText(String text) async {
@@ -518,6 +523,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
         // An older save's response never overwrites a newer value.
         if (seq != prefs.settingsSeq) return false;
         prefs.settings = saved;
+        if (prefs.settingsOpen) clearSettingsDiagnostic();
         if (showSavedToast) showToast(L10nKey.toastSettingsSaved);
         if (notifyUi) notify(StoreMask.prefsAppearance);
         return true;
@@ -536,9 +542,8 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
     late final Future<bool> op;
     op = (prev == null ? run() : prev.then((_) => run())).whenComplete(() {
-      if (identical(prefs.settingsSaveChain, op)) {
+      if (identical(prefs.settingsSaveChain, op))
         prefs.settingsSaveChain = null;
-      }
     });
     prefs.settingsSaveChain = op;
     return op;

@@ -1,8 +1,15 @@
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/prompt_template_variables.dart';
+import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -10,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -507,4 +515,188 @@ void main() {
       });
     },
   );
+
+  group('InkChip built-in HoverHint and overlay scoping', () {
+    setUp(HoverHint.resetOverlaySuppression);
+    tearDown(HoverHint.resetOverlaySuppression);
+
+    testWidgets(
+      'InkChip shows fallback/custom tooltip on hover and touch long press without firing onSelected',
+      (tester) async {
+        var taps = 0;
+        await pumpFresh(
+          tester,
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkChip(
+                  label: 'Adaptive',
+                  semanticsLabel: 'Adaptive thinking mode',
+                  selected: false,
+                  onSelected: () => taps++,
+                ),
+                const SizedBox(height: 16),
+                InkChip(
+                  label: 'OAuth 2.1',
+                  tooltip: 'Sign in with an OAuth 2.1 token',
+                  selected: true,
+                  onSelected: () => taps++,
+                ),
+              ],
+            ),
+          ),
+          size: const Size(800, 600),
+        );
+
+        final mouse = await createMouseAtOrigin(tester);
+        await mouse.moveTo(tester.getCenter(find.text('Adaptive')));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        expect(find.text('Adaptive thinking mode'), findsOneWidget);
+
+        final oauthBox = tester.getRect(find.text('OAuth 2.1'));
+        final touch = await tester.startGesture(oauthBox.center);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Sign in with an OAuth 2.1 token'), findsOneWidget);
+        expect(
+          tester.getRect(find.text('Sign in with an OAuth 2.1 token')).bottom,
+          lessThan(oauthBox.top),
+        );
+        await touch.up();
+        await tester.pump();
+        expect(taps, 0);
+        await tester.tapAt(const Offset(16, 16));
+        await tester.pump();
+        expect(find.text('Sign in with an OAuth 2.1 token'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Popover chip reveals hint while underlying trigger stays suppressed and Escape closes hint first',
+      (tester) async {
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BistreIconButton(
+                  icon: BistreUiIcon.search,
+                  semanticsLabel: 'Underlying action',
+                  onPressed: () {},
+                ),
+                const SizedBox(width: 16),
+                ThinkingControl(value: 'xhigh', onChanged: (_) {}),
+              ],
+            ),
+          ),
+          size: const Size(1280, 760),
+          settle: true,
+        );
+
+        final trigger = tester.getCenter(find.byType(ThinkingControl));
+        final behind = tester.getCenter(find.byType(BistreIconButton));
+        final mouse = await createMouseAtOrigin(tester);
+        await tester.tapAt(trigger);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreSlider), findsOneWidget);
+
+        await mouse.moveTo(behind);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Underlying action'), findsNothing);
+
+        final chip = find.widgetWithText(
+          InkChip,
+          l10n.t(L10nKey.chatEffortAdaptive),
+        );
+        await mouse.moveTo(tester.getCenter(chip));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pumpAndSettle();
+        final hint = l10n.t(L10nKey.chatEffortAdaptiveHint);
+        expect(find.text(hint), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(find.text(hint), findsNothing);
+        expect(find.byType(BistreSlider), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreSlider), findsNothing);
+
+        await mouse.moveTo(behind);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Underlying action'), findsNothing);
+        await mouse.moveTo(behind + const Offset(8, 0));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+        expect(find.text('Underlying action'), findsOneWidget);
+      },
+    );
+
+    test('Chip tooltip copy across en, vi, and ar avoids tautology', () {
+      final l10n = loadShellCatalogs();
+      const pairs = <(L10nKey, L10nKey)>[
+        (L10nKey.chatEffortAdaptive, L10nKey.chatEffortAdaptiveHint),
+        (
+          L10nKey.settingsAgentMcpAuthBearer,
+          L10nKey.settingsAgentMcpAuthBearerHint,
+        ),
+        (
+          L10nKey.settingsAgentMcpAuthOauth,
+          L10nKey.settingsAgentMcpAuthOauthHint,
+        ),
+        (L10nKey.usageScopeLastRequest, L10nKey.usageScopeLastRequestHint),
+        (L10nKey.chatNavPromptsOnly, L10nKey.chatNavPromptsOnlyHint),
+        (L10nKey.chatSearchAllScope, L10nKey.chatSearchAllScopeHint),
+        (L10nKey.chatSvgPreview, L10nKey.chatSvgPreviewHint),
+        (L10nKey.chatSvgSource, L10nKey.chatSvgSourceHint),
+        (
+          L10nKey.providerSetupLocalOption,
+          L10nKey.providerSetupLocalOptionHint,
+        ),
+      ];
+      for (final locale in const ['en', 'vi', 'ar']) {
+        l10n.setLocale(locale);
+        for (final (labelKey, hintKey) in pairs) {
+          final hint = l10n.t(hintKey).trim().toLowerCase();
+          expect(hint, isNotEmpty);
+          expect(hint, isNot(l10n.t(labelKey).trim().toLowerCase()));
+        }
+      }
+    });
+  });
+
+  test('extractPromptVariables and renderPromptTemplate handle defaults', () {
+    const body =
+        'Explain {{topic}} to {{audience|general readers}} about {{ topic }}.';
+    final vars = extractPromptVariables(body);
+    expect(vars.map((v) => v.name).toList(), <String>['topic', 'audience']);
+    expect(vars[0].defaultValue, isEmpty);
+    expect(vars[1].defaultValue, 'general readers');
+    expect(
+      renderPromptTemplate(body, const <String, String>{'topic': 'SQLite'}),
+      'Explain SQLite to general readers about SQLite.',
+    );
+    expect(
+      renderPromptTemplate(body, const <String, String>{
+        'topic': 'WAL',
+        'audience': 'engineers',
+      }),
+      'Explain WAL to engineers about WAL.',
+    );
+    expect(extractPromptVariables('Plain prompt without vars'), isEmpty);
+    const sample = EnginePromptTemplate(
+      id: 'p1',
+      title: 'Architecture Review',
+      body: 'Audit lock contention and tail latency',
+      tags: <String>['rust', 'perf'],
+    );
+    expect(promptMatchesQuery(sample, ''), isTrue);
+    expect(promptMatchesQuery(sample, 'arch'), isTrue);
+    expect(promptMatchesQuery(sample, 'rust'), isTrue);
+    expect(promptMatchesQuery(sample, 'latency'), isTrue);
+    expect(promptMatchesQuery(sample, 'python'), isFalse);
+  });
 }

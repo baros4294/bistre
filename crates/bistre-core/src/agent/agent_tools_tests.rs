@@ -45,6 +45,12 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         catalog
             .canonical_schemas
             .iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_search"))
+    );
+    assert!(
+        catalog
+            .canonical_schemas
+            .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_schema"))
     );
     assert!(
@@ -53,8 +59,8 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_call"))
     );
-    // 6 direct MCP tools + `mcp_schema` + `mcp_call` = 8 schemas.
-    assert_eq!(catalog.canonical_schemas.len(), 8);
+    // 6 direct MCP tools + `mcp_search` + `mcp_schema` + `mcp_call` = 9 schemas.
+    assert_eq!(catalog.canonical_schemas.len(), 9);
     Ok(())
 }
 
@@ -134,6 +140,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
             &catalog,
             "t1",
             "r1",
+            None,
             name,
             args,
             None,
@@ -386,7 +393,12 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
                 assert_eq!(tool_name, "edit");
                 saw_approval_req = true;
                 let delivered = engine
-                    .respond_tool_approval(thread_id, run_id, call_id, ToolApprovalDecision::Deny)
+                    .respond_tool_approval(
+                        thread_id,
+                        run_id,
+                        call_id,
+                        bistre_protocol::ToolApprovalResponse::from(ToolApprovalDecision::Deny),
+                    )
                     .await?;
                 assert!(delivered);
             }
@@ -435,5 +447,181 @@ async fn a_large_tool_output_is_saved_whole_without_leftover_temp_files()
     let read_ok = crate::tool_spill::read_thread_blob(dir.path(), "t1", entry, Some(1), Some(5))?;
     assert!(read_ok.ok);
     assert!(crate::tool_spill::read_thread_blob(dir.path(), "t2", entry, None, None).is_err());
+    Ok(())
+}
+
+fn test_mcp_tool(server_id: &str, name: &str) -> McpDiscoveredTool {
+    McpDiscoveredTool {
+        server_id: server_id.to_owned(),
+        name: name.to_owned(),
+        description: format!("Desc {name}"),
+        input_schema: json!({"type": "object", "properties": {"id": {"type": "string"}}}),
+        cache_ttl_ms: None,
+        cache_private: false,
+    }
+}
+
+#[test]
+fn mcp_three_tier_permission_precedence_and_zero_token_breakdown()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::context_breakdown::{ContextCategoryKind, branch_context_breakdown};
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("t.sqlite"))?;
+    let servers = vec![
+        test_http_mcp("srv_a", "GitHub", "http://127.0.0.1:9001".to_owned()),
+        test_http_mcp("srv_b", "Slack", "http://127.0.0.1:9002".to_owned()),
+    ];
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(&servers)?,
+    )?;
+    storage.set_kv_meta(
+        "mcp.tools_cache:srv_a".to_owned(),
+        serde_json::to_string(&vec![
+            test_mcp_tool("srv_a", "read_issue"),
+            test_mcp_tool("srv_a", "create_issue"),
+        ])?,
+    )?;
+    storage.set_kv_meta(
+        "mcp.tools_cache:srv_b".to_owned(),
+        serde_json::to_string(&vec![test_mcp_tool("srv_b", "post_message")])?,
+    )?;
+    let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
+    let user = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hi".to_owned(),
+        None,
+    )?;
+    let before_mcp = branch_context_breakdown(&storage, None, &thread.id, &user.id, "", &|_| None)?
+        .tokens_of(ContextCategoryKind::McpTools);
+
+    storage.set_kv_meta(
+        "agent.tool_permissions".to_owned(),
+        json!({
+            "mcp": "off",
+            "mcp_server:srv_a": "ask",
+            "mcp_tool:srv_a:create_issue": "off",
+            "mcp_tool:srv_b:post_message": "allow",
+        })
+        .to_string(),
+    )?;
+    let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
+    let read_w = crate::mcp::sanitize::exposed_mcp_tool_name("srv_a", "read_issue");
+    let create_w = crate::mcp::sanitize::exposed_mcp_tool_name("srv_a", "create_issue");
+    let post_w = crate::mcp::sanitize::exposed_mcp_tool_name("srv_b", "post_message");
+    assert!(
+        catalog.mcp_dispatch.contains_key(&read_w) && !catalog.mcp_dispatch.contains_key(&create_w)
+    );
+    assert!(catalog.mcp_dispatch.contains_key(&post_w));
+    assert_eq!(
+        resolve_mcp_tool_permission(&catalog.permissions, "srv_a", "read_issue", &read_w),
+        Some(ToolPermission::Ask)
+    );
+    assert_eq!(
+        resolve_mcp_tool_permission(&catalog.permissions, "srv_a", "create_issue", &create_w),
+        Some(ToolPermission::Off)
+    );
+    assert_eq!(
+        resolve_mcp_tool_permission(&catalog.permissions, "srv_b", "post_message", &post_w),
+        Some(ToolPermission::Allow)
+    );
+
+    let after = branch_context_breakdown(&storage, None, &thread.id, &user.id, "", &|_| None)?;
+    assert!(after.tokens_of(ContextCategoryKind::McpTools) < before_mcp);
+    let disabled = after
+        .mcp
+        .iter()
+        .flat_map(|s| &s.tools)
+        .find(|t| t.name == "create_issue")
+        .ok_or("missing create_issue")?;
+    assert!(disabled.disabled && disabled.tokens == 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let srv = test_http_mcp("srv-defer", "Deferred", "http://127.0.0.1:9999".to_owned());
+    engine
+        .set_kv_meta(
+            "agent.mcp_servers".to_owned(),
+            serde_json::to_string(&vec![srv])?,
+        )
+        .await?;
+    let defs: Vec<McpDiscoveredTool> = (0..9)
+        .map(|i| test_mcp_tool("srv-defer", &format!("tool_{i:02}")))
+        .collect();
+    engine
+        .set_kv_meta(
+            "mcp.tools_cache:srv-defer".to_owned(),
+            serde_json::to_string(&defs)?,
+        )
+        .await?;
+    engine
+        .set_kv_meta(
+            "agent.tool_permissions".to_owned(),
+            json!({ "mcp": "ask", "mcp_server:srv-defer": "ask", "mcp_tool:srv-defer:tool_07": "allow", "mcp_tool:srv-defer:tool_08": "off" }).to_string(),
+        )
+        .await?;
+
+    let catalog = resolve_active_tool_catalog(&engine.storage, None, ThreadMode::Act)?;
+    let exp_07 = crate::mcp::sanitize::exposed_mcp_tool_name("srv-defer", "tool_07");
+    let exp_08 = crate::mcp::sanitize::exposed_mcp_tool_name("srv-defer", "tool_08");
+    assert!(
+        catalog.deferred_mcp_schemas.contains_key(&exp_07)
+            && !catalog.deferred_mcp_schemas.contains_key(&exp_08)
+    );
+    let wire_07 = json!({ "tool": exp_07, "arguments": {} });
+    let pair_07 = json!({ "server_id": "srv-defer", "tool_name": "tool_07", "arguments": {} });
+    let pair_08 = json!({ "server_id": "srv-defer", "tool_name": "tool_08", "arguments": {} });
+    assert_eq!(
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &wire_07),
+        Some(ToolPermission::Allow)
+    );
+    assert_eq!(
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &pair_07),
+        Some(ToolPermission::Allow)
+    );
+    assert_eq!(
+        crate::mcp::agent_dispatch::resolve_call_permission(&catalog, "mcp_call", &pair_08),
+        Some(ToolPermission::Off)
+    );
+
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let permit = services.broker.issue("t1", "mcp_call", &wire_07);
+    engine
+        .set_kv_meta(
+            "agent.tool_permissions".to_owned(),
+            json!({ "mcp_server:srv-defer": "off" }).to_string(),
+        )
+        .await?;
+    assert!(
+        services
+            .broker
+            .claim(&permit, "t1", "mcp_call", &wire_07)
+            .is_err()
+    );
+
+    let mut stale = catalog.clone();
+    stale.permissions.insert(
+        crate::mcp::agent_dispatch::mcp_server_permission_key("srv-defer"),
+        ToolPermission::Off,
+    );
+    stale
+        .permissions
+        .remove(&crate::mcp::agent_dispatch::mcp_tool_permission_key(
+            "srv-defer",
+            "tool_07",
+        ));
+    let blocked = crate::mcp::agent_dispatch::dispatch_mcp_call(&services, &stale, &wire_07).await;
+    assert_eq!(
+        blocked.err().and_then(|e| e.detail_code).as_deref(),
+        Some("mcp_tool_disabled")
+    );
     Ok(())
 }

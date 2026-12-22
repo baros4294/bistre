@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_rows.dart';
 
 /// The range core accepts for the auto-compact point (it clamps to the same bounds).
 const int kAutoCompactMinPercent = 50;
@@ -34,17 +35,15 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   /// The slider's spot while it is dragged; null shows the saved value.
   int? _dragging;
 
-  int _saved() => widget.controller.settings.autoCompactAtPercent.clamp(
-    kAutoCompactMinPercent,
-    kAutoCompactMaxPercent,
-  );
+  int _clamp(int v) => v.clamp(kAutoCompactMinPercent, kAutoCompactMaxPercent);
+
+  int _saved() => _clamp(widget.controller.settings.autoCompactAtPercent);
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (!mounted) return;
-      if (!_focus.hasFocus) _applyBox();
+      if (mounted && !_focus.hasFocus) _applyBox();
     });
   }
 
@@ -57,7 +56,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
 
   void _save(int percent) {
     if (!mounted) return;
-    final value = percent.clamp(kAutoCompactMinPercent, kAutoCompactMaxPercent);
+    final value = _clamp(percent);
     setState(() => _dragging = null);
     if (!_focus.hasFocus) _box.text = '$value';
     final s = widget.controller.settings;
@@ -73,10 +72,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
   /// Out-of-range or unreadable numbers snap back to the nearest allowed value.
   void _applyBox() {
     final typed = int.tryParse(_box.text.trim().replaceAll('%', ''));
-    final value = (typed ?? _saved()).clamp(
-      kAutoCompactMinPercent,
-      kAutoCompactMaxPercent,
-    );
+    final value = _clamp(typed ?? _saved());
     _box.text = '$value';
     _save(value);
   }
@@ -107,9 +103,8 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
             ),
           ),
           const SizedBox(width: BistreSpacing.s4),
-          InkText(
+          InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
-            role: InkTextRole.captionMeta,
             color: theme.inkSecondary,
           ),
         ],
@@ -119,10 +114,9 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
         min: kAutoCompactMinPercent.toDouble(),
         max: kAutoCompactMaxPercent.toDouble(),
         semanticsLabel: label,
-        valueLabel: l10n.t(
-          L10nKey.settingsDefaultModelsAutoCompactValue,
-          <String, Object?>{'percent': shown},
-        ),
+        valueLabel: l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
+          'percent': shown,
+        }),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onChanged: (v) {
           setState(() => _dragging = v.round());
@@ -145,28 +139,24 @@ class HistoryLimitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
-    final label = l10n.t(L10nKey.settingsHistoryLimit);
-    return BistreSettingRow(
+    return SettingsDropdownRow<int>(
       anchorKey: 'providers.history_limit',
-      label: label,
+      dropdownKey: const ValueKey<String>('history_limit_dropdown'),
+      label: l10n.t(L10nKey.settingsHistoryLimit),
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
-      trailing: BistreDropdown<int>(
-        key: const ValueKey<String>('history_limit_dropdown'),
-        semanticsLabel: label,
-        selected: ctrl.historyMessageLimit,
-        onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
-        options: <BistreDropdownOption<int>>[
-          for (final limit in kHistoryLimits)
-            BistreDropdownOption<int>(
-              value: limit,
-              label: limit == 0
-                  ? l10n.t(L10nKey.settingsHistoryLimitAll)
-                  : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
-                      'count': limit,
-                    }),
-            ),
-        ],
-      ),
+      selected: ctrl.historyMessageLimit,
+      onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
+      options: <BistreDropdownOption<int>>[
+        for (final limit in kHistoryLimits)
+          BistreDropdownOption<int>(
+            value: limit,
+            label: limit == 0
+                ? l10n.t(L10nKey.settingsHistoryLimitAll)
+                : l10n.t(L10nKey.settingsHistoryLimitCount, <String, Object?>{
+                    'count': limit,
+                  }),
+          ),
+      ],
     );
   }
 }

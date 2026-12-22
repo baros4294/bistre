@@ -5,13 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../l10n/l10n_keys.g.dart';
 import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'ink_primitives.dart';
+
+export 'assistant_icons.dart';
 
 /// Bistre's offline-compiled `.vec` UI icons (`assets/icons/ui/*.vec`).
 enum BistreUiIcon {
@@ -86,6 +87,10 @@ enum BistreUiIcon {
     volume || sidebar || reply || rewind || exportIcon => true,
     _ => false,
   };
+
+  /// Shorthand for `BistreIcon(this, size: size, color: color)`.
+  BistreIcon glyph([double size = 16, Color? color]) =>
+      BistreIcon(this, size: size, color: color);
 }
 
 /// Renders one of Bistre's bespoke `.vec` UI icons tinted cleanly to the active ink color.
@@ -96,11 +101,28 @@ class BistreIcon extends StatelessWidget {
     this.size = 16,
     this.color,
     this.semanticsLabel = '',
-  });
+  }) : accent = false;
+
+  /// Renders [icon] tinted with `theme.accentBrass` so call sites stay `const`.
+  const BistreIcon.accent(
+    this.icon, {
+    super.key,
+    this.size = 16,
+    this.semanticsLabel = '',
+  }) : color = null,
+       accent = true;
+
+  /// Returns a [BistreIcon] when [icon] is non-null, else null.
+  static Widget? optional(
+    BistreUiIcon? icon, {
+    double size = 16,
+    Color? color,
+  }) => icon == null ? null : BistreIcon(icon, size: size, color: color);
 
   final BistreUiIcon icon;
   final double size;
   final Color? color;
+  final bool accent;
   final String semanticsLabel;
 
   @override
@@ -111,7 +133,7 @@ class BistreIcon extends StatelessWidget {
       semanticsLabel: semanticsLabel,
       // Grows with the text size (capped), so icons keep pace with the words beside them.
       size: size * iconScaleOf(context),
-      color: color ?? theme.inkSecondary,
+      color: color ?? (accent ? theme.accentBrass : theme.inkSecondary),
     );
     if (icon.mirrorsInRtl && Directionality.of(context) == TextDirection.rtl) {
       return Transform.flip(flipX: true, child: glyph);
@@ -124,7 +146,8 @@ class BistreIcon extends StatelessWidget {
 class BistreIconButton extends StatefulWidget {
   const BistreIconButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconBuilder,
     required this.semanticsLabel,
     required this.onPressed,
     this.tooltip,
@@ -132,20 +155,22 @@ class BistreIconButton extends StatefulWidget {
     this.dimension = 34,
     this.color,
     this.active = false,
+    this.toggled,
     this.expanded,
     this.selected,
-  });
+    this.focusNode,
+  }) : assert(icon != null || iconBuilder != null);
 
-  final BistreUiIcon icon;
+  final BistreUiIcon? icon;
+  final Widget Function(Color color)? iconBuilder;
   final String semanticsLabel;
   final String? tooltip;
   final VoidCallback? onPressed;
-  final double size;
-  final double dimension;
+  final double size, dimension;
   final Color? color;
   final bool active;
-  final bool? expanded;
-  final bool? selected;
+  final bool? toggled, expanded, selected;
+  final FocusNode? focusNode;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -175,9 +200,11 @@ class _BistreIconButtonState extends State<BistreIconButton> {
           message: widget.tooltip ?? widget.semanticsLabel,
           child: BistreInteractive(
             enabled: enabled,
+            focusNode: widget.focusNode,
             showDefaultFocusRing: false,
             onTap: widget.onPressed,
             semanticsLabel: widget.semanticsLabel,
+            toggled: widget.toggled,
             expanded: widget.expanded,
             selected: widget.selected,
             pressScale: 0.96,
@@ -190,18 +217,13 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       : hovered
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alphaFactor = !enabled
-                  ? 0.40
-                  : _pressed
-                  ? 0.72
-                  : 1.0;
-              final fg = alphaFactor == 1.0
-                  ? baseFg
-                  : baseFg.withValues(alpha: baseFg.a * alphaFactor);
-              final rawBg = widget.active || hovered ? theme.hoverTint : null;
-              final bg = rawBg == null || alphaFactor == 1.0
-                  ? rawBg
-                  : rawBg.withValues(alpha: rawBg.a * alphaFactor);
+              final alpha = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
+              Color scale(Color c) =>
+                  alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
+              final fg = scale(baseFg);
+              final bg = widget.active || hovered
+                  ? scale(theme.hoverTint)
+                  : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,
                 onPointerUp: (_) => _setPressed(false),
@@ -215,11 +237,9 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                         : null,
                   ),
                   child: Center(
-                    child: BistreIcon(
-                      widget.icon,
-                      size: widget.size,
-                      color: fg,
-                    ),
+                    child:
+                        widget.iconBuilder?.call(fg) ??
+                        BistreIcon(widget.icon!, size: widget.size, color: fg),
                   ),
                 ),
               );
@@ -362,8 +382,7 @@ class LabIconEntry {
     this.isMonochromeBrand = false,
   });
 
-  final String slug;
-  final String displayName;
+  final String slug, displayName;
   final bool isMonochromeBrand;
 
   String get assetPath => 'assets/icons/labs/$slug.vec';
@@ -373,84 +392,31 @@ class LabIconEntry {
 class LabIconCatalog {
   const LabIconCatalog._();
 
-  static const List<LabIconEntry> all = <LabIconEntry>[
-    LabIconEntry(
-      slug: 'openai',
-      displayName: 'OpenAI',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'gemini', displayName: 'Gemini'),
-    LabIconEntry(slug: 'google', displayName: 'Google'),
-    LabIconEntry(slug: 'claude', displayName: 'Claude'),
-    LabIconEntry(
-      slug: 'anthropic',
-      displayName: 'Anthropic',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'deepseek', displayName: 'DeepSeek'),
-    LabIconEntry(slug: 'qwen', displayName: 'Qwen'),
-    LabIconEntry(slug: 'mistral', displayName: 'Mistral'),
-    LabIconEntry(slug: 'meta', displayName: 'Meta'),
-    LabIconEntry(
-      slug: 'ollama',
-      displayName: 'Ollama',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'openrouter', displayName: 'OpenRouter'),
-    LabIconEntry(slug: 'xai', displayName: 'xAI', isMonochromeBrand: true),
-    LabIconEntry(slug: 'grok', displayName: 'Grok', isMonochromeBrand: true),
-    LabIconEntry(slug: 'groq', displayName: 'Groq', isMonochromeBrand: true),
-    LabIconEntry(slug: 'cohere', displayName: 'Cohere'),
-    LabIconEntry(slug: 'perplexity', displayName: 'Perplexity'),
-    LabIconEntry(slug: 'together', displayName: 'Together'),
-    LabIconEntry(slug: 'fireworks', displayName: 'Fireworks'),
-    LabIconEntry(slug: 'huggingface', displayName: 'Hugging Face'),
-    LabIconEntry(slug: 'azureai', displayName: 'Azure AI'),
-    LabIconEntry(slug: 'azure', displayName: 'Azure'),
-    LabIconEntry(slug: 'bedrock', displayName: 'Bedrock'),
-    LabIconEntry(slug: 'vertexai', displayName: 'Vertex AI'),
-    LabIconEntry(slug: 'kimi', displayName: 'Kimi'),
-    LabIconEntry(
-      slug: 'moonshot',
-      displayName: 'Moonshot',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'zhipu', displayName: 'Zhipu'),
-    LabIconEntry(slug: 'nvidia', displayName: 'NVIDIA'),
-    LabIconEntry(slug: 'cloudflare', displayName: 'Cloudflare'),
-    LabIconEntry(
-      slug: 'github',
-      displayName: 'GitHub',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(
-      slug: 'lmstudio',
-      displayName: 'LM Studio',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'vllm', displayName: 'vLLM'),
-    LabIconEntry(slug: 'sambanova', displayName: 'SambaNova'),
-    LabIconEntry(slug: 'cerebras', displayName: 'Cerebras'),
-    LabIconEntry(slug: 'reka', displayName: 'Reka', isMonochromeBrand: true),
-    LabIconEntry(slug: 'yi', displayName: 'Yi'),
-    LabIconEntry(slug: 'minimax', displayName: 'MiniMax'),
-    LabIconEntry(slug: 'siliconcloud', displayName: 'SiliconCloud'),
-    LabIconEntry(
-      slug: 'vercel',
-      displayName: 'Vercel',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'deepinfra', displayName: 'DeepInfra'),
-    LabIconEntry(slug: 'novita', displayName: 'Novita'),
-    LabIconEntry(
-      slug: 'replicate',
-      displayName: 'Replicate',
-      isMonochromeBrand: true,
-    ),
-    LabIconEntry(slug: 'hyperbolic', displayName: 'Hyperbolic'),
-  ];
+  static final List<LabIconEntry> all = List<LabIconEntry>.unmodifiable(
+    '*openai:OpenAI,gemini:Gemini,google:Google,claude:Claude,'
+            '*anthropic:Anthropic,deepseek:DeepSeek,qwen:Qwen,mistral:Mistral,'
+            'meta:Meta,*ollama:Ollama,openrouter:OpenRouter,*xai:xAI,*grok:Grok,'
+            '*groq:Groq,cohere:Cohere,perplexity:Perplexity,together:Together,'
+            'fireworks:Fireworks,huggingface:Hugging Face,azureai:Azure AI,'
+            'azure:Azure,bedrock:Bedrock,vertexai:Vertex AI,kimi:Kimi,'
+            '*moonshot:Moonshot,zhipu:Zhipu,nvidia:NVIDIA,cloudflare:Cloudflare,'
+            '*github:GitHub,*lmstudio:LM Studio,vllm:vLLM,sambanova:SambaNova,'
+            'cerebras:Cerebras,*reka:Reka,yi:Yi,minimax:MiniMax,'
+            'siliconcloud:SiliconCloud,*vercel:Vercel,deepinfra:DeepInfra,'
+            'novita:Novita,*replicate:Replicate,hyperbolic:Hyperbolic'
+        .split(',')
+        .map((e) {
+          final mono = e.startsWith('*');
+          final parts = (mono ? e.substring(1) : e).split(':');
+          return LabIconEntry(
+            slug: parts[0],
+            displayName: parts[1],
+            isMonochromeBrand: mono,
+          );
+        }),
+  );
 
-  static final Map<String, LabIconEntry> _bySlug = <String, LabIconEntry>{
+  static final Map<String, LabIconEntry> _bySlug = {
     for (final e in all) e.slug: e,
   };
 
@@ -479,43 +445,18 @@ class LabIconCatalog {
     return null;
   }
 
-  static const List<(String, String)> _probeAliases = <(String, String)>[
-    ('claude', 'claude'),
-    ('anthropic', 'claude'),
-    ('gemini', 'gemini'),
-    ('google', 'google'),
-    ('deepseek', 'deepseek'),
-    ('qwen', 'qwen'),
-    ('mistral', 'mistral'),
-    ('mixtral', 'mistral'),
-    ('llama', 'meta'),
-    ('meta', 'meta'),
-    ('ollama', 'ollama'),
-    ('openrouter', 'openrouter'),
-    ('grok', 'grok'),
-    ('xai', 'xai'),
-    ('x.ai', 'xai'),
-    ('groq', 'groq'),
-    ('cohere', 'cohere'),
-    ('command-r', 'cohere'),
-    ('perplexity', 'perplexity'),
-    ('sonar', 'perplexity'),
-    ('together', 'together'),
-    ('fireworks', 'fireworks'),
-    ('hugging', 'huggingface'),
-    ('kimi', 'kimi'),
-    ('moonshot', 'moonshot'),
-    ('zhipu', 'zhipu'),
-    ('glm', 'zhipu'),
-    ('nvidia', 'nvidia'),
-    ('bedrock', 'bedrock'),
-    ('vertex', 'vertexai'),
-    ('azure', 'azureai'),
-    ('lmstudio', 'lmstudio'),
-    ('lm studio', 'lmstudio'),
-    ('vllm', 'vllm'),
-    ('openai', 'openai'),
-  ];
+  static final List<(String, String)> _probeAliases =
+      'claude,anthropic:claude,gemini,google,deepseek,qwen,mistral,mixtral:mistral,'
+              'llama:meta,meta,ollama,openrouter,grok,xai,x.ai:xai,groq,cohere,'
+              'command-r:cohere,perplexity,sonar:perplexity,together,fireworks,'
+              'hugging:huggingface,kimi,moonshot,zhipu,glm:zhipu,nvidia,bedrock,'
+              'vertex:vertexai,azure:azureai,lmstudio,lm studio:lmstudio,vllm,openai'
+          .split(',')
+          .map((e) {
+            final p = e.split(':');
+            return (p[0], p.length > 1 ? p[1] : p[0]);
+          })
+          .toList(growable: false);
 
   /// An `o1`/`o3`/`o4` model id (optionally after a `vendor/` prefix), never a name that
   /// merely contains those letters ("solo1", "pro3").
@@ -536,16 +477,12 @@ class LabIcon extends StatelessWidget {
     this.framed = false,
   });
 
-  final String? iconSlug;
-  final String? customIconPath;
-  final String? dialect;
-  final String? providerName;
-  final String? modelId;
+  final String? iconSlug, customIconPath, dialect, providerName, modelId;
   final double size;
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = <String, bool>{};
+  static final Map<String, bool> _existsCache = {};
 
   static bool _customIconExists(String path) {
     if (_existsCache.length > 128) _existsCache.clear();
@@ -587,120 +524,19 @@ class LabIcon extends StatelessWidget {
               // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
               color: entry.isMonochromeBrand ? theme.inkPrimary : null,
             )
-          : BistreIcon(
-              BistreUiIcon.server,
-              size: size,
-              color: theme.inkSecondary,
-            );
+          : BistreUiIcon.server.glyph(size, theme.inkSecondary);
     }
 
     if (!framed) return mark;
 
     return SizedBox.square(
       dimension: size + 12,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: theme.borderHairline),
-        ),
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(8),
+        border: theme.borderHairline,
         child: Center(child: mark),
       ),
-    );
-  }
-}
-
-/// Curated 24x24 editorial vector preset icons for assistants (`preset:<slug>`).
-enum AssistantPresetIcon {
-  quill('quill', L10nKey.assistantPresetQuill),
-  code('code', L10nKey.assistantPresetCode),
-  compass('compass', L10nKey.assistantPresetCompass),
-  flask('flask', L10nKey.assistantPresetFlask),
-  book('book', L10nKey.assistantPresetBook),
-  palette('palette', L10nKey.assistantPresetPalette),
-  owl('owl', L10nKey.assistantPresetOwl),
-  leaf('leaf', L10nKey.assistantPresetLeaf),
-  bolt('bolt', L10nKey.assistantPresetBolt),
-  scales('scales', L10nKey.assistantPresetScales),
-  globe('globe', L10nKey.assistantPresetGlobe),
-  spark('spark', L10nKey.assistantPresetSpark);
-
-  const AssistantPresetIcon(this.slug, this.labelKey);
-  final String slug;
-  final L10nKey labelKey;
-
-  String get storedSlug => '${AssistantIcon.presetPrefix}$slug';
-  String get assetPath => 'assets/icons/assistants/$slug.vec';
-
-  static AssistantPresetIcon? fromStored(String raw) {
-    final trimmed = raw.trim().toLowerCase();
-    if (!trimmed.startsWith(AssistantIcon.presetPrefix)) return null;
-    final stem = trimmed.substring(AssistantIcon.presetPrefix.length).trim();
-    return values.where((item) => item.slug == stem).firstOrNull;
-  }
-}
-
-/// Renders an assistant's avatar: curated `preset:<slug>` editorial `.vec`, user-chosen
-/// `emoji:<grapheme>` (scoped exception in `docs/DESIGN.md` §1 & §3.5), a matching
-/// offline `.vec` [LabIcon], or the default [BistreUiIcon.assistant] vector glyph.
-class AssistantIcon extends StatelessWidget {
-  const AssistantIcon({
-    super.key,
-    required this.iconSlug,
-    this.size = 16,
-    this.color,
-  });
-
-  static const String presetPrefix = 'preset:';
-  static const String emojiPrefix = 'emoji:';
-
-  static String? emojiFromSlug(String slug) {
-    final trimmed = slug.trim();
-    if (!trimmed.startsWith(emojiPrefix)) return null;
-    final body = trimmed.substring(emojiPrefix.length).trim();
-    return body.isEmpty ? null : body;
-  }
-
-  final String iconSlug;
-  final double size;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final preset = AssistantPresetIcon.fromStored(iconSlug);
-    if (preset != null) {
-      return EngravedIcon(
-        assetPath: preset.assetPath,
-        semanticsLabel: '',
-        size: size,
-        color: color ?? BistreTheme.of(context).inkSecondary,
-      );
-    }
-    final emoji = emojiFromSlug(iconSlug);
-    if (emoji != null) {
-      return SizedBox.square(
-        dimension: size,
-        child: Center(
-          child: Text(
-            emoji,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-              fontSize: size * 0.92,
-              height: 1.0,
-              color: color ?? BistreTheme.of(context).inkPrimary,
-            ),
-          ),
-        ),
-      );
-    }
-    final slug = iconSlug.trim();
-    if (slug.isNotEmpty && LabIconCatalog.resolve(iconSlug: slug) != null) {
-      return LabIcon(iconSlug: slug, size: size);
-    }
-    return BistreIcon(
-      BistreUiIcon.assistant,
-      size: size,
-      color: color ?? BistreTheme.of(context).inkSecondary,
     );
   }
 }

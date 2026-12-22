@@ -160,7 +160,12 @@ fn context_usage_splits_instructions_history_and_draft() -> TestResult {
         &thread.id,
         &user.id,
         &draft_text,
-        &|_| Some(100_000),
+        &|_| {
+            Some(crate::registry::ModelRates {
+                context_tokens: Some(100_000),
+                ..crate::registry::ModelRates::default()
+            })
+        },
     )?;
     let exp_sys = estimate_tokens_for_text(&system_text);
     let exp_hist = estimate_tokens_for_text(&user_text) + 6;

@@ -13,11 +13,10 @@ class MathFractionBox extends MultiChildRenderObjectWidget {
     required this.barColor,
     this.barHeight = 1.2,
     this.gap = 2.0,
-  }) : super(children: <Widget>[numerator, denominator]);
+  }) : super(children: [numerator, denominator]);
 
   final Color barColor;
-  final double barHeight;
-  final double gap;
+  final double barHeight, gap;
 
   @override
   RenderMathFractionBox createRenderObject(BuildContext context) =>
@@ -51,9 +50,7 @@ class RenderMathFractionBox extends RenderBox
        _gap = gap;
 
   Color _barColor;
-  double _barHeight;
-  double _gap;
-  double _barY = 0;
+  double _barHeight, _gap, _barY = 0;
 
   set barColor(Color value) {
     if (_barColor == value) return;
@@ -189,8 +186,7 @@ final class MathTextNode extends MathNode {
 
 final class MathFracNode extends MathNode {
   const MathFracNode(this.num, this.den);
-  final List<MathNode> num;
-  final List<MathNode> den;
+  final List<MathNode> num, den;
 }
 
 final class MathSqrtNode extends MathNode {
@@ -201,8 +197,7 @@ final class MathSqrtNode extends MathNode {
 final class MathScriptNode extends MathNode {
   const MathScriptNode({required this.base, this.sup, this.sub});
   final MathNode base;
-  final List<MathNode>? sup;
-  final List<MathNode>? sub;
+  final List<MathNode>? sup, sub;
 }
 
 final class MathMatrixNode extends MathNode {
@@ -213,7 +208,7 @@ final class MathMatrixNode extends MathNode {
 final class MathParseBudget {
   int remainingNodes = kMaxMathAstNodes;
   int remainingMatrixCells = kMaxMathMatrixCells;
-  final Set<String> unclosedEnvs = <String>{};
+  final Set<String> unclosedEnvs = {};
 
   bool takeNode() {
     if (remainingNodes <= 0) return false;
@@ -239,60 +234,44 @@ int readMathCommandEnd(String s, int start) {
   return pos == start + 1 && pos < s.length ? pos + 1 : pos;
 }
 
-int countMathAstNodes(List<MathNode> nodes) {
-  var total = 0;
+int _countMathNode(MathNode n, {required bool cellsOnly}) => switch (n) {
+  MathTextNode() => 0,
+  MathFracNode(:final num, :final den) =>
+    _countMathNodes(num, cellsOnly: cellsOnly) +
+        _countMathNodes(den, cellsOnly: cellsOnly),
+  MathSqrtNode(:final body) => _countMathNodes(body, cellsOnly: cellsOnly),
+  MathScriptNode(:final base, :final sup, :final sub) =>
+    _countMathNodes(<MathNode>[base], cellsOnly: cellsOnly) +
+        (sup == null ? 0 : _countMathNodes(sup, cellsOnly: cellsOnly)) +
+        (sub == null ? 0 : _countMathNodes(sub, cellsOnly: cellsOnly)),
+  MathMatrixNode(:final rows) => rows.fold<int>(
+    0,
+    (acc, row) =>
+        acc +
+        (cellsOnly ? row.length : 0) +
+        row.fold<int>(
+          0,
+          (c, cell) => c + _countMathNodes(cell, cellsOnly: cellsOnly),
+        ),
+  ),
+};
+
+int _countMathNodes(List<MathNode> nodes, {required bool cellsOnly}) {
+  var total = cellsOnly ? 0 : nodes.length;
   for (final n in nodes) {
-    total++;
-    switch (n) {
-      case MathTextNode():
-        break;
-      case MathFracNode(:final num, :final den):
-        total += countMathAstNodes(num) + countMathAstNodes(den);
-      case MathSqrtNode(:final body):
-        total += countMathAstNodes(body);
-      case MathScriptNode(:final base, :final sup, :final sub):
-        total += countMathAstNodes(<MathNode>[base]);
-        if (sup != null) total += countMathAstNodes(sup);
-        if (sub != null) total += countMathAstNodes(sub);
-      case MathMatrixNode(:final rows):
-        for (final row in rows) {
-          for (final cell in row) {
-            total += countMathAstNodes(cell);
-          }
-        }
-    }
+    total += _countMathNode(n, cellsOnly: cellsOnly);
   }
   return total;
 }
 
-int countMathMatrixCells(List<MathNode> nodes) {
-  var total = 0;
-  for (final n in nodes) {
-    switch (n) {
-      case MathTextNode():
-        break;
-      case MathFracNode(:final num, :final den):
-        total += countMathMatrixCells(num) + countMathMatrixCells(den);
-      case MathSqrtNode(:final body):
-        total += countMathMatrixCells(body);
-      case MathScriptNode(:final base, :final sup, :final sub):
-        total += countMathMatrixCells(<MathNode>[base]);
-        if (sup != null) total += countMathMatrixCells(sup);
-        if (sub != null) total += countMathMatrixCells(sub);
-      case MathMatrixNode(:final rows):
-        for (final row in rows) {
-          total += row.length;
-          for (final cell in row) {
-            total += countMathMatrixCells(cell);
-          }
-        }
-    }
-  }
-  return total;
-}
+int countMathAstNodes(List<MathNode> nodes) =>
+    _countMathNodes(nodes, cellsOnly: false);
+
+int countMathMatrixCells(List<MathNode> nodes) =>
+    _countMathNodes(nodes, cellsOnly: true);
 
 /// Shared TeX command to Unicode symbol table rendered in `NotoSansMath`.
-const Map<String, String> kMathSymbols = <String, String>{
+const Map<String, String> kMathSymbols = {
   r'\alpha': 'α',
   r'\beta': 'β',
   r'\gamma': 'γ',
@@ -367,3 +346,27 @@ const Map<String, String> kMathSymbols = <String, String>{
   r'\quad': '  ',
   r'\,': ' ',
 };
+
+final RegExp _kTexCommandPattern = RegExp(
+  r'\\(?:mathbb\{[RNZC]\}|[A-Za-z]+|[,;])',
+);
+final RegExp _kTextMacroPattern = RegExp(
+  r'\\(?:text|mathrm|mathbf)\{([^}]*)\}',
+);
+final RegExp _kWhitespaceRunPattern = RegExp(r'\s+');
+
+/// Substitutes TeX text macros and symbol commands using `kMathSymbols`.
+String substituteMathSymbols(String input) {
+  var out = input.replaceAllMapped(
+    _kTextMacroPattern,
+    (m) => ' ${m.group(1) ?? ''}',
+  );
+  // Match whole TeX command names so shorter prefixes (`\le`, `\subset`) never
+  // corrupt longer commands (`\leftarrow`, `\subseteq`, `\left`).
+  out = out.replaceAllMapped(_kTexCommandPattern, (m) {
+    final cmd = m.group(0)!;
+    if (cmd == r'\left' || cmd == r'\right') return '';
+    return kMathSymbols[cmd] ?? cmd;
+  });
+  return out.replaceAll(_kWhitespaceRunPattern, ' ').trim();
+}

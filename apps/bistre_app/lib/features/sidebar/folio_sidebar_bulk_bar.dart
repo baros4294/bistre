@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -6,12 +5,13 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 
-/// Builds the thread row context menu entries (Pin/Unpin, Move to project, Rename, Regenerate, Delete).
+/// Builds the thread row menu entries (Split view, Pin/Unpin, Move to project, Rename, Regenerate, Delete).
 List<ContextMenuEntry> buildThreadContextMenuEntries({
   required BistreLocalizationController l10n,
   required bool isPinned,
@@ -21,41 +21,48 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
   required VoidCallback onRequestDelete,
   VoidCallback? onMoveToProject,
   VoidCallback? onOpenInSplitView,
-}) => <ContextMenuEntry>[
-  if (onOpenInSplitView != null)
-    ContextMenuEntry(
-      label: l10n.t(L10nKey.threadOpenInSplitView),
-      icon: BistreUiIcon.sidebar,
-      onSelected: onOpenInSplitView,
+  bool isGeneratingTitle = false,
+  bool isConfirmingDelete = false,
+}) {
+  ContextMenuEntry entry(
+    L10nKey k,
+    BistreUiIcon icon,
+    VoidCallback? fn, {
+    bool destructive = false,
+  }) => ContextMenuEntry(
+    label: l10n.t(k),
+    icon: icon,
+    onSelected: fn,
+    destructive: destructive,
+  );
+  return <ContextMenuEntry>[
+    if (onOpenInSplitView != null)
+      entry(
+        L10nKey.threadOpenInSplitView,
+        BistreUiIcon.sidebar,
+        onOpenInSplitView,
+      ),
+    entry(
+      isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
+      isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+      onTogglePin,
     ),
-  ContextMenuEntry(
-    label: isPinned ? l10n.t(L10nKey.threadUnpin) : l10n.t(L10nKey.threadPin),
-    icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-    onSelected: onTogglePin,
-  ),
-  if (onMoveToProject != null)
-    ContextMenuEntry(
-      label: l10n.t(L10nKey.threadMoveToProject),
-      icon: BistreUiIcon.folder,
-      onSelected: onMoveToProject,
+    if (onMoveToProject != null)
+      entry(L10nKey.threadMoveToProject, BistreUiIcon.folder, onMoveToProject),
+    entry(L10nKey.threadRename, BistreUiIcon.edit, onRename),
+    entry(
+      L10nKey.threadRegenerateTitle,
+      BistreUiIcon.refresh,
+      isGeneratingTitle ? null : onRegenerateTitle,
     ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadRename),
-    icon: BistreUiIcon.edit,
-    onSelected: onRename,
-  ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadRegenerateTitle),
-    icon: BistreUiIcon.refresh,
-    onSelected: onRegenerateTitle,
-  ),
-  ContextMenuEntry(
-    label: l10n.t(L10nKey.threadDelete),
-    icon: BistreUiIcon.trash,
-    onSelected: onRequestDelete,
-    destructive: true,
-  ),
-];
+    entry(
+      isConfirmingDelete ? L10nKey.threadConfirmDelete : L10nKey.threadDelete,
+      BistreUiIcon.trash,
+      onRequestDelete,
+      destructive: true,
+    ),
+  ];
+}
 
 /// Pure-Widgets selection checkbox rendered on sidebar thread rows in selection mode.
 class SidebarSelectionCheckbox extends StatelessWidget {
@@ -66,27 +73,16 @@ class SidebarSelectionCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: 8),
-      child: SizedBox.square(
+    return BistreSpacing.only(e: 8).pad(
+      SizedBox.square(
         dimension: 16,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: checked ? theme.accentBrass : theme.bgCanvas,
-            borderRadius: BistreRadius.tiny,
-            border: Border.all(
-              color: checked ? theme.accentBrass : theme.borderHairline,
-              width: 1.2,
-            ),
-          ),
+        child: bistrePanel(
+          checked ? theme.accentBrass : theme.bgCanvas,
+          radius: BistreRadius.tiny,
+          border: checked ? theme.accentBrass : theme.borderHairline,
+          borderWidth: 1.2,
           child: checked
-              ? Center(
-                  child: BistreIcon(
-                    BistreUiIcon.check,
-                    size: 11,
-                    color: theme.bgElevated,
-                  ),
-                )
+              ? BistreUiIcon.check.glyph(11, theme.bgElevated).centered
               : null,
         ),
       ),
@@ -111,33 +107,32 @@ class SidebarBulkActionBar extends StatelessWidget {
   });
 
   final int selectedCount;
-  final bool allVisibleSelected;
-  final bool allSelectedPinned;
-  final bool isConfirmingDelete;
+  final bool allVisibleSelected, allSelectedPinned, isConfirmingDelete;
   final bool hasVisibleThreads;
-  final VoidCallback onToggleSelectAll;
-  final VoidCallback onMove;
-  final VoidCallback onTogglePin;
-  final VoidCallback onDelete;
-  final VoidCallback onCancel;
+  final VoidCallback onToggleSelectAll, onMove, onTogglePin, onDelete, onCancel;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
-      child: FolioSurface(
+    return BistreSpacing.steb(12, 0, 12, 8).pad(
+      FolioSurface(
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
-        padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+        padding: BistreSpacing.steb(10, 8, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildHeaderRow(theme, l10n),
             const SizedBox(height: 6),
-            _buildActionsWrap(l10n),
+            _buildActionsWrap(theme, l10n),
+            BistreLiveStatus(
+              announcement: isConfirmingDelete
+                  ? l10n.t(L10nKey.threadConfirmDelete)
+                  : '',
+              child: const SizedBox.shrink(),
+            ),
           ],
         ),
       ),
@@ -149,60 +144,62 @@ class SidebarBulkActionBar extends StatelessWidget {
     BistreLocalizationController l10n,
   ) => Row(
     children: [
-      Expanded(
-        child: InkText(
-          l10n.t(L10nKey.sidebarBulkSelectedCount, <String, Object?>{
-            'count': selectedCount,
-          }),
-          role: InkTextRole.labelStrong,
-          color: theme.inkPrimary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+      BistreLiveStatus.text(
+        l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
+        role: InkTextRole.labelStrong,
+        color: theme.inkPrimary,
+        singleLine: true,
+      ).exp,
       if (hasVisibleThreads)
-        _BulkChipButton(
-          label: allVisibleSelected
-              ? l10n.t(L10nKey.sidebarBulkDeselectAll)
-              : l10n.t(L10nKey.sidebarBulkSelectAll),
+        _bulkChipButton(
+          theme,
+          label: l10n.t(
+            allVisibleSelected
+                ? L10nKey.sidebarBulkDeselectAll
+                : L10nKey.sidebarBulkSelectAll,
+          ),
           onTap: onToggleSelectAll,
         ),
       const SizedBox(width: 4),
-      BistreIconButton(
-        icon: BistreUiIcon.close,
-        size: 13,
-        dimension: 24,
-        semanticsLabel: l10n.t(L10nKey.threadCancel),
-        onPressed: onCancel,
-      ),
+      bistreCloseButton(l10n.t(L10nKey.threadCancel), onCancel, dimension: 24),
     ],
   );
 
-  Widget _buildActionsWrap(BistreLocalizationController l10n) {
+  Widget _buildActionsWrap(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
     final hasSelection = selectedCount > 0;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        _BulkChipButton(
+        _bulkChipButton(
+          theme,
           icon: BistreUiIcon.folder,
           label: l10n.t(L10nKey.sidebarBulkMove),
           enabled: hasSelection,
           onTap: onMove,
         ),
-        _BulkChipButton(
+        _bulkChipButton(
+          theme,
           icon: allSelectedPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-          label: allSelectedPinned
-              ? l10n.t(L10nKey.sidebarBulkUnpin)
-              : l10n.t(L10nKey.sidebarBulkPin),
+          label: l10n.t(
+            allSelectedPinned
+                ? L10nKey.sidebarBulkUnpin
+                : L10nKey.sidebarBulkPin,
+          ),
           enabled: hasSelection,
           onTap: onTogglePin,
         ),
-        _BulkChipButton(
+        _bulkChipButton(
+          theme,
           icon: BistreUiIcon.trash,
-          label: isConfirmingDelete
-              ? l10n.t(L10nKey.threadConfirmDelete)
-              : l10n.t(L10nKey.sidebarBulkDelete),
+          label: l10n.t(
+            isConfirmingDelete
+                ? L10nKey.threadConfirmDelete
+                : L10nKey.sidebarBulkDelete,
+          ),
           enabled: hasSelection,
           destructive: true,
           emphasized: isConfirmingDelete,
@@ -213,69 +210,50 @@ class SidebarBulkActionBar extends StatelessWidget {
   }
 }
 
-class _BulkChipButton extends StatelessWidget {
-  const _BulkChipButton({
-    this.icon,
-    required this.label,
-    required this.onTap,
-    this.enabled = true,
-    this.destructive = false,
-    this.emphasized = false,
-  });
-
-  final BistreUiIcon? icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool enabled;
-  final bool destructive;
-  final bool emphasized;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final fg = !enabled
-        ? theme.inkMuted.withValues(alpha: 0.45)
-        : destructive
-        ? theme.statusErr
-        : theme.inkPrimary;
-    return BistreInteractive(
-      enabled: enabled,
-      excludeSemantics: true,
-      semanticsLabel: label,
-      onTap: enabled ? onTap : null,
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: emphasized
-              ? theme.statusErr.withValues(alpha: 0.14)
-              : hovered && enabled
-              ? theme.hoverTint
-              : theme.bgCanvas.withValues(alpha: 0.7),
-          borderRadius: BistreRadius.control,
-          border: Border.all(
-            color: focused
-                ? theme.accentBrass
-                : emphasized
-                ? theme.statusErr
-                : theme.borderHairline,
-            width: focused ? 1.4 : 1,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 8, 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                BistreIcon(icon!, size: 12, color: fg),
-                const SizedBox(width: 5),
-              ],
-              InkText(label, role: InkTextRole.captionMeta, color: fg),
-            ],
-          ),
+Widget _bulkChipButton(
+  BistreThemeData theme, {
+  BistreUiIcon? icon,
+  required String label,
+  required VoidCallback onTap,
+  bool enabled = true,
+  bool destructive = false,
+  bool emphasized = false,
+}) {
+  final fg = !enabled
+      ? theme.inkMuted.withValues(alpha: 0.45)
+      : destructive
+      ? theme.statusErr
+      : theme.inkPrimary;
+  return BistreInteractive(
+    enabled: enabled,
+    excludeSemantics: true,
+    semanticsLabel: label,
+    onTap: enabled ? onTap : null,
+    builder: (_, hovered, focused) => bistrePanel(
+      emphasized
+          ? theme.statusErr.withValues(alpha: 0.14)
+          : hovered && enabled
+          ? theme.hoverTint
+          : theme.bgCanvas.withValues(alpha: 0.7),
+      radius: BistreRadius.control,
+      border: focused
+          ? theme.accentBrass
+          : emphasized
+          ? theme.statusErr
+          : theme.borderHairline,
+      borderWidth: focused ? 1.4 : 1,
+      child: BistreSpacing.steb(8, 5, 8, 5).pad(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            if (icon != null) BistreIcon(icon, size: 12, color: fg),
+            InkText.caption(label, color: fg),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Pure-Widgets project picker dialog/popover for single or bulk "Move to project".
@@ -298,131 +276,94 @@ class SidebarProjectPickerDialog extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): onClose,
-      },
-      child: FocusScope(
-        autofocus: true,
-        child: BistreModalDialog(
-          title: l10n.t(L10nKey.threadMoveToProject),
-          closeLabel: l10n.t(L10nKey.threadCancel),
-          onClose: onClose,
-          maxWidth: 340,
-          maxHeight: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _ProjectPickerRow(
-                  icon: BistreUiIcon.chat,
-                  label: l10n.t(L10nKey.chatInspectorNoProject),
-                  selected: currentProjectId == null,
-                  autofocus: true,
-                  onTap: () => onSelect(null),
+    return BistreModalDialog(
+      title: l10n.t(L10nKey.threadMoveToProject),
+      closeLabel: l10n.t(L10nKey.threadCancel),
+      onClose: onClose,
+      maxWidth: 340,
+      maxHeight: 420,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _projectPickerRow(
+              theme,
+              icon: BistreUiIcon.chat,
+              label: l10n.t(L10nKey.chatInspectorNoProject),
+              selected: currentProjectId == null,
+              autofocus: true,
+              onTap: () => onSelect(null),
+            ),
+            for (final project in projects)
+              _projectPickerRow(
+                theme,
+                icon: BistreUiIcon.folder,
+                label: project.name,
+                selected: currentProjectId == project.id,
+                onTap: () => onSelect(project.id),
+              ),
+            if (projects.isEmpty)
+              BistreSpacing.steb(10, 8, 10, 4).pad(
+                InkText.caption(
+                  l10n.t(L10nKey.chatInspectorNoProject),
+                  color: theme.inkMuted,
                 ),
-                for (final project in projects)
-                  _ProjectPickerRow(
-                    icon: BistreUiIcon.folder,
-                    label: project.name,
-                    selected: currentProjectId == project.id,
-                    onTap: () => onSelect(project.id),
-                  ),
-                if (projects.isEmpty)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 4),
-                    child: InkText(
-                      l10n.t(L10nKey.chatInspectorNoProject),
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _projectPickerRow(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  required bool selected,
+  required VoidCallback onTap,
+  bool autofocus = false,
+}) => BistreSpacing.only(b: 4).pad(
+  BistreInteractive(
+    selected: selected,
+    autofocus: autofocus,
+    excludeSemantics: true,
+    semanticsLabel: label,
+    onTap: onTap,
+    builder: (_, hovered, focused) => bistrePanel(
+      selected ? theme.bgSurface : (hovered ? theme.hoverTint : null),
+      radius: BistreRadius.control,
+      border: focused
+          ? theme.accentBrass
+          : selected
+          ? theme.borderHairline
+          : theme.hoverTint.withValues(alpha: 0),
+      borderWidth: focused ? 1.4 : 1,
+      child: BistreSpacing.steb(10, 6, 10, 6)
+          .pad(
+            Row(
+              children: [
+                icon.glyph(
+                  14,
+                  selected ? theme.accentBrass : theme.inkSecondary,
+                ),
+                const SizedBox(width: 8),
+                InkText(
+                  label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: theme.inkPrimary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (selected)
+                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProjectPickerRow extends StatelessWidget {
-  const _ProjectPickerRow({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.autofocus = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool autofocus;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 4),
-      child: BistreInteractive(
-        selected: selected,
-        autofocus: autofocus,
-        excludeSemantics: true,
-        semanticsLabel: label,
-        onTap: onTap,
-        builder: (_, hovered, focused) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.bgSurface
-                : (hovered ? theme.hoverTint : null),
-            borderRadius: BistreRadius.control,
-            border: Border.all(
-              color: focused
-                  ? theme.accentBrass
-                  : selected
-                  ? theme.borderHairline
-                  : theme.hoverTint.withValues(alpha: 0),
-              width: focused ? 1.4 : 1,
-            ),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minTapTarget),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
-              child: Row(
-                children: [
-                  BistreIcon(
-                    icon,
-                    size: 14,
-                    color: selected ? theme.accentBrass : theme.inkSecondary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkText(
-                      label,
-                      role: selected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (selected)
-                    BistreIcon(
-                      BistreUiIcon.check,
-                      size: 13,
-                      color: theme.accentBrass,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+          )
+          .constrain(minHeight: minTapTarget),
+    ),
+  ),
+);

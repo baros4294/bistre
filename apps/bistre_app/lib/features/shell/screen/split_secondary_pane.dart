@@ -31,7 +31,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
   final BistreSelectionControls _selectionControls = BistreSelectionControls();
   String? _loadedThreadId;
-  List<EngineNode> _nodes = const <EngineNode>[];
+  List<EngineNode> _nodes = const [];
   int _loadGen = 0;
 
   @override
@@ -123,34 +123,27 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     final threads = ctrl.threads;
     final options = <BistreDropdownOption<String>>[
       for (final t in threads)
-        BistreDropdownOption<String>(value: t.id, label: t.title),
+        BistreDropdownOption(value: t.id, label: t.title),
     ];
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
-      child: Row(
+    return (const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10)).pad(
+      Row(
         children: [
-          BistreIcon(BistreUiIcon.sidebar, size: 14, color: theme.accentBrass),
+          const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
           const SizedBox(width: 8),
-          Expanded(
-            child: options.isEmpty
-                ? InkText(
-                    l10n.t(L10nKey.paletteSplitView),
-                    role: InkTextRole.labelStrong,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )
-                : Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: BistreDropdown<String>(
+          (options.isEmpty
+                  ? InkText.label(
+                      l10n.t(L10nKey.paletteSplitView),
+                      singleLine: true,
+                    )
+                  : BistreDropdown(
                       options: options,
                       selected: thread?.id ?? options.first.value,
                       alignStart: true,
                       semanticsLabel: l10n.t(L10nKey.threadSelectSplitView),
                       onSelected: (id) =>
                           ctrl.toggleSplitView(secondaryThreadId: id),
-                    ),
-                  ),
-          ),
+                    ).align(AlignmentDirectional.centerStart))
+              .exp,
           const SizedBox(width: 6),
           if (thread != null && thread.id != ctrl.activeThread?.id) ...[
             EngravedButton(
@@ -160,13 +153,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
             ),
             const SizedBox(width: 6),
           ],
-          BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.shellClose),
-            onPressed: ctrl.toggleSplitView,
-          ),
+          bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
         ],
       ),
     );
@@ -197,11 +184,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       body = Directionality(
         textDirection:
             contentDirection(node.content) ?? Directionality.of(context),
-        child: InkText(
-          node.content,
-          role: InkTextRole.bodyCompact,
-          color: theme.inkPrimary,
-        ),
+        child: InkText.compact(node.content, color: theme.inkPrimary),
       );
     } else if (!isUser && node.content.trim().isEmpty) {
       body = const SizedBox.shrink();
@@ -216,19 +199,17 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 10),
-      child: FolioSurface(
+    return (const EdgeInsetsDirectional.only(bottom: 10)).pad(
+      FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
         borderRadius: 10,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkText(
+            InkText.caption(
               isUser
                   ? l10n.t(L10nKey.shellRoleUser)
                   : l10n.t(L10nKey.shellRoleAssistant),
-              role: InkTextRole.captionMeta,
               color: isUser ? theme.accentBrass : theme.inkMuted,
             ),
             const SizedBox(height: 4),
@@ -254,40 +235,37 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         children: [
           _buildHeader(theme, l10n, ctrl, thread),
           const FolioDivider(),
-          Expanded(
-            child: _nodes.isEmpty
-                ? Center(
-                    child: InkText(
+          (_nodes.isEmpty
+                  ? InkText.compact(
                       l10n.t(L10nKey.chatEmptyIntro),
-                      role: InkTextRole.bodyCompact,
                       color: theme.inkMuted,
-                    ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) => CodeWrapScope(
-                      wrapByDefault: ctrl.codeWrapFor(constraints.maxWidth),
-                      overrides: _codeWrapOverrides,
-                      child: SelectableRegion(
-                        selectionControls: _selectionControls,
-                        contextMenuBuilder: buildBistreSelectableContextMenu,
-                        child: ScrollEdgeFade(
-                          fadeColor: theme.bgCanvas,
-                          child: ListView.builder(
-                            padding: const EdgeInsetsDirectional.all(16),
-                            itemCount: _nodes.length,
-                            itemBuilder: (context, index) => _buildMessageCard(
-                              context,
-                              theme,
-                              l10n,
-                              ctrl,
-                              _nodes[index],
+                    ).centered
+                  : LayoutBuilder(
+                      builder: (context, constraints) => CodeWrapScope(
+                        wrapByDefault: ctrl.codeWrapFor(constraints.maxWidth),
+                        overrides: _codeWrapOverrides,
+                        child: SelectableRegion(
+                          selectionControls: _selectionControls,
+                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                          child: ScrollEdgeFade(
+                            fadeColor: theme.bgCanvas,
+                            child: ListView.builder(
+                              padding: const EdgeInsetsDirectional.all(16),
+                              itemCount: _nodes.length,
+                              itemBuilder: (context, index) =>
+                                  _buildMessageCard(
+                                    context,
+                                    theme,
+                                    l10n,
+                                    ctrl,
+                                    _nodes[index],
+                                  ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-          ),
+                    ))
+              .exp,
         ],
       ),
     );

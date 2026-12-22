@@ -110,7 +110,8 @@ pub(super) struct DurableRun<'a> {
     pub(super) failed_key: Option<String>,
     pub(super) retry_attempt: u32,
     pub(super) retry_started: Option<Instant>,
-    pub(super) overflow_compacted: bool,
+    pub(super) compaction_count: u8,
+    pub(super) last_compaction_step: Option<u32>,
     pub(super) consecutive_tool_failures: u32,
     pub(super) reactive_wakeups: u32,
     pub(super) auto_continue_count: u32,
@@ -246,11 +247,9 @@ impl DurableRun<'_> {
         )
     }
 
-    fn advance_paused_turn(&mut self, asst_id: String) {
+    fn begin_next_step(&mut self) {
         self.reset_turn_wal();
         self.short_retry_count = 0;
-        self.current_parent_id = asst_id;
-        self.resume_paused = true;
         self.step_index = self.step_index.saturating_add(1);
         self.current_stream_node_id = Uuid::now_v7().to_string();
         emit_logged(
@@ -262,6 +261,12 @@ impl DurableRun<'_> {
                 node_id: self.current_stream_node_id.clone(),
             },
         );
+    }
+
+    fn advance_paused_turn(&mut self, asst_id: String) {
+        self.current_parent_id = asst_id;
+        self.resume_paused = true;
+        self.begin_next_step();
     }
 
     async fn execute_pending_tools(
@@ -336,19 +341,7 @@ impl DurableRun<'_> {
             );
             return false;
         }
-        self.reset_turn_wal();
-        self.short_retry_count = 0;
-        self.step_index = self.step_index.saturating_add(1);
-        self.current_stream_node_id = Uuid::now_v7().to_string();
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::RunStarted {
-                thread_id: self.thread_id.to_owned(),
-                node_id: self.current_stream_node_id.clone(),
-            },
-        );
+        self.begin_next_step();
         note_write(
             "agent_run_update",
             self.storage.update_agent_run(
@@ -612,7 +605,8 @@ pub(crate) async fn execute_durable_stream_loop(
         failed_key: None,
         retry_attempt: 0,
         retry_started: None,
-        overflow_compacted: false,
+        compaction_count: 0,
+        last_compaction_step: None,
         consecutive_tool_failures: 0,
         reactive_wakeups: 0,
         auto_continue_count: 0,

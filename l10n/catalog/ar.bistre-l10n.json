@@ -225,6 +225,27 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "async.panel.error_label": {
+      "message": "خطأ",
+      "context": "Accessible label for the geometric status mark on an inline async panel error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "async.panel.load_failed": {
+      "message": "تعذّر تحميل هذا القسم.",
+      "context": "Inline error text shown inside a panel when an async load fails",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "async.panel.loading": {
+      "message": "جارٍ التحميل...",
+      "context": "Live status announcement while an async panel is loading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "إضافة جدول",
       "context": "Button to create a scheduled task",
@@ -261,10 +282,22 @@
       }
     },
     "automations.delete": {
-      "message": "حذف الجدول",
-      "context": "Accessible label for deleting a scheduled task row in Settings > Agent",
+      "message": "حذف الجدول {name}",
+      "context": "Accessible label for deleting a specific scheduled task row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Morning brief"
+        }
+      }
+    },
+    "automations.delete_confirm": {
+      "message": "اضغط مرة أخرى لحذف الجدول",
+      "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "automations.empty": {
@@ -378,6 +411,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "automations.prompt_required": {
+      "message": "أدخل ما يجب أن تفعله هذه المهمة.",
+      "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.schedule_label": {
       "message": "الجدول",
       "context": "Field label above the interval or cron input in Scheduled tasks.",
@@ -392,6 +432,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "automations.schedule_required": {
+      "message": "أدخل جدولاً (مثل every 30m أو 0 9 * * *).",
+      "context": "Inline validation error when the scheduled task schedule field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "automations.title": {
       "message": "المهام المجدولة",
       "context": "Heading for background cron and timer automations",
@@ -399,11 +446,46 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "boot.copied": {
+      "message": "تم النسخ",
+      "context": "Confirmation label shown after copying redacted boot diagnostics",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "boot.copy_details": {
+      "message": "نسخ التفاصيل",
+      "context": "Button on the boot failure screen that copies redacted startup diagnostics",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "boot.failed": {
       "message": "تعذّر على Bistre فتح بياناته المحلية على هذا الجهاز.",
       "context": "Shown when the local engine fails to start",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.open_data_folder": {
+      "message": "فتح مجلد البيانات",
+      "context": "Desktop button on the boot failure screen that opens the local Bistre data folder",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "boot.support_hint": {
+      "message": "تحتاج مساعدة؟ أبلغ عن التفاصيل المنقّحة على GitHub.",
+      "context": "Plain support guidance line shown below actions on the boot failure screen",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "boot.support_link": {
+      "message": "فتح صفحة الدعم",
+      "context": "Plain link on the boot failure screen that opens the Bistre issue tracker",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "boot.try_again": {
@@ -1001,6 +1083,17 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.loaded_skills": {
+      "message": "{count, plural, zero{المهارات المحمّلة (0)} one{المهارات المحمّلة (1)} two{المهارات المحمّلة (2)} few{المهارات المحمّلة ({count})} many{المهارات المحمّلة ({count})} other{المهارات المحمّلة ({count})}}",
+      "context": "Breakdown row: full skill instructions loaded into this chat; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.mcp_tools": {
       "message": "{count, plural, zero{0 أدوات MCP} one{أداة MCP واحدة} two{أداتان MCP} few{{count} أدوات MCP} many{{count} أداة MCP} other{{count} أداة MCP}}",
       "context": "Breakdown row: tools from connected MCP servers that are sent; {count} is how many; opens a list",
@@ -1044,6 +1137,28 @@
       "max_chars": 30,
       "placeholders": {}
     },
+    "chat.context.cat.saved_memory": {
+      "message": "{count, plural, zero{الذاكرة المحفوظة (0)} one{الذاكرة المحفوظة (1)} two{الذاكرة المحفوظة (2)} few{الذاكرة المحفوظة ({count})} many{الذاكرة المحفوظة ({count})} other{الذاكرة المحفوظة ({count})}}",
+      "context": "Breakdown row: saved memory notes included in the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
+    "chat.context.cat.skills_index": {
+      "message": "{count, plural, zero{فهرس المهارات (0)} one{فهرس المهارات (1)} two{فهرس المهارات (2)} few{فهرس المهارات ({count})} many{فهرس المهارات ({count})} other{فهرس المهارات ({count})}}",
+      "context": "Breakdown row: compact list of enabled skills sent with the request; {count} is how many",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "plural"
+        }
+      }
+    },
     "chat.context.cat.system_prompt": {
       "message": "التعليمات",
       "context": "Breakdown row: the assistant's or chat's instructions",
@@ -1057,6 +1172,25 @@
       "tone": "calm_editorial",
       "max_chars": 22,
       "placeholders": {}
+    },
+    "chat.context.cat.workspace_rules": {
+      "message": "قواعد مساحة العمل",
+      "context": "Breakdown row: workspace rule files included in the request",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.context.est_request_cost": {
+      "message": "التالي ~{cost}",
+      "context": "Estimated pre-send USD cost for the next request in the context breakdown footer",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.0042"
+        }
+      }
     },
     "chat.context.files": {
       "message": "الملفات المرفقة ({count})",
@@ -1098,6 +1232,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.context.not_sent_skills": {
+      "message": "مهارات غير مرسلة ({count})",
+      "context": "Section caption in context breakdown listing skills not sent in the request",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.context.percent": {
       "message": "{percent}%",
       "context": "Percent cell of a breakdown row; {percent} has one decimal",
@@ -1117,6 +1263,18 @@
       "placeholders": {
         "percent": {
           "type": "string"
+        }
+      }
+    },
+    "chat.context.prompt_cache_hit": {
+      "message": "إصابة ذاكرة الموجّه {percent}%",
+      "context": "Meta label showing prompt cache reuse percentage in context breakdown",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {
+        "percent": {
+          "type": "int",
+          "example": "72"
         }
       }
     },
@@ -1299,6 +1457,25 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "chat.effort.adaptive_hint": {
+      "message": "دع النموذج يختار مقدار التفكير المناسب",
+      "context": "Hover hint for the Adaptive thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "chat.effort.fixed_hint": {
+      "message": "استخدم دائمًا مستوى التفكير {level} للردود",
+      "context": "Hover hint for a single fixed thinking effort chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {
+        "level": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.effort_extra": {
       "message": "مرتفع جدًا",
       "context": "Thinking effort above High",
@@ -1362,6 +1539,50 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.find_match_count": {
+      "message": "{current} من {total}",
+      "context": "Active match index and total match count in the inline find bar",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "current": {
+          "type": "int",
+          "example": "1"
+        },
+        "total": {
+          "type": "int",
+          "example": "5"
+        }
+      }
+    },
+    "chat.find_next": {
+      "message": "النتيجة التالية",
+      "context": "Tooltip and accessibility label for the next match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_no_matches": {
+      "message": "لا توجد نتائج",
+      "context": "Shown in the inline find bar when the query matches nothing",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.find_placeholder": {
+      "message": "ابحث في هذه المحادثة…",
+      "context": "Placeholder inside the inline Ctrl+F find input",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.find_prev": {
+      "message": "النتيجة السابقة",
+      "context": "Tooltip and accessibility label for the previous match button in inline find",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.fix.allow_unpriced_once": {
       "message": "السماح مرة واحدة",
       "context": "Button on the unknown-price error: send this chat's next reply even though its cost can't be checked against the spending limit",
@@ -1400,6 +1621,13 @@
       "context": "Screen-reader label for the Copy details button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.mcp_servers": {
+      "message": "خوادم MCP",
+      "context": "Button on an MCP failure notice that opens Settings > Agent at the MCP servers section",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
@@ -1444,6 +1672,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.fix.storage": {
+      "message": "التخزين",
+      "context": "Button on a storage diagnostic notice that opens Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.fix.switch_model": {
       "message": "تبديل النموذج",
       "context": "Compact button on a recoverable failure notice that opens the model picker to switch and retry",
@@ -1456,6 +1691,27 @@
       "context": "Screen-reader label for the Switch model button on a failure notice",
       "tone": "concise_action",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.fix.sync_settings": {
+      "message": "إعدادات المزامنة",
+      "context": "Button on a sync diagnostic notice that opens Settings > Updates & Storage at Sync",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.tool_permissions": {
+      "message": "أذونات الأدوات",
+      "context": "Button on a tool policy diagnostic notice that opens Settings > Agent at Tool permissions",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.fix.workspace_folders": {
+      "message": "مجلدات مساحة العمل",
+      "context": "Button on a path-denied notice that opens Settings > Agent at Workspace folders",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "chat.goal_check_note": {
@@ -1491,6 +1747,13 @@
       "context": "Collapsible section header in Chat parameters for maintenance and export actions",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.inspector.export_html": {
+      "message": "تصدير HTML (طباعة / PDF)",
+      "context": "Export thread as print-ready HTML button",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "chat.inspector.export_json": {
@@ -1603,6 +1866,181 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "chat.math.spoken.cubed": {
+      "message": "{base} تكعيب",
+      "context": "Screen reader announcement for a mathematical expression raised to the third power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.formula_fallback": {
+      "message": "تعبير رياضي",
+      "context": "Fallback screen reader label when a math formula has no spoken text",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "chat.math.spoken.fraction": {
+      "message": "{numerator} على {denominator}",
+      "context": "Screen reader announcement for a simple mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "b"
+        }
+      }
+    },
+    "chat.math.spoken.fraction_nested": {
+      "message": "كسر، {numerator} على {denominator}، نهاية الكسر",
+      "context": "Screen reader announcement with explicit boundaries for a nested or compound mathematical fraction",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "numerator": {
+          "type": "string",
+          "example": "a plus b"
+        },
+        "denominator": {
+          "type": "string",
+          "example": "c"
+        }
+      }
+    },
+    "chat.math.spoken.matrix": {
+      "message": "مصفوفة {rows} في {columns}: {content}",
+      "context": "Screen reader announcement for a mathematical matrix with dimensions and row contents",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "rows": {
+          "type": "int",
+          "example": "2"
+        },
+        "columns": {
+          "type": "int",
+          "example": "2"
+        },
+        "content": {
+          "type": "string",
+          "example": "row 1: a, b; row 2: c, d"
+        }
+      }
+    },
+    "chat.math.spoken.matrix_row": {
+      "message": "صف {index}: {cells}",
+      "context": "Screen reader announcement for a single row inside a mathematical matrix",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "1"
+        },
+        "cells": {
+          "type": "string",
+          "example": "a, b"
+        }
+      }
+    },
+    "chat.math.spoken.script_both": {
+      "message": "{base} مؤشر سفلي {index}، أس {exponent}",
+      "context": "Screen reader announcement for a math symbol with both subscript and superscript",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt": {
+      "message": "الجذر التربيعي لـ {radicand}",
+      "context": "Screen reader announcement for a simple square root expression",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.sqrt_nested": {
+      "message": "الجذر التربيعي لـ {radicand}، نهاية الجذر",
+      "context": "Screen reader announcement with explicit ending boundary for a compound or nested square root",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {
+        "radicand": {
+          "type": "string",
+          "example": "a plus b"
+        }
+      }
+    },
+    "chat.math.spoken.squared": {
+      "message": "{base} تربيع",
+      "context": "Screen reader announcement for a mathematical expression raised to the second power",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        }
+      }
+    },
+    "chat.math.spoken.subscript": {
+      "message": "{base} مؤشر سفلي {index}",
+      "context": "Screen reader announcement for a mathematical base with a subscript",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "index": {
+          "type": "string",
+          "example": "i"
+        }
+      }
+    },
+    "chat.math.spoken.superscript": {
+      "message": "{base} أس {exponent}",
+      "context": "Screen reader announcement for a mathematical base raised to an exponent",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "base": {
+          "type": "string",
+          "example": "x"
+        },
+        "exponent": {
+          "type": "string",
+          "example": "n"
+        }
+      }
+    },
     "chat.media.background": {
       "message": "الخلفية",
       "context": "Image background transparency group label",
@@ -1631,6 +2069,22 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.media.choice_hint": {
+      "message": "اضبط {option} على {value}",
+      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Quality"
+        },
+        "value": {
+          "type": "string",
+          "example": "High"
+        }
+      }
+    },
     "chat.media.count": {
       "message": "العدد",
       "context": "Number of images to generate per turn",
@@ -1658,6 +2112,18 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "chat.media.default_hint": {
+      "message": "دع النموذج يختار {option} تلقائيًا",
+      "context": "Hover hint for the Default chip in a media options group",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {
+        "option": {
+          "type": "string",
+          "example": "Shape"
+        }
+      }
     },
     "chat.media.fps": {
       "message": "معدل الإطارات",
@@ -1972,12 +2438,30 @@
         }
       }
     },
+    "chat.model.refresh": {
+      "message": "تحديث النماذج",
+      "context": "Inline button in the model picker to reload models for the active or filtered provider",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.model.stored": {
       "message": "محفوظ",
       "context": "Privacy badge when provider stores responses server-side",
       "tone": "diagnostic",
       "max_chars": 16,
       "placeholders": {}
+    },
+    "chat.model.unconfigured_disclosure": {
+      "message": "إعداد المزيد من المزودين ({count})",
+      "context": "Collapsed footer disclosure in the model picker listing unconfigured providers",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int"
+        }
+      }
     },
     "chat.model_local": {
       "message": "على الجهاز",
@@ -2026,6 +2510,13 @@
       "context": "Filter chip showing only user prompts in message map",
       "tone": "calm_editorial",
       "max_chars": 19,
+      "placeholders": {}
+    },
+    "chat.nav.prompts_only_hint": {
+      "message": "اعرض رسائلك فقط في قائمة الانتقال السريع",
+      "context": "Hover hint for the Prompts filter chip in the message jump list",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "chat.nav.top": {
@@ -2081,7 +2572,7 @@
       "placeholders": {}
     },
     "chat.peek.signature_verified": {
-      "message": "تفكير موقّع",
+      "message": "تفكير موثّق",
       "context": "Subtle badge when provider returned a verified thought signature",
       "tone": "concise_action",
       "max_chars": 28,
@@ -2195,11 +2686,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.search_thread_scope": {
-      "message": "هذه المحادثة",
-      "context": "Search only inside the active chat",
-      "tone": "concise_action",
-      "max_chars": 24,
+    "chat.search_all_scope_hint": {
+      "message": "ابحث عن الرسائل في جميع المحادثات المحفوظة",
+      "context": "Hover hint for the All chats search scope chip",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "chat.show_earlier_messages": {
@@ -2332,11 +2823,25 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "chat.svg.preview_hint": {
+      "message": "اعرض رسم SVG هذا محليًا داخل البطاقة",
+      "context": "Hover hint for switching an SVG code card to rendered preview",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {}
+    },
     "chat.svg.source": {
       "message": "المصدر",
       "context": "Button on an SVG card to toggle back to source code",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.svg.source_hint": {
+      "message": "العودة إلى عرض شيفرة SVG المصدرية",
+      "context": "Hover hint for switching an SVG preview card back to source markup",
+      "tone": "concise_action",
+      "max_chars": 72,
       "placeholders": {}
     },
     "chat.table.copy_csv": {
@@ -2739,6 +3244,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "common.retry": {
+      "message": "إعادة المحاولة",
+      "context": "Button label to retry a failed async load inside an inline error card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "composer.attach_file": {
       "message": "إرفاق ملف",
       "context": "Composer button to attach an image, PDF, or text file",
@@ -2879,6 +3391,210 @@
         "name": {
           "type": "string",
           "example": "Default"
+        }
+      }
+    },
+    "composer.prompts.all_tags": {
+      "message": "الكل",
+      "context": "Tag filter chip showing prompts from every tag",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.badge": {
+      "message": "قالب",
+      "context": "Short badge on prompt template entries in the slash menu",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.body_hint": {
+      "message": "استخدم {example} لحقول التعبئة",
+      "context": "Placeholder explaining placeholder variable syntax in prompt body",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {
+        "example": {
+          "type": "String",
+          "example": "{{topic}}"
+        }
+      }
+    },
+    "composer.prompts.body_label": {
+      "message": "نص القالب",
+      "context": "Field label for the prompt template body",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.button": {
+      "message": "القوالب",
+      "context": "Composer toolbar button opening the prompt library popover",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.duplicate": {
+      "message": "تكرار",
+      "context": "Action button to duplicate a prompt template into an editable copy",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.edit": {
+      "message": "تعديل",
+      "context": "Action button to edit a custom prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_edit_title": {
+      "message": "تعديل القالب",
+      "context": "Dialog title when editing an existing custom prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.editor_new_title": {
+      "message": "قالب جديد",
+      "context": "Dialog title when creating a new prompt template",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.prompts.empty": {
+      "message": "لا توجد قوالب مطابقة.",
+      "context": "Empty state shown in prompt picker when search or tag filter has no results",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.export": {
+      "message": "تصدير",
+      "context": "Button in prompt picker to export custom prompts to JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.fill_title": {
+      "message": "تعبئة القالب: {title}",
+      "context": "Dialog title when filling template variables before inserting into composer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "title": {
+          "type": "String",
+          "example": "Code review"
+        }
+      }
+    },
+    "composer.prompts.hide": {
+      "message": "إخفاء",
+      "context": "Action button to hide a built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.import": {
+      "message": "استيراد",
+      "context": "Button in prompt picker to import custom prompts from JSON",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.insert": {
+      "message": "إدراج",
+      "context": "Primary button in variable-fill dialog to insert resolved prompt into composer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "composer.prompts.json_filter": {
+      "message": "ملف JSON لمكتبة القوالب",
+      "context": "File picker filter label for prompt library JSON import/export",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.new": {
+      "message": "قالب جديد",
+      "context": "Button in prompt picker to create a new reusable prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.preview": {
+      "message": "معاينة",
+      "context": "Label above live rendered prompt preview in variable-fill dialog",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.save_draft": {
+      "message": "حفظ المسودة",
+      "context": "Button in prompt picker to save the current composer text as a prompt",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.search": {
+      "message": "ابحث في القوالب...",
+      "context": "Search input placeholder in the composer prompt picker",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.show_hidden": {
+      "message": "إظهار المخفية",
+      "context": "Toggle chip in prompt picker to reveal hidden built-in prompts",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_hint": {
+      "message": "برمجة، كتابة",
+      "context": "Placeholder showing comma-separated tag examples",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.tags_label": {
+      "message": "الوسوم",
+      "context": "Field label for comma-separated prompt tags",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.title_hint": {
+      "message": "اسم قصير للقالب",
+      "context": "Placeholder for the prompt template title input",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "composer.prompts.title_label": {
+      "message": "العنوان",
+      "context": "Field label for the prompt template title",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "composer.prompts.unhide": {
+      "message": "إظهار",
+      "context": "Action button to restore a hidden built-in prompt template",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "composer.prompts.vars_badge": {
+      "message": "{count} حقول",
+      "context": "Badge showing how many template variables a prompt contains",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
         }
       }
     },
@@ -3101,6 +3817,13 @@
       "context": "Rust DiagnosticKey::InternalError message",
       "tone": "diagnostic",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "diag.mcp.request_failed": {
+      "message": "لم يستجب خادم MCP كما هو متوقع.",
+      "context": "Rust DiagnosticKey::McpRequestFailed: an MCP server connection, handshake, or JSON-RPC request failed",
+      "tone": "calm_editorial",
+      "max_chars": 96,
       "placeholders": {}
     },
     "diag.network.captive_portal": {
@@ -3488,9 +4211,23 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "file_filter.html": {
+      "message": "ملفات HTML",
+      "context": "File dialog filter label for HTML files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "file_filter.json": {
       "message": "ملفات JSON",
       "context": "File dialog filter label for JSON files",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "file_filter.markdown": {
+      "message": "ملفات Markdown",
+      "context": "File dialog filter label for Markdown files",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -3517,10 +4254,22 @@
       "placeholders": {}
     },
     "memory.delete": {
-      "message": "حذف الذاكرة",
-      "context": "Accessible label for deleting a saved memory row in Settings > Agent",
+      "message": "حذف الذاكرة: {content}",
+      "context": "Accessible label for deleting a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
+    },
+    "memory.delete_confirm": {
+      "message": "اضغط مرة أخرى لحذف الذاكرة",
+      "context": "Accessible label for the armed delete confirmation state on a saved memory row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "memory.empty": {
@@ -3531,11 +4280,16 @@
       "placeholders": {}
     },
     "memory.pin": {
-      "message": "تثبيت الذاكرة",
-      "context": "Accessible label for pinning a saved memory row in Settings > Agent",
+      "message": "تثبيت الذاكرة: {content}",
+      "context": "Accessible label for pinning a specific saved memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "memory.title": {
       "message": "الذاكرة المحفوظة",
@@ -3545,11 +4299,16 @@
       "placeholders": {}
     },
     "memory.unpin": {
-      "message": "إلغاء تثبيت الذاكرة",
-      "context": "Accessible label for unpinning a pinned memory row in Settings > Agent",
+      "message": "إلغاء تثبيت الذاكرة: {content}",
+      "context": "Accessible label for unpinning a specific pinned memory row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Prefers concise summaries"
+        }
+      }
     },
     "mode.act": {
       "message": "تنفيذ",
@@ -3658,7 +4417,7 @@
       "placeholders": {}
     },
     "notice.heal.strip_reply_prefill": {
-      "message": "تم استبعاد التعبئة المسبقة للرد لأن هذا النموذج لا يدعمها.",
+      "message": "تم تجاوز نص بداية الرد لأن هذا النموذج لا يدعمه.",
       "context": "Specific amber notice when assistant reply prefill had to be stripped",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -3690,6 +4449,27 @@
       "context": "Empty state in command menu",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "palette.export_html": {
+      "message": "تصدير المحادثة كـ HTML (طباعة / PDF)",
+      "context": "Command palette action to export the active chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "palette.export_json": {
+      "message": "تصدير المحادثة كـ JSON",
+      "context": "Command palette action to export the active chat as JSON",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "palette.export_markdown": {
+      "message": "تصدير المحادثة كـ Markdown",
+      "context": "Command palette action to export the active chat as Markdown",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "palette.placeholder": {
@@ -4152,6 +4932,18 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "provider.model_settings_named": {
+      "message": "إعدادات النموذج {model}",
+      "context": "Accessible label for opening settings of a specific model row in Settings > Providers",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
+    },
     "provider.multi_key_hint": {
       "message": "مشفّرة على هذا الجهاز. الصق عدة مفاتيح (مفتاح بكل سطر) للتبديل التلقائي عند حد الطلبات.",
       "context": "Hint explaining multi-API-key rotation and local vault storage",
@@ -4174,8 +4966,8 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "اربط وابدأ المحادثة",
-      "context": "Primary onboarding CTA button saving the first provider inline",
+      "message": "تحقق واربط",
+      "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
@@ -4193,6 +4985,20 @@
       "tone": "calm_editorial",
       "max_chars": 120,
       "placeholders": {}
+    },
+    "provider.setup.error_unreachable": {
+      "message": "تعذر الوصول إلى {provider} على {host}. شغّل {provider} وحاول مرة أخرى.",
+      "context": "Inline error when verifying a local server preset fails to connect",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {
+        "provider": {
+          "type": "String"
+        },
+        "host": {
+          "type": "String"
+        }
+      }
     },
     "provider.setup.error_url": {
       "message": "أدخل عنوان خادم صالح يبدأ بـ http:// أو https://.",
@@ -4226,9 +5032,37 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "provider.setup.local_option_hint": {
+      "message": "اتصل بخادم محلي أو مخصص متوافق مع OpenAI",
+      "context": "Hover hint for the Local or custom server starter chip",
+      "tone": "concise_action",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "provider.setup.models_auto_hint": {
+      "message": "تُحمَّل النماذج تلقائيًا بعد التحقق من الاتصال.",
+      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
+      "tone": "calm_editorial",
+      "max_chars": 100,
+      "placeholders": {}
+    },
     "provider.setup.optional_api_key": {
       "message": "مفتاح API (اختياري)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.setup.save_without_verifying": {
+      "message": "الحفظ بدون تحقق",
+      "context": "Secondary action shown after setup verification fails to save credentials anyway",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.server_preset": {
+      "message": "إعداد الخادم المسبق",
+      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -4240,11 +5074,30 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "provider.setup.starter_hint": {
+      "message": "أعدّ {provider} باستخدام مفتاح API الخاص بك",
+      "context": "Hover hint for a starter provider chip on the quick setup card",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "provider": {
+          "type": "string",
+          "example": "OpenAI"
+        }
+      }
+    },
     "provider.setup.title": {
       "message": "اربط مزود ذكاء اصطناعي",
       "context": "Onboarding card title when no API key is saved yet",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "provider.setup.verifying": {
+      "message": "جارٍ التحقق...",
+      "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "provider.share_config": {
@@ -4308,6 +5161,256 @@
       "context": "Security assurance note in Providers & Keys tab",
       "tone": "calm_editorial",
       "max_chars": 112,
+      "placeholders": {}
+    },
+    "quick_ask.attach_clipboard": {
+      "message": "إرفاق من الحافظة",
+      "context": "Floating Quick Ask mini-window button that reads clipboard text, image, or files on click",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.clipboard_empty": {
+      "message": "لا يوجد محتوى في الحافظة لإرفاقه.",
+      "context": "Floating Quick Ask mini-window notice when the user clicks attach from clipboard and it is empty",
+      "tone": "calm_editorial",
+      "max_chars": 52,
+      "placeholders": {}
+    },
+    "quick_ask.empty_hint": {
+      "message": "اسأل أي شيء. اضغط Esc للإخفاء.",
+      "context": "Floating Quick Ask mini-window empty state hint",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.open_in_main": {
+      "message": "فتح في النافذة الرئيسية",
+      "context": "Floating Quick Ask mini-window header button to promote the current thread into the full main window",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "quick_ask.pin": {
+      "message": "تثبيت النافذة",
+      "context": "Floating Quick Ask mini-window toggle button to keep the window open when it loses focus",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.placeholder": {
+      "message": "اطرح سؤالاً سريعاً...",
+      "context": "Floating Quick Ask mini-window composer input placeholder",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "quick_ask.title": {
+      "message": "سؤال سريع",
+      "context": "Title of the floating Quick Ask mini-window",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "quick_ask.unpin": {
+      "message": "إلغاء تثبيت النافذة",
+      "context": "Floating Quick Ask mini-window toggle button to allow auto-hiding when focus leaves",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "rewind.action_delete": {
+      "message": "حذف",
+      "context": "Badge for a file that will be deleted during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.action_recreate": {
+      "message": "إعادة إنشاء",
+      "context": "Badge for a deleted file that will be recreated during rewind",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "rewind.action_restore": {
+      "message": "استعادة",
+      "context": "Badge for a file whose previous content will be restored during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.active_run_warning": {
+      "message": "أوقف التشغيل النشط قبل التراجع.",
+      "context": "Warning banner when an agent run is active on the thread during rewind",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.binary_diff_note": {
+      "message": "تغيير في ملف ثنائي (لا يتوفر فرق نصي).",
+      "context": "Note shown when a rewound file is binary and cannot render a text diff",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "rewind.checkpoint_title": {
+      "message": "تأكيد التراجع عن الملف",
+      "context": "Modal title when confirming a single file checkpoint rewind",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.conflict_overwrite": {
+      "message": "استبدال",
+      "context": "Toggle action to confirm overwriting an externally edited file",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_skip": {
+      "message": "تخطي الملف",
+      "context": "Toggle action to skip an externally edited file during rewind",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.conflict_warning": {
+      "message": "تم التعديل خارج Bistre",
+      "context": "Conflict warning when a file on disk differs from the latest agent checkpoint",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.empty_turns": {
+      "message": "لا توجد أدوار سابقة للتراجع عنها بعد.",
+      "context": "Empty state in the turn rewind menu when the thread has no user prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.files_count": {
+      "message": "{count} ملفات",
+      "context": "Changed file count label on a turn row in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "rewind.no_file_changes": {
+      "message": "لا توجد تغييرات في ملفات مساحة العمل ضمن هذا النطاق.",
+      "context": "Message when selecting a turn that did not modify workspace files",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.restore_both": {
+      "message": "استعادة الكود والمحادثة",
+      "context": "Primary rewind action that restores workspace files and conversation branch",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "rewind.restore_code": {
+      "message": "استعادة الكود فقط",
+      "context": "Rewind action that restores workspace files without changing chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.restore_conversation": {
+      "message": "استعادة المحادثة فقط",
+      "context": "Rewind action that rewinds the chat branch without touching workspace files",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.title": {
+      "message": "التراجع عن الدور",
+      "context": "Modal title for the unified turn rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "rewind.toast_done": {
+      "message": "اكتمل التراجع",
+      "context": "Confirmation toast shown after completing a turn or file rewind",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "rewind.turns_heading": {
+      "message": "اختر دورًا",
+      "context": "Section heading above the list of prompt turns in the rewind menu",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.empty_prompt": {
+      "message": "اكتب للبحث عبر جميع المحادثات",
+      "context": "Empty-state prompt inside the global search modal before typing",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.filter_all_projects": {
+      "message": "كل المشاريع",
+      "context": "Filter chip showing hits from all projects in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_all_roles": {
+      "message": "كل الأدوار",
+      "context": "Filter chip showing hits from all speaker roles in global search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "search.filter_any_time": {
+      "message": "أي وقت",
+      "context": "Filter chip with no date restriction in global search",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_30_days": {
+      "message": "آخر 30 يومًا",
+      "context": "Filter chip limiting global search hits to the past 30 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_7_days": {
+      "message": "آخر 7 أيام",
+      "context": "Filter chip limiting global search hits to the past 7 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.filter_last_90_days": {
+      "message": "آخر 90 يومًا",
+      "context": "Filter chip limiting global search hits to the past 90 days",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "search.global_placeholder": {
+      "message": "ابحث في الرسائل عبر جميع المحادثات…",
+      "context": "Placeholder in the global search modal query field",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "search.global_title": {
+      "message": "البحث في جميع المحادثات",
+      "context": "Heading and accessible title for the Ctrl+Shift+F global search modal",
+      "tone": "concise_action",
+      "max_chars": 48,
       "placeholders": {}
     },
     "settings.agent.add_folder": {
@@ -4385,6 +5488,20 @@
       "context": "Inline validation error for MCP HTTP server URL or custom web search URL",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_bearer_hint": {
+      "message": "أرسل رمزًا ثابتًا في ترويسة التفويض Authorization",
+      "context": "Hover hint for the Bearer token MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
+    "settings.agent.mcp.auth_oauth_hint": {
+      "message": "سجّل الدخول برمز وصول OAuth 2.1 مع التجديد التلقائي",
+      "context": "Hover hint for the OAuth 2.1 MCP authentication mode chip",
+      "tone": "calm_editorial",
+      "max_chars": 84,
       "placeholders": {}
     },
     "settings.agent.mcp_add": {
@@ -4476,6 +5593,18 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.agent.mcp_env_remove": {
+      "message": "إزالة {name}",
+      "context": "Accessible label for removing a specific MCP environment variable row",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "API_TOKEN"
+        }
+      }
+    },
     "settings.agent.mcp_env_required": {
       "message": "أدخل اسم المتغير وقيمته.",
       "context": "Inline validation error when adding an MCP environment variable with both fields empty",
@@ -4544,6 +5673,13 @@
       "context": "Field label for MCP server display name",
       "tone": "calm_editorial",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_name_required": {
+      "message": "أدخل اسماً لهذا الخادم.",
+      "context": "Inline validation error when the MCP server name field is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.agent.mcp_oauth_unset": {
@@ -4617,10 +5753,36 @@
       "placeholders": {}
     },
     "settings.agent.mcp_remove": {
-      "message": "إزالة خادم MCP",
-      "context": "Accessible label for removing an MCP server in Settings > Agent",
+      "message": "إزالة خادم MCP {name}",
+      "context": "Accessible label for removing a specific MCP server row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 32,
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Docs"
+        }
+      }
+    },
+    "settings.agent.mcp_remove_confirm": {
+      "message": "اضغط مرة أخرى لإزالة خادم MCP",
+      "context": "Accessible label for the armed remove confirmation state on an MCP server row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_retry": {
+      "message": "إعادة المحاولة",
+      "context": "Button on a failing MCP server row in Settings > Agent that retries tool discovery",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_server_perm": {
+      "message": "الإذن الافتراضي",
+      "context": "Label for an MCP server's default permission dropdown in Settings",
+      "tone": "calm_editorial",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.mcp_server_placeholder": {
@@ -4691,6 +5853,13 @@
         }
       }
     },
+    "settings.agent.mcp_transport": {
+      "message": "نقل MCP",
+      "context": "Accessible group label for the MCP server transport mode segmented control",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.agent.mcp_url_label": {
       "message": "رابط الخادم",
       "context": "Field label for HTTP MCP server endpoint URL",
@@ -4718,6 +5887,18 @@
       "tone": "concise_action",
       "max_chars": 12,
       "placeholders": {}
+    },
+    "settings.agent.perm_inherit_effective": {
+      "message": "وراثة ({mode})",
+      "context": "Dropdown option inheriting a parent MCP permission, showing the effective mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {
+        "mode": {
+          "type": "String",
+          "example": "Ask"
+        }
+      }
     },
     "settings.agent.perm_off": {
       "message": "إيقاف",
@@ -4804,10 +5985,43 @@
       "placeholders": {}
     },
     "settings.agent.remove_folder": {
-      "message": "إزالة المجلد",
-      "context": "Accessible label for removing a workspace folder in Settings > Agent",
+      "message": "إزالة المجلد {folder}",
+      "context": "Accessible label for removing a specific workspace folder row in Settings > Agent",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 64,
+      "placeholders": {
+        "folder": {
+          "type": "string",
+          "example": "/workspace/docs"
+        }
+      }
+    },
+    "settings.agent.shell_allowlist_clear": {
+      "message": "مسح الكل",
+      "context": "Button to remove every saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_empty": {
+      "message": "لا توجد بادئات أوامر محفوظة بعد.",
+      "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_remove": {
+      "message": "إزالة البادئة المسموح بها",
+      "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_title": {
+      "message": "بادئات أوامر الصدفة المسموح بها",
+      "context": "Section title in Agent & Tools settings for locally saved shell command prefixes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
@@ -4839,7 +6053,7 @@
       "placeholders": {}
     },
     "settings.agent.termux_modal_play_note": {
-      "message": "نسخة Termux المثبتة لا تعلن عن إذن RUN_COMMAND. ثبّت Termux من F-Droid أو GitHub.",
+      "message": "نسخة Termux المثبتة لا تتضمن إذن تشغيل الأوامر. ثبّت Termux من F-Droid أو GitHub.",
       "context": "Explains Termux build lacks RUN_COMMAND and to install from F-Droid or GitHub",
       "tone": "calm_editorial",
       "max_chars": 220,
@@ -4951,14 +6165,14 @@
       "placeholders": {}
     },
     "settings.agent.transport_http": {
-      "message": "HTTP متدفق",
+      "message": "خادم ويب (HTTP)",
       "context": "MCP server transport option: Streamable HTTP",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.agent.transport_stdio": {
-      "message": "Stdio",
+      "message": "أمر محلي",
       "context": "MCP server transport option: standard I/O process",
       "tone": "concise_action",
       "max_chars": 20,
@@ -5641,12 +6855,43 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.delete_confirm": {
+      "message": "اضغط مرة أخرى للحذف",
+      "context": "Settings > Assistants: delete button label after first press while awaiting confirmation",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.delete_named": {
+      "message": "حذف {name}",
+      "context": "Accessible label for deleting a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
+    },
     "settings.assistants.duplicate": {
       "message": "تكرار",
       "context": "Assistant editor button: make a copy of this assistant",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "settings.assistants.edit_named": {
+      "message": "تعديل {name}",
+      "context": "Accessible label for editing a specific assistant row in the sidebar",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Researcher"
+        }
+      }
     },
     "settings.assistants.edit_title": {
       "message": "تعديل المساعد",
@@ -5795,12 +7040,51 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.budget.breakdown_daily_bar_semantics": {
+      "message": "{day}، {cost}، {requests, plural, one{طلب واحد} other{{requests} طلبات}}",
+      "context": "Screen-reader label for one day bar in the Wallet Shield daily spend strip",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {
+        "day": {
+          "type": "string",
+          "example": "2026-01-01"
+        },
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "requests": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "settings.budget.breakdown_daily_heading": {
+      "message": "الإنفاق اليومي",
+      "context": "Heading above the daily settled spend bar chart strip in Safety & Budget settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.budget.breakdown_empty": {
       "message": "لا يوجد إنفاق مُسوّى في هذه الفترة بعد.",
       "context": "Empty state inside Safety & Budget spend breakdown when no settled ledger rows match the selected range",
       "tone": "calm_editorial",
       "max_chars": 64,
       "placeholders": {}
+    },
+    "settings.budget.breakdown_group_hint": {
+      "message": "جمّع صفوف الإنفاق حسب {group}",
+      "context": "Hover hint for a spend breakdown grouping chip",
+      "tone": "concise_action",
+      "max_chars": 72,
+      "placeholders": {
+        "group": {
+          "type": "string",
+          "example": "Model"
+        }
+      }
     },
     "settings.budget.breakdown_group_model": {
       "message": "النموذج",
@@ -5851,6 +7135,18 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.budget.breakdown_range_hint": {
+      "message": "صفِّ إجمالي الإنفاق المسجّل لفترة {range}",
+      "context": "Hover hint for a spend breakdown time range chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "range": {
+          "type": "string",
+          "example": "30 days"
+        }
+      }
+    },
     "settings.budget.breakdown_range_today": {
       "message": "اليوم",
       "context": "Spend breakdown time range chip: today (since UTC midnight)",
@@ -5888,12 +7184,59 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.budget.export_csv": {
+      "message": "تصدير CSV",
+      "context": "Button to export settled wallet ledger rows as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_dialog_title": {
+      "message": "تصدير سجل الإنفاق",
+      "context": "OS save dialog title when exporting settled wallet ledger rows",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_csv": {
+      "message": "ملفات CSV",
+      "context": "File type filter label for CSV wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_filter_json": {
+      "message": "ملفات JSON",
+      "context": "File type filter label for JSON wallet ledger export",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.budget.export_json": {
+      "message": "تصدير JSON",
+      "context": "Button to export settled wallet ledger rows as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.budget.invalid_amount": {
       "message": "أدخل مبلغًا موجبًا بالدولار باستخدام نقطة للكسور (مثل 10.00).",
       "context": "Inline validation error for daily or per-chat spending limit input",
       "tone": "diagnostic",
       "max_chars": 96,
       "placeholders": {}
+    },
+    "settings.budget.quick_cap_hint": {
+      "message": "اضبط حد الإنفاق اليومي على {amount}",
+      "context": "Hover hint for a daily spending limit preset chip",
+      "tone": "concise_action",
+      "max_chars": 80,
+      "placeholders": {
+        "amount": {
+          "type": "string",
+          "example": "$10"
+        }
+      }
     },
     "settings.budget.today_spend": {
       "message": "إنفاق اليوم",
@@ -6232,7 +7575,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "النواة v{version} · المخطط v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
+      "message": "النواة v{version} · تنسيق التخزين v{schema} · {threads, plural, zero{0 محادثات} one{محادثة واحدة} two{محادثتان} few{{threads} محادثات} many{{threads} محادثة} other{{threads} محادثة}} · {nodes, plural, zero{0 رسائل} one{رسالة واحدة} two{رسالتان} few{{nodes} رسائل} many{{nodes} رسالة} other{{nodes} رسالة}} · النشطة: {runs}",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -6260,7 +7603,7 @@
       }
     },
     "settings.engine.telemetry": {
-      "message": "دون تتبع · مفاتيح مشفرة محلياً · تخزين SQLite دون اتصال",
+      "message": "دون تتبع · مفاتيح مشفرة محلياً · تخزين محلي دون اتصال",
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
@@ -7365,18 +8708,23 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "البروتوكول والتوثيق",
+      "message": "صيغة API والمصادقة",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
       "placeholders": {}
     },
     "settings.provider.remove_model": {
-      "message": "إزالة النموذج",
-      "context": "Accessible label for removing a model row in Settings > Providers",
+      "message": "إزالة {model}",
+      "context": "Accessible label for removing a specific model row in Settings > Providers",
       "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
+      "max_chars": 60,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
     },
     "settings.provider.requests_go_to": {
       "message": "تُرسل الطلبات إلى {url}",
@@ -7785,10 +9133,22 @@
       "placeholders": {}
     },
     "settings.storage.delete_file": {
-      "message": "حذف الملف",
-      "context": "Accessible label for deleting a local storage file in Settings > Updates & Storage",
+      "message": "حذف {name}",
+      "context": "Accessible label for deleting a specific storage file row in Settings > Updates & Data",
       "tone": "concise_action",
-      "max_chars": 28,
+      "max_chars": 60,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "notes.md"
+        }
+      }
+    },
+    "settings.storage.delete_file_confirm": {
+      "message": "اضغط مرة أخرى لحذف الملف",
+      "context": "Accessible label for the armed delete confirmation state on a storage file row in Settings > Updates & Storage",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {}
     },
     "settings.storage.dev_badge": {
@@ -7852,6 +9212,13 @@
       "context": "Save dialog title for exporting the active chat",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.storage.export_current_html": {
+      "message": "المحادثة كـ HTML",
+      "context": "Button exporting the current chat as print-ready HTML",
+      "tone": "concise_action",
+      "max_chars": 27,
       "placeholders": {}
     },
     "settings.storage.export_current_json": {
@@ -8061,6 +9428,62 @@
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.mcp_runtime": {
+      "message": "MCP والتشغيل",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.memory_schedules": {
+      "message": "الذاكرة والجدولة",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.agent.workspace_tools": {
+      "message": "مساحة العمل والأدوات",
+      "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.profile_language": {
+      "message": "الملف الشخصي واللغة",
+      "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.appearance.typography_theme": {
+      "message": "الخطوط والمظهر",
+      "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.storage_backup": {
+      "message": "التخزين والنسخ الاحتياطي",
+      "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.sync": {
+      "message": "المزامنة",
+      "context": "Sub-tab label in Updates & Storage settings for encrypted snapshot sync",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.subtab.updates.updates": {
+      "message": "التحديثات",
+      "context": "Sub-tab label in Updates & Storage settings for OTA application updates",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.sync.access_key": {
@@ -8519,6 +9942,18 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "shell.close_tab_named": {
+      "message": "إغلاق {title}",
+      "context": "Accessible label for closing a specific open chat tab",
+      "tone": "concise_action",
+      "max_chars": 60,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Project roadmap"
+        }
+      }
+    },
     "shell.composer.message_bistre": {
       "message": "راسل Bistre...",
       "context": "Composer placeholder when using the built-in default assistant",
@@ -8624,6 +10059,20 @@
       "context": "Speaker label for user messages",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "shell.safe_mode.banner": {
+      "message": "الوضع الآمن نشط بعد تعثّر متكرر عند التشغيل. تم إيقاف الخطوط المخصصة والتحديث التلقائي مؤقتًا.",
+      "context": "Persistent top banner shown when crash-loop safe mode is active",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.safe_mode.exit": {
+      "message": "إنهاء الوضع الآمن",
+      "context": "Button in the safe-mode top banner that exits safe mode and clears startup crash history",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "shell.search.placeholder": {
@@ -8814,6 +10263,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "shortcut.find_in_chat": {
+      "message": "البحث في المحادثة",
+      "context": "Shortcut description for Ctrl+F inline find",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.jump_prompt": {
       "message": "الانتقال إلى رسالة سابقة",
       "context": "Keyboard shortcut description for Ctrl+Alt+G",
@@ -8938,6 +10394,13 @@
       "context": "Settings > Shortcuts (Windows): heading of the section for the shortcut that works in every app",
       "tone": "concise_action",
       "max_chars": 15,
+      "placeholders": {}
+    },
+    "shortcuts.quick_entry_unsupported": {
+      "message": "تمنع جلسة سطح المكتب الاختصارات العامة. استخدم سؤال سريع من شريط النظام.",
+      "context": "Settings > Shortcuts (Linux): shown when the Wayland/X11 session cannot register a global shortcut",
+      "tone": "calm_editorial",
+      "max_chars": 110,
       "placeholders": {}
     },
     "shortcuts.record_hint": {
@@ -9210,6 +10673,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "sidebar.tabs_label": {
+      "message": "أقسام الشريط الجانبي",
+      "context": "Accessible group label for the sidebar top segmented control switching between Assistant, Chat, and Pinned",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "sidebar.toggle": {
       "message": "إظهار أو إخفاء الشريط الجانبي",
       "context": "Button to show or hide left sidebar",
@@ -9292,12 +10762,38 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "skills.state.disabled": {
+      "message": "معطّلة",
+      "context": "Badge for a skill that is turned off",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "skills.state.not_sent": {
+      "message": "غير مرسلة",
+      "context": "Badge for a skill not sent in the next request",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "skills.title": {
       "message": "مهارات مساحة العمل",
       "context": "Heading for discovered SKILL.md progressive-disclosure skills",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "skills.toggle_semantics": {
+      "message": "تفعيل {name}",
+      "context": "Screen reader label for toggling a skill on or off",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Review"
+        }
+      }
     },
     "studio.bg_tasks.daemon_badge": {
       "message": "خدمة خلفية",
@@ -9631,13 +11127,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "studio.section.subagents": {
-      "message": "الوكلاء الفرعيون",
-      "context": "Studio overview section title for helper subagent runs",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "studio.sources.empty": {
       "message": "ستظهر هنا صفحات الويب التي استخدمها الرد.",
       "context": "Empty state of the Studio Sources tab: no reply in this chat has used a web page yet",
@@ -9654,7 +11143,7 @@
     },
     "studio.tab.prompt": {
       "message": "الموجّه",
-      "context": "Studio pane tab showing exact compiled prompt and lorebook trace",
+      "context": "Studio pane tab showing exact compiled prompt and context trace",
       "tone": "concise_action",
       "max_chars": 22,
       "placeholders": {}
@@ -9678,6 +11167,331 @@
       "context": "Toggle button and header for right-side Studio pane",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.continue": {
+      "message": "متابعة",
+      "context": "Button to continue a stopped or interrupted subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.inspect": {
+      "message": "فحص",
+      "context": "Button to open the live transcript drawer for a subagent",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.action.interrupt_continue": {
+      "message": "مقاطعة ومتابعة",
+      "context": "Button to interrupt a running subagent and continue with new guidance",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.redirect": {
+      "message": "إرسال ومتابعة",
+      "context": "Button to send guidance and resume a stopped subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.action.steer": {
+      "message": "إرسال في الخطوة التالية",
+      "context": "Button to queue steering guidance for a running subagent at its next step",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.action.stop": {
+      "message": "إيقاف",
+      "context": "Button to stop a running subagent",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.actor.you": {
+      "message": "أنت",
+      "context": "Attribution badge showing a message or control action came from the user",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "subagent.approval.banner": {
+      "message": "يطلب الوكيل الفرعي {name} موافقة على {tool}",
+      "context": "Live announcement when a subagent awaits approval for a tool call",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Worker"
+        },
+        "tool": {
+          "type": "string",
+          "example": "edit_file"
+        }
+      }
+    },
+    "subagent.composer.placeholder_running": {
+      "message": "وجّه هذا الوكيل الفرعي...",
+      "context": "Input placeholder when steering a running subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.composer.placeholder_stopped": {
+      "message": "أعد التوجيه وتابع...",
+      "context": "Input placeholder when redirecting a stopped or finished subagent",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.apply": {
+      "message": "تطبيق التغييرات",
+      "context": "Button to apply a subagent worktree patch",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.continue_resolve": {
+      "message": "متابعة لحل التعارض",
+      "context": "Button to continue the subagent so it resolves the merge conflict",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.conflict.discard": {
+      "message": "تجاهل وتنظيف",
+      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
+      "tone": "concise_action",
+      "max_chars": 26,
+      "placeholders": {}
+    },
+    "subagent.conflict.files_changed": {
+      "message": "الملفات المتغيرة ({count})",
+      "context": "Header showing number of files changed in a subagent worktree",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.conflict.no_diff": {
+      "message": "لا يوجد فرق موحد متاح.",
+      "context": "Fallback message when a worktree conflict has no unified diff text",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.conflict.open": {
+      "message": "مراجعة التعارض",
+      "context": "Button to open the 3-way diff and conflict preview sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.conflict.test_status": {
+      "message": "الفحوصات: {status}",
+      "context": "Label showing verification check status for a subagent worktree",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "status": {
+          "type": "string",
+          "example": "passed"
+        }
+      }
+    },
+    "subagent.conflict.title": {
+      "message": "معاينة تعارض شجرة العمل",
+      "context": "Title of the 3-way diff and worktree conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "subagent.conflict.worktree_path": {
+      "message": "مسار شجرة العمل",
+      "context": "Label for the isolated worktree path in the conflict preview sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.cost_of_ceiling": {
+      "message": "{cost} من حد {limit}",
+      "context": "Subagent spend rolled up against the daily spend ceiling",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "cost": {
+          "type": "string",
+          "example": "$0.12"
+        },
+        "limit": {
+          "type": "string",
+          "example": "$5.00"
+        }
+      }
+    },
+    "subagent.depth_badge": {
+      "message": "العمق {depth}",
+      "context": "Badge showing subagent nesting depth",
+      "tone": "diagnostic",
+      "max_chars": 18,
+      "placeholders": {
+        "depth": {
+          "type": "int",
+          "example": "1"
+        }
+      }
+    },
+    "subagent.drawer.close": {
+      "message": "إغلاق درج الوكيل الفرعي",
+      "context": "Accessible label for button closing the live subagent drawer",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.drawer.empty_steps": {
+      "message": "بانتظار خطوات الوكيل الفرعي...",
+      "context": "Empty state inside the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 60,
+      "placeholders": {}
+    },
+    "subagent.drawer.expand_step": {
+      "message": "تحميل تفاصيل الخطوة",
+      "context": "Accessible action label to load full details for one subagent step",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.step_label": {
+      "message": "الخطوة {step}",
+      "context": "Label for one step row in the subagent transcript index",
+      "tone": "diagnostic",
+      "max_chars": 20,
+      "placeholders": {
+        "step": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "subagent.drawer.title": {
+      "message": "سجل الوكيل الفرعي",
+      "context": "Header title of the live subagent transcript drawer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "subagent.drawer.truncated": {
+      "message": "تم اختصار المخرجات للعرض.",
+      "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "subagent.empty": {
+      "message": "لم يعمل أي وكيل فرعي في هذه المحادثة بعد.",
+      "context": "Empty state in Subagent Inspector when no child runs exist",
+      "tone": "calm_editorial",
+      "max_chars": 80,
+      "placeholders": {}
+    },
+    "subagent.held_by.orchestrator": {
+      "message": "المنسّق",
+      "context": "Attribution badge showing the main assistant paused or owns the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.held_by.user": {
+      "message": "أوقفته أنت",
+      "context": "Attribution badge showing the user stopped the subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.profile.explore": {
+      "message": "استكشاف (للقراءة فقط)",
+      "context": "Subagent profile badge for read-only exploration",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.verifier": {
+      "message": "مدقّق (للقراءة فقط)",
+      "context": "Subagent profile badge for blind read-only verification",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.profile.worker": {
+      "message": "منفّذ (معزول)",
+      "context": "Subagent profile badge for worktree-isolated editing",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.awaiting_approval": {
+      "message": "بانتظار الموافقة",
+      "context": "Subagent lifecycle status: waiting for user tool approval",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.status.completed": {
+      "message": "مكتمل",
+      "context": "Subagent lifecycle status: finished cleanly",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.conflict_preserved": {
+      "message": "تم حفظ التعارض",
+      "context": "Subagent lifecycle status: worktree preserved due to merge conflict",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "subagent.status.failed": {
+      "message": "فشل",
+      "context": "Subagent lifecycle status: ended with an error",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.interrupted": {
+      "message": "متقطع",
+      "context": "Subagent lifecycle status: interrupted mid-run",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.running": {
+      "message": "قيد التشغيل",
+      "context": "Subagent lifecycle status: currently active",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.stopped": {
+      "message": "متوقف",
+      "context": "Subagent lifecycle status: paused or stopped",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.title": {
+      "message": "الوكلاء الفرعيون",
+      "context": "Header title for the Subagent Inspector section",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "thread.cancel": {
@@ -10239,6 +12053,18 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "tool.always_allow_prefix": {
+      "message": "السماح دائمًا لـ {prefix}",
+      "context": "Approve this shell command and save its verified command prefix for this workspace",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "cargo test"
+        }
+      }
+    },
     "tool.approve_chat": {
       "message": "موافقة للمحادثة",
       "context": "Approve this exact tool call and allow the identical call again in the current chat (read-only tools: any arguments)",
@@ -10251,6 +12077,13 @@
       "context": "Approve single tool invocation",
       "tone": "concise_action",
       "max_chars": 22,
+      "placeholders": {}
+    },
+    "tool.comment": {
+      "message": "تعليق",
+      "context": "Toggle inline feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "tool.deny": {
@@ -10294,6 +12127,20 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_label": {
+      "message": "ملاحظة الموافقة",
+      "context": "Accessible label for the inline steering feedback input on a pending tool approval card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "tool.feedback_placeholder": {
+      "message": "أخبر الوكيل بما يجب فعله بدلًا من ذلك...",
+      "context": "Placeholder inside the inline feedback box on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 60,
       "placeholders": {}
     },
     "tool.name.edit": {
@@ -10363,7 +12210,7 @@
       "placeholders": {}
     },
     "tool.name.subagent": {
-      "message": "وكيل فرعي",
+      "message": "مساعد",
       "context": "Short display label for a delegated subagent call",
       "tone": "concise_action",
       "max_chars": 32,
@@ -10397,13 +12244,6 @@
       "max_chars": 18,
       "placeholders": {}
     },
-    "tool.rewind_confirm": {
-      "message": "تأكيد التراجع",
-      "context": "Second-press confirmation label before rewinding a workspace file from a checkpoint",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "tool.rewound_toast": {
       "message": "تمت استعادة الملف من نقطة الحفظ",
       "context": "Toast after rewinding a file edit checkpoint",
@@ -10421,6 +12261,13 @@
     "tray.open": {
       "message": "فتح Bistre",
       "context": "Windows system tray icon menu: shows the Bistre window again",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "tray.quick_ask": {
+      "message": "سؤال سريع",
+      "context": "Desktop system tray icon menu: opens the floating Quick Ask mini-window",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -10476,6 +12323,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "usage.scope.last_request_hint": {
+      "message": "اعرض الرموز والتكلفة لآخر استدعاء API فقط",
+      "context": "Hover hint for the Last request chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "usage.scope.whole_turn": {
       "message": "الدور كامل ({count})",
       "context": "Scope pill option showing summed metrics across all requests in a turn",
@@ -10487,6 +12341,13 @@
           "example": "3"
         }
       }
+    },
+    "usage.scope.whole_turn_hint": {
+      "message": "اجمع الرموز والتكلفة لكل الاستدعاءات في هذا الرد",
+      "context": "Hover hint for the Whole turn chip in the usage details popover",
+      "tone": "calm_editorial",
+      "max_chars": 88,
+      "placeholders": {}
     },
     "usage.unit.days": {
       "message": "{value}ي",

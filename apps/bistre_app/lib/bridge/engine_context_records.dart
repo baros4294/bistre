@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'engine_settings_record.dart';
 
 class EngineStorageFileEntry {
@@ -11,18 +13,16 @@ class EngineStorageFileEntry {
     required this.deletable,
   });
 
+  EngineStorageFileEntry.fromJson(Map<String, Object?> m)
+    : relPath = jsonStr(m, 'rel_path'),
+      category = jsonStr(m, 'category'),
+      sizeBytes = jsonInt(m, 'size_bytes'),
+      modifiedMs = jsonInt(m, 'modified_ms'),
+      deletable = jsonBool(m, 'deletable');
+
   final String relPath, category;
   final int sizeBytes, modifiedMs;
   final bool deletable;
-
-  static EngineStorageFileEntry fromJson(Map<String, Object?> m) =>
-      EngineStorageFileEntry(
-        relPath: jsonStr(m, 'rel_path'),
-        category: jsonStr(m, 'category'),
-        sizeBytes: jsonInt(m, 'size_bytes'),
-        modifiedMs: jsonInt(m, 'modified_ms'),
-        deletable: jsonBool(m, 'deletable'),
-      );
 }
 
 class EngineWorkspaceHook {
@@ -32,15 +32,13 @@ class EngineWorkspaceHook {
     this.toolFilter,
   });
 
+  EngineWorkspaceHook.fromJson(Map<String, Object?> m)
+    : event = jsonStr(m, 'event'),
+      command = jsonStr(m, 'command'),
+      toolFilter = m['tool_filter'] as String?;
+
   final String event, command;
   final String? toolFilter;
-
-  static EngineWorkspaceHook fromJson(Map<String, Object?> m) =>
-      EngineWorkspaceHook(
-        event: jsonStr(m, 'event'),
-        command: jsonStr(m, 'command'),
-        toolFilter: m['tool_filter'] as String?,
-      );
 }
 
 class EngineWorkspaceHooksStatus {
@@ -50,16 +48,14 @@ class EngineWorkspaceHooksStatus {
     required this.approved,
   });
 
+  EngineWorkspaceHooksStatus.fromJson(Map<String, Object?> m)
+    : hooks = jsonMapList(m['hooks'], EngineWorkspaceHook.fromJson),
+      digest = jsonStr(m, 'digest'),
+      approved = jsonBool(m, 'approved');
+
   final List<EngineWorkspaceHook> hooks;
   final String digest;
   final bool approved;
-
-  static EngineWorkspaceHooksStatus fromJson(Map<String, Object?> m) =>
-      EngineWorkspaceHooksStatus(
-        hooks: _decodeMapList(m['hooks'], EngineWorkspaceHook.fromJson),
-        digest: jsonStr(m, 'digest'),
-        approved: jsonBool(m, 'approved'),
-      );
 }
 
 class EngineGroundingSource {
@@ -76,13 +72,8 @@ class EngineGroundingSource {
   String get host => Uri.tryParse(url)?.host ?? url;
 }
 
-List<T> _decodeMapList<T>(Object? raw, T Function(Map<String, Object?>) fn) =>
-    raw is List<Object?>
-    ? [for (final e in raw.whereType<Map<String, Object?>>()) fn(e)]
-    : List<T>.empty();
-
 List<T> _decodeJsonList<T>(String raw, T Function(Map<String, Object?>) fn) =>
-    _decodeMapList(jsonDecode(raw), fn);
+    jsonMapList(jsonDecode(raw), fn);
 
 class EngineDialectDescriptor {
   const EngineDialectDescriptor({
@@ -92,19 +83,17 @@ class EngineDialectDescriptor {
     required this.requiresApiKey,
   });
 
+  EngineDialectDescriptor.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      defaultBaseUrl = jsonStr(m, 'default_base_url'),
+      endpointPath = jsonStr(m, 'endpoint_path'),
+      requiresApiKey = jsonBool(m, 'requires_api_key', true);
+
   final String id, defaultBaseUrl, endpointPath;
   final bool requiresApiKey;
 
-  static EngineDialectDescriptor fromJson(Map<String, Object?> m) =>
-      EngineDialectDescriptor(
-        id: jsonStr(m, 'id'),
-        defaultBaseUrl: jsonStr(m, 'default_base_url'),
-        endpointPath: jsonStr(m, 'endpoint_path'),
-        requiresApiKey: jsonBool(m, 'requires_api_key', true),
-      );
-
   static List<EngineDialectDescriptor> listFromJson(String raw) =>
-      _decodeJsonList(raw, fromJson);
+      _decodeJsonList(raw, EngineDialectDescriptor.fromJson);
 }
 
 class EngineProviderPreset {
@@ -116,20 +105,18 @@ class EngineProviderPreset {
     required this.iconSlug,
   });
 
+  EngineProviderPreset.fromJson(Map<String, Object?> m)
+    : name = jsonStr(m, 'name'),
+      dialect = jsonStr(m, 'dialect'),
+      defaultBaseUrl = jsonStr(m, 'default_base_url'),
+      requiresApiKey = jsonBool(m, 'requires_api_key', true),
+      iconSlug = jsonStr(m, 'icon_slug');
+
   final String name, dialect, defaultBaseUrl, iconSlug;
   final bool requiresApiKey;
 
-  static EngineProviderPreset fromJson(Map<String, Object?> m) =>
-      EngineProviderPreset(
-        name: jsonStr(m, 'name'),
-        dialect: jsonStr(m, 'dialect'),
-        defaultBaseUrl: jsonStr(m, 'default_base_url'),
-        requiresApiKey: jsonBool(m, 'requires_api_key', true),
-        iconSlug: jsonStr(m, 'icon_slug'),
-      );
-
   static List<EngineProviderPreset> listFromJson(String raw) =>
-      _decodeJsonList(raw, fromJson);
+      _decodeJsonList(raw, EngineProviderPreset.fromJson);
 }
 
 class EngineResolvedEndpoint {
@@ -138,13 +125,11 @@ class EngineResolvedEndpoint {
     required this.modelsUrl,
   });
 
-  final String chatUrl, modelsUrl;
+  EngineResolvedEndpoint.fromJson(Map<String, Object?> m)
+    : chatUrl = jsonStr(m, 'chat_url'),
+      modelsUrl = jsonStr(m, 'models_url');
 
-  static EngineResolvedEndpoint fromJson(Map<String, Object?> m) =>
-      EngineResolvedEndpoint(
-        chatUrl: jsonStr(m, 'chat_url'),
-        modelsUrl: jsonStr(m, 'models_url'),
-      );
+  final String chatUrl, modelsUrl;
 }
 
 class EngineContextCategory {
@@ -155,26 +140,22 @@ class EngineContextCategory {
     this.sent = true,
   });
 
+  EngineContextCategory.fromJson(Map<String, Object?> m)
+    : kind = jsonStr(m, 'kind'),
+      tokens = jsonInt(m, 'tokens'),
+      count = jsonOptInt(m, 'count'),
+      sent = jsonBool(m, 'sent', true);
+
   final String kind;
   final int tokens;
   final int? count;
   final bool sent;
 
-  static EngineContextCategory fromJson(Map<String, Object?> m) =>
-      EngineContextCategory(
-        kind: jsonStr(m, 'kind'),
-        tokens: jsonInt(m, 'tokens'),
-        count: jsonOptInt(m, 'count'),
-        sent: jsonBool(m, 'sent', true),
-      );
-
   @override
   bool operator ==(Object other) =>
       other is EngineContextCategory &&
-      other.kind == kind &&
-      other.tokens == tokens &&
-      other.count == count &&
-      other.sent == sent;
+      (other.kind, other.tokens, other.count, other.sent) ==
+          (kind, tokens, count, sent);
 
   @override
   int get hashCode => Object.hash(kind, tokens, count, sent);
@@ -185,28 +166,28 @@ class EngineMcpToolUsage {
     required this.name,
     required this.tokens,
     required this.deferred,
+    this.disabled = false,
   });
+
+  EngineMcpToolUsage.fromJson(Map<String, Object?> m)
+    : name = jsonStr(m, 'name'),
+      tokens = jsonInt(m, 'tokens'),
+      deferred = jsonBool(m, 'deferred'),
+      disabled = jsonBool(m, 'disabled');
 
   final String name;
   final int tokens;
   final bool deferred;
-
-  static EngineMcpToolUsage fromJson(Map<String, Object?> m) =>
-      EngineMcpToolUsage(
-        name: jsonStr(m, 'name'),
-        tokens: jsonInt(m, 'tokens'),
-        deferred: jsonBool(m, 'deferred'),
-      );
+  final bool disabled;
 
   @override
   bool operator ==(Object other) =>
       other is EngineMcpToolUsage &&
-      other.name == name &&
-      other.tokens == tokens &&
-      other.deferred == deferred;
+      (other.name, other.tokens, other.deferred, other.disabled) ==
+          (name, tokens, deferred, disabled);
 
   @override
-  int get hashCode => Object.hash(name, tokens, deferred);
+  int get hashCode => Object.hash(name, tokens, deferred, disabled);
 }
 
 class EngineMcpServerUsage {
@@ -216,24 +197,22 @@ class EngineMcpServerUsage {
     required this.tools,
   });
 
+  EngineMcpServerUsage.fromJson(Map<String, Object?> m)
+    : serverId = jsonStr(m, 'server_id'),
+      label = jsonStr(m, 'label'),
+      tools = jsonMapList(m['tools'], EngineMcpToolUsage.fromJson);
+
   final String serverId, label;
   final List<EngineMcpToolUsage> tools;
 
   int get tokens => tools.fold(0, (sum, t) => sum + t.tokens);
-
-  static EngineMcpServerUsage fromJson(Map<String, Object?> m) =>
-      EngineMcpServerUsage(
-        serverId: jsonStr(m, 'server_id'),
-        label: jsonStr(m, 'label'),
-        tools: _decodeMapList(m['tools'], EngineMcpToolUsage.fromJson),
-      );
 
   @override
   bool operator ==(Object other) =>
       other is EngineMcpServerUsage &&
       other.serverId == serverId &&
       other.label == label &&
-      EngineContextBreakdown._listEquals(other.tools, tools);
+      listEquals(other.tools, tools);
 
   @override
   int get hashCode => Object.hash(serverId, label, Object.hashAll(tools));
@@ -241,19 +220,21 @@ class EngineMcpServerUsage {
 
 class EngineContextBreakdown {
   const EngineContextBreakdown({
-    this.categories = const <EngineContextCategory>[],
+    this.categories = const [],
     this.totalSent = 0,
     this.limitTokens,
     this.reserveTokens = 0,
-    this.mcp = const <EngineMcpServerUsage>[],
+    this.mcp = const [],
     this.mcpTruncated = false,
+    this.estimatedRequestCostMicros,
+    this.promptCacheHitPct,
   });
 
   static const EngineContextBreakdown empty = EngineContextBreakdown();
 
   final List<EngineContextCategory> categories;
   final int totalSent, reserveTokens;
-  final int? limitTokens;
+  final int? limitTokens, promptCacheHitPct, estimatedRequestCostMicros;
   final List<EngineMcpServerUsage> mcp;
   final bool mcpTruncated;
 
@@ -264,17 +245,19 @@ class EngineContextBreakdown {
       categories.where((c) => c.kind == kind).firstOrNull?.count;
 
   static EngineContextBreakdown fromJson(Map<String, Object?> m) {
-    final cats = _decodeMapList(
-      m['categories'],
-      EngineContextCategory.fromJson,
-    );
+    final cats = jsonMapList(m['categories'], EngineContextCategory.fromJson);
     return EngineContextBreakdown(
       categories: cats,
       totalSent: cats.where((c) => c.sent).fold(0, (s, c) => s + c.tokens),
       limitTokens: jsonOptInt(m, 'limit_tokens'),
       reserveTokens: jsonInt(m, 'reserve_tokens'),
-      mcp: _decodeMapList(m['mcp'], EngineMcpServerUsage.fromJson),
+      mcp: jsonMapList(m['mcp'], EngineMcpServerUsage.fromJson),
       mcpTruncated: jsonBool(m, 'mcp_truncated'),
+      estimatedRequestCostMicros: jsonOptInt(
+        m,
+        'estimated_request_cost_micros',
+      ),
+      promptCacheHitPct: jsonOptInt(m, 'prompt_cache_hit_pct'),
     );
   }
 
@@ -285,8 +268,10 @@ class EngineContextBreakdown {
       other.limitTokens == limitTokens &&
       other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
-      _listEquals(other.mcp, mcp) &&
-      _listEquals(other.categories, categories);
+      other.estimatedRequestCostMicros == estimatedRequestCostMicros &&
+      other.promptCacheHitPct == promptCacheHitPct &&
+      listEquals(other.mcp, mcp) &&
+      listEquals(other.categories, categories);
 
   @override
   int get hashCode => Object.hash(
@@ -294,17 +279,11 @@ class EngineContextBreakdown {
     limitTokens,
     reserveTokens,
     mcpTruncated,
+    estimatedRequestCostMicros,
+    promptCacheHitPct,
     Object.hashAll(mcp),
     Object.hashAll(categories),
   );
-
-  static bool _listEquals(List<Object?> a, List<Object?> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
 }
 
 class EngineInspectedRequest {
@@ -317,28 +296,21 @@ class EngineInspectedRequest {
     required this.bodyJson,
   });
 
+  EngineInspectedRequest.fromJson(Map<String, Object?> m)
+    : method = jsonStr(m, 'method'),
+      url = jsonStr(m, 'url'),
+      dialect = jsonStr(m, 'dialect'),
+      model = jsonStr(m, 'model'),
+      headers = [
+        if (m['headers'] case final List<Object?> rawH)
+          for (final p in rawH)
+            if (p is List<Object?> && p.length >= 2)
+              (p[0] as String? ?? '', p[1] as String? ?? ''),
+      ],
+      bodyJson = jsonStr(m, 'body_json');
+
   final String method, url, dialect, model, bodyJson;
   final List<(String, String)> headers;
-
-  static EngineInspectedRequest fromJson(Map<String, Object?> m) {
-    final rawH = m['headers'];
-    final headers = <(String, String)>[];
-    if (rawH is List<Object?>) {
-      for (final pair in rawH) {
-        if (pair is List<Object?> && pair.length >= 2) {
-          headers.add((pair[0] as String? ?? '', pair[1] as String? ?? ''));
-        }
-      }
-    }
-    return EngineInspectedRequest(
-      method: jsonStr(m, 'method'),
-      url: jsonStr(m, 'url'),
-      dialect: jsonStr(m, 'dialect'),
-      model: jsonStr(m, 'model'),
-      headers: headers,
-      bodyJson: jsonStr(m, 'body_json'),
-    );
-  }
 }
 
 class UpdateDownloadProgress {
@@ -362,9 +334,7 @@ class UpdateDownloadProgress {
 
   static String formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
-    const kb = 1024.0;
-    const mb = kb * 1024.0;
-    const gb = mb * 1024.0;
+    const kb = 1024.0, mb = kb * 1024.0, gb = mb * 1024.0;
     if (bytes < mb) return '${(bytes / kb).toStringAsFixed(1)} KB';
     if (bytes < gb) return '${(bytes / mb).toStringAsFixed(1)} MB';
     return '${(bytes / gb).toStringAsFixed(2)} GB';
@@ -387,6 +357,20 @@ class EngineBackgroundTask {
     this.finishedAtMs,
   });
 
+  EngineBackgroundTask.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      runId = m['run_id'] as String?,
+      label = jsonStr(m, 'label'),
+      command = jsonStr(m, 'command'),
+      status = jsonStr(m, 'status', 'failed'),
+      isDaemon = jsonBool(m, 'is_daemon'),
+      exitCode = jsonOptInt(m, 'exit_code'),
+      outputTail = jsonStr(m, 'output_tail'),
+      outputOverflowPath = m['output_overflow_path'] as String?,
+      startedAtMs = jsonInt(m, 'started_at_ms'),
+      finishedAtMs = jsonOptInt(m, 'finished_at_ms');
+
   final String id, threadId, label, command, status, outputTail;
   final String? runId, outputOverflowPath;
   final bool isDaemon;
@@ -394,20 +378,4 @@ class EngineBackgroundTask {
   final int? exitCode, finishedAtMs;
 
   bool get isRunning => status == 'running';
-
-  static EngineBackgroundTask fromJson(Map<String, Object?> m) =>
-      EngineBackgroundTask(
-        id: jsonStr(m, 'id'),
-        threadId: jsonStr(m, 'thread_id'),
-        runId: m['run_id'] as String?,
-        label: jsonStr(m, 'label'),
-        command: jsonStr(m, 'command'),
-        status: jsonStr(m, 'status', 'failed'),
-        isDaemon: jsonBool(m, 'is_daemon'),
-        exitCode: jsonOptInt(m, 'exit_code'),
-        outputTail: jsonStr(m, 'output_tail'),
-        outputOverflowPath: m['output_overflow_path'] as String?,
-        startedAtMs: jsonInt(m, 'started_at_ms'),
-        finishedAtMs: jsonOptInt(m, 'finished_at_ms'),
-      );
 }

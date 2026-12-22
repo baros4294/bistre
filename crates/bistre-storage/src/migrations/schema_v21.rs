@@ -1,0 +1,114 @@
+//! Idempotent `v20 -> v21` SQLite schema Expand migration for the local prompt library.
+//!
+//! Creates `prompt_templates`, migrates existing system prompt presets from `prompt_presets_json`
+//! (both `kv_meta['app_settings_v1']` and legacy `kv_meta['settings.prompt_presets']`) into
+//! `system`-scoped rows, and seeds curated built-in `user` starter templates once.
+
+use std::collections::HashSet;
+
+use bistre_protocol::BistreResult;
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::durability::map_sqlite_err;
+use crate::{KV_APP_SETTINGS_KEY, now_unix_ms};
+
+const KV_PROMPTS_SEEDED_KEY: &str = "prompts_builtin_seeded_v1";
+const LEGACY_PROMPT_PRESETS_KV_KEY: &str = "settings.prompt_presets";
+const MAX_MIGRATED_PRESETS: usize = 200;
+
+const SCHEMA_V21_SQL: &str = "CREATE TABLE IF NOT EXISTS prompt_templates ( id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]', scope TEXT NOT NULL CHECK(scope IN ('user', 'system')), is_builtin INTEGER NOT NULL DEFAULT 0, is_hidden INTEGER NOT NULL DEFAULT 0, usage_count INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL ); CREATE INDEX IF NOT EXISTS idx_prompt_templates_scope_updated ON prompt_templates(scope, is_hidden, updated_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_prompt_templates_usage ON prompt_templates(scope, usage_count DESC, updated_at_ms DESC);";
+
+const BUILTIN_STARTER_PROMPTS_TSV: &str = "builtin_code_review\tCode review\tReview this {{language}} code with a focus on {{focus|correctness, edge cases, and maintainability}}. List concrete findings with brief fixes.\t[\"coding\",\"review\"]\nbuiltin_explain_concept\tExplain simply\tExplain {{topic}} for {{audience|a practical newcomer}}. Use plain language, one concrete example, and end with 3 key takeaways.\t[\"learning\",\"writing\"]\nbuiltin_summarize_notes\tSummarize notes\tSummarize the following notes as {{format|concise bullet points}}, highlighting decisions and open action items:\\n\\n{{notes}}\t[\"summary\",\"writing\"]\nbuiltin_rewrite_polish\tRewrite and polish\tRewrite the text below in a {{tone|clear and concise}} tone while preserving the original meaning:\\n\\n{{text}}\t[\"writing\",\"editing\"]\nbuiltin_debug_root_cause\tDebug root cause\tHelp diagnose this issue.\\nSymptom: {{symptom}}\\nContext: {{context}}\\nList the top hypotheses ranked by likelihood and the fastest check to isolate each.\t[\"coding\",\"debugging\"]\nbuiltin_spec_outline\tTechnical outline\tDraft a concise technical outline for {{topic}} aimed at {{audience|engineers}}. Include goals, constraints, trade-offs, and verification steps.\t[\"planning\",\"writing\"]\nbuiltin_step_by_step\tStep-by-step plan\tBreak the goal into clear, ordered steps with prerequisites, risks, and how to verify each step.\t[\"planning\"]\nbuiltin_concise_tldr\tConcise summary\tSummarize the key points in at most 5 short bullets, leading with the main conclusion.\t[\"summary\"]";
+
+/// Applies the `v20 -> v21` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
+pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+    tx.execute_batch(SCHEMA_V21_SQL).map_err(map_sqlite_err)?;
+    let now = now_unix_ms();
+    migrate_legacy_prompt_presets_tx(tx, now)?;
+    seed_builtin_prompts_once_tx(tx, now)
+}
+
+fn read_kv_opt_tx(tx: &Transaction<'_>, key: &str) -> BistreResult<Option<String>> {
+    tx.query_row(
+        "SELECT value FROM kv_meta WHERE key = ?1",
+        params![key],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(map_sqlite_err)
+}
+
+fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
+    let mut stmt = tx
+        .prepare("SELECT title, body FROM prompt_templates WHERE scope = 'system'")
+        .map_err(map_sqlite_err)?;
+    let mut existing: HashSet<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(map_sqlite_err)?
+        .collect::<Result<_, _>>()
+        .map_err(map_sqlite_err)?;
+    let from_settings = read_kv_opt_tx(tx, KV_APP_SETTINGS_KEY)?.and_then(|s| {
+        let Ok(v) = serde_json::from_str::<Value>(&s) else {
+            return None;
+        };
+        v.get("prompt_presets_json")?.as_str().map(str::to_owned)
+    });
+    let from_legacy = read_kv_opt_tx(tx, LEGACY_PROMPT_PRESETS_KV_KEY)?;
+    let mut candidates = Vec::new();
+    for raw in [from_settings, from_legacy].into_iter().flatten() {
+        let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw.trim()) else {
+            continue;
+        };
+        for item in items.iter().take(MAX_MIGRATED_PRESETS) {
+            let f = |k| {
+                item.get(k)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            };
+            if let (Some(n), Some(t)) = (f("name"), f("text")) {
+                candidates.push((n.to_owned(), t.to_owned()));
+            }
+        }
+    }
+    for (idx, (title, body)) in candidates
+        .into_iter()
+        .take(MAX_MIGRATED_PRESETS)
+        .enumerate()
+    {
+        if existing.insert((title.clone(), body.clone())) {
+            let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
+            tx.execute(
+                "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
+                params![Uuid::now_v7().to_string(), title, body, ts],
+            )
+            .map_err(map_sqlite_err)?;
+        }
+    }
+    Ok(())
+}
+
+fn seed_builtin_prompts_once_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
+    if read_kv_opt_tx(tx, KV_PROMPTS_SEEDED_KEY)?.is_some() {
+        return Ok(());
+    }
+    for (idx, line) in BUILTIN_STARTER_PROMPTS_TSV.lines().enumerate() {
+        let p: Vec<&str> = line.split('\t').collect();
+        if let [id, title, body, tags] = p.as_slice() {
+            let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
+            tx.execute(
+                "INSERT OR IGNORE INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, 'user', 1, 0, 0, ?5, ?5)",
+                params![id, title, body.replace("\\n", "\n"), tags, ts],
+            )
+            .map_err(map_sqlite_err)?;
+        }
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, '1')",
+        params![KV_PROMPTS_SEEDED_KEY],
+    )
+    .map_err(map_sqlite_err)?;
+    Ok(())
+}

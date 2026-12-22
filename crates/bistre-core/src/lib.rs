@@ -132,8 +132,8 @@ use bistre_protocol::{
     DraftRecord, EngineEvent, GenerationParams, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros,
     NodeRecord, NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo,
     ProviderPatch, ProviderProfile, ReasoningEffort, RunStepKind, RunStepRecord, SearchHit,
-    SteeringMessage, StorageFileEntry, StorageStats, StreamChunk, SystemPowerEvent, ThreadMode,
-    ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
+    SearchNodesFilter, SteeringMessage, StorageFileEntry, StorageStats, StreamChunk,
+    SystemPowerEvent, ThreadMode, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
@@ -206,6 +206,12 @@ pub struct InProcessEngine {
     host_actions: Arc<computer_use::HostActionBroker>,
     /// Event-driven background shell and async subagent task coordinator.
     bg_tasks: Arc<BackgroundTaskManager>,
+    /// Per-child stop token registry for resumable dual-actor subagents.
+    subagent_registry: agent::subagent::SubagentRuntimeRegistry,
+    /// Adaptive host-RAM scheduler and build/test semaphore for worker subagents.
+    subagent_scheduler: agent::subagent::AdaptiveScheduler,
+    /// Parent-scoped negative-cache registry for workspace environment probes.
+    workspace_env: agent::subagent::WorkspaceEnvRegistry,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
 }
@@ -327,6 +333,9 @@ impl InProcessEngine {
             live_voice: Arc::new(voice::LiveVoiceManager::new()),
             host_actions: Arc::new(computer_use::HostActionBroker::new()),
             bg_tasks,
+            subagent_registry: agent::subagent::SubagentRuntimeRegistry::default(),
+            subagent_scheduler: agent::subagent::AdaptiveScheduler::new(data_dir.as_ref()),
+            workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
         }))
     }

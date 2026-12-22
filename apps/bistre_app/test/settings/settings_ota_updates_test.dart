@@ -1,14 +1,21 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
+import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/settings_search_registry.dart';
 import 'package:bistre_app/features/settings/shell/snapshot_sync_controller.dart';
+import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +50,12 @@ void main() {
       await t.pumpAndSettle();
       await tapVisible(t, f(L10nKey.settingsOtaReinstall));
       expect(gw.callsTo('reinstallUpdate'), hasLength(1));
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'storage',
+      );
       final lc = await scrollToDiagnosticLog(t);
       Finder inLc(Finder m) => find.descendant(of: lc, matching: m);
       await tapVisible(t, inLc(f(L10nKey.settingsStorageAppLogCopy)));
@@ -289,7 +302,7 @@ void main() {
         );
         expect(s.gateway.callsTo('checkForUpdates'), hasLength(checksBefore));
 
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.settingsAgentMcpServerPlaceholder),
         );
@@ -340,7 +353,12 @@ void main() {
           const EngineSyncTestResult(reachable: true, hasRemoteSnapshot: false),
     );
     await withShell(t, gw: gw, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.updates);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'sync',
+      );
       final scroller = find
           .descendant(
             of: find.byType(UpdatesStorageSettingsView),
@@ -429,7 +447,12 @@ void main() {
         ),
       );
       await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.updates);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.updates,
+          sectionKey: 'sync',
+        );
         final scroller = find
             .descendant(
               of: find.byType(UpdatesStorageSettingsView),
@@ -481,4 +504,196 @@ void main() {
       sem.dispose();
     }
   });
+
+  testWidgets('Inline delete confirmation protects storage files', (t) async {
+    final files = [
+      const EngineStorageFileEntry(
+        relPath: 'attachments/notes.txt',
+        category: 'attachment',
+        sizeBytes: 1024,
+        modifiedMs: 1700000000000,
+        deletable: true,
+      ),
+    ];
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<List<EngineStorageFileEntry>>('listStorageFiles', (_) => [...files])
+      ..on<bool>('deleteStorageFile', (c) {
+        files.removeWhere((f) => f.relPath == c.arg(0));
+        return true;
+      });
+    await withShell(t, gw: gw, (s) async {
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.updates,
+        sectionKey: 'storage',
+      );
+      final row = find.byType(StorageFileManagerRow);
+      await scrollSettingsTo(t, row);
+      Finder inRow(Finder m) => find.descendant(of: row, matching: m);
+      final del = inRow(
+        iconButtonByLabel(
+          s.l10n.t(L10nKey.settingsStorageDeleteFile, {
+            'name': 'attachments/notes.txt',
+          }),
+        ),
+      );
+      final ok = inRow(
+        find.widgetWithText(EngravedButton, s.t(L10nKey.threadConfirmDelete)),
+      );
+      expect(
+        await exerciseEscapeAndConfirm(
+          t,
+          del,
+          ok,
+          () => expect(files, hasLength(1)),
+        ),
+        (true, false),
+      );
+      expect(files, isEmpty);
+    });
+  });
+
+  (bool, String) liveState(WidgetTester t, Finder f) {
+    final n = t.getSemantics(f);
+    return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+  }
+
+  Finder desc(Finder of, Finder m) => find.descendant(of: of, matching: m);
+
+  testWidgets(
+    'McpRegistryBrowser debounces empty results and announces failures immediately',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        var shouldFail = false;
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+          ..on<EngineMcpRegistryPage>('searchMcpRegistry', (_) {
+            if (shouldFail) throw StateError('diag.network.unreachable');
+            return const EngineMcpRegistryPage(entries: []);
+          });
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 420,
+              child: McpRegistryBrowser(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        final browser = find.byType(McpRegistryBrowser);
+        final live = desc(browser, find.byType(BistreLiveStatus));
+        expect(liveState(tester, live), (true, ''));
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(tester, live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryEmpty),
+        ));
+
+        shouldFail = true;
+        await tester.tap(desc(browser, find.byType(EditableText)));
+        await tester.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await tester.tap(
+          find.text(l10n.t(L10nKey.settingsAgentMcpRegistryFind)),
+        );
+        await tester.pump();
+        expect(liveState(tester, live), (
+          true,
+          l10n.t(L10nKey.settingsAgentMcpRegistryFailed),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'buildProviderSidebarList and SpendBreakdownSection expose debounced live status on empty states',
+    (tester) async {
+      final sem = tester.ensureSemantics();
+      try {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Chat');
+        final searchCtrl = TextEditingController(), searchFocus = FocusNode();
+        addTearDown(() async {
+          for (final d in <ChangeNotifier>[searchCtrl, searchFocus, ctrl]) {
+            d.dispose();
+          }
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        final l10n = await pumpFresh(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => Center(
+              child: SizedBox(
+                width: 320,
+                child: buildProviderSidebarList(
+                  theme: BistreTheme.of(context),
+                  l10n: BistreLocalizations.of(context),
+                  ctrl: ctrl,
+                  searchCtrl: searchCtrl,
+                  searchFocus: searchFocus,
+                  creating: false,
+                  subpage: 'list',
+                  selectedId: ctrl.providers.first.id,
+                  phone: false,
+                  onSearchChanged: () => setState(() {}),
+                  onOpenCreate: (_) {},
+                  onOpenImport: () {},
+                  onSelectProvider: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final searchInput = find.descendant(
+          of: find.byKey(const ValueKey<String>('providers_sidebar_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.tap(searchInput);
+        await tester.enterText(searchInput, 'zzzz_no_match');
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(liveState(tester, find.byType(BistreLiveStatus)), (
+          true,
+          l10n.t(L10nKey.commonNoMatches),
+        ));
+        expect(searchFocus.hasFocus, isTrue);
+
+        await pumpFresh(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: SpendBreakdownSection(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(BistreLiveStatus.defaultDebounce);
+        expect(
+          liveState(
+            tester,
+            find.descendant(
+              of: find.byType(SpendBreakdownSection),
+              matching: find.byType(BistreLiveStatus),
+            ),
+          ),
+          (true, l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        );
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
 }

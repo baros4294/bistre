@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -59,24 +62,23 @@ class EngineThread {
   EngineThread withWorkspace(String workspace) =>
       copyWith(workspaceId: workspace);
 
-  static EngineThread fromJson(Map<String, Object?> m) => EngineThread(
-    id: jsonStr(m, 'id'),
-    workspaceId: jsonStr(m, 'workspace_id'),
-    title: jsonStr(m, 'title'),
-    mode: jsonStr(m, 'mode', 'act'),
-    topic: jsonStr(m, 'topic', 'general'),
-    assistantId: jsonStr(m, 'assistant_id', 'default_assistant'),
-    isPinned: jsonBool(m, 'is_pinned'),
-    activeHeadNodeId: m['active_head_node_id'] as String?,
-    providerIdOverride: m['provider_id_override'] as String?,
-    modelIdOverride: m['model_id_override'] as String?,
-    systemPromptOverride: m['system_prompt_override'] as String?,
-    temperatureMilli: jsonOptInt(m, 'temperature_milli'),
-    maxOutputTokens: jsonOptInt(m, 'max_output_tokens'),
-    topPMilli: jsonOptInt(m, 'top_p_milli'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-    updatedAtMs: jsonInt(m, 'updated_at_ms'),
-  );
+  EngineThread.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      workspaceId = jsonStr(m, 'workspace_id'),
+      title = jsonStr(m, 'title'),
+      mode = jsonStr(m, 'mode', 'act'),
+      topic = jsonStr(m, 'topic', 'general'),
+      assistantId = jsonStr(m, 'assistant_id', 'default_assistant'),
+      isPinned = jsonBool(m, 'is_pinned'),
+      activeHeadNodeId = m['active_head_node_id'] as String?,
+      providerIdOverride = m['provider_id_override'] as String?,
+      modelIdOverride = m['model_id_override'] as String?,
+      systemPromptOverride = m['system_prompt_override'] as String?,
+      temperatureMilli = jsonOptInt(m, 'temperature_milli'),
+      maxOutputTokens = jsonOptInt(m, 'max_output_tokens'),
+      topPMilli = jsonOptInt(m, 'top_p_milli'),
+      createdAtMs = jsonInt(m, 'created_at_ms'),
+      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineProject {
@@ -103,7 +105,7 @@ class EngineProject {
     createdAtMs: createdAtMs,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'folder_path': folderPath,
@@ -111,13 +113,12 @@ class EngineProject {
     'created_at_ms': createdAtMs,
   };
 
-  static EngineProject fromJson(Map<String, Object?> m) => EngineProject(
-    id: jsonStr(m, 'id'),
-    name: jsonStr(m, 'name'),
-    folderPath: jsonStr(m, 'folder_path'),
-    instructions: jsonStr(m, 'instructions'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-  );
+  EngineProject.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      name = jsonStr(m, 'name'),
+      folderPath = jsonStr(m, 'folder_path'),
+      instructions = jsonStr(m, 'instructions'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineNode {
@@ -129,7 +130,7 @@ class EngineNode {
     required this.content,
     this.providerMetaJson,
     required this.createdAtMs,
-    this.attachments = const <EngineNodeAttachment>[],
+    this.attachments = const [],
     this.interrupted = false,
     this.truncated = false,
   });
@@ -152,26 +153,20 @@ class EngineNode {
 
   static final Expando<_UsageBox> _usageCache = Expando<_UsageBox>('usageMeta');
 
-  static EngineNode fromJson(Map<String, Object?> m) {
-    final rawAtt = m['attachments'];
-    return EngineNode(
-      id: jsonStr(m, 'id'),
-      threadId: jsonStr(m, 'thread_id'),
-      parentId: m['parent_id'] as String?,
-      role: jsonStr(m, 'role', 'user'),
-      content: jsonStr(m, 'content'),
-      providerMetaJson: m['provider_meta_json'] as String?,
-      createdAtMs: jsonInt(m, 'created_at_ms'),
-      attachments: rawAtt is List<Object?>
-          ? [
-              for (final a in rawAtt.whereType<Map<String, Object?>>())
-                EngineNodeAttachment.fromJson(a),
-            ]
-          : const <EngineNodeAttachment>[],
-      interrupted: jsonBool(m, 'interrupted'),
-      truncated: jsonBool(m, 'truncated'),
-    );
-  }
+  EngineNode.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      parentId = m['parent_id'] as String?,
+      role = jsonStr(m, 'role', 'user'),
+      content = jsonStr(m, 'content'),
+      providerMetaJson = m['provider_meta_json'] as String?,
+      createdAtMs = jsonInt(m, 'created_at_ms'),
+      attachments = jsonMapList(
+        m['attachments'],
+        EngineNodeAttachment.fromJson,
+      ),
+      interrupted = jsonBool(m, 'interrupted'),
+      truncated = jsonBool(m, 'truncated');
 }
 
 class _UsageBox {
@@ -190,34 +185,35 @@ class EngineNodeAttachment {
   final String name, mimeType, blobRelPath;
   final int sizeBytes;
 
-  static EngineNodeAttachment fromJson(Map<String, Object?> m) =>
-      EngineNodeAttachment(
-        name: jsonStr(m, 'name'),
-        mimeType: jsonStr(m, 'mime_type'),
-        sizeBytes: jsonInt(m, 'size_bytes'),
-        blobRelPath: jsonStr(m, 'blob_rel_path'),
-      );
+  EngineNodeAttachment.fromJson(Map<String, Object?> m)
+    : name = jsonStr(m, 'name'),
+      mimeType = jsonStr(m, 'mime_type'),
+      sizeBytes = jsonInt(m, 'size_bytes'),
+      blobRelPath = jsonStr(m, 'blob_rel_path');
 }
 
 class EngineSearchHit {
   const EngineSearchHit({
     required this.nodeId,
     required this.threadId,
+    this.threadTitle = '',
+    this.workspaceId = '',
     required this.role,
     required this.snippet,
     required this.createdAtMs,
   });
 
-  final String nodeId, threadId, role, snippet;
+  final String nodeId, threadId, threadTitle, workspaceId, role, snippet;
   final int createdAtMs;
 
-  static EngineSearchHit fromJson(Map<String, Object?> m) => EngineSearchHit(
-    nodeId: jsonStr(m, 'node_id'),
-    threadId: jsonStr(m, 'thread_id'),
-    role: jsonStr(m, 'role', 'user'),
-    snippet: jsonStr(m, 'snippet'),
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-  );
+  EngineSearchHit.fromJson(Map<String, Object?> m)
+    : nodeId = jsonStr(m, 'node_id'),
+      threadId = jsonStr(m, 'thread_id'),
+      threadTitle = jsonStr(m, 'thread_title'),
+      workspaceId = jsonStr(m, 'workspace_id'),
+      role = jsonStr(m, 'role', 'user'),
+      snippet = jsonStr(m, 'snippet'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineAgentRun {
@@ -238,14 +234,20 @@ class EngineAgentRun {
     this.errorKey,
     this.partialTextBuffer = '',
     this.partialThinkingBuffer = '',
+    this.spawnDepth = 0,
+    this.subRunId,
+    this.worktreeOwner,
+    this.heldBy,
+    this.stopReason,
     required this.createdAtMs,
     required this.updatedAtMs,
   });
 
   final String id, threadId, mode, status, unattendedPolicy;
   final String? parentRunId, rootNodeId, worktreePath, errorKey;
+  final String? subRunId, worktreeOwner, heldBy, stopReason;
   final String partialTextBuffer, partialThinkingBuffer;
-  final int stepIndex, maxSteps, lastHeartbeatMs, costMicros;
+  final int stepIndex, maxSteps, lastHeartbeatMs, costMicros, spawnDepth;
   final int createdAtMs, updatedAtMs;
   final int? retryAfterMs;
 
@@ -257,6 +259,7 @@ class EngineAgentRun {
       status == 'sleep_paused';
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
   bool get isIndeterminateHalt => status == 'indeterminate_halt';
+  bool get isConflictPreserved => status == 'conflict_preserved';
 
   static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
     id: jsonStr(m, 'id'),
@@ -275,6 +278,11 @@ class EngineAgentRun {
     errorKey: m['error_key'] as String?,
     partialTextBuffer: jsonStr(m, 'partial_text_buffer'),
     partialThinkingBuffer: jsonStr(m, 'partial_thinking_buffer'),
+    spawnDepth: jsonInt(m, 'spawn_depth'),
+    subRunId: m['sub_run_id'] as String?,
+    worktreeOwner: m['worktree_owner'] as String?,
+    heldBy: m['held_by'] as String?,
+    stopReason: m['stop_reason'] as String?,
     createdAtMs: jsonInt(m, 'created_at_ms'),
     updatedAtMs: jsonInt(m, 'updated_at_ms'),
   );
@@ -294,15 +302,13 @@ class EngineSteeringMessage {
   final String? runId;
   final int createdAtMs;
 
-  static EngineSteeringMessage fromJson(Map<String, Object?> m) =>
-      EngineSteeringMessage(
-        id: jsonStr(m, 'id'),
-        threadId: jsonStr(m, 'thread_id'),
-        runId: m['run_id'] as String?,
-        content: jsonStr(m, 'content'),
-        status: jsonStr(m, 'status'),
-        createdAtMs: jsonInt(m, 'created_at_ms'),
-      );
+  EngineSteeringMessage.fromJson(Map<String, Object?> m)
+    : id = jsonStr(m, 'id'),
+      threadId = jsonStr(m, 'thread_id'),
+      runId = m['run_id'] as String?,
+      content = jsonStr(m, 'content'),
+      status = jsonStr(m, 'status'),
+      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EnginePowerGuardStatus {
@@ -335,4 +341,43 @@ class EnginePowerGuardStatus {
         androidBatteryUnrestricted: jsonBool(m, 'android_battery_unrestricted'),
         activeRunCount: jsonInt(m, 'active_run_count'),
       );
+}
+
+/// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
+mixin FrbSearchRpcMixin {
+  Future<List<EngineSearchHit>> searchNodes(
+    String query, {
+    String? threadId,
+    int limit = 20,
+    String? workspaceId,
+    String? role,
+    int? createdAfterMs,
+    int? createdBeforeMs,
+  }) async {
+    final filtered =
+        workspaceId != null ||
+        role != null ||
+        createdAfterMs != null ||
+        createdBeforeMs != null;
+    final params = <Object?>[
+      query,
+      threadId,
+      limit,
+      if (filtered)
+        <String, Object?>{
+          'workspace_id': workspaceId,
+          'role': role,
+          'created_after_ms': createdAfterMs,
+          'created_before_ms': createdBeforeMs,
+        },
+    ];
+    final raw = await frb.rpcCall(
+      method: filtered ? 'search_nodes_filtered' : 'search_nodes',
+      paramsJson: jsonEncode(params),
+    );
+    return [
+      for (final e in jsonDecode(raw)! as List<Object?>)
+        EngineSearchHit.fromJson(e! as Map<String, Object?>),
+    ];
+  }
 }

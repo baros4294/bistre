@@ -56,11 +56,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _scrollCtrl,
-      _customAmountCtrl,
-      _customAmountFocus,
-    ]);
+    disposeNotifiers([_scrollCtrl, _customAmountCtrl, _customAmountFocus]);
     super.dispose();
   }
 
@@ -168,6 +164,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         padding: settingsPagePadding(context, top: 22, bottom: 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s24,
           children: [
             BudgetTodaySpendCard(
               spendBadgeLabel: spendBadgeLabel,
@@ -175,9 +172,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               ratio: ratio,
               reduceMotionOverride: ctrl.reduceMotionOverride,
             ),
-            const SizedBox(height: BistreSpacing.s24),
             SpendBreakdownSection(controller: ctrl),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
@@ -231,6 +226,14 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                                 label: rtl
                                     ? l10n.isolateLtr(preset.$2)
                                     : preset.$2,
+                                tooltip: l10n.t(
+                                  L10nKey.settingsBudgetQuickCapHint,
+                                  {
+                                    'amount': rtl
+                                        ? l10n.isolateLtr(preset.$2)
+                                        : preset.$2,
+                                  },
+                                ),
                                 selected: capMicros == preset.$1,
                                 onSelected: () {
                                   setState(() => _customAmountInvalid = false);
@@ -252,7 +255,6 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               anchorKey: 'trust.prices',
               title: l10n.t(L10nKey.settingsPricesHeading),
@@ -266,18 +268,14 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   onChanged: (on) => unawaited(
                     ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
                   ),
-                  bottom: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: EngravedButton(
-                      label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                      compact: true,
-                      onPressed: () => unawaited(ctrl.refreshPrices()),
-                    ),
-                  ),
+                  bottom: EngravedButton(
+                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                    compact: true,
+                    onPressed: () => unawaited(ctrl.refreshPrices()),
+                  ).align(AlignmentDirectional.centerStart),
                 ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
               children: [
@@ -317,15 +315,12 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   ),
               ],
             ),
-            const SizedBox(height: BistreSpacing.s24),
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
-                SettingsDropdownRow<String>(
+                SettingsDropdownRow(
                   anchorKey: 'trust.preset',
-                  dropdownKey: const ValueKey<String>(
-                    'safety_tool_access_dropdown',
-                  ),
+                  dropdownKey: const ValueKey('safety_tool_access_dropdown'),
                   label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
                   description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
                   selected: normalizeTrustPreset(s.trustPreset),

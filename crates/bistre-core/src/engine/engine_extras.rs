@@ -253,6 +253,17 @@ impl InProcessEngine {
         }))
     }
 
+    pub(crate) fn require_hydrated_provider(
+        &self,
+        provider_id: &str,
+    ) -> BistreResult<bistre_protocol::ProviderProfile> {
+        let raw = self
+            .storage
+            .get_provider(provider_id)?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        Ok(self.hydrate_provider(raw))
+    }
+
     pub(crate) async fn synthesize_speech_inner(
         &self,
         provider_id: &str,
@@ -260,11 +271,7 @@ impl InProcessEngine {
         text: &str,
         voice_name: Option<&str>,
     ) -> BistreResult<Vec<u8>> {
-        let raw = self
-            .storage
-            .get_provider(provider_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let hydrated = self.hydrate_provider(raw);
+        let hydrated = self.require_hydrated_provider(provider_id)?;
         let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
         let profile = adv.speaking(&hydrated);
         let keys = self.load_key_ring(provider_id)?;
@@ -306,11 +313,7 @@ impl InProcessEngine {
         voice_name: String,
         system_prompt: String,
     ) -> BistreResult<String> {
-        let raw = self
-            .storage
-            .get_provider(provider_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let hydrated = self.hydrate_provider(raw);
+        let hydrated = self.require_hydrated_provider(provider_id)?;
         let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
         let overrides = crate::provider_prefs::load_provider_overrides(&self.storage, provider_id)?;
         let profile = adv.speaking(&hydrated);
@@ -381,10 +384,7 @@ impl InProcessEngine {
         headers_json: &str,
         body_json: &str,
     ) -> BistreResult<()> {
-        let provider = self
-            .storage
-            .get_provider(provider_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let provider = self.require_hydrated_provider(provider_id)?;
         crate::provider_prefs::save_provider_overrides(
             &self.storage,
             provider_id,
@@ -401,11 +401,7 @@ impl InProcessEngine {
         provider_id: &str,
         include_api_key: bool,
     ) -> BistreResult<String> {
-        let raw = self
-            .storage
-            .get_provider(provider_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let profile = self.hydrate_provider(raw);
+        let profile = self.require_hydrated_provider(provider_id)?;
         let adv = crate::provider_prefs::load_provider_advanced(&self.storage, provider_id);
         let key_opt = if include_api_key {
             self.load_key_ring(provider_id)?

@@ -64,21 +64,18 @@ final class MdLink extends MdInline {
     this.title,
   });
   final List<MdInline> children;
-  final String url;
-  final String raw;
+  final String url, raw;
   final String? title;
 }
 
 final class MdImage extends MdInline {
   const MdImage({required this.alt, required this.url});
-  final String alt;
-  final String url;
+  final String alt, url;
 }
 
 final class MdInlineMath extends MdInline {
   const MdInlineMath({required this.latex, required this.raw});
-  final String latex;
-  final String raw;
+  final String latex, raw;
 }
 
 final class MdSubscript extends MdInline {
@@ -106,12 +103,12 @@ List<MdInline> parseMarkdownInlines(
   final counter = work ?? MdInlineWorkCounter();
   if (text.isEmpty) {
     if (depth == 0) recordInlineParseWorkSteps(counter.steps);
-    return const <MdInline>[];
+    return const [];
   }
   if (depth >= kMaxInlineDepth) {
     counter.steps += text.length;
     if (depth == 0) recordInlineParseWorkSteps(counter.steps);
-    return <MdInline>[MdText(text)];
+    return [MdText(text)];
   }
 
   final memo = MdInlineScanMemo();
@@ -344,9 +341,7 @@ List<MdInline> parseMarkdownInlines(
       if (urlEnd > i + 8) {
         flushText();
         final url = text.substring(i, urlEnd);
-        chain.addNode(
-          MdLink(children: <MdInline>[MdText(url)], url: url, raw: url),
-        );
+        chain.addNode(MdLink(children: [MdText(url)], url: url, raw: url));
         i = urlEnd;
         continue;
       }
@@ -367,8 +362,7 @@ List<MdInline> parseMarkdownInlines(
       final leftFlanking = !nextWs && (!nextPunct || prevWs || prevPunct);
       final rightFlanking = !prevWs && (!prevPunct || nextWs || nextPunct);
 
-      final bool canOpen;
-      final bool canClose;
+      final bool canOpen, canClose;
       if (cu == 0x5F /* _ */ ) {
         // CommonMark intraword underscore rule: `foo_bar_baz` never opens/closes emphasis.
         canOpen = leftFlanking && (!rightFlanking || prevPunct);

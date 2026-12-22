@@ -49,6 +49,8 @@ abstract interface class EngineSessionGateway {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   });
   Future<bool> respondHostAction({
     required String requestId,
@@ -194,6 +196,10 @@ abstract interface class EngineThreadGateway {
     String query, {
     String? threadId,
     int limit = 20,
+    String? workspaceId,
+    String? role,
+    int? createdAfterMs,
+    int? createdBeforeMs,
   });
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,
@@ -256,7 +262,7 @@ abstract interface class EngineThreadGateway {
 
 /// Providers, models, assistants, projects, wallet/prices, storage, OTA updates,
 /// skills, MCP, memory, and scheduled jobs (`CatalogStore`).
-abstract interface class EngineCatalogGateway {
+abstract interface class EngineCatalogGateway implements EnginePromptGateway {
   Future<List<EngineProvider>> listProviders();
   Future<EngineProvider> createProvider({
     required String name,
@@ -362,6 +368,7 @@ abstract interface class EngineCatalogGateway {
   Future<int> getWalletDailySpendMicros();
   Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime since);
   Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? since);
+  Future<String> exportWalletLedger(DateTime? since, String format);
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride});
   Future<String> stageUpdate(String expectedVersion);
   Future<String> reinstallUpdate(String expectedVersion);
@@ -369,6 +376,12 @@ abstract interface class EngineCatalogGateway {
   Future<String> installStagedUpdate();
   Future<List<EngineChatFile>> listChatFiles(String threadId);
   Future<List<EngineSkillIndex>> listAppSkills();
+  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId});
+  Future<EngineSkillStateEntry> setSkillEnabled({
+    required String slug,
+    required bool enabled,
+    String? threadId,
+  });
   Future<EngineSkillIndex> installSkill(String source);
   Future<EngineSkillIndex> saveReplyAsSkill({
     required String threadId,
@@ -443,6 +456,8 @@ abstract interface class EnginePrefsGateway {
 abstract interface class BistreEngineGateway
     implements
         EngineSessionGateway,
+        EngineRewindGateway,
+        EngineSubagentGateway,
         EngineThreadGateway,
         EngineCatalogGateway,
         EngineMediaGateway,

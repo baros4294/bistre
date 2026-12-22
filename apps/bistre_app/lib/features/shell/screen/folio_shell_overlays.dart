@@ -3,18 +3,35 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
+import '../../chat/overlays/turn_rewind_overlay.dart';
+import '../../settings/shell/settings_helpers.dart' show rebindListenable;
 import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
+import '../chrome/global_search_modal.dart';
+import '../chrome/inline_editor_dialog.dart';
 import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
+
+/// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
+bool hasFolioModalOverlayOpen(FolioController ctrl) =>
+    ctrl.commandPaletteOpen ||
+    ctrl.globalSearchOpen ||
+    ctrl.tabSwitcherOpen ||
+    ctrl.sessionTreeOpen ||
+    ctrl.rewindMenuOpen ||
+    ctrl.pinnedPanelOpen ||
+    ctrl.inspectingTurnNode != null ||
+    ctrl.previewingAttachment != null;
 
 /// Leaf-scoped listener that rebuilds only when [selector] yields a different value.
 class ListenableSelector<T> extends StatefulWidget {
@@ -47,10 +64,7 @@ class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
   @override
   void didUpdateWidget(covariant ListenableSelector<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.listenable != widget.listenable) {
-      oldWidget.listenable.removeListener(_onChanged);
-      widget.listenable.addListener(_onChanged);
-    }
+    rebindListenable(oldWidget.listenable, widget.listenable, _onChanged);
     _value = widget.selector();
   }
 
@@ -78,13 +92,19 @@ class FolioModalOverlays extends StatelessWidget {
     required this.controller,
     required this.isWide,
     required this.canDockInspector,
+    required this.onTriggerFindInChat,
     required this.onTriggerSearch,
+    required this.onSelectGlobalSearchHit,
+    this.globalSearchInitialQuery = '',
   });
 
   final FolioController controller;
-  final bool isWide;
-  final bool canDockInspector;
+  final bool isWide, canDockInspector;
+  final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
+  final void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit;
+  final String globalSearchInitialQuery;
 
   @override
   Widget build(BuildContext context) {
@@ -93,12 +113,19 @@ class FolioModalOverlays extends StatelessWidget {
       listenable: ctrl,
       selector: () => (
         ctrl.settingsOpen,
+        ctrl.projectEditorOpen,
+        ctrl.editingProjectId,
+        ctrl.assistantEditorOpen,
+        ctrl.editingAssistantId,
         ctrl.inspectorOpen,
         ctrl.studioPaneOpen,
         ctrl.commandPaletteOpen,
+        ctrl.globalSearchOpen,
         ctrl.tabSwitcherOpen,
         ctrl.sessionTreeOpen,
         ctrl.sessionTreePromptsOnly,
+        ctrl.rewindMenuOpen,
+        ctrl.rewindCheckpointId,
         ctrl.pinnedPanelOpen,
         ctrl.inspectingTurnNode,
         ctrl.previewingAttachment,
@@ -124,7 +151,18 @@ class FolioModalOverlays extends StatelessWidget {
           child: RunsDockPanel(controller: ctrl),
         ),
       if (ctrl.commandPaletteOpen)
-        CommandPalette(controller: ctrl, onTriggerSearch: onTriggerSearch),
+        CommandPalette(
+          controller: ctrl,
+          onTriggerFindInChat: onTriggerFindInChat,
+          onTriggerSearch: onTriggerSearch,
+        ),
+      if (ctrl.globalSearchOpen)
+        GlobalSearchModal(
+          controller: ctrl,
+          initialQuery: globalSearchInitialQuery,
+          onClose: ctrl.closeGlobalSearch,
+          onSelectHit: onSelectGlobalSearchHit,
+        ),
       if (ctrl.tabSwitcherOpen)
         TabSwitcherModal(
           controller: ctrl,
@@ -137,8 +175,24 @@ class FolioModalOverlays extends StatelessWidget {
           onlyUserPrompts: ctrl.sessionTreePromptsOnly,
           onClose: ctrl.closeSessionTree,
         ),
+      if (ctrl.rewindMenuOpen)
+        TurnRewindOverlay(
+          controller: ctrl,
+          checkpointId: ctrl.rewindCheckpointId,
+          onClose: ctrl.closeRewindMenu,
+        ),
       if (ctrl.pinnedPanelOpen)
         PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
+      if (ctrl.projectEditorOpen)
+        InlineProjectEditorModal(
+          key: ValueKey<String?>('project_editor_${ctrl.editingProjectId}'),
+          controller: ctrl,
+        ),
+      if (ctrl.assistantEditorOpen)
+        InlineAssistantEditorModal(
+          key: ValueKey<String?>('assistant_editor_${ctrl.editingAssistantId}'),
+          controller: ctrl,
+        ),
       if (ctrl.inspectingTurnNode case final inspected?)
         TurnDetailsModal(
           node: inspected,
@@ -199,7 +253,7 @@ class FolioToastOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder<ToastMessage?>(
+    return ValueListenableBuilder(
       valueListenable: controller.toast,
       builder: (context, toast, _) => toast == null
           ? const SizedBox.shrink()
@@ -234,4 +288,42 @@ class FolioToastOverlay extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Attaches the desktop quick-entry and Quick Ask handoff listeners for the main shell,
+/// returning a single disposer callback.
+VoidCallback attachShellQuickAskListeners(
+  FolioController ctrl,
+  FocusNode composerFocus,
+  bool Function() isMounted,
+) {
+  Future<void> onQuickEntry() async {
+    if (await BistreQuickAskHost.showQuickAskWindow()) return;
+    ctrl.closeSettings();
+    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
+    if (isMounted()) composerFocus.requestFocus();
+  }
+
+  Future<void> onOpenThread(String threadId) async {
+    ctrl.closeSettings();
+    if (threadId.isNotEmpty) {
+      final threads = await ctrl.gateway.listThreads();
+      if (!isMounted() || ctrl.disposed) return;
+      ctrl.threadStore.threads = threads;
+      final target = threads.where((t) => t.id == threadId).firstOrNull;
+      if (target != null) await ctrl.activateThread(target);
+    }
+    if (isMounted()) composerFocus.requestFocus();
+  }
+
+  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
+    onQuickEntry,
+  );
+  final detachOpen = BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
+    onOpenThread,
+  );
+  return () {
+    detachQuickEntry();
+    detachOpen();
+  };
 }

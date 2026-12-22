@@ -8,6 +8,8 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
@@ -149,8 +151,10 @@ void main() {
       );
       await hoverAndClickThreadDelete(t, mouse, s, 'Squares');
       expect(find.text('Squares'), findsWidgets);
-      final cDel = iconButtonByLabel(s.t(L10nKey.threadConfirmDelete));
+      final cDel = find.text(s.t(L10nKey.threadConfirmDelete));
       expect(cDel, findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump();
       final s2 = await pumpRichPrefsChat(
         t,
         const UiDisplayPrefs(),
@@ -209,7 +213,12 @@ void main() {
         );
         expect(c.uiPrefs.showUserTimestamp, isFalse);
 
-        await openSettingsTab(t, c, SettingsTab.appearance);
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'shortcuts',
+        );
         await tapScrolled(
           t,
           find.bySemanticsLabel(s.t(L10nKey.shortcutSidebar)),
@@ -226,6 +235,12 @@ void main() {
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.shortcutFor('sidebar'), 'F6');
 
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
+        );
         final night = f(L10nKey.settingsAppearancePresetNightBlue);
         await scrollSettingsTo(t, night);
         for (final k in kAllAppearancePresetKeys) {
@@ -251,7 +266,7 @@ void main() {
         s.l10n.setLocale('en');
         t.platformDispatcher.textScaleFactorTestValue = 1.0;
         t.view.physicalSize = const Size(1280, 820);
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
@@ -564,26 +579,36 @@ void main() {
           _quillWithLabel(s.t(L10nKey.settingsAppearanceFontSize)),
           findsOneWidget,
         );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'profile',
+        );
         expect(
           _quillWithLabel(s.t(L10nKey.settingsProfileName)),
           findsOneWidget,
+        );
+        await openSettingsTab(
+          t,
+          c,
+          SettingsTab.appearance,
+          sectionKey: 'appearance',
         );
 
         final hexInput = _quillWithLabel(
           s.t(L10nKey.settingsAppearanceCustomAccentHex),
         );
         final hexErr = s.t(L10nKey.settingsAppearanceInvalidHexColor);
+        final applyBtn = find.widgetWithText(
+          EngravedButton,
+          s.t(L10nKey.settingsBudgetApplyAmount),
+        );
         await scrollSettingsTo(t, hexInput);
         final editable = _in(hexInput, find.byType(EditableText));
         await t.enterText(editable, 'bad-hex');
         await t.pump();
-        await tapScrolled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsBudgetApplyAmount),
-          ),
-        );
+        await tapScrolled(t, applyBtn);
         expect(t.widget<QuillInput>(hexInput).errorText, hexErr);
         expect(_hasLiveRegion(find.text(hexErr)), isTrue);
 
@@ -591,13 +616,7 @@ void main() {
         await t.pump();
         expect(t.widget<QuillInput>(hexInput).errorText, isNull);
         expect(find.text(hexErr), findsNothing);
-        await tapScrolled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsBudgetApplyAmount),
-          ),
-        );
+        await tapScrolled(t, applyBtn);
         expect(c.settings.customAccentHex, equals('#8B5014'));
       });
 
@@ -640,6 +659,65 @@ void main() {
       await t.pump();
       expect(t.widget<QuillInput>(pickerHex).hasError, isFalse);
       expect(pickedHex, equals('#224466'));
+    },
+  );
+
+  testWidgets(
+    'Inline delete confirmation protects assistants and MCP servers',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..assistants.add(
+          const EngineAssistant(
+            id: 'helper',
+            name: 'Helper',
+            roleSubtitle: '',
+            systemPrompt: '',
+            defaultMode: 'chat',
+            badgeCode: 'HP',
+            isBuiltin: false,
+            createdAtMs: 2,
+          ),
+        );
+      gw.on<void>(
+        'deleteAssistant',
+        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        Finder btn(Finder root, L10nKey k) =>
+            _in(root, find.widgetWithText(EngravedButton, s.t(k)));
+        await c.addMcpServer(kStdioLocalFilesMcp);
+        await openSettingsTab(t, c, SettingsTab.assistants);
+        final n = c.assistants.length, av = find.byType(AssistantsSettingsView);
+        final del = btn(av, L10nKey.settingsAssistantsDeleteAction);
+        await t.ensureVisible(del);
+        await t.pumpAndSettle();
+        final r1 = await exerciseEscapeAndConfirm(
+          t,
+          del,
+          btn(av, L10nKey.settingsAssistantsDeleteConfirm),
+          () => expect(c.assistants.length, n),
+        );
+        expect((r1, c.assistants.length), ((true, false), n - 1));
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
+        final ag = find.byType(AgentToolsSettingsView);
+        final mcpDel = _in(
+          ag,
+          iconButtonByLabel(
+            s.l10n.t(L10nKey.settingsAgentMcpRemove, {
+              'name': kStdioLocalFilesMcp.name,
+            }),
+          ),
+        );
+        await scrollSettingsTo(t, mcpDel);
+        final r2 = await exerciseEscapeAndConfirm(
+          t,
+          mcpDel,
+          btn(ag, L10nKey.settingsAgentMcpRemoveConfirm),
+          () => expect(c.mcpServers.length, 1),
+        );
+        expect((r2, c.mcpServers.length), ((true, false), 0));
+      });
     },
   );
 }

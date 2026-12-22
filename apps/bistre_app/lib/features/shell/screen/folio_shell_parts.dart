@@ -16,6 +16,8 @@ import '../../chat/feed/content_direction.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
+export 'boot_failed_page.dart' show BootFailedPage;
+
 /// Formats toast arguments, converting `durationMs` into a localized duration label.
 Map<String, Object?> resolveToastArgs(
   Map<String, Object?>? raw,
@@ -44,8 +46,7 @@ class CompactTabBadge extends StatelessWidget {
   });
 
   final int count;
-  final bool backgroundStreaming;
-  final bool reduceMotionOverride;
+  final bool backgroundStreaming, reduceMotionOverride;
   final String semanticsLabel;
   final VoidCallback onPressed;
 
@@ -53,113 +54,49 @@ class CompactTabBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final active = backgroundStreaming;
+    final streamingLabel = BistreLocalizations.of(context)
+        .t(L10nKey.shellTabsReplyingBackground);
+    final label = active && !semanticsLabel.contains(streamingLabel)
+        ? '$semanticsLabel · $streamingLabel'
+        : semanticsLabel;
     return TapTargetExpander(
       minSize: minTapTarget,
       child: HoverHint(
-        message: semanticsLabel,
+        message: label,
         child: BistreInteractive(
-          semanticsLabel: semanticsLabel,
+          semanticsLabel: label,
           excludeSemantics: true,
           showDefaultFocusRing: false,
           onTap: onPressed,
-          builder: (_, hovered, focused) => ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: active
-                    ? theme.accentBrass.withValues(alpha: 0.16)
-                    : (hovered ? theme.hoverTint : theme.bgSurface),
-                borderRadius: BistreRadius.chip,
-                border: Border.all(
-                  color: focused || active
-                      ? theme.accentBrass
-                      : theme.borderHairline,
-                  width: focused ? 1.8 : 1,
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (active) ...[
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        size: 6,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    InkText(
-                      count.toString(),
-                      role: InkTextRole.labelStrong,
-                      color: active ? theme.accentBrass : theme.inkPrimary,
+          builder: (_, hovered, focused) => bistrePanel(
+            active
+                ? theme.accentBrass.withValues(alpha: 0.16)
+                : (hovered ? theme.hoverTint : theme.bgSurface),
+            radius: BistreRadius.chip,
+            border: focused || active
+                ? theme.accentBrass
+                : theme.borderHairline,
+            borderWidth: focused ? 1.8 : 1,
+            child: BistreSpacing.sym(6).pad(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: 4,
+                children: [
+                  if (active)
+                    StreamingPulseDot(
+                      color: theme.accentBrass,
+                      size: 6,
+                      reduceMotionOverride: reduceMotionOverride,
                     ),
-                  ],
-                ),
+                  InkText.label(
+                    count.toString(),
+                    color: active ? theme.accentBrass : theme.inkPrimary,
+                  ),
+                ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class BootFailedPage extends StatelessWidget {
-  const BootFailedPage({super.key, required this.onRetry, this.diagnosticKey});
-
-  final VoidCallback onRetry;
-  final String? diagnosticKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final detail =
-        diagnosticKey != null &&
-            diagnosticKey!.isNotEmpty &&
-            diagnosticKey != L10nKey.bootFailed.key
-        ? l10n.tRawKey(diagnosticKey!)
-        : null;
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText(
-                      l10n.t(L10nKey.bootFailed),
-                      role: InkTextRole.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: BistreSpacing.s8),
-                      InkText(
-                        detail,
-                        role: InkTextRole.captionMeta,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: BistreSpacing.s16),
-              EngravedButton(
-                label: l10n.t(L10nKey.bootTryAgain),
-                primary: true,
-                onPressed: onRetry,
-              ),
-            ],
-          ),
+          ).constrain(minWidth: 32, minHeight: 32),
         ),
       ),
     );
@@ -174,6 +111,7 @@ class HeaderPressable extends StatelessWidget {
     required this.child,
     required this.semanticsLabel,
     required this.onPressed,
+    this.expanded,
     this.focusNode,
     this.cursor = SystemMouseCursors.click,
   });
@@ -181,6 +119,7 @@ class HeaderPressable extends StatelessWidget {
   final Widget child;
   final String semanticsLabel;
   final VoidCallback? onPressed;
+  final bool? expanded;
   final FocusNode? focusNode;
   final MouseCursor cursor;
 
@@ -191,19 +130,17 @@ class HeaderPressable extends StatelessWidget {
       child: BistreInteractive(
         focusNode: focusNode,
         semanticsLabel: semanticsLabel,
+        expanded: expanded,
         enabled: onPressed != null,
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 24),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ),
-        ),
+        builder: (_, _, _) => Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: child,
+        ).constrain(minHeight: 24),
       ),
     );
   }
@@ -226,21 +163,19 @@ class UpdateTopBanner extends StatelessWidget {
     UpdateDownloadProgress p,
   ) {
     if (p.isVerifying) {
-      return l10n.t(L10nKey.settingsOtaVerifying, <String, Object?>{
-        'version': p.version,
-      });
+      return l10n.t(L10nKey.settingsOtaVerifying, {'version': p.version});
     }
     final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
     if (p.totalBytes > 0) {
       final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
-      return l10n.t(L10nKey.settingsOtaDownloadingProgress, <String, Object?>{
+      return l10n.t(L10nKey.settingsOtaDownloadingProgress, {
         'version': p.version,
         'percent': '$pct',
         'downloaded': dl,
         'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
       });
     }
-    return l10n.t(L10nKey.settingsOtaDownloadingBytes, <String, Object?>{
+    return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
       'version': p.version,
       'downloaded': dl,
     });
@@ -252,7 +187,7 @@ class UpdateTopBanner extends StatelessWidget {
     final ctrl = controller;
     final reduceMotion = ctrl.settings.reduceMotionOverride;
 
-    return ValueListenableBuilder<UpdateDownloadProgress?>(
+    return ValueListenableBuilder(
       valueListenable: ctrl.updateDownloadProgress,
       builder: (context, progress, _) {
         final check = ctrl.updateCheck;
@@ -292,14 +227,14 @@ class UpdateTopBanner extends StatelessWidget {
           barProgress = sample.isVerifying ? -1 : (sample.fraction ?? -1);
         } else if (pending != null) {
           icon = BistreUiIcon.check;
-          message = l10n.t(L10nKey.settingsOtaStagedReady, <String, Object?>{
+          message = l10n.t(L10nKey.settingsOtaStagedReady, {
             'version': pending,
           });
           actionLabel = l10n.t(L10nKey.settingsOtaInstall);
           actionEnabled = !ctrl.hasAnyActiveRun;
           onAction = () => unawaited(ctrl.installUpdate());
         } else if (check != null && check.updateAvailable) {
-          message = l10n.t(L10nKey.settingsUpdatesAvailable, <String, Object?>{
+          message = l10n.t(L10nKey.settingsUpdatesAvailable, {
             'version': check.latestVersion,
           });
           actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
@@ -345,11 +280,12 @@ class HeaderTitleRow extends StatelessWidget {
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     return Row(
+      spacing: 2,
       children: [
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
-          key: ValueKey<String>('${thread?.id}|${controller.settingsOpen}'),
+          key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
           title: thread?.title ?? '',
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
@@ -357,30 +293,27 @@ class HeaderTitleRow extends StatelessWidget {
               unawaited(controller.renameThread(thread.id, next));
             }
           },
-          displayBuilder: (context, startEditing, focusNode) => Flexible(
-            child: TapTargetExpander(
-              minSize: minTapTarget,
-              child: HeaderPressable(
-                focusNode: focusNode,
-                semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-                cursor: SystemMouseCursors.text,
-                onPressed: thread != null ? startEditing : null,
-                child: OwnDirection(
-                  text: thread?.title ?? '',
-                  child: InkText(
-                    thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                    role: InkTextRole.titleMedium,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+          displayBuilder: (context, startEditing, focusNode) =>
+              TapTargetExpander(
+                minSize: minTapTarget,
+                child: HeaderPressable(
+                  focusNode: focusNode,
+                  semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+                  cursor: SystemMouseCursors.text,
+                  onPressed: thread != null ? startEditing : null,
+                  child: OwnDirection(
+                    text: thread?.title ?? '',
+                    child: InkText(
+                      thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                      role: InkTextRole.titleMedium,
+                      singleLine: true,
+                      softWrap: false,
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
+              ).flexible,
         ),
-        if (!compact && thread != null && hasMessages) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && hasMessages)
           BistreIconButton(
             icon: BistreUiIcon.refresh,
             size: 14,
@@ -394,9 +327,7 @@ class HeaderTitleRow extends StatelessWidget {
                 ? null
                 : () => unawaited(controller.regenerateThreadTitle(thread.id)),
           ),
-        ],
-        if (!compact && thread != null && (thread.isPinned || hasMessages)) ...[
-          const SizedBox(width: 2),
+        if (!compact && thread != null && (thread.isPinned || hasMessages))
           BistreIconButton(
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
             size: 15,
@@ -406,7 +337,6 @@ class HeaderTitleRow extends StatelessWidget {
                 : l10n.t(L10nKey.threadPin),
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
-        ],
       ],
     );
   }
@@ -423,11 +353,8 @@ class ShellChatColumn extends StatelessWidget {
     required this.composer,
   });
 
-  final bool centerEmpty;
-  final bool splitDocked;
-  final bool hideComposer;
-  final Widget feed;
-  final Widget composer;
+  final bool centerEmpty, splitDocked, hideComposer;
+  final Widget feed, composer;
 
   @override
   Widget build(BuildContext context) => SidebarDockSlideFollower(
@@ -439,13 +366,56 @@ class ShellChatColumn extends StatelessWidget {
         children: [
           Expanded(flex: centerEmpty ? 2 : 1, child: feed),
           if (!hideComposer)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-              child: SingleChildScrollView(reverse: true, child: composer),
-            ),
+            SingleChildScrollView(
+              reverse: true,
+              child: composer,
+            ).constrain(maxHeight: constraints.maxHeight),
           if (centerEmpty) const Spacer(flex: 3),
         ],
       ),
     ),
   );
+}
+
+/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
+class FolioShellBanners extends StatelessWidget {
+  const FolioShellBanners({super.key, required this.controller});
+
+  final FolioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = controller;
+    final hasCrash = ctrl.pendingCrashReport != null;
+    final inSafeMode = ctrl.safeMode;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FolioTopBanner(
+          key: const Key('shell.safe_mode_banner'),
+          visible: inSafeMode,
+          icon: BistreUiIcon.shield,
+          accentColor: theme.statusWarn,
+          message: l10n.t(L10nKey.shellSafeModeBanner),
+          actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+          actionPrimary: true,
+          onAction: ctrl.exitSafeMode,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+        ),
+        FolioTopBanner(
+          visible: hasCrash,
+          icon: BistreUiIcon.info,
+          message: l10n.t(L10nKey.shellCrashBanner),
+          actionLabel: l10n.t(L10nKey.shellCrashCopy),
+          onAction: () => unawaited(ctrl.copyCrashReport()),
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: ctrl.dismissCrashReport,
+        ),
+        UpdateTopBanner(controller: ctrl, suppressed: hasCrash || inSafeMode),
+      ],
+    );
+  }
 }

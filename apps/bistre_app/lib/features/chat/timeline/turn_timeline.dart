@@ -21,10 +21,8 @@ final class ThoughtTimelineStep extends TurnTimelineStep {
     this.hasSignature = false,
   });
 
-  final String id;
-  final int index;
-  final String text;
-  final int durationMs;
+  final String id, text;
+  final int index, durationMs;
   final bool hasSignature;
 }
 
@@ -78,8 +76,7 @@ class TurnGroup {
   final TurnUsageSummary? turnUsage;
 
   /// Summed thinking + tool durations across the turn (ms).
-  final int totalDurationMs;
-  final int toolCount;
+  final int totalDurationMs, toolCount;
   final bool hasSignature;
 
   bool get hasSteps => steps.isNotEmpty;
@@ -94,8 +91,7 @@ class LiveAgentPeekInfo {
     this.activeToolName,
   });
 
-  final String headline;
-  final String preview;
+  final String headline, preview;
   final bool isToolActive;
   final String? activeToolName;
 }
@@ -336,12 +332,13 @@ GroupedVisibleFeed groupVisibleNodes(
         i++;
       }
 
-      if (finalReply != null) {
+      if (finalReply != null ||
+          (!(isStreaming && i == nodes.length) && steps.isNotEmpty)) {
         entries.add(
           AssistantTurnFeedEntry(
             group: TurnGroup(
-              anchorNode: finalReply,
-              anchorIndex: finalIndex,
+              anchorNode: finalReply ?? nodes[start],
+              anchorIndex: finalReply != null ? finalIndex : start,
               steps: steps,
               turnUsage: TurnUsageSummary.aggregate(usages),
               totalDurationMs: totalDurationMs,
@@ -355,21 +352,6 @@ GroupedVisibleFeed groupVisibleNodes(
         trailingSteps = steps;
         trailingDurationMs = totalDurationMs;
         trailingHasSignature = hasSig;
-      } else if (steps.isNotEmpty) {
-        // Standalone completed tool steps with no final assistant text (e.g. stopped mid-run).
-        entries.add(
-          AssistantTurnFeedEntry(
-            group: TurnGroup(
-              anchorNode: nodes[start],
-              anchorIndex: start,
-              steps: steps,
-              turnUsage: TurnUsageSummary.aggregate(usages),
-              totalDurationMs: totalDurationMs,
-              toolCount: toolCount,
-              hasSignature: hasSig,
-            ),
-          ),
-        );
       }
       continue;
     }

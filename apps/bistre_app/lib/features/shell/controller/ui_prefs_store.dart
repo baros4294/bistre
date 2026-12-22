@@ -30,33 +30,43 @@ class UiPrefsStore extends ChangeNotifier {
   String loadedProseFontFamily = BistreTypography.fontProse;
   String loadedMonoFontFamily = BistreTypography.fontMono;
   List<LocalFontEntry> systemFonts = const <LocalFontEntry>[];
-  bool systemFontsLoaded = false;
-  bool loadingSystemFonts = false;
+  bool systemFontsLoaded = false, loadingSystemFonts = false;
 
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
-  bool inspectorOpen = false;
-  bool studioPaneOpen = false;
+  bool inspectorOpen = false, studioPaneOpen = false;
   SidebarTab sidebarTab = SidebarTab.chat;
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
 
-  bool searchPanelOpen = false;
-  bool settingsOpen = false;
+  bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;
   bool settingsOpenedExplicitly = false;
   SettingsTab settingsTab = SettingsTab.providers;
-  bool commandPaletteOpen = false;
-  bool tabSwitcherOpen = false;
-  bool pinnedPanelOpen = false;
-  bool sessionTreeOpen = false;
-  bool sessionTreePromptsOnly = false;
+  bool projectEditorOpen = false, assistantEditorOpen = false;
+  bool Function()? projectEditorCloseGuard, assistantEditorCloseGuard;
+
+  void openInlineEditor({required bool project}) {
+    projectEditorOpen = project;
+    assistantEditorOpen = !project;
+  }
+
+  bool dismissInlineEditor({required bool project, bool respectGuard = false}) {
+    if (!(project ? projectEditorOpen : assistantEditorOpen)) return false;
+    final guard = project ? projectEditorCloseGuard : assistantEditorCloseGuard;
+    if (respectGuard && guard?.call() == true) return false;
+    project ? projectEditorOpen = false : assistantEditorOpen = false;
+    return true;
+  }
+
+  bool commandPaletteOpen = false, tabSwitcherOpen = false;
+  bool pinnedPanelOpen = false, sessionTreeOpen = false;
+  bool sessionTreePromptsOnly = false, rewindMenuOpen = false;
   bool splitViewOpen = false;
-  String? splitSecondaryThreadId;
+  String? rewindCheckpointId, splitSecondaryThreadId;
 
   String profileAvatarPath = '';
-  String? highlightedSettingKey;
-  String? pendingSettingsSectionKey;
-  String? pendingSettingsAnchorKey;
-  String? pendingSettingsDisclosureId;
+  String? highlightedSettingKey, pendingSettingsSectionKey;
+  String? pendingSettingsAnchorKey, pendingSettingsDisclosureId;
+  String? pendingSettingsProviderId;
   int settingsNavigationSeq = 0;
 
   void openSettingsState({
@@ -65,6 +75,7 @@ class UiPrefsStore extends ChangeNotifier {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
     bool clearTarget = false,
   }) {
     if (clearTarget) {
@@ -77,7 +88,11 @@ class UiPrefsStore extends ChangeNotifier {
       );
     }
     pendingSettingsSectionKey = sectionKey;
-    commandPaletteOpen = false;
+    pendingSettingsProviderId =
+        !clearTarget && providerId != null && providerId.isNotEmpty
+        ? providerId
+        : null;
+    commandPaletteOpen = projectEditorOpen = assistantEditorOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;
@@ -102,6 +117,7 @@ class UiPrefsStore extends ChangeNotifier {
     if (clearHighlight) highlightedSettingKey = null;
     pendingSettingsAnchorKey = null;
     pendingSettingsDisclosureId = null;
+    pendingSettingsProviderId = null;
   }
 
   String? lastWindowTitleKey;
@@ -118,8 +134,7 @@ class UiPrefsStore extends ChangeNotifier {
       ValueNotifier<AppAppearance>(_computeAppearance());
   final ToastNotifier toast = ToastNotifier();
 
-  bool _disposed = false;
-  bool _appearanceCreated = false;
+  bool _disposed = false, _appearanceCreated = false;
 
   ValueNotifier<AppAppearance> get appearanceNotifier {
     _appearanceCreated = true;
@@ -138,7 +153,7 @@ class UiPrefsStore extends ChangeNotifier {
   }
 
   void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
-    if (raw == null) return;
+    if (raw == null || raw.trim().isEmpty) return;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, Object?>) {
@@ -150,29 +165,27 @@ class UiPrefsStore extends ChangeNotifier {
   }
 
   Future<void> hydrateCustomFonts() async {
-    if (settings.proseFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        settings.proseFontPath,
-        preferredFamily: settings.proseFontFamily,
-      );
-      loadedProseFontFamily = loaded ?? BistreTypography.fontProse;
-    } else if (settings.proseFontFamily.isNotEmpty) {
-      loadedProseFontFamily = settings.proseFontFamily;
-    } else {
-      loadedProseFontFamily = BistreTypography.fontProse;
+    Future<String> resolve(String path, String family, String fallback) async {
+      if (path.isNotEmpty) {
+        return (await BistreFontManager.loadFontFromFile(
+              path,
+              preferredFamily: family,
+            )) ??
+            fallback;
+      }
+      return family.isNotEmpty ? family : fallback;
     }
 
-    if (settings.monoFontPath.isNotEmpty) {
-      final loaded = await BistreFontManager.loadFontFromFile(
-        settings.monoFontPath,
-        preferredFamily: settings.monoFontFamily,
-      );
-      loadedMonoFontFamily = loaded ?? BistreTypography.fontMono;
-    } else if (settings.monoFontFamily.isNotEmpty) {
-      loadedMonoFontFamily = settings.monoFontFamily;
-    } else {
-      loadedMonoFontFamily = BistreTypography.fontMono;
-    }
+    loadedProseFontFamily = await resolve(
+      settings.proseFontPath,
+      settings.proseFontFamily,
+      BistreTypography.fontProse,
+    );
+    loadedMonoFontFamily = await resolve(
+      settings.monoFontPath,
+      settings.monoFontFamily,
+      BistreTypography.fontMono,
+    );
   }
 
   @override

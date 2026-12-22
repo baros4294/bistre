@@ -60,42 +60,40 @@ class _ChatTabStripState extends State<ChatTabStrip> {
       height: tabH,
       child: Row(
         children: [
-          Expanded(
-            child: ScrollEdgeFade(
-              axis: Axis.horizontal,
-              fadeColor: theme.bgCanvas,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final (i, thread) in tabs.indexed)
-                    _ChatTab(
-                      key: ValueKey<String>(thread.id),
-                      thread: thread,
-                      focusNode: _tabFocusNodes.nodeFor(thread.id),
-                      selected: thread.id == activeId,
-                      streaming: ctrl.isThreadStreaming(thread.id),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onSelect: () => unawaited(ctrl.selectThread(thread.id)),
-                      onClose: () => _closeTabWithFocusRecovery(tabs, i),
-                      onCloseOthers: () {
-                        for (final other in List<EngineThread>.of(tabs)) {
-                          if (other.id != thread.id) {
-                            unawaited(ctrl.closeTab(other.id));
-                          }
+          ScrollEdgeFade(
+            axis: Axis.horizontal,
+            fadeColor: theme.bgCanvas,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final (i, thread) in tabs.indexed)
+                  _ChatTab(
+                    key: ValueKey<String>(thread.id),
+                    thread: thread,
+                    focusNode: _tabFocusNodes.nodeFor(thread.id),
+                    selected: thread.id == activeId,
+                    streaming: ctrl.isThreadStreaming(thread.id),
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onSelect: () => unawaited(ctrl.selectThread(thread.id)),
+                    onClose: () => _closeTabWithFocusRecovery(tabs, i),
+                    onCloseOthers: () {
+                      for (final other in List<EngineThread>.of(tabs)) {
+                        if (other.id != thread.id) {
+                          unawaited(ctrl.closeTab(other.id));
                         }
-                      },
-                    ),
-                  BistreIconButton(
-                    icon: BistreUiIcon.plus,
-                    size: 13,
-                    dimension: 30,
-                    semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
-                    onPressed: () => unawaited(ctrl.createNewFolio()),
+                      }
+                    },
                   ),
-                ],
-              ),
+                BistreIconButton(
+                  icon: BistreUiIcon.plus,
+                  size: 13,
+                  dimension: 30,
+                  semanticsLabel: l10n.t(L10nKey.shellTabsNewTab),
+                  onPressed: () => unawaited(ctrl.createNewFolio()),
+                ),
+              ],
             ),
-          ),
+          ).exp,
           const SizedBox(width: BistreSpacing.s8),
           // The tabs show how many are open; the overview button names the count in
           // its hint and screen-reader label only.
@@ -129,20 +127,15 @@ class _ChatTab extends StatelessWidget {
 
   final EngineThread thread;
   final FocusNode focusNode;
-  final bool selected;
-  final bool streaming;
-  final bool reduceMotionOverride;
-  final VoidCallback onSelect;
-  final VoidCallback onClose;
-  final VoidCallback onCloseOthers;
+  final bool selected, streaming, reduceMotionOverride;
+  final VoidCallback onSelect, onClose, onCloseOthers;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(end: BistreSpacing.s4),
-      child: ContextMenuRegion(
+    return BistreSpacing.only(e: BistreSpacing.s4).pad(
+      ContextMenuRegion(
         entries: <ContextMenuEntry>[
           ContextMenuEntry(
             label: l10n.t(L10nKey.shellCloseTab),
@@ -160,23 +153,18 @@ class _ChatTab extends StatelessWidget {
           onTertiaryTapUp: (_) => onClose(),
           child: BistreActionRow(
             selected: selected,
-            builder: (_, hovered, hasFocusWithin) => DecoratedBox(
+            builder: (_, hovered, hasFocusWithin) => bistrePanel(
               // The open tab is a raised sheet; the one accent bar stays in the sidebar.
-              decoration: BoxDecoration(
-                color: selected
-                    ? theme.bgElevated
-                    : (hovered ? theme.hoverTint : null),
-                borderRadius: BistreRadius.chip,
-                border: hasFocusWithin
-                    ? Border.all(color: theme.accentBrass, width: 2)
-                    : (selected
-                          ? Border.all(color: theme.borderHairline)
-                          : null),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 2, 2),
-                child: Row(
+              selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+              radius: BistreRadius.chip,
+              border: hasFocusWithin
+                  ? theme.accentBrass
+                  : (selected ? theme.borderHairline : null),
+              borderWidth: hasFocusWithin ? 2 : 1,
+              child: BistreSpacing.steb(10, 2, 2, 2).pad(
+                Row(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
                   children: [
                     BistreInteractive(
                       focusNode: focusNode,
@@ -186,39 +174,36 @@ class _ChatTab extends StatelessWidget {
                       onTap: onSelect,
                       builder: (_, _, _) => Row(
                         mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
                         children: [
-                          if (streaming) ...[
+                          if (streaming)
                             StreamingPulseDot(
                               color: theme.accentBrass,
                               reduceMotionOverride: reduceMotionOverride,
+                              semanticsLabel: l10n.t(L10nKey.sidebarRunRunning),
                             ),
-                            const SizedBox(width: 6),
-                          ],
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 200),
+                          ExcludeSemantics(
                             child: OwnDirection(
                               text: thread.title,
-                              child: InkText(
+                              child: InkText.caption(
                                 thread.title,
-                                role: InkTextRole.captionMeta,
                                 color: selected
                                     ? theme.inkPrimary
                                     : theme.inkSecondary,
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
+                                singleLine: true,
                               ),
                             ),
-                          ),
+                          ).constrain(maxWidth: 200),
                         ],
-                      ),
+                      ).constrain(minHeight: 24),
                     ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
+                    bistreCloseButton(
+                      l10n.t(L10nKey.shellCloseTabNamed, {
+                        'title': thread.title,
+                      }),
+                      onClose,
                       size: 11,
                       dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.shellCloseTab),
-                      onPressed: onClose,
                     ),
                   ],
                 ),

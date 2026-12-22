@@ -48,16 +48,20 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
         [thread_id],
     )?;
+    exec_cached(
+        tx,
+        "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
+        [thread_id],
+    )?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(false);
     }
-    let mut del_kv = tx
-        .prepare_cached("DELETE FROM kv_meta WHERE key = ?1")
-        .map_err(map_sqlite_err)?;
     for prefix in THREAD_KV_PREFIXES {
-        del_kv
-            .execute([format!("{prefix}{thread_id}")])
-            .map_err(map_sqlite_err)?;
+        exec_cached(
+            tx,
+            "DELETE FROM kv_meta WHERE key = ?1",
+            [format!("{prefix}{thread_id}")],
+        )?;
     }
     Ok(true)
 }
@@ -133,17 +137,14 @@ impl StorageHandle {
     }
 
     /// Deletes every thread in `thread_ids` and all derived rows in one immediate transaction,
-    /// followed by one FTS5 shadow-table scrub and one forensic `wal_checkpoint(TRUNCATE)` pass.
+    /// recording a durable pending-scrub flag in `kv_meta` when at least one thread is removed
+    /// and scheduling a coalesced background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_threads_batch(&self, thread_ids: Vec<String>) -> BistreResult<u32> {
         let ids = dedup_thread_ids(thread_ids);
         if ids.is_empty() {
             return Ok(0);
         }
-        let (db_path, purge_ids, fts_secure_delete) =
-            (self.db_path.clone(), ids.clone(), self.fts_secure_delete);
-        // Quiesce pooled readers once around the single writer turn so `wal_checkpoint(TRUNCATE)`
-        // completes once for the whole batch.
-        let _quiesce = self.quiesce_read_pool();
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         let deleted = self.write_node_change(move |conn| {
             let tx = immediate_tx(conn)?;
             let mut count = 0u32;
@@ -152,18 +153,16 @@ impl StorageHandle {
                     count = count.saturating_add(1);
                 }
             }
-            if count == 0 {
-                tx.commit().map_err(map_sqlite_err)?;
-                return Ok(0);
+            if count > 0 {
+                crate::forensic_scrub::mark_forensic_scrub_pending(&tx)?;
             }
-            crate::forensic_scrub::scrub_fts5_for_forensic_delete(&tx, fts_secure_delete)?;
             tx.commit().map_err(map_sqlite_err)?;
-            crate::durability::finalize_forensic_delete(conn, &db_path)?;
+            for id in &ids {
+                event_ring.purge_thread(id);
+            }
             Ok(count)
         })?;
-        for id in &purge_ids {
-            self.event_ring.purge_thread(id);
-        }
+        self.finish_node_delete(deleted > 0);
         Ok(deleted)
     }
 }

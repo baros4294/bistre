@@ -29,36 +29,25 @@ class FolioToastBanner extends StatefulWidget {
   });
 
   final String message;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, pauseForAccessibleNavigation, expiryWarning;
   final Color? dotColor;
-
-  /// Optional trailing action (e.g. `Undo` after deleting a chat).
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  /// Optional time-extension control (e.g. `+20s` on an Undo toast).
-  final String? extendLabel;
-  final String? extendSemanticsLabel;
-  final VoidCallback? onExtend;
-
-  final String? dismissLabel;
-  final VoidCallback? onDismiss;
-
-  /// Invoked whenever pointer hover, keyboard focus, or accessible navigation pauses/resumes.
+  final String? actionLabel,
+      extendLabel,
+      extendSemanticsLabel,
+      dismissLabel,
+      expiryWarningLabel;
+  final VoidCallback? onAction, onExtend, onDismiss;
   final ValueChanged<bool>? onPauseChanged;
-  final bool pauseForAccessibleNavigation;
-  final bool expiryWarning;
-  final String? expiryWarningLabel;
 
   @override
   State<FolioToastBanner> createState() => _FolioToastBannerState();
 }
 
 class _FolioToastBannerState extends State<FolioToastBanner> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _accessibleNav = false;
-  bool _lastPaused = false;
+  bool _hovered = false,
+      _focused = false,
+      _accessibleNav = false,
+      _lastPaused = false;
 
   @override
   void didChangeDependencies() {
@@ -96,15 +85,12 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         ),
       ),
     );
-    final text = Flexible(
-      child: InkText(
-        widget.message,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
+    final text = InkText.compact(
+      widget.message,
+      color: theme.inkPrimary,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ).flexible;
     final action = widget.actionLabel != null && widget.onAction != null
         ? EngravedButton(
             label: widget.actionLabel!,
@@ -113,12 +99,9 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
           )
         : null;
     final dismiss = widget.onDismiss != null
-        ? BistreIconButton(
-            icon: BistreUiIcon.close,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: widget.dismissLabel ?? widget.message,
-            onPressed: widget.onDismiss,
+        ? bistreCloseButton(
+            widget.dismissLabel ?? widget.message,
+            widget.onDismiss,
           )
         : null;
     if (!hasExtend) {
@@ -141,10 +124,7 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s4,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [dot, const SizedBox(width: 9), text],
-        ),
+        Row(mainAxisSize: MainAxisSize.min, spacing: 9, children: [dot, text]),
         if (action != null) action,
         EngravedButton(
           label: widget.extendLabel!,
@@ -167,52 +147,47 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
-    return Align(
-      alignment: AlignmentDirectional.topCenter,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: safe.top + (phone ? 56.0 : BistreSpacing.s12),
-          start: safe.start + BistreSpacing.s16,
-          end: safe.end + BistreSpacing.s16,
-        ),
-        child: FolioFadeSlide(
-          beginOffset: const Offset(0, -0.45),
-          beginScale: 0.9,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          child: Semantics(
-            liveRegion: true,
-            label: warningLabel,
-            child: MouseRegion(
-              onEnter: (_) {
-                _hovered = true;
-                _syncPaused();
-              },
-              onExit: (_) {
-                _hovered = false;
-                _syncPaused();
-              },
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onFocusChange: (focused) {
-                  _focused = focused;
+    return BistreSpacing.only(
+          t: safe.top + (phone ? 56.0 : BistreSpacing.s12),
+          s: safe.start + BistreSpacing.s16,
+          e: safe.end + BistreSpacing.s16,
+        )
+        .pad(
+          FolioFadeSlide(
+            beginOffset: const Offset(0, -0.45),
+            beginScale: 0.9,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            child: Semantics(
+              liveRegion: true,
+              label: warningLabel,
+              child: MouseRegion(
+                onEnter: (_) {
+                  _hovered = true;
                   _syncPaused();
                 },
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                onExit: (_) {
+                  _hovered = false;
+                  _syncPaused();
+                },
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onFocusChange: (focused) {
+                    _focused = focused;
+                    _syncPaused();
+                  },
                   child: FolioSurface(
                     tone: FolioTone.elevated,
-                    padding: const EdgeInsetsDirectional.fromSTEB(14, 7, 8, 7),
+                    padding: BistreSpacing.steb(14, 7, 8, 7),
                     borderRadius: hasExtend ? 24 : 999,
                     boxShadow: theme.floatingShadow,
                     child: _buildBody(theme, hasExtend: hasExtend),
-                  ),
+                  ).constrain(maxWidth: 560),
                 ),
               ),
             ),
           ),
-        ),
-      ),
-    );
+        )
+        .align(AlignmentDirectional.topCenter);
   }
 }

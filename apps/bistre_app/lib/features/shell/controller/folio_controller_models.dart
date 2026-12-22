@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/async_panel_state.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -27,6 +29,19 @@ enum SettingsTab {
 /// First-load progress of the shell.
 enum BootState { loading, ready, failed }
 
+/// Structured failure captured during manual MCP discovery in Settings > Agent.
+typedef McpDiscoveryFailure = ({
+  String diagnosticKey,
+  String? detail,
+  String? reason,
+});
+
+/// Result of a manual MCP server discovery attempt (report or scoped failure).
+typedef McpDiscoveryOutcome = ({
+  EngineMcpDiscoveryReport? report,
+  McpDiscoveryFailure? failure,
+});
+
 /// What a chat's run is doing, as the sidebar shows it.
 enum ThreadRunState { idle, running, awaitingApproval, doneUnread, failed }
 
@@ -42,13 +57,9 @@ class ComposerAttachment {
     this.inlineReference = '',
   });
 
-  final String id;
-  final String name;
-  final String mimeType;
-  final String path;
+  final String id, name, mimeType, path, inlineReference;
   final int sizeBytes;
   final bool isImage;
-  final String inlineReference;
 }
 
 /// Sibling branch coordinates for a DAG node (e.g. `1 / 2`).
@@ -60,8 +71,7 @@ class BranchSlotInfo {
   });
 
   final String parentKey;
-  final int index;
-  final int total;
+  final int index, total;
 }
 
 /// How many messages a chat opens with; longer chats load older pages on request.
@@ -116,10 +126,9 @@ const int kMaxToolActivitiesPerThread = 200;
 
 /// A saved system prompt, named by its first line.
 class PromptPreset {
-  const PromptPreset({required this.name, required this.text});
+  const PromptPreset({required this.name, required this.text, this.id = ''});
 
-  final String name;
-  final String text;
+  final String id, name, text;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -135,33 +144,32 @@ class FolioChatActionState {
   EngineThreadGoal? goal;
   bool? threadPersistentOverride;
   String sideQuestion = '';
-  String? sideAnswer;
-  bool sideBusy = false;
+  String? sideAnswer, lastDiagnosticDetail;
+  bool sideBusy = false, dictationPaused = false, liveVoiceHandsFree = false;
+  bool androidKeepReadyInBackground = false;
   final Set<String> generatingTitleThreads = <String>{};
   final List<String> uiLogEntries = <String>[];
-  String? lastDiagnosticDetail;
   List<EngineBackgroundTask> backgroundTasks = const <EngineBackgroundTask>[];
-  bool dictationPaused = false;
   int dictationSeq = 0;
   Completer<bool>? dictationFallbackCompleter;
-  bool liveVoiceHandsFree = false;
-  bool androidKeepReadyInBackground = false;
   AndroidPowerState androidPowerState = const AndroidPowerState();
   AndroidTermuxStatus androidTermuxStatus = const AndroidTermuxStatus();
-  AndroidAccessibilityStatus androidAccessibilityStatus =
-      const AndroidAccessibilityStatus();
+  var androidAccessibilityStatus = const AndroidAccessibilityStatus();
 }
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
-  String filesThreadId = '';
+  final AsyncLoadSlot chatFilesSlot = AsyncLoadSlot();
+  final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
+  List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false;
-  bool wipePending = false;
-  bool installingSkill = false;
+  bool loaded = false,
+      promptsLoaded = false,
+      wipePending = false,
+      installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -174,10 +182,8 @@ class AndroidServicePlan {
     this.keepReady = false,
   });
 
-  final bool run;
+  final bool run, holdLocks, keepReady;
   final int activeCount;
-  final bool holdLocks;
-  final bool keepReady;
 
   @override
   bool operator ==(Object other) =>
@@ -215,38 +221,33 @@ AndroidServicePlan androidServicePlan({
 
 /// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
-const Set<String> kVolatilePortableMetaKeys = <String>{
-  'server_state',
-  'reasoning_blocks',
-  'signature',
-  'encrypted_content',
-  'thought_signature',
-  'redacted_thinking',
-  'response_id',
-  'interaction_id',
-};
+final Set<String> kVolatilePortableMetaKeys =
+    'server_state reasoning_blocks signature encrypted_content '
+            'thought_signature redacted_thinking response_id interaction_id'
+        .split(' ')
+        .toSet();
 
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
 /// keeping portable thinking text, attachments, and usage (`A-070`).
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
-  final Object? decoded;
+  final decoded = _tryDecodeJson(raw);
+  final scrubbed = decoded == null ? null : _scrubPortableMetaValue(decoded);
+  return scrubbed == null ? null : jsonEncode(scrubbed);
+}
+
+Object? _tryDecodeJson(String raw) {
   try {
-    decoded = jsonDecode(raw);
+    return jsonDecode(raw);
   } on FormatException {
     return null;
   }
-  final scrubbed = _scrubPortableMetaValue(decoded);
-  if (scrubbed == null) return null;
-  return jsonEncode(scrubbed);
 }
 
 Object? _scrubPortableMetaValue(Object? value) {
   if (value is! Map<String, dynamic>) return value;
-  final copy = Map<String, Object?>.of(value);
-  for (final key in kVolatilePortableMetaKeys) {
-    copy.remove(key);
-  }
+  final copy = Map<String, Object?>.of(value)
+    ..removeWhere((k, _) => kVolatilePortableMetaKeys.contains(k));
   final calls = copy['tool_calls'];
   if (calls is List<dynamic>) {
     copy['tool_calls'] = <Object?>[
@@ -264,15 +265,9 @@ Object? _scrubPortableMetaValue(Object? value) {
 /// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(content);
-  } on FormatException {
-    return content;
-  }
+  final decoded = _tryDecodeJson(content);
   if (decoded is! Map<String, dynamic>) return content;
-  final copy = Map<String, Object?>.of(decoded);
-  _scrubNodeListInMap(copy);
+  final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
   final threads = copy['threads'];
   if (threads is List<dynamic>) {
     copy['threads'] = <Object?>[
@@ -298,7 +293,6 @@ Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
 
 Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   final copy = Map<String, Object?>.of(node);
-  if (!copy.containsKey('provider_meta_json')) return copy;
   final rawMeta = copy['provider_meta_json'];
   if (rawMeta is String) {
     copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
@@ -308,9 +302,23 @@ Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
   return copy;
 }
 
-/// Builds a safe default filename for a thread export in [format] (`json` or `md`).
+/// File extension for a thread export [format] (`markdown`, `html`, or `json`).
+String exportFileExtension(String format) => switch (format.toLowerCase()) {
+  'json' => 'json',
+  'html' => 'html',
+  _ => 'md',
+};
+
+/// Localized file dialog filter label key for a thread export [format].
+L10nKey exportFileFilterKey(String format) => switch (format.toLowerCase()) {
+  'json' => L10nKey.fileFilterJson,
+  'html' => L10nKey.fileFilterHtml,
+  _ => L10nKey.fileFilterMarkdown,
+};
+
+/// Builds a safe default filename for a thread export in [format] (`markdown`, `html`, or `json`).
 String defaultExportFileName(String? title, String format) {
-  final ext = format == 'json' ? 'json' : 'md';
+  final ext = exportFileExtension(format);
   final safeTitle = (title ?? 'bistre-chat')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
       .trim()
@@ -320,48 +328,26 @@ String defaultExportFileName(String? title, String format) {
 
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
-  Future<bool> guardBool(
-    Future<void> Function() action, {
+  Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
+      guardOr<bool>(false, () async {
+        await action();
+        if (!session.disposed &&
+            prefs.settingsOpen &&
+            (threadId?.isEmpty ?? true)) {
+          clearSettingsDiagnostic();
+        }
+        return true;
+      }, threadId: threadId);
+
+  Future<T> guardOr<T>(
+    T fallback,
+    Future<T> Function() action, {
     String? threadId,
   }) async {
     try {
-      await action();
-      return true;
+      return await action();
     } catch (e) {
       fail(e, threadId: threadId);
-      return false;
-    }
-  }
-
-  Future<T> guardOr<T>(T fallback, Future<T> Function() action) async {
-    try {
-      return await action();
-    } catch (e) {
-      fail(e);
-      return fallback;
-    }
-  }
-
-  Future<void> nonFatalVoid(
-    String where,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (e) {
-      noteNonFatal(where, e);
-    }
-  }
-
-  Future<T> nonFatalOr<T>(
-    String where,
-    T fallback,
-    Future<T> Function() action,
-  ) async {
-    try {
-      return await action();
-    } catch (e) {
-      noteNonFatal(where, e);
       return fallback;
     }
   }

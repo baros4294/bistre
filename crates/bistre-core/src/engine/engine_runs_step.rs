@@ -265,7 +265,7 @@ impl DurableRun<'_> {
                     &self.provider.base_url,
                 ),
                 store_enabled,
-                background_long_decode: false,
+                background_long_decode: prov_adv.background_long_decode,
                 acc,
                 reason: self
                     .incomplete_reason
@@ -298,6 +298,17 @@ impl DurableRun<'_> {
             }
             return (Some(plan), true, tier_chain);
         }
+        let chain = self.resolve_fresh_chain_plan(prov_adv, history, replay_ctx, store_enabled);
+        (None, false, chain)
+    }
+
+    fn resolve_fresh_chain_plan(
+        &mut self,
+        prov_adv: &ProviderAdvancedPrefs,
+        history: &[NodeRecord],
+        replay_ctx: &ReplayContext,
+        store_enabled: bool,
+    ) -> Option<ChainPlan> {
         let allow_chain =
             !core::mem::take(&mut self.disable_chain_next_step) && prov_adv.use_stateful_chaining;
         let last_asst_ms = history
@@ -307,7 +318,7 @@ impl DurableRun<'_> {
             .map_or(0, |n| n.created_at_ms);
         let filtered = crate::turn_context::history_has_client_filter(self.storage, self.thread_id)
             || crate::goal::has_goal_chain_drift(self.storage, self.thread_id, last_asst_ms);
-        let chain = allow_chain
+        allow_chain
             .then(|| {
                 crate::replay_policy::chain_plan_guarded(
                     history,
@@ -316,8 +327,26 @@ impl DurableRun<'_> {
                     filtered,
                 )
             })
-            .flatten();
-        (None, false, chain)
+            .flatten()
+    }
+
+    pub(super) fn can_compact(&self) -> bool {
+        const MAX_RUN_COMPACTIONS: u8 = 3;
+        const MIN_COMPACTION_STEP_SPACING: u32 = 2;
+        if self.compaction_count >= MAX_RUN_COMPACTIONS {
+            return false;
+        }
+        if let Some(last) = self.last_compaction_step
+            && self.step_index.saturating_sub(last) < MIN_COMPACTION_STEP_SPACING
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn record_compaction(&mut self) {
+        self.compaction_count = self.compaction_count.saturating_add(1);
+        self.last_compaction_step = Some(self.step_index);
     }
 
     fn clear_abandoned_wal_retry(&mut self) {
@@ -335,13 +364,17 @@ impl DurableRun<'_> {
     }
 
     fn maybe_precompact(&mut self, ctx_window: Option<u64>, estimated_tokens: u64) -> bool {
-        let Some(ctx_limit) = ctx_window.filter(|_| !self.overflow_compacted) else {
-            return false;
-        };
-        if !near_context_limit(self.storage, estimated_tokens, ctx_limit) {
+        if !self.can_compact() {
             return false;
         }
-        self.overflow_compacted = true;
+        let Some(ctx_limit) = ctx_window else {
+            return false;
+        };
+        let est = estimated_tokens.max(self.last_ctx_tokens);
+        if !near_context_limit(self.storage, est, ctx_limit) {
+            return false;
+        }
+        self.record_compaction();
         let Some(id) = compact_before_send(
             self.storage,
             self.events_tx,

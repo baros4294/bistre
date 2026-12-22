@@ -47,7 +47,7 @@ class _LineJoinDelegate extends StaticSelectionContainerDelegate {
   _LineJoinDelegate({required this.appendOrder});
 
   bool appendOrder;
-  final Map<Selectable, int> _registrationOrder = <Selectable, int>{};
+  final Map<Selectable, int> _registrationOrder = {};
   int _nextOrder = 0;
 
   @override

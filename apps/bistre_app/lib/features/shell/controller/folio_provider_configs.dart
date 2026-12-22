@@ -26,23 +26,12 @@ class DefaultModelsConfig {
     this.sttModelId = '',
   });
 
-  final String globalProviderId;
-  final String globalModelId;
-  final bool titleFollowGlobal;
-  final String titleProviderId;
-  final String titleModelId;
-  final String titlePromptTemplate;
-  final bool summaryFollowGlobal;
-  final String summaryProviderId;
-  final String summaryModelId;
-  final bool translationFollowGlobal;
-  final String translationProviderId;
-  final String translationModelId;
-  final String translationTargetLanguage;
-  final String speechProviderId;
-  final String speechModelId;
-  final String sttProviderId;
-  final String sttModelId;
+  final String globalProviderId, globalModelId, titleProviderId, titleModelId;
+  final String titlePromptTemplate, summaryProviderId, summaryModelId;
+  final String translationProviderId, translationModelId;
+  final String translationTargetLanguage, speechProviderId, speechModelId;
+  final String sttProviderId, sttModelId;
+  final bool titleFollowGlobal, summaryFollowGlobal, translationFollowGlobal;
 
   DefaultModelsConfig copyWith({
     String? globalProviderId,
@@ -84,7 +73,7 @@ class DefaultModelsConfig {
     sttModelId: sttModelId ?? this.sttModelId,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'globalProviderId': globalProviderId,
     'globalModelId': globalModelId,
     'titleFollowGlobal': titleFollowGlobal,
@@ -142,17 +131,12 @@ class ModelConfigOverride {
     this.outputKind = '',
   });
 
-  final int contextLimit;
-  final int maxOutputTokens;
-  final String inputPerMillion;
-  final String outputPerMillion;
-  final String cacheReadPerMillion;
-  final String cacheWritePerMillion;
-  final String cacheWriteLongPerMillion;
-  final String reasoningPerMillion;
-  final String outputKind;
+  final int contextLimit, maxOutputTokens;
+  final String inputPerMillion, outputPerMillion, cacheReadPerMillion;
+  final String cacheWritePerMillion, cacheWriteLongPerMillion;
+  final String reasoningPerMillion, outputKind;
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'contextLimit': contextLimit,
     'maxOutputTokens': maxOutputTokens,
     'inputPerMillion': inputPerMillion,
@@ -196,22 +180,14 @@ class ProviderAdvancedConfig {
     this.paidProviderTools = false,
     this.serviceTier = 'auto',
     this.backgroundLongDecode = false,
-    this.modelOverrides = const <String, ModelConfigOverride>{},
+    this.modelOverrides = const {},
   });
 
-  final String customDialect;
-  final String endpointPathOverride;
-  final String authHeaderMode;
-  final bool autoFetchModels;
-  final bool useStatefulChaining;
-  final bool useLegacyFallback;
-  final String defaultThinkingEffort;
-  final bool anthropicCache1h;
-  final bool enableServerCompaction;
-  final bool providerTools;
-  final bool paidProviderTools;
-  final String serviceTier;
-  final bool backgroundLongDecode;
+  final String customDialect, endpointPathOverride, authHeaderMode;
+  final String defaultThinkingEffort, serviceTier;
+  final bool autoFetchModels, useStatefulChaining, useLegacyFallback;
+  final bool anthropicCache1h, enableServerCompaction, providerTools;
+  final bool paidProviderTools, backgroundLongDecode;
   final Map<String, ModelConfigOverride> modelOverrides;
 
   String wireFor(String dialect) => switch (dialect) {
@@ -254,7 +230,7 @@ class ProviderAdvancedConfig {
     modelOverrides: modelOverrides ?? this.modelOverrides,
   );
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toJson() => {
     'customDialect': customDialect,
     'endpointPathOverride': endpointPathOverride,
     'authHeaderMode': authHeaderMode,

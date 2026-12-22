@@ -14,10 +14,7 @@ pub(crate) const THREAD_COLUMNS: &str =
     "id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
     provider_id_override, model_id_override, system_prompt_override,
     temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms";
-pub(crate) const THREAD_SELECT: &str =
-    "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id,
-    provider_id_override, model_id_override, system_prompt_override,
-    temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
+pub(crate) const THREAD_SELECT: &str = "SELECT id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, created_at_ms, updated_at_ms FROM threads";
 
 /// Canonical per-thread `kv_meta` key prefixes removed via indexed PK lookups on `delete_thread`.
 pub(crate) const THREAD_KV_PREFIXES: [&str; 10] = [
@@ -137,8 +134,7 @@ impl StorageHandle {
 
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, NULL, ?7, ?7)",
+                "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, NULL, ?7, ?7)",
                 params![
                     id,
                     ws_id,
@@ -191,37 +187,27 @@ impl StorageHandle {
     ) -> BistreResult<ThreadSummary> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{THREAD_SELECT} WHERE id = ?1"),
-                    [&thread_id],
-                    map_thread_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{THREAD_SELECT} WHERE id = ?1"),
+                [&thread_id],
+                map_thread_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let workspace_changed = patch.workspace_id.is_some();
             let updated = apply_thread_patch(existing, patch, now)?;
-            if workspace_changed {
-                let known: bool = tx
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
-                        [&updated.workspace_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(map_sqlite_err)?;
-                if !known {
-                    return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-                }
+            if workspace_changed
+                && !crate::durability::query_exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
+                    &updated.workspace_id,
+                )?
+            {
+                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             tx.execute(
-                "UPDATE threads
-                 SET workspace_id = ?1, title = ?2, is_pinned = ?3, topic = ?4, mode = ?5,
-                     assistant_id = ?6, provider_id_override = ?7, model_id_override = ?8,
-                     system_prompt_override = ?9, temperature_milli = ?10, max_output_tokens = ?11,
-                     top_p_milli = ?12, updated_at_ms = ?13
-                 WHERE id = ?14",
+                "UPDATE threads SET workspace_id = ?1, title = ?2, is_pinned = ?3, topic = ?4, mode = ?5, assistant_id = ?6, provider_id_override = ?7, model_id_override = ?8, system_prompt_override = ?9, temperature_milli = ?10, max_output_tokens = ?11, top_p_milli = ?12, updated_at_ms = ?13 WHERE id = ?14",
                 params![
                     updated.workspace_id,
                     updated.title,
@@ -289,7 +275,7 @@ impl StorageHandle {
     /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
     /// background forensic scrub (`D4-05`, `A-121`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
-        let purge_id = thread_id.clone();
+        let event_ring = std::sync::Arc::clone(&self.event_ring);
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
             let has_runs: bool = tx
@@ -311,6 +297,11 @@ impl StorageHandle {
                 exec_cached(&tx, "DELETE FROM agent_runs WHERE thread_id = ?1", [&thread_id])?;
             }
             exec_cached(&tx, "DELETE FROM engine_events_log WHERE thread_id = ?1", [&thread_id])?;
+            exec_cached(
+                &tx,
+                "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
+                [&thread_id],
+            )?;
             let had_nodes: bool = tx
                 .prepare_cached("SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)")
                 .map_err(map_sqlite_err)?
@@ -319,12 +310,11 @@ impl StorageHandle {
             if exec_cached(&tx, "DELETE FROM threads WHERE id = ?1", [&thread_id])? == 0 {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
-            for prefix in THREAD_KV_PREFIXES {
-                crate::boot_snapshot::delete_kv_meta_on(&tx, &format!("{prefix}{thread_id}"))?;
-            }
-            commit_node_delete_tx(tx, had_nodes)
+            crate::boot_snapshot::delete_thread_kv_meta_batched(&tx, &thread_id)?;
+            let committed = commit_node_delete_tx(tx, had_nodes)?;
+            event_ring.purge_thread(&thread_id);
+            Ok(committed)
         })?;
-        self.event_ring.purge_thread(&purge_id);
         self.finish_node_delete(removed_nodes);
         Ok(())
     }
@@ -364,8 +354,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         crate::query_all(
             &conn,
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-             FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
             [thread_id],
             map_node_row,
         )
@@ -439,25 +428,21 @@ impl StorageHandle {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = tx
-                .query_row(
-                    "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                    params![&node_id, &thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let parent_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
+                params![&node_id, &thread_id],
+                |row| row.get(0),
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let current_head: Option<String> = tx
-                .query_row(
-                    "SELECT active_head_node_id FROM threads WHERE id = ?1",
-                    [&thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .flatten();
+            let current_head: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT active_head_node_id FROM threads WHERE id = ?1",
+                [&thread_id],
+                |row| row.get(0),
+            )?
+            .flatten();
 
             exec_cached(
                 &tx,
@@ -481,13 +466,12 @@ impl StorageHandle {
                 if parent_id.is_some() {
                     parent_id
                 } else {
-                    tx.query_row(
+                    crate::query_opt(
+                        &tx,
                         "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
                         [&thread_id],
                         |row| row.get(0),
-                    )
-                    .optional()
-                    .map_err(map_sqlite_err)?
+                    )?
                 }
             } else {
                 current_head
@@ -519,8 +503,7 @@ impl StorageHandle {
         self.write_node_change_tx(move |tx| {
             let node = tx
                 .query_row(
-                    "UPDATE nodes SET content = ?3 WHERE id = ?2 AND thread_id = ?1 AND role = ?4
-                     RETURNING id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms",
+                    "UPDATE nodes SET content = ?3 WHERE id = ?2 AND thread_id = ?1 AND role = ?4 RETURNING id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms",
                     params![
                         &thread_id,
                         &node_id,
@@ -605,8 +588,7 @@ impl StorageHandle {
             let summary = copy_thread_row_returning(tx, &new_thread_id, Some(&node_id), now, &source_id)?;
             exec_cached(
                 tx,
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6)",
+                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6)",
                 params![
                     &node_id,
                     &new_thread_id,
@@ -627,36 +609,25 @@ impl StorageHandle {
         let now = now_unix_ms();
         let removed_nodes = self.write_node_change(move |conn| {
             let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = tx
-                .query_row(
-                    "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                    params![&node_id, &thread_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let parent_id: Option<String> = crate::query_opt(
+                &tx,
+                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
+                params![&node_id, &thread_id],
+                |row| row.get(0),
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;")
                 .map_err(map_sqlite_err)?;
             tx.execute(
-                "WITH RECURSIVE sub(id, depth) AS (
-                     SELECT id, 0 FROM nodes WHERE id = ?1 AND thread_id = ?2
-                     UNION
-                     SELECT n.id, s.depth + 1 FROM nodes n JOIN sub s ON n.parent_id = s.id
-                     WHERE n.thread_id = ?2 AND s.depth < ?3
-                 )
-                 INSERT OR IGNORE INTO doomed_nodes (id) SELECT id FROM sub",
+                "WITH RECURSIVE sub(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?1 AND thread_id = ?2 UNION SELECT n.id, s.depth + 1 FROM nodes n JOIN sub s ON n.parent_id = s.id WHERE n.thread_id = ?2 AND s.depth < ?3 ) INSERT OR IGNORE INTO doomed_nodes (id) SELECT id FROM sub",
                 params![&node_id, &thread_id, MAX_BRANCH_DEPTH],
             )
             .map_err(map_sqlite_err)?;
-            let head_gone: bool = tx
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d
-                         ON d.id = t.active_head_node_id WHERE t.id = ?1)",
-                    [&thread_id],
-                    |row| row.get(0),
-                )
-                .map_err(map_sqlite_err)?;
+            let head_gone = crate::durability::query_exists(
+                &tx,
+                "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d ON d.id = t.active_head_node_id WHERE t.id = ?1)",
+                &thread_id,
+            )?;
             exec_cached(
                 &tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
@@ -737,12 +708,7 @@ fn copy_thread_row_returning(
     crate::query_opt(
         tx,
         &format!(
-            "INSERT INTO threads ({THREAD_COLUMNS})
-             SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2,
-                 provider_id_override, model_id_override, system_prompt_override,
-                 temperature_milli, max_output_tokens, top_p_milli, ?3, ?3
-             FROM threads WHERE id = ?4
-             RETURNING {THREAD_COLUMNS}"
+            "INSERT INTO threads ({THREAD_COLUMNS}) SELECT ?1, workspace_id, title, mode, topic, assistant_id, 0, ?2, provider_id_override, model_id_override, system_prompt_override, temperature_milli, max_output_tokens, top_p_milli, ?3, ?3 FROM threads WHERE id = ?4 RETURNING {THREAD_COLUMNS}"
         ),
         params![new_thread_id, head_id, now, source_id],
         map_thread_row,

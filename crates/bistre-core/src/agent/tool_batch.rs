@@ -1,11 +1,13 @@
 //! Runs one assistant turn's tool calls: approval, permits, hooks, and paired tool results (split out of `agent_tools.rs`).
 
+use crate::agent::shell_prefix_allowlist::{
+    format_rejection_with_feedback, record_approval_grants, resolve_shell_approval_context,
+};
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
     ActiveToolCatalog, ApprovalKey, ToolPermission, always_asks, dispatch_with_progress,
-    parse_tool_arguments, permission_key, pre_tool_hook_verdict, run_post_tool_hooks,
-    wait_for_decision,
+    parse_tool_arguments, pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
@@ -240,16 +242,8 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let is_mcp_call = catalog.mcp_dispatch.contains_key(&call.name);
-        let explicit_perm = catalog
-            .permissions
-            .get(permission_key(&call.name))
-            .or_else(|| {
-                is_mcp_call
-                    .then(|| catalog.permissions.get("mcp"))
-                    .flatten()
-            })
-            .copied();
+        let (tool_name, explicit_perm) =
+            crate::mcp::agent_dispatch::effective_policy_tool(catalog, &call.name, &parsed_args);
         if risk == ToolRiskTier::Tier3Blocked
             || catalog.trust_preset == TrustPreset::Off
             || explicit_perm == Some(ToolPermission::Off)
@@ -269,8 +263,8 @@ pub(crate) async fn execute_tool_batch(
         let (chat_granted, denied_earlier) = {
             let memory = lock_or_recover(&services.thread_auto_approvals, "approval_memory");
             (
-                memory.is_granted(thread_id, &call.name, &parsed_args, primary_ws),
-                memory.was_denied(run_id, &call.name, &parsed_args),
+                memory.is_granted(thread_id, tool_name, &parsed_args, primary_ws),
+                memory.was_denied(run_id, tool_name, &parsed_args),
             )
         };
         if denied_earlier {
@@ -282,25 +276,19 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let shell_needs_interpreter = call.name == "shell"
-            && parsed_args
-                .get("command")
-                .and_then(Value::as_str)
-                .is_some_and(|c| {
-                    crate::agent::shell_exec::requires_shell_interpreter(c, primary_ws)
-                });
-        let auto_approve = crate::agent::shell_exec::should_auto_approve_tool(
-            &call.name,
+        let shell_ctx = resolve_shell_approval_context(
+            storage,
+            tool_name,
             risk,
+            &parsed_args,
+            primary_ws,
             catalog.trust_preset,
             explicit_perm,
-            always_asks(&call.name),
+            always_asks(tool_name),
             chat_granted,
-            shell_needs_interpreter,
         );
-
         // A scheduled run follows its job's policy for a call that would wait for approval.
-        let unattended = (!auto_approve).then(|| run_policy.decide(&call.name));
+        let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
         if unattended == Some(UnattendedApproval::Skip) {
             parent_id = commit_rejected(
                 &parent_id,
@@ -310,90 +298,90 @@ pub(crate) async fn execute_tool_batch(
             );
             continue;
         }
-        let permit = if auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
-            services.broker.issue(thread_id, &call.name, &parsed_args)
-        } else {
-            // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
-            let key = ApprovalKey {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-            };
-            let (tx, rx) = oneshot::channel();
-            let request = EngineEvent::ToolApprovalRequested {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-                tool_name: call.name.clone(),
-                arguments_json: call.arguments_json.clone(),
-                risk_tier: risk,
-            };
-            lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
-                key.clone(),
-                crate::agent_approvals::PendingApproval {
-                    reply: tx,
-                    request: request.clone(),
-                },
-            );
-            note_write(
-                "agent_run_waiting_approval",
-                storage.update_agent_run(
-                    run_id.to_owned(),
-                    AgentRunUpdate {
-                        status: Some(RunStatus::WaitingApproval),
-                        ..AgentRunUpdate::default()
+        let permit =
+            if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
+                services.broker.issue(thread_id, tool_name, &parsed_args)
+            } else {
+                // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
+                let key = ApprovalKey {
+                    thread_id: thread_id.to_owned(),
+                    run_id: run_id.to_owned(),
+                    call_id: call.call_id.clone(),
+                };
+                let (tx, rx) = oneshot::channel();
+                let request = EngineEvent::ToolApprovalRequested {
+                    thread_id: thread_id.to_owned(),
+                    run_id: run_id.to_owned(),
+                    call_id: call.call_id.clone(),
+                    tool_name: tool_name.to_owned(),
+                    arguments_json: call.arguments_json.clone(),
+                    risk_tier: risk,
+                    allowlist_prefix: shell_ctx.eligible_allowlist_prefix.clone(),
+                };
+                lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
+                    key.clone(),
+                    crate::agent_approvals::PendingApproval {
+                        reply: tx,
+                        request: request.clone(),
                     },
-                ),
-            );
-            emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-            let (decision, cancelled_while_waiting) = {
-                let _paused = services.power.pause_for_user();
+                );
+                note_write(
+                    "agent_run_waiting_approval",
+                    storage.update_agent_run(
+                        run_id.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::WaitingApproval),
+                            ..AgentRunUpdate::default()
+                        },
+                    ),
+                );
+                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+                let (response, cancelled_while_waiting) = {
+                    let _paused = services.power.pause_for_user();
+                    emit(
+                        events_tx,
+                        EngineEvent::PowerStatusChanged {
+                            status: services.power.status(),
+                        },
+                    );
+                    wait_for_decision(rx, cancel_flag, &services.wake).await
+                };
+                cancelled |= cancelled_while_waiting;
+                lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
+                note_write(
+                    "agent_run_resume_running",
+                    storage.update_agent_run(
+                        run_id.to_owned(),
+                        AgentRunUpdate {
+                            status: Some(RunStatus::Running),
+                            ..AgentRunUpdate::default()
+                        },
+                    ),
+                );
                 emit(
                     events_tx,
                     EngineEvent::PowerStatusChanged {
                         status: services.power.status(),
                     },
                 );
-                wait_for_decision(rx, cancel_flag, &services.wake).await
-            };
-            cancelled |= cancelled_while_waiting;
-            lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-            note_write(
-                "agent_run_resume_running",
-                storage.update_agent_run(
-                    run_id.to_owned(),
-                    AgentRunUpdate {
-                        status: Some(RunStatus::Running),
-                        ..AgentRunUpdate::default()
-                    },
-                ),
-            );
-            emit(
-                events_tx,
-                EngineEvent::PowerStatusChanged {
-                    status: services.power.status(),
-                },
-            );
-            match decision {
-                ToolApprovalDecision::ApproveOnce => {
-                    services.broker.issue(thread_id, &call.name, &parsed_args)
-                }
-                ToolApprovalDecision::ApproveForThread => {
-                    if call.name != "computer_use"
-                        && !lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                            .grant(thread_id, &call.name, &parsed_args, risk, primary_ws)
-                    {
-                        tracing::warn!(
-                            key = ?DiagnosticKey::ToolApprovalRequired,
-                            detail = "approval_memory_full",
-                            "chat grant not remembered; the next identical call asks again"
+                match response.decision {
+                    ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
+                        record_approval_grants(
+                            storage,
+                            &services.thread_auto_approvals,
+                            thread_id,
+                            tool_name,
+                            &parsed_args,
+                            risk,
+                            primary_ws,
+                            shell_ctx.eligible_allowlist_prefix.as_deref(),
+                            &response,
                         );
+                        services.broker.issue(thread_id, tool_name, &parsed_args)
                     }
-                    services.broker.issue(thread_id, &call.name, &parsed_args)
-                }
-                ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
-                    let msg =
-                        if decision == ToolApprovalDecision::Stop {
+                    ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
+                        let is_stop = response.decision == ToolApprovalDecision::Stop;
+                        let base = if is_stop {
                             crate::providers::trigger_cancel(cancel_flag);
                             cancelled = true;
                             "Run stopped by user at this tool call."
@@ -401,18 +389,23 @@ pub(crate) async fn execute_tool_batch(
                             "Cancelled by user while awaiting approval."
                         } else {
                             lock_or_recover(&services.thread_auto_approvals, "approval_memory")
-                                .deny(run_id, &call.name, &parsed_args);
+                                .deny(run_id, tool_name, &parsed_args);
                             "Tool execution denied by user."
                         };
-                    parent_id = commit_rejected(&parent_id, call, risk, msg);
-                    continue;
+                        let msg = format_rejection_with_feedback(
+                            base,
+                            response.feedback.as_deref(),
+                            !cancelled || is_stop,
+                        );
+                        parent_id = commit_rejected(&parent_id, call, risk, &msg);
+                        continue;
+                    }
                 }
-            }
-        };
+            };
         // Claim the one-use, argument-bound permit immediately before dispatch.
         if let Err(err) = services
             .broker
-            .claim(&permit, thread_id, &call.name, &parsed_args)
+            .claim(&permit, thread_id, tool_name, &parsed_args)
         {
             parent_id = commit_rejected(
                 &parent_id,
@@ -423,23 +416,33 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
 
+        let emit_simple_update =
+            |status: &str, summary: String, output_text: String, duration_ms: i64| {
+                emit(
+                    events_tx,
+                    EngineEvent::ToolExecutionUpdated {
+                        thread_id: thread_id.to_owned(),
+                        run_id: run_id.to_owned(),
+                        call_id: call.call_id.clone(),
+                        tool_name: call.name.clone(),
+                        arguments_json: call.arguments_json.clone(),
+                        risk_tier: risk,
+                        status: status.to_owned(),
+                        summary,
+                        output_text,
+                        diff_text: None,
+                        checkpoint_id: None,
+                        duration_ms,
+                    },
+                );
+            };
+
         // Emit live running status to the UI ToolTimelineView.
-        emit(
-            events_tx,
-            EngineEvent::ToolExecutionUpdated {
-                thread_id: thread_id.to_owned(),
-                run_id: run_id.to_owned(),
-                call_id: call.call_id.clone(),
-                tool_name: call.name.clone(),
-                arguments_json: call.arguments_json.clone(),
-                risk_tier: risk,
-                status: "running".to_owned(),
-                summary: running_tool_summary(&call.name, &parsed_args),
-                output_text: String::new(),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms: 0,
-            },
+        emit_simple_update(
+            "running",
+            running_tool_summary(&call.name, &parsed_args),
+            String::new(),
+            0,
         );
         let started = Instant::now();
         // Pre-tool hooks gate the call across primary + target secondary roots (`A-178`) before
@@ -457,7 +460,7 @@ pub(crate) async fn execute_tool_batch(
                     cancelled = true;
                     Some("Cancelled by user before tool execution.".to_owned())
                 }
-                verdict = pre_tool_hook_verdict(storage, events_tx, ws, &call.name) => verdict,
+                verdict = pre_tool_hook_verdict(storage, events_tx, ws, tool_name) => verdict,
             };
             if blocked.is_some() {
                 hook_blocked = blocked;
@@ -466,23 +469,7 @@ pub(crate) async fn execute_tool_batch(
         }
         if let Some(msg) = hook_blocked {
             let hook_duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(0);
-            emit(
-                events_tx,
-                EngineEvent::ToolExecutionUpdated {
-                    thread_id: thread_id.to_owned(),
-                    run_id: run_id.to_owned(),
-                    call_id: call.call_id.clone(),
-                    tool_name: call.name.clone(),
-                    arguments_json: call.arguments_json.clone(),
-                    risk_tier: risk,
-                    status: "failed".to_owned(),
-                    summary: msg.clone(),
-                    output_text: msg.clone(),
-                    diff_text: None,
-                    checkpoint_id: None,
-                    duration_ms: hook_duration_ms,
-                },
-            );
+            emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);
             parent_id = finish_tool_post_dispatch(
                 storage,
                 events_tx,
@@ -549,28 +536,19 @@ pub(crate) async fn execute_tool_batch(
                     cancelled = true;
                     Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
                 }
-                r = async {
-                    if call.name == "computer_use" {
-                        services
-                            .host_actions
-                            .execute(events_tx, cancel_flag, thread_id, run_id, &parsed_args)
-                            .await
-                    } else {
-                        dispatch_with_progress(
-                            storage,
-                            services,
-                            catalog,
-                            helper,
-                            events_tx,
-                            thread_id,
-                            run_id,
-                            call,
-                            risk,
-                            &parsed_args,
-                        )
-                        .await
-                    }
-                } => r,
+                r = dispatch_with_progress(
+                    storage,
+                    services,
+                    catalog,
+                    helper,
+                    events_tx,
+                    thread_id,
+                    run_id,
+                    Some(assistant_node_id),
+                    call,
+                    risk,
+                    &parsed_args,
+                ) => r,
             };
             (
                 res,
@@ -599,7 +577,7 @@ pub(crate) async fn execute_tool_batch(
                     waiting_for_user |= call.name == "ask_user";
                 }
                 for ws in &hook_roots {
-                    run_post_tool_hooks(storage, ws, &call.name, cancel_flag).await;
+                    run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;
                 }
                 let step_status = if out.ok { "completed" } else { "failed" };
                 let intent_state = if out.ok {
@@ -679,23 +657,7 @@ pub(crate) async fn execute_tool_batch(
                         duration_ms,
                     }
                 });
-                emit(
-                    events_tx,
-                    EngineEvent::ToolExecutionUpdated {
-                        thread_id: thread_id.to_owned(),
-                        run_id: run_id.to_owned(),
-                        call_id: call.call_id.clone(),
-                        tool_name: call.name.clone(),
-                        arguments_json: call.arguments_json.clone(),
-                        risk_tier: risk,
-                        status: "failed".to_owned(),
-                        summary: err_text.clone(),
-                        output_text: err_text.clone(),
-                        diff_text: None,
-                        checkpoint_id: None,
-                        duration_ms,
-                    },
-                );
+                emit_simple_update("failed", err_text.clone(), err_text.clone(), duration_ms);
                 parent_id = finish_tool_post_dispatch(
                     storage,
                     events_tx,

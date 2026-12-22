@@ -17,7 +17,7 @@ export 'overlay_focus_trap.dart';
 /// Shared LIFO registry of currently open anchored popovers so Android Back and Escape
 /// dismiss the topmost popover before closing panels or exiting the app.
 abstract final class AnchoredPopoverRegistry {
-  static final List<VoidCallback> _stack = <VoidCallback>[];
+  static final List<VoidCallback> _stack = [];
 
   /// Registers [onDismiss] as the topmost active popover.
   static void register(VoidCallback onDismiss) {
@@ -271,21 +271,13 @@ class BistreAnchoredPopover extends StatefulWidget {
   final BuildContext anchorContext;
   final LayerLink link;
   final VoidCallback onDismiss;
-  final double preferredWidth;
+  final double preferredWidth, preferredMaxHeight, minAboveBeforeFlip;
+  final double borderRadius, verticalGap;
   final double? minWidth;
-  final bool scaleWidthWithText;
-  final double preferredMaxHeight;
-  final double minAboveBeforeFlip;
-  final bool alignStart;
-  final bool preferAbove;
-  final bool preferBelow;
-  final bool reduceMotionOverride;
+  final bool scaleWidthWithText, alignStart, preferAbove, preferBelow;
+  final bool reduceMotionOverride, scrollable, autofocus;
   final EdgeInsetsGeometry padding;
-  final bool scrollable;
   final Key? surfaceKey;
-  final double borderRadius;
-  final double verticalGap;
-  final bool autofocus;
   final ValueChanged<bool>? onSurfaceHoverChanged;
   final Widget child;
 
@@ -298,6 +290,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     debugLabel: 'bistre_anchored_popover',
   );
   late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard((_) {
+    if (HoverHint.dismissActive()) return true;
     _dismiss();
     return true;
   });
@@ -487,16 +480,20 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
 
 /// Anchors a [FolioOverlay] trigger with [CompositedTransformTarget] and exposes live open state.
 Widget anchoredPopoverTrigger({
+  Key? key,
+  Key? targetKey,
   required FolioOverlayController controller,
   required LayerLink link,
   required WidgetBuilder overlayBuilder,
   required Widget Function(BuildContext context, bool isOpen) builder,
 }) => FolioOverlay(
+  key: key,
   controller: controller,
   overlayBuilder: overlayBuilder,
   child: CompositedTransformTarget(
+    key: targetKey,
     link: link,
-    child: ValueListenableBuilder<bool>(
+    child: ValueListenableBuilder(
       valueListenable: controller.openListenable,
       builder: (context, isOpen, _) => builder(context, isOpen),
     ),

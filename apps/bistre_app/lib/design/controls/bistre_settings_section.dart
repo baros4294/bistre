@@ -16,7 +16,7 @@ EdgeInsetsDirectional settingsPagePadding(
   double bottom = 36,
 }) {
   final horizontal = isPhoneWidth(context) ? 16.0 : 28.0;
-  return EdgeInsetsDirectional.fromSTEB(horizontal, top, horizontal, bottom);
+  return BistreSpacing.steb(horizontal, top, horizontal, bottom);
 }
 
 /// Shared Settings page and subpage title exposing `Semantics(header: true)` and optional
@@ -41,15 +41,13 @@ class SettingsPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heading = Semantics(
-      header: true,
-      child: InkText(
-        title,
-        role: role,
-        color: color,
-        maxLines: maxLines,
-        overflow: overflow,
-      ),
+    final heading = InkText(
+      title,
+      role: role,
+      color: color,
+      maxLines: maxLines,
+      overflow: overflow,
+      isHeader: true,
     );
     final node = focusNode;
     if (node == null) return heading;
@@ -63,12 +61,11 @@ Widget _buildSectionHeading(
   String? subtitle,
 ) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: 3,
   children: [
     SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
-    if (subtitle != null && subtitle.isNotEmpty) ...[
-      const SizedBox(height: 3),
-      InkText(subtitle, role: InkTextRole.captionMeta, color: theme.inkMuted),
-    ],
+    if (subtitle != null && subtitle.isNotEmpty)
+      InkText.caption(subtitle, color: theme.inkMuted),
   ],
 );
 
@@ -84,8 +81,7 @@ class BistreSettingsSection extends StatelessWidget {
 
   /// Empty when the page title above already names the card (no heading repeats it).
   final String title;
-  final String? subtitle;
-  final String? anchorKey;
+  final String? subtitle, anchorKey;
   final List<Widget> children;
 
   @override
@@ -94,11 +90,9 @@ class BistreSettingsSection extends StatelessWidget {
     final section = RepaintBoundary(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
-          if (title.isNotEmpty) ...[
-            _buildSectionHeading(theme, title, subtitle),
-            const SizedBox(height: BistreSpacing.s12),
-          ],
+          if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
           FolioSurface(
             tone: FolioTone.elevated,
             padding: EdgeInsetsDirectional.zero,
@@ -154,12 +148,8 @@ class SliverSettingsSection extends StatelessWidget {
       slivers: [
         if (title.isNotEmpty)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                bottom: BistreSpacing.s12,
-              ),
-              child: _buildSectionHeading(theme, title, subtitle),
-            ),
+            child: BistreSpacing.only(b: BistreSpacing.s12)
+                .pad(_buildSectionHeading(theme, title, subtitle)),
           ),
         DecoratedSliver(
           decoration: BoxDecoration(
@@ -196,58 +186,38 @@ class BistreSettingRow extends StatelessWidget {
   });
 
   final String label;
-  final String? description;
-  final Widget? trailing;
-  final Widget? bottom;
+  final String? description, anchorKey;
+  final Widget? trailing, bottom;
   final double bottomSpacing;
-
-  /// Overrides per-row inline/stacked auto-detection so sibling rows align as one column.
   final bool? forceStacked;
-  final String? anchorKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 14,
-      ),
-      child: Column(
+    final labels = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 2,
+      children: [
+        InkText.compact(label, color: theme.inkPrimary),
+        if (description != null && description!.isNotEmpty)
+          InkText.caption(description!, color: theme.inkMuted),
+      ],
+    );
+    final row = BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // The control stays on its label's row whenever its real width fits beside a
           // readable label (a switch, a compact picker, a short button), on a phone and at
           // 200% text alike; only a control too wide for that drops below the label.
-          Builder(
-            builder: (context) {
-              final labels = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText(
-                    label,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkPrimary,
-                  ),
-                  if (description != null && description!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    InkText(
-                      description!,
-                      role: InkTextRole.captionMeta,
-                      color: theme.inkMuted,
-                    ),
-                  ],
-                ],
-              );
-              if (trailing == null) return labels;
-              return LabelControlLayout(
-                label: labels,
-                control: trailing!,
-                forceStacked: forceStacked,
-              );
-            },
-          ),
+          trailing == null
+              ? labels
+              : LabelControlLayout(
+                  label: labels,
+                  control: trailing!,
+                  forceStacked: forceStacked,
+                ),
           if (bottom != null) ...[
             if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
             bottom!,
@@ -283,15 +253,11 @@ class BistreStatusNote extends StatelessWidget {
       children: [
         BistreIcon(icon, size: 13, color: iconColor),
         const SizedBox(width: 5),
-        Flexible(
-          child: InkText(
-            label,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+        InkText.caption(
+          label,
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).flexible,
       ],
     );
   }
@@ -314,16 +280,14 @@ class BistreActionBar extends StatelessWidget {
 
   final Widget? primary;
   final List<Widget> secondary;
-  final double breakpoint;
-  final double spacing;
+  final double breakpoint, spacing;
 
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= breakpoint && scale < 1.35;
-        if (wide) {
+        if (constraints.maxWidth >= breakpoint && scale < 1.35) {
           return Wrap(
             spacing: spacing,
             runSpacing: spacing,
@@ -332,31 +296,23 @@ class BistreActionBar extends StatelessWidget {
           );
         }
         final stackEvery = constraints.maxWidth < 260 || scale >= 1.5;
-        final rows = <Widget>[];
-        if (primary != null) {
-          rows.add(primary!);
-        }
-        if (secondary.isNotEmpty) {
-          if (stackEvery) {
-            rows.addAll(secondary);
-          } else {
-            for (var i = 0; i < secondary.length; i += 2) {
-              if (i + 1 < secondary.length) {
-                rows.add(
-                  Row(
-                    children: [
-                      Expanded(child: secondary[i]),
-                      SizedBox(width: spacing),
-                      Expanded(child: secondary[i + 1]),
-                    ],
-                  ),
-                );
-              } else {
-                rows.add(secondary[i]);
-              }
-            }
-          }
-        }
+        final rows = <Widget>[
+          if (primary != null) primary!,
+          if (stackEvery)
+            ...secondary
+          else
+            for (var i = 0; i < secondary.length; i += 2)
+              if (i + 1 < secondary.length)
+                Row(
+                  children: [
+                    secondary[i].exp,
+                    SizedBox(width: spacing),
+                    secondary[i + 1].exp,
+                  ],
+                )
+              else
+                secondary[i],
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

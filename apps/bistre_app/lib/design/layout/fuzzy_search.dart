@@ -30,7 +30,7 @@ String normalizeFuzzyText(String input) {
   return buf.toString();
 }
 
-const Map<int, int> _kFoldMap = <int, int>{
+const Map<int, int> _kFoldMap = {
   // Latin-1 + Vietnamese diacritics -> ASCII lowercase
   0x00C0: 0x61, 0x00C1: 0x61, 0x00C2: 0x61, 0x00C3: 0x61, 0x00C4: 0x61,
   0x00C5: 0x61, 0x00E0: 0x61, 0x00E1: 0x61, 0x00E2: 0x61, 0x00E3: 0x61,
@@ -116,9 +116,8 @@ int? _scoreToken(String q, String cand) {
 final class _IndexedEntry<T> {
   const _IndexedEntry(this.value, this.index, this.fields, this.charMask);
   final T value;
-  final int index;
+  final int index, charMask;
   final List<String> fields;
-  final int charMask;
 }
 
 int _asciiMask(String s) {
@@ -188,7 +187,7 @@ final class FuzzySearchIndex<T> {
       return cmp != 0 ? cmp : a.$2.compareTo(b.$2);
     });
     final end = limit == null || hits.length <= limit ? hits.length : limit;
-    return <T>[for (var i = 0; i < end; i++) hits[i].$3];
+    return [for (var i = 0; i < end; i++) hits[i].$3];
   }
 
   static int? _scoreEntry(

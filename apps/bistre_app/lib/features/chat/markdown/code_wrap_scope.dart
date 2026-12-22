@@ -35,7 +35,7 @@ InlineSpan isolateMarkdownLink(
   return TextSpan(
     text: isLtr ? _kBidiLri : _kBidiFsi,
     style: style,
-    children: <InlineSpan>[
+    children: [
       ...spans,
       TextSpan(text: _kBidiPdi, style: style),
     ],
@@ -127,46 +127,10 @@ String extractSvgAccessibleLabel(String svgSource, String fallback) {
   return desc ?? fallback;
 }
 
-/// SVG diagram preview widget rendered when a fenced `svg` block toggles preview on.
-class _CodeSvgPreview extends StatelessWidget {
-  const _CodeSvgPreview({required this.svgSource});
-
-  final String svgSource;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final label = extractSvgAccessibleLabel(
-      svgSource,
-      l10n.t(L10nKey.chatSvgA11yFallback),
-    );
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(14),
-      child: SizedBox(
-        height: 220,
-        child: Semantics(
-          container: true,
-          image: true,
-          label: label,
-          child: CustomPaint(
-            painter: SafeSvgPreviewPainter(
-              svgSource: svgSource,
-              fallbackStroke: theme.inkPrimary,
-              fallbackFill: theme.accentBrass,
-            ),
-            size: const Size(double.infinity, 220),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Per-fence wrap toggles that survive list virtualization (cards scrolled out of view are
 /// disposed, so the choice lives here, keyed by the fence's content hash).
 class CodeWrapOverrides extends ChangeNotifier {
-  final Map<int, bool> _byFence = <int, bool>{};
+  final Map<int, bool> _byFence = {};
 
   bool? overrideFor(int fenceKey) => _byFence[fenceKey];
 
@@ -226,12 +190,10 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
     required super.child,
   });
 
-  final String langLabel;
-  final int completedVersion;
+  final String langLabel, svgCode;
+  final int completedVersion, tailVersion;
   final List<Widget> completedChunks;
-  final int tailVersion;
   final Widget? tailWidget;
-  final String svgCode;
 
   @override
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
@@ -265,13 +227,7 @@ class CodeLangLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final label = CodeBodyScope.of(context, CodeBodyAspect.label).langLabel;
-    return InkText(
-      label,
-      role: InkTextRole.captionMeta,
-      color: theme.inkSecondary,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    return InkText.caption(label, color: theme.inkSecondary, singleLine: true);
   }
 }
 
@@ -283,7 +239,7 @@ class CodeChunkColumn extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
+      children: [
         Semantics(
           container: true,
           child: const LineSelection(
@@ -307,30 +263,33 @@ class _CompletedCodeChunks extends StatefulWidget {
 }
 
 class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
-  final List<Widget> _frozenBuckets = <Widget>[];
+  final List<Widget> _frozenBuckets = [];
   List<Widget>? _lastCompletedRef;
-  int _lastCompletedLen = 0;
+  int _lastCompletedLen = 0, _lastCompletedVersion = -1;
+  TextScaler? _lastScaler;
 
   @override
   Widget build(BuildContext context) {
-    final completed = CodeBodyScope.of(
-      context,
-      CodeBodyAspect.completed,
-    ).completedChunks;
+    final scope = CodeBodyScope.of(context, CodeBodyAspect.completed);
+    final completed = scope.completedChunks;
+    final scaler = MediaQuery.textScalerOf(context);
     if (completed.isEmpty ||
         !identical(_lastCompletedRef, completed) ||
-        completed.length < _lastCompletedLen) {
+        completed.length < _lastCompletedLen ||
+        scope.completedVersion != _lastCompletedVersion ||
+        scaler != _lastScaler) {
       _frozenBuckets.clear();
     }
     _lastCompletedRef = completed;
     _lastCompletedLen = completed.length;
+    _lastCompletedVersion = scope.completedVersion;
+    _lastScaler = scaler;
     if (completed.isEmpty) return const SizedBox.shrink();
 
     final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
     if (_frozenBuckets.length > fullBuckets) {
       _frozenBuckets.removeRange(fullBuckets, _frozenBuckets.length);
     }
-    final scaler = MediaQuery.textScalerOf(context);
     while (_frozenBuckets.length < fullBuckets) {
       final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
       _frozenBuckets.add(
@@ -345,7 +304,7 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     return _CodeChunkStack(
       completedCount: _frozenBuckets.length,
       textScaler: scaler,
-      children: <Widget>[
+      children: [
         ..._frozenBuckets,
         if (remStart < completed.length)
           _buildBucket(fullBuckets, completed.sublist(remStart), scaler),
@@ -426,8 +385,7 @@ class _RenderCodeChunkStack extends RenderBox
   BoxConstraints? _lastConstraints;
   int _cachedPrefixCount = 0;
   RenderBox? _lastPrefixChild;
-  double _cachedPrefixHeight = 0;
-  double _cachedPrefixMaxWidth = 0;
+  double _cachedPrefixHeight = 0, _cachedPrefixMaxWidth = 0;
 
   set completedCount(int value) {
     if (_completedCount == value) return;
@@ -522,9 +480,31 @@ class CodeSvgPreviewSlot extends StatelessWidget {
   const CodeSvgPreviewSlot({super.key});
 
   @override
-  Widget build(BuildContext context) => _CodeSvgPreview(
-    svgSource: CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode,
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final svgSource = CodeBodyScope.of(context, CodeBodyAspect.svg).svgCode;
+    return const EdgeInsetsDirectional.all(14).pad(
+      SizedBox(
+        height: 220,
+        child: Semantics(
+          container: true,
+          image: true,
+          label: extractSvgAccessibleLabel(
+            svgSource,
+            BistreLocalizations.of(context).t(L10nKey.chatSvgA11yFallback),
+          ),
+          child: CustomPaint(
+            painter: SafeSvgPreviewPainter(
+              svgSource: svgSource,
+              fallbackStroke: theme.inkPrimary,
+              fallbackFill: theme.accentBrass,
+            ),
+            size: const Size(double.infinity, 220),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Direct `Text.rich` code chunk preserving exact selection and text semantics.

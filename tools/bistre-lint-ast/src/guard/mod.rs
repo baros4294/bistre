@@ -55,8 +55,8 @@ use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
 use crate::guard::gates::version_gates::check_toolchain_and_version_sync;
 use crate::guard::gates::workflow_gates::check_workflow_security;
 use crate::guard::policy_lock::{
-    MAX_TOTAL_FONT_BYTES, PolicyLockData, check_generated_file_headers, check_policy_lock,
-    load_policy_lock,
+    MAX_TOTAL_FONT_BYTES, POLICY_LOCK_REL_PATH, PolicyLockData, check_generated_file_headers,
+    check_policy_lock, load_policy_lock,
 };
 use crate::guard::ratchets::check_monotonic_ratchets;
 use crate::guard::scanner::{
@@ -225,7 +225,7 @@ fn run_post_scan_phases(
             "Keep bundled font files under the 2 MiB budget.",
         ));
     }
-    apply_legacy_hygiene_allowlist(&agg.raw_hygiene, lock, ctx.findings);
+    apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings);
 
     let t_policy = Instant::now();
     if opts.has(FLAG_POLICY_LOCK) {
@@ -318,6 +318,7 @@ fn run_cross_and_i18n_gates(
 }
 
 fn apply_legacy_hygiene_allowlist(
+    files: &[String],
     raw_hits: &BTreeMap<String, Vec<Finding>>,
     lock: Option<&PolicyLockData>,
     findings: &mut Vec<Finding>,
@@ -328,6 +329,37 @@ fn apply_legacy_hygiene_allowlist(
             .unwrap_or(0);
         if list.len() > cap {
             findings.extend(list.iter().skip(cap).cloned());
+        }
+    }
+    let Some(lock) = lock else {
+        return;
+    };
+    let tracked: std::collections::BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    for (key, &cap) in &lock.legacy_hygiene_allowlist {
+        let rel = key.split("::").next().unwrap_or(key.as_str());
+        if !tracked.contains(rel) {
+            findings.push(Finding::error(
+                POLICY_LOCK_REL_PATH,
+                1,
+                "legacy-hygiene-stale",
+                format!(
+                    "legacy_hygiene_allowlist entry `{key}` references removed or untracked file `{rel}`."
+                ),
+                "Prune stale legacy_hygiene_allowlist entries via interactive `just policy-rehash`.",
+            ));
+            continue;
+        }
+        let actual = raw_hits.get(key).map_or(0, Vec::len);
+        if actual < cap {
+            findings.push(Finding::error(
+                POLICY_LOCK_REL_PATH,
+                1,
+                "legacy-hygiene-stale",
+                format!(
+                    "legacy_hygiene_allowlist entry `{key}` has cap {cap} > actual {actual}; shrink or prune it."
+                ),
+                "Update `legacy_hygiene_allowlist` via interactive `just policy-rehash` to lock in the improvement.",
+            ));
         }
     }
 }

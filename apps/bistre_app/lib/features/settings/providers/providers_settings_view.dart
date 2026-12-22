@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -50,7 +49,8 @@ enum _ProviderField {
   body,
 }
 
-class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
+class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
+    with SettingsControllerListenerMixin<ProvidersSettingsView> {
   String? _selectedId;
   bool _creating = false;
   bool _mobileShowingDetail = false;
@@ -64,9 +64,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
   int _advLoadEpoch = 0;
   bool _advLoaded = false;
-  List<String> _storedKeys = const <String>[];
+  List<String> _storedKeys = const [];
   int _lastKeysRevision = -1;
-  final Set<int> _revealedKeyIndices = <int>{};
+  final Set<int> _revealedKeyIndices = {};
   String _syncedName = '';
   String _syncedBaseUrl = '';
   String _syncedModel = '';
@@ -75,27 +75,26 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   final ScrollController _detailScrollCtrl = ScrollController();
   final GlobalKey _defaultModelsKey = GlobalKey();
 
-  // Edit form controllers.
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _ProviderField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _ProviderField.values.length,
-    (_) => FocusNode(),
-    growable: false,
   );
-  TextEditingController _ctrl(_ProviderField f) => _ctrls[f.index];
-  FocusNode _node(_ProviderField f) => _focus[f.index];
+  TextEditingController _ctrl(_ProviderField f) => _fields.ctrl(f);
+  FocusNode _node(_ProviderField f) => _fields.node(f);
   String _modelFilter = '';
+
+  @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleSubpageBack;
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleSubpageBack);
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -103,14 +102,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
   @override
   void didUpdateWidget(covariant ProvidersSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
-      oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleSubpageBack);
-    }
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -196,7 +187,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
     return false;
   }
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     _maybeScrollToPendingSection();
     final changed = _syncSelection();
@@ -212,14 +204,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
 
   @override
   void dispose() {
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[
-      _masterScrollCtrl,
-      _detailScrollCtrl,
-      ..._ctrls,
-      ..._focus,
-    ]);
+    disposeNotifiers(<ChangeNotifier>[_masterScrollCtrl, _detailScrollCtrl]);
+    _fields.dispose();
     super.dispose();
   }
 
@@ -230,12 +216,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       isImeComposing(_ctrl(_ProviderField.apiKey).value);
 
   void _applyProviderFields(EngineProvider p) {
-    _syncedName = p.name;
-    _syncedBaseUrl = p.baseUrl;
-    _syncedModel = p.defaultModel;
-    _ctrl(_ProviderField.name).text = p.name;
-    _ctrl(_ProviderField.baseUrl).text = p.baseUrl;
-    _ctrl(_ProviderField.model).text = p.defaultModel;
+    _ctrl(_ProviderField.name).text = _syncedName = p.name;
+    _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = p.baseUrl;
+    _ctrl(_ProviderField.model).text = _syncedModel = p.defaultModel;
   }
 
   bool _syncSelection() {
@@ -244,6 +227,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
       if (_selectedId == null) return false;
       _selectedId = null;
       return true;
+    }
+    final requestedId = widget.controller.prefs.pendingSettingsProviderId;
+    if (requestedId != null) {
+      widget.controller.prefs.pendingSettingsProviderId = null;
+      final match = providers.where((p) => p.id == requestedId).firstOrNull;
+      if (match != null) {
+        _flushIfDirty(exceptId: match.id);
+        _loadProviderIntoForm(match);
+        if (!_lastWide) _mobileShowingDetail = true;
+        return true;
+      }
     }
     if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
       if (_isComposingAny()) return false;
@@ -580,53 +574,43 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
             builder: (context, cardBox) {
               final identityHeader = Row(
                 children: [
-                  LabIcon(
-                    iconSlug: p.iconSlug,
-                    customIconPath: p.customIconPath,
-                    dialect: p.dialect,
-                    providerName: p.name,
-                    size: 24,
-                    framed: true,
-                  ),
+                  providerLabIcon(p, size: 24, framed: true),
                   const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            InkText(
-                              p.name,
-                              role: InkTextRole.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            WaxSealBadge(
-                              label: l10n.t(
-                                BistreStatusMark.providerStatusKey(
-                                  isActiveGlobal: isActiveGlobal,
-                                  isReady: p.isReady,
-                                ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          SettingsPageHeader(
+                            title: p.name,
+                            role: InkTextRole.titleMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          WaxSealBadge(
+                            label: l10n.t(
+                              BistreStatusMark.providerStatusKey(
+                                isActiveGlobal: isActiveGlobal,
+                                isReady: p.isReady,
                               ),
-                              status: p.isReady
-                                  ? WaxSealStatus.ok
-                                  : WaxSealStatus.warn,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        InkText(
-                          p.baseUrl,
-                          role: InkTextRole.captionMeta,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
+                            status: p.isReady
+                                ? WaxSealStatus.ok
+                                : WaxSealStatus.warn,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      InkText.caption(
+                        p.baseUrl,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ).exp,
                 ],
               );
               final actions = <Widget>[
@@ -721,7 +705,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               ),
             ),
             ProviderIconRow(
-              searchFieldKey: const ValueKey<String>('provider_icon_search'),
+              searchFieldKey: const ValueKey('provider_icon_search'),
               iconSlug: p.iconSlug,
               customIconPath: p.customIconPath,
               dialect: p.dialect,
@@ -760,21 +744,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               controller: _ctrl(_ProviderField.baseUrl),
               focusNode: _node(_ProviderField.baseUrl),
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
-              trailing: EngravedButton(
-                label: l10n.t(L10nKey.settingsAppearanceFontReset),
-                compact: true,
-                onPressed: () {
-                  final def =
-                      ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                  setState(() {
-                    _ctrl(_ProviderField.baseUrl).text = def;
-                    _syncedBaseUrl = def;
-                  });
-                  unawaited(
-                    ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
-                  );
-                },
-              ),
+              trailing: buildProviderBaseUrlResetButton(l10n, () {
+                final def =
+                    ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
+                setState(() {
+                  _ctrl(_ProviderField.baseUrl).text = def;
+                  _syncedBaseUrl = def;
+                });
+                unawaited(
+                  ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
+                );
+              }),
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
@@ -814,7 +794,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView> {
               shareWithKey: _shareWithKey,
               onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
               onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeletePressed: () => unawaited(() async {
+              onDeleteConfirmed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
                 if (mounted) {
                   setState(() {

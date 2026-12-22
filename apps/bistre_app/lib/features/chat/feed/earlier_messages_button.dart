@@ -20,26 +20,19 @@ class PassageBranchPager extends StatelessWidget {
     required this.onDelta,
   });
 
-  final int index;
-  final int total;
+  final int index, total;
   final ValueChanged<int> onDelta;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.full,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 3,
-          vertical: 1,
-        ),
-        child: Row(
+    return bistrePanel(
+      theme.bgSurface,
+      radius: BistreRadius.full,
+      border: theme.borderHairline,
+      child: BistreSpacing.xy(3, 1).pad(
+        Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             BistreIconButton(
@@ -49,14 +42,12 @@ class PassageBranchPager extends StatelessWidget {
               semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
               onPressed: index > 0 ? () => onDelta(-1) : null,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
-              child: InkText(
-                l10n.t(L10nKey.chatBranchIndicator, <String, Object?>{
+            BistreSpacing.sym(3).pad(
+              InkText.caption(
+                l10n.t(L10nKey.chatBranchIndicator, {
                   'current': index + 1,
                   'total': total,
                 }),
-                role: InkTextRole.captionMeta,
                 color: theme.accentBrass,
               ),
             ),
@@ -81,91 +72,54 @@ List<ContextMenuEntry> buildPassageMenuEntries({
   required bool isAssistant,
   required VoidCallback onStartEdit,
 }) {
-  final edit = w.onEditResend;
-  final regenerate = w.onRegenerate;
-  final translate = w.onTranslate;
-  final pin = w.onToggleContextPin;
-  final pinReply = w.onTogglePinReply;
-  final inspectTurn = w.onInspectTurnDetails;
-  final delete = w.onDelete;
-  final exclude = w.onToggleExcluded;
+  ContextMenuEntry entry(
+    L10nKey key,
+    BistreUiIcon icon,
+    VoidCallback onSelected, {
+    bool destructive = false,
+  }) => ContextMenuEntry(
+    label: l10n.t(key),
+    icon: icon,
+    onSelected: onSelected,
+    destructive: destructive,
+  );
   return <ContextMenuEntry>[
     if (isAssistant)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionReply),
-        icon: BistreUiIcon.reply,
-        onSelected: w.onReply,
-      ),
-    if (!isAssistant && edit != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionEdit),
-        icon: BistreUiIcon.edit,
-        onSelected: onStartEdit,
-      ),
+      entry(L10nKey.chatActionReply, BistreUiIcon.reply, w.onReply),
+    if (!isAssistant && w.onEditResend != null)
+      entry(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit),
     if (isAssistant && w.onEditReply != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionEditReply),
-        icon: BistreUiIcon.edit,
-        onSelected: onStartEdit,
+      entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
+    if (w.onToggleExcluded case final exclude?)
+      entry(
+        w.isExcluded
+            ? L10nKey.chatActionIncludeContext
+            : L10nKey.chatActionExcludeContext,
+        w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+        exclude,
       ),
-    if (exclude != null)
-      ContextMenuEntry(
-        label: l10n.t(
-          w.isExcluded
-              ? L10nKey.chatActionIncludeContext
-              : L10nKey.chatActionExcludeContext,
-        ),
-        icon: w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        onSelected: exclude,
-      ),
-    ContextMenuEntry(
-      label: l10n.t(L10nKey.chatActionCopy),
-      icon: BistreUiIcon.copy,
-      onSelected: w.onCopy,
-    ),
-    if (regenerate != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionRegenerate),
-        icon: BistreUiIcon.refresh,
-        onSelected: regenerate,
-      ),
-    if (translate != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionTranslate),
-        icon: BistreUiIcon.globe,
-        onSelected: translate,
-      ),
-    if (pinReply != null)
-      ContextMenuEntry(
-        label: w.isPinnedReply
-            ? l10n.t(L10nKey.chatUnpinReply)
-            : l10n.t(L10nKey.chatPinReply),
-        icon: w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        onSelected: pinReply,
+    entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
+    if (w.onRegenerate case final regenerate?)
+      entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, regenerate),
+    if (w.onTranslate case final translate?)
+      entry(L10nKey.chatActionTranslate, BistreUiIcon.globe, translate),
+    if (w.onTogglePinReply case final pinReply?)
+      entry(
+        w.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
+        w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        pinReply,
       ),
     if (w.onSaveAsSkill case final saveSkill? when isAssistant)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionSaveSkill),
-        icon: BistreUiIcon.bookOpen,
-        onSelected: saveSkill,
-      ),
-    if (inspectTurn != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatTurnDetails),
-        icon: BistreUiIcon.info,
-        onSelected: inspectTurn,
-      ),
-    if (pin != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatPinContextStart),
-        icon: BistreUiIcon.branchTree,
-        onSelected: pin,
-      ),
-    if (delete != null)
-      ContextMenuEntry(
-        label: l10n.t(L10nKey.chatActionDelete),
-        icon: BistreUiIcon.trash,
-        onSelected: delete,
+      entry(L10nKey.chatActionSaveSkill, BistreUiIcon.bookOpen, saveSkill),
+    if (w.onInspectTurnDetails case final inspectTurn?)
+      entry(L10nKey.chatTurnDetails, BistreUiIcon.info, inspectTurn),
+    if (w.onToggleContextPin case final pin?)
+      entry(L10nKey.chatPinContextStart, BistreUiIcon.branchTree, pin),
+    if (w.onDelete case final delete?)
+      entry(
+        L10nKey.chatActionDelete,
+        BistreUiIcon.trash,
+        delete,
         destructive: true,
       ),
   ];
@@ -189,17 +143,12 @@ class EarlierMessagesButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
-      child: Center(
-        child: EngravedButton(
-          label: l10n.t(L10nKey.chatShowEarlierMessages),
-          compact: true,
-          onPressed: () => unawaited(_load()),
-        ),
-      ),
+    return BistreSpacing.xy(0, BistreSpacing.s12).pad(
+      EngravedButton(
+        label: l10n.t(L10nKey.chatShowEarlierMessages),
+        compact: true,
+        onPressed: () => unawaited(_load()),
+      ).centered,
     );
   }
 }

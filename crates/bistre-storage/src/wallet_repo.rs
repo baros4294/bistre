@@ -9,74 +9,80 @@ use bistre_protocol::SpendPurpose;
 struct OpenReservationRow {
     id: String,
     thread_id: String,
+    job_id: Option<String>,
     provider_id: String,
+    model_id: String,
     created_at_ms: i64,
 }
 
-struct CommittedMetaSpend {
+pub(crate) struct CommittedMetaSpend {
     request_id: String,
     cost_micros: i64,
     input_tokens: i64,
     output_tokens: i64,
 }
 
-fn extract_committed_meta_spend(
+pub(crate) fn extract_committed_meta_spend(
     meta_json: &str,
     expected_provider: &str,
+    expected_model: &str,
+    expected_job_id: Option<&str>,
 ) -> Option<CommittedMetaSpend> {
     let val: serde_json::Value = match serde_json::from_str(meta_json) {
-        Ok(parsed) => parsed,
+        Ok(v) => v,
         Err(err) => {
             tracing::warn!(error = %err, "unparseable node metadata during wallet reconciliation");
             return None;
         }
     };
     let request_id = val.get("request_id")?.as_str()?.trim();
-    if request_id.is_empty() {
-        return None;
-    }
-    if let Some(prov) = val.get("provider_id").and_then(serde_json::Value::as_str)
-        && !prov.is_empty()
-        && prov != expected_provider
+    let mismatch = |key: &str, expected: &str, skip_if_empty: bool| {
+        (!skip_if_empty || !expected.is_empty())
+            && val
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|v| !v.is_empty() && v != expected)
+    };
+    if request_id.is_empty()
+        || expected_job_id
+            .filter(|j| !j.trim().is_empty())
+            .is_some_and(|jid| request_id != jid)
+        || mismatch("provider_id", expected_provider, false)
+        || mismatch("model_id", expected_model, true)
     {
         return None;
     }
-    let cost_micros = val.get("cost_micros").and_then(serde_json::Value::as_i64)?;
-    if cost_micros <= 0 {
-        return None;
-    }
-    let input_tokens = val
-        .get("input_tokens")
+    let cost_micros = val
+        .get("cost_micros")
         .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0)
-        .max(0);
-    let output_tokens = val
-        .get("output_tokens")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0)
-        .max(0);
+        .filter(|&c| c > 0)?;
+    let tok = |k| {
+        val.get(k)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0)
+            .max(0)
+    };
     Some(CommittedMetaSpend {
         request_id: request_id.to_owned(),
         cost_micros,
-        input_tokens,
-        output_tokens,
+        input_tokens: tok("input_tokens"),
+        output_tokens: tok("output_tokens"),
     })
 }
 
 fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<usize> {
     let open: Vec<OpenReservationRow> = crate::query_all(
         tx,
-        "SELECT id, thread_id, provider_id, created_at_ms
-         FROM wallet_ledger
-         WHERE status = 'reserved' AND thread_id IS NOT NULL
-         ORDER BY created_at_ms ASC",
+        "SELECT id, thread_id, job_id, provider_id, model_id, created_at_ms FROM wallet_ledger WHERE status = 'reserved' AND thread_id IS NOT NULL ORDER BY created_at_ms ASC",
         [],
         |row| {
             Ok(OpenReservationRow {
                 id: row.get(0)?,
                 thread_id: row.get(1)?,
-                provider_id: row.get(2)?,
-                created_at_ms: row.get(3)?,
+                job_id: row.get(2)?,
+                provider_id: row.get(3)?,
+                model_id: row.get(4)?,
+                created_at_ms: row.get(5)?,
             })
         },
     )?;
@@ -84,10 +90,7 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
     for res in open {
         if let Some(spend) = find_unsettled_node_spend(tx, &res)? {
             tx.execute(
-                "UPDATE wallet_ledger
-                 SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5,
-                     status = 'reconciled'
-                 WHERE id = ?1 AND status = 'reserved'",
+                "UPDATE wallet_ledger SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = 'reconciled' WHERE id = ?1 AND status = 'reserved'",
                 params![
                     res.id,
                     spend.request_id,
@@ -108,28 +111,27 @@ fn find_unsettled_node_spend(
     res: &OpenReservationRow,
 ) -> BistreResult<Option<CommittedMetaSpend>> {
     let min_ms = res.created_at_ms.saturating_sub(5_000);
+    let max_ms = res.created_at_ms.saturating_add(3_600_000);
     let metas: Vec<String> = crate::query_all(
         tx,
-        "SELECT provider_meta_json FROM nodes
-         WHERE thread_id = ?1 AND role = 'assistant'
-           AND created_at_ms >= ?2 AND provider_meta_json IS NOT NULL
-         ORDER BY rowid ASC",
-        params![&res.thread_id, min_ms],
+        "SELECT provider_meta_json FROM nodes WHERE thread_id = ?1 AND role = 'assistant' AND created_at_ms >= ?2 AND created_at_ms <= ?3 AND provider_meta_json IS NOT NULL ORDER BY rowid ASC",
+        params![&res.thread_id, min_ms, max_ms],
         |row| row.get(0),
     )?;
-    let mut check_settled = tx
-        .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-        )
-        .map_err(map_sqlite_err)?;
     for meta in metas {
-        let Some(spend) = extract_committed_meta_spend(&meta, &res.provider_id) else {
+        let Some(spend) = extract_committed_meta_spend(
+            &meta,
+            &res.provider_id,
+            &res.model_id,
+            res.job_id.as_deref(),
+        ) else {
             continue;
         };
-        let settled: bool = check_settled
-            .query_row([&spend.request_id], |row| row.get(0))
-            .map_err(map_sqlite_err)?;
-        if !settled {
+        if !crate::durability::query_exists(
+            tx,
+            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+            &spend.request_id,
+        )? {
             return Ok(Some(spend));
         }
     }
@@ -168,9 +170,7 @@ impl StorageHandle {
         let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros,
-                                            input_tokens, output_tokens, status, created_at_ms, purpose)
-                 VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     id,
                     thread_id,
@@ -228,12 +228,13 @@ impl StorageHandle {
                 return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
             }
             if let Some(cap) = chat_cap {
-                let Some(tid) = thread_id.as_deref() else {
-                    return Err(BistreError::with_detail(
+                let err = || {
+                    BistreError::with_detail(
                         DiagnosticKey::WalletCeilingExceeded,
                         "thread_spend_limit",
-                    ));
+                    )
                 };
+                let tid = thread_id.as_deref().ok_or_else(err)?;
                 let chat_spent = query_micros(
                     tx,
                     "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
@@ -241,16 +242,11 @@ impl StorageHandle {
                 )?
                 .as_micros();
                 if !fits_under(chat_spent, estimate, cap) {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::WalletCeilingExceeded,
-                        "thread_spend_limit",
-                    ));
+                    return Err(err());
                 }
             }
             tx.execute(
-                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros,
-                                            input_tokens, output_tokens, status, created_at_ms, purpose)
-                 VALUES (?1, ?2, NULL, ?3, ?4, ?5, 0, 0, 'reserved', ?6, ?7)",
+                "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, 0, 0, 'reserved', ?6, ?7)",
                 params![
                     id,
                     thread_id,
@@ -283,28 +279,23 @@ impl StorageHandle {
             .map(|r| r.trim().to_owned())
             .filter(|r| !r.is_empty());
         self.write_tx(move |tx| {
-            if let Some(ref req_id) = clean_req {
-                let already_settled: i64 = tx
-                    .query_row(
-                        "SELECT COUNT(*) FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved'",
-                        [req_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(map_sqlite_err)?;
-                if already_settled > 0 {
-                    tx.execute(
-                        "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-                        [&reservation_id],
-                    )
-                    .map_err(map_sqlite_err)?;
-                    return Ok(());
-                }
+            if let Some(ref req_id) = clean_req
+                && crate::durability::query_exists(
+                    tx,
+                    "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+                    req_id,
+                )?
+            {
+                tx.execute(
+                    "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
+                    [&reservation_id],
+                )
+                .map_err(map_sqlite_err)?;
+                return Ok(());
             }
             let changed = tx
                 .execute(
-                    "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3,
-                                              input_tokens = ?4, output_tokens = ?5, status = ?6
-                     WHERE id = ?1 AND status = 'reserved'",
+                    "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
                     params![
                         reservation_id,
                         clean_req,
@@ -318,7 +309,10 @@ impl StorageHandle {
             if changed == 1 {
                 Ok(())
             } else {
-                Err(BistreError::with_detail(DiagnosticKey::StorageNotFound, "wallet_reservation"))
+                Err(BistreError::with_detail(
+                    DiagnosticKey::StorageNotFound,
+                    "wallet_reservation",
+                ))
             }
         })
     }

@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
+import 'stores/session_run_helpers.dart';
 
 /// Mutable O(T) background-thread delta accumulator (avoids O(T^2) string concatenation
 /// while streaming runs execute in non-active threads).
@@ -23,8 +24,7 @@ final class BackgroundTurnBuffer {
     if (initialThinking.isNotEmpty) _thinkingBuf.write(initialThinking);
   }
 
-  final String threadId;
-  final String nodeId;
+  final String threadId, nodeId;
   final int? runStartedAtMs;
   int? thinkingStartedAtMs;
   final StringBuffer _textBuf = StringBuffer();
@@ -64,8 +64,7 @@ final class ThreadDiagnosticState {
   const ThreadDiagnosticState({required this.key, this.detail, this.reason});
 
   final String key;
-  final String? detail;
-  final String? reason;
+  final String? detail, reason;
 }
 
 /// Standalone store for engine boot lifecycle, active runs, live streaming,
@@ -90,6 +89,7 @@ class SessionStore extends ChangeNotifier {
     outputText: event.argumentsJson,
     threadId: event.threadId,
     runId: event.runId,
+    allowlistPrefix: event.allowlistPrefix,
   );
 
   static ToolActivityEntry entryFromExecution(
@@ -171,8 +171,7 @@ class SessionStore extends ChangeNotifier {
     );
   }
 
-  static const int kMaxEventResubscribes = 3;
-  static const int kAgentRunsPageLimit = 30;
+  static const int kMaxEventResubscribes = 3, kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
@@ -182,13 +181,10 @@ class SessionStore extends ChangeNotifier {
   BootState bootState = BootState.loading;
   String? bootDataDir;
   EngineHealth? health;
-  bool lowMemoryMode = false;
-  bool safeMode = false;
-  bool postBootDeferred = false;
+  bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
-  bool disposed = false;
-  bool engineShutDown = false;
+  bool disposed = false, engineShutDown = false;
   bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
@@ -203,6 +199,7 @@ class SessionStore extends ChangeNotifier {
 
   String? pendingCrashReport;
   ThreadDiagnosticState? globalDiagnostic;
+  ThreadDiagnosticState? settingsDiagnostic;
   final Map<String, ThreadDiagnosticState> diagnosticsByThread =
       <String, ThreadDiagnosticState>{};
   final Map<String, ThreadBackoffState> backoffByThread =
@@ -211,6 +208,8 @@ class SessionStore extends ChangeNotifier {
       <String, List<EngineSteeringMessage>>{};
 
   final Map<String, String> liveRuns = <String, String>{};
+  final Map<String, LiveRunRecord> liveRunsByRunId = <String, LiveRunRecord>{};
+  final Map<String, String> parentRunIdByRunId = <String, String>{};
   final Set<String> startingRuns = <String>{};
   final Map<String, BackgroundTurnBuffer> backgroundTurns =
       <String, BackgroundTurnBuffer>{};
@@ -302,9 +301,21 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
+  static List<EngineAgentRun> mergeActiveAndRecentRuns(
+    List<EngineAgentRun> active,
+    List<EngineAgentRun> recent,
+  ) => mergeActiveAndRecentAgentRuns(active, recent);
+
+  void syncLiveRunsFromAgentRuns(List<EngineAgentRun> runs) =>
+      syncLiveRunMapsFromAgentRuns(runs, liveRunsByRunId, parentRunIdByRunId);
+
+  bool isSubagentRun(String runId) =>
+      isSubagentRunId(runId, parentRunIdByRunId, agentRuns);
+
   void endLiveRun(String threadId) {
     startingRuns.remove(threadId);
     liveRuns.remove(threadId);
+    liveRunsByRunId.removeWhere((_, rec) => rec.threadId == threadId);
     backgroundTurns.remove(threadId);
     clearBackoffFor(threadId);
     markThreadApprovalsResolved(threadId);
@@ -322,27 +333,18 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  bool isToolActivityTerminal(String threadId, String runId, String callId) {
-    if (resolvedApprovalKeys.contains(_approvalKey(runId, callId))) return true;
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return false;
-    for (final row in rows) {
-      if (row.id == callId &&
-          (runId.isEmpty || row.runId == runId) &&
-          row.status != 'awaiting_approval') {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool isToolActivityTerminal(String threadId, String runId, String callId) =>
+      resolvedApprovalKeys.contains(_approvalKey(runId, callId)) ||
+      isToolActivityEntryTerminal(
+        toolActivitiesByThread[threadId],
+        runId,
+        callId,
+      );
 
   void markThreadApprovalsResolved(String threadId) {
-    final rows = toolActivitiesByThread[threadId];
-    if (rows == null) return;
-    for (final row in rows) {
-      if (row.status == 'awaiting_approval') {
-        markApprovalResolved(row.runId, row.id);
-      }
+    for (final r
+        in toolActivitiesByThread[threadId] ?? const <ToolActivityEntry>[]) {
+      if (r.status == 'awaiting_approval') markApprovalResolved(r.runId, r.id);
     }
   }
 
@@ -363,16 +365,14 @@ class SessionStore extends ChangeNotifier {
     if (threadId == null || threadId.isEmpty) return;
     final raw = rawDetail ?? '';
     final ms = int.tryParse(_reRetryMs.firstMatch(raw)?.group(1) ?? '');
-    final reason = _reReason.firstMatch(raw)?.group(1);
-    final attempt = int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? '');
     if (ms == null) {
       backoffByThread.remove(threadId);
       return;
     }
     backoffByThread[threadId] = ThreadBackoffState(
       retryAt: DateTime.now().add(Duration(milliseconds: ms)),
-      attempt: attempt,
-      reasonDetail: reason,
+      attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
+      reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );
   }
 
@@ -411,6 +411,13 @@ class SessionStore extends ChangeNotifier {
     globalDiagnostic = null;
   }
 
+  void setSettingsDiagnostic(String? key, {String? detail, String? reason}) =>
+      settingsDiagnostic = key == null
+      ? null
+      : ThreadDiagnosticState(key: key, detail: detail, reason: reason);
+
+  void clearSettingsDiagnostic() => settingsDiagnostic = null;
+
   String? get lastDiagnosticKey => diagnosticFor(activeThreadId)?.key;
   set lastDiagnosticKey(String? key) {
     final tid = activeThreadId;
@@ -445,6 +452,17 @@ class SessionStore extends ChangeNotifier {
       pendingSteeringByThread[threadId] = items;
     }
   }
+
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      findActiveThreadIdsIn(
+        candidateIds,
+        liveRuns.keys,
+        startingRuns,
+        agentRuns,
+        chatState.backgroundTasks,
+      );
 
   /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
   void clearThreadData(String threadId) {

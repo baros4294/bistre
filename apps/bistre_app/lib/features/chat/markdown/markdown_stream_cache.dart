@@ -8,11 +8,10 @@ import 'markdown_streaming_fast_paths.dart';
 
 /// Bounded LRU and prefix-freeze streaming parse cache shared by `MarkdownFolioView`.
 abstract final class MarkdownStreamCache {
-  static final List<_OpenFenceMemo> _openFenceMemos = <_OpenFenceMemo>[];
-  static final List<ProseStreamMemo> _proseStreamMemos = <ProseStreamMemo>[];
-  static final List<_RopeStreamMemo> _ropeStreamMemos = <_RopeStreamMemo>[];
-  static final Map<String, ParsedMarkdownDoc> _parsedBlocks =
-      <String, ParsedMarkdownDoc>{};
+  static final List<_OpenFenceMemo> _openFenceMemos = [];
+  static final List<ProseStreamMemo> _proseStreamMemos = [];
+  static final List<_RopeStreamMemo> _ropeStreamMemos = [];
+  static final Map<String, ParsedMarkdownDoc> _parsedBlocks = {};
 
   static const int _kParsedCacheEntries = 96;
   static const int parseCacheMaxChars = 1024 * 1024;
@@ -75,24 +74,67 @@ abstract final class MarkdownStreamCache {
       version: version,
       delta: parserDelta,
     );
-    final rawBlocks = <MdBlock>[
-      for (final s in spans)
-        if (s.content.block != null) s.content.block!,
-    ];
-    final blocks = reconcileMarkdownBlocks(memo.doc.blocks, rawBlocks);
-    final hasMath =
-        memo.doc.hasMath || spansContainMath(spans, startIndex: prevFrozen);
-    final direction = memo.doc.direction ?? contentDirection(delta);
-    final doc = ParsedMarkdownDoc(blocks, memo.parser.refs, direction, hasMath);
+    final doc = _buildStreamDoc(
+      memo.doc,
+      spans,
+      memo.parser,
+      prevFrozen,
+      delta,
+    );
     memo
       ..version = version
       ..consumedLength = rope.length
       ..parserConsumedLength = rope.length
-      ..openFenceCodeStart = _detectRopeOpenFenceStart(rope, blocks)
+      ..openFenceCodeStart = _detectRopeOpenFenceStart(rope, doc.blocks)
       ..doc = doc;
     return doc;
   }
 
+  static ParsedMarkdownDoc _buildStreamDoc(
+    ParsedMarkdownDoc prev,
+    List<MdSpanBlock> spans,
+    IncrementalMarkdownParser parser,
+    int prevFrozen,
+    String directionSample,
+  ) {
+    final rawBlocks = <MdBlock>[
+      for (final s in spans)
+        if (s.content.block != null) s.content.block!,
+    ];
+    return ParsedMarkdownDoc(
+      reconcileMarkdownBlocks(prev.blocks, rawBlocks),
+      parser.refs,
+      prev.direction ?? contentDirection(directionSample),
+      prev.hasMath || spansContainMath(spans, startIndex: prevFrozen),
+    );
+  }
+
+  static ParsedMarkdownDoc _replaceOpenFenceDoc(
+    ParsedMarkdownDoc prev,
+    MdCodeBlock open, {
+    LiveTextRope? sourceRope,
+    String? sourceBuffer,
+    required int codeStart,
+    required int codeEnd,
+  }) => ParsedMarkdownDoc(
+    <MdBlock>[
+      ...prev.blocks.sublist(0, prev.blocks.length - 1),
+      MdCodeBlock(
+        language: open.language,
+        info: open.info,
+        open: true,
+        fenceChar: open.fenceChar,
+        fenceLen: open.fenceLen,
+        sourceRope: sourceRope,
+        sourceBuffer: sourceBuffer,
+        codeStart: codeStart,
+        codeEnd: codeEnd,
+      ),
+    ],
+    prev.refs,
+    prev.direction,
+    prev.hasMath,
+  );
   static int _detectRopeOpenFenceStart(
     LiveTextRope rope,
     List<MdBlock> blocks,
@@ -136,24 +178,12 @@ abstract final class MarkdownStreamCache {
     final codeEnd = len > codeStart && rope.codeUnitAt(len - 1) == 0x0A
         ? len - 1
         : len;
-    final blocks = <MdBlock>[
-      for (var i = 0; i < memo.doc.blocks.length - 1; i++) memo.doc.blocks[i],
-      MdCodeBlock(
-        language: last.language,
-        info: last.info,
-        open: true,
-        fenceChar: last.fenceChar,
-        fenceLen: last.fenceLen,
-        sourceRope: rope,
-        codeStart: codeStart,
-        codeEnd: codeEnd,
-      ),
-    ];
-    final doc = ParsedMarkdownDoc(
-      blocks,
-      memo.doc.refs,
-      memo.doc.direction,
-      memo.doc.hasMath,
+    final doc = _replaceOpenFenceDoc(
+      memo.doc,
+      last,
+      sourceRope: rope,
+      codeStart: codeStart,
+      codeEnd: codeEnd,
     );
     memo
       ..version = version
@@ -200,25 +230,13 @@ abstract final class MarkdownStreamCache {
               source.codeUnitAt(source.length - 1) == 0x0A
           ? source.length - 1
           : source.length;
-      final blocks = <MdBlock>[
-        ...memo.doc.blocks.sublist(0, memo.doc.blocks.length - 1),
-        MdCodeBlock(
-          language: open.language,
-          info: open.info,
-          open: true,
-          fenceChar: open.fenceChar,
-          fenceLen: open.fenceLen,
-          sourceBuffer: source,
-          codeStart: memo.codeStart,
-          codeEnd: codeEnd,
-        ),
-      ];
       // Code inside an open fence never introduces math delimiters (`A-098`).
-      final doc = ParsedMarkdownDoc(
-        blocks,
-        memo.doc.refs,
-        memo.doc.direction,
-        memo.doc.hasMath,
+      final doc = _replaceOpenFenceDoc(
+        memo.doc,
+        open,
+        sourceBuffer: source,
+        codeStart: memo.codeStart,
+        codeEnd: codeEnd,
       );
       _openFenceMemos[i] = _OpenFenceMemo(source, doc, memo.codeStart);
       return doc;
@@ -243,21 +261,14 @@ abstract final class MarkdownStreamCache {
         version: nextVersion,
         text: source,
       );
-      final rawBlocks = <MdBlock>[
-        for (final s in spans)
-          if (s.content.block != null) s.content.block!,
-      ];
-      final blocks = reconcileMarkdownBlocks(memo.doc.blocks, rawBlocks);
-      final hasMath =
-          memo.doc.hasMath || spansContainMath(spans, startIndex: prevFrozen);
-      final direction = memo.doc.direction ?? contentDirection(source);
-      final doc = ParsedMarkdownDoc(
-        blocks,
-        memo.parser.refs,
-        direction,
-        hasMath,
+      final doc = _buildStreamDoc(
+        memo.doc,
+        spans,
+        memo.parser,
+        prevFrozen,
+        source,
       );
-      final codeStart = openFenceCodeStartOffset(source, blocks);
+      final codeStart = openFenceCodeStartOffset(source, doc.blocks);
       if (codeStart >= 0) {
         _proseStreamMemos.removeAt(i).parser.reset();
         if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
@@ -339,8 +350,7 @@ final class _RopeStreamMemo {
   final Object streamId;
   final IncrementalMarkdownParser parser;
   int version = -1;
-  int consumedLength = 0;
-  int parserConsumedLength = 0;
+  int consumedLength = 0, parserConsumedLength = 0;
   int openFenceCodeStart = -1;
   ParsedMarkdownDoc doc = const ParsedMarkdownDoc(<MdBlock>[], {}, null, false);
 }

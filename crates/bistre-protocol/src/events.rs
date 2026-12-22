@@ -33,6 +33,45 @@ impl ToolApprovalDecision {
     }
 }
 
+/// Complete user response to a live tool-approval prompt: decision, optional steering feedback,
+/// and whether to persist the verified shell command prefix in the workspace allowlist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolApprovalResponse {
+    pub decision: ToolApprovalDecision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
+    #[serde(default)]
+    pub save_allowlist: bool,
+}
+
+impl ToolApprovalResponse {
+    #[must_use]
+    pub fn new(
+        decision: ToolApprovalDecision,
+        feedback: Option<String>,
+        save_allowlist: bool,
+    ) -> Self {
+        let cleaned = feedback
+            .map(|raw| raw.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Self {
+            decision,
+            feedback: cleaned,
+            save_allowlist,
+        }
+    }
+}
+
+impl From<ToolApprovalDecision> for ToolApprovalResponse {
+    fn from(decision: ToolApprovalDecision) -> Self {
+        Self {
+            decision,
+            feedback: None,
+            save_allowlist: false,
+        }
+    }
+}
+
 /// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -195,6 +234,8 @@ pub enum EngineEvent {
         tool_name: String,
         arguments_json: String,
         risk_tier: ToolRiskTier,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowlist_prefix: Option<String>,
     },
     ToolExecutionUpdated {
         thread_id: String,
@@ -280,6 +321,29 @@ pub enum EngineEvent {
     },
     /// Emitted by the IPC event-stream supervisor after re-attaching to `bistre-daemon`.
     EventStreamRestored,
+    /// Live isolated child subagent transcript update streamed without polluting parent `nodes`.
+    SubagentTranscriptUpdated {
+        thread_id: String,
+        parent_run_id: String,
+        sub_run_id: String,
+        role: crate::NodeRole,
+        content: String,
+        step_index: u32,
+    },
+    /// Durable FIFO subagent mailbox enqueue or consumption update.
+    SubagentMailboxUpdated {
+        thread_id: String,
+        sub_run_id: String,
+        seq: i64,
+        sender: String,
+        delivery_mode: String,
+        consumed: bool,
+    },
+    /// Invalidation hint when skills, memory, or compaction state changes for a thread.
+    ContextStateInvalidated {
+        thread_id: Option<String>,
+        domain: String,
+    },
 }
 
 impl EngineEvent {
@@ -301,7 +365,14 @@ impl EngineEvent {
                 run.partial_text_buffer.clear();
                 run.partial_thinking_buffer.clear();
             }
-            Self::ToolApprovalRequested { arguments_json, .. } => arguments_json.clear(),
+            Self::ToolApprovalRequested {
+                arguments_json,
+                allowlist_prefix,
+                ..
+            } => {
+                arguments_json.clear();
+                *allowlist_prefix = None;
+            }
             Self::ToolExecutionUpdated {
                 arguments_json,
                 summary,
@@ -340,6 +411,7 @@ impl EngineEvent {
             } => {
                 *activation_token = None;
             }
+            Self::SubagentTranscriptUpdated { content, .. } => content.clear(),
             Self::RunStarted { .. }
             | Self::RunFinished { .. }
             | Self::SteeringQueueChanged { .. }
@@ -348,7 +420,9 @@ impl EngineEvent {
             | Self::DiagnosticRaised { .. }
             | Self::LiveVoiceState { .. }
             | Self::UpdateDownloadProgress { .. }
-            | Self::EventStreamRestored => {}
+            | Self::EventStreamRestored
+            | Self::SubagentMailboxUpdated { .. }
+            | Self::ContextStateInvalidated { .. } => {}
         }
         ev
     }

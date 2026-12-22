@@ -88,7 +88,7 @@ fn seed_v19_attachment_fixture(
     conn.execute_batch(&format!(
         "DROP INDEX IF EXISTS {NODES_ATTACHMENTS_INDEX_NAME};"
     ))?;
-    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+    conn.pragma_update(None, "user_version", 19_u32)?;
     Ok((thread.id, n1.id, n2.id))
 }
 
@@ -100,12 +100,7 @@ fn v19_db_upgrades_to_v20_creating_partial_index_and_preserving_attachment_queri
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v19.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
-        .is_ok()
-    );
+    assert!(std::fs::metadata(dir.path().join("upgrade_v19.sqlite.pre-v20.bak")).is_ok());
 
     let reader = upgraded.open_reader()?;
     assert!(index_exists(&reader, NODES_ATTACHMENTS_INDEX_NAME)?);
@@ -150,7 +145,7 @@ fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult 
     }
     {
         let conn = open_writer_connection(&db_path, false)?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 19_u32)?;
     }
 
     let reopened = StorageHandle::open(&db_path)?;
@@ -160,5 +155,59 @@ fn v19_to_v20_migration_is_idempotent_when_index_already_exists() -> TestResult 
     assert_integrity_ok(&reader)?;
     drop(reader);
     reopened.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn check_schema_version_handles_below_exact_and_above_current_boundaries() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("boundary.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let conn = open_writer_connection(&db_path, false)?;
+    assert_eq!(crate::schema::check_schema_version(&conn)?, None);
+
+    let prev = CURRENT_SCHEMA_VERSION - 1;
+    conn.pragma_update(None, "user_version", prev)?;
+    assert_eq!(crate::schema::check_schema_version(&conn)?, Some(prev));
+
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)?;
+    let err = crate::schema::check_schema_version(&conn)
+        .err()
+        .ok_or("expected downgrade error above current version")?;
+    assert_eq!(
+        crate::durability::classify_storage_error(&err),
+        crate::durability::StorageErrorKind::StorageDowngradeUnsupported
+    );
+
+    conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)?;
+    drop(conn);
+
+    // Reopening at exact CURRENT_SCHEMA_VERSION must not trigger a pre-migration backup.
+    let reopened = StorageHandle::open(&db_path)?;
+    assert_eq!(reopened.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    let has_bak = std::fs::read_dir(dir.path())?
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().ends_with(".bak"));
+    assert!(!has_bak);
+    reopened.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn apply_migration_step_11_adds_workspace_instructions_column() -> TestResult {
+    use crate::schema::{apply_migration_step, table_has_column};
+    let mut conn = Connection::open_in_memory()?;
+    conn.execute_batch(
+        "CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at_ms INTEGER NOT NULL);",
+    )?;
+    let tx = conn.transaction()?;
+    assert!(!table_has_column(&tx, "workspaces", "instructions")?);
+    apply_migration_step(&tx, 11)?;
+    assert!(table_has_column(&tx, "workspaces", "instructions")?);
+    tx.commit()?;
     Ok(())
 }

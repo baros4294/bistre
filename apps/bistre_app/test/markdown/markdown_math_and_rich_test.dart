@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
@@ -15,14 +17,18 @@ import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
+import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 bool _mathFontLoaded = false;
 
@@ -146,7 +152,12 @@ void main() {
 
           final richTexts = tester
               .widgetList<Text>(find.byType(Text))
-              .map((t) => t.textSpan?.toPlainText() ?? t.data ?? '')
+              .map(
+                (t) =>
+                    t.textSpan?.toPlainText(includeSemanticsLabels: false) ??
+                    t.data ??
+                    '',
+              )
               .join('\n');
           expect(richTexts, contains(r'Plan costs $10 to $20 per month'));
           expect(richTexts, contains('α + β'));
@@ -636,4 +647,72 @@ flowchart LR
       },
     );
   });
+
+  testWidgets(
+    'BootFailedPage offers Try again, redacted Copy details, desktop Open data folder, and support link',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_boot_ui_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final err = StateError('boot failed bearer sk-proj-secret1234567890');
+      CrashRecorder.recordSync(dir.path, err, StackTrace.current);
+      final writes = mockClipboard(t);
+      final calls = <(String, Map<Object?, Object?>)>[];
+      final opened = Completer<void>();
+      bool rec(String n, Object? args) {
+        if (args is Map<Object?, Object?>) {
+          calls.add((n, args));
+          if ((n == 'openFolder' || n == 'open_folder') &&
+              !opened.isCompleted) {
+            opened.complete();
+          }
+        }
+        return true;
+      }
+
+      mockHostChannel(t, (c) => rec(c.method, c.arguments));
+      BistreDesktopHost.debugLinuxHostCallOverride = (a, args) async =>
+          rec(a, args);
+      addTearDown(() => BistreDesktopHost.debugLinuxHostCallOverride = null);
+      var retried = false;
+      const diag = 'diag.storage.migration_failed';
+      BootFailedPage page(bool desktop) => BootFailedPage(
+        diagnosticKey: diag,
+        diagnosticDetail: desktop ? 'schema_v18' : null,
+        bootDataDir: dir.path,
+        isDesktopOverride: desktop,
+        onRetry: () => retried = true,
+      );
+      final l10n = await pumpFresh(t, page(true));
+      Finder btn(L10nKey k) => find.widgetWithText(EngravedButton, l10n.t(k));
+      for (final f in [
+        btn(L10nKey.bootTryAgain),
+        btn(L10nKey.bootCopyDetails),
+        btn(L10nKey.bootOpenDataFolder),
+        find.text(l10n.t(L10nKey.bootSupportLink)),
+      ]) {
+        await t.tap(f);
+      }
+      for (var i = 0; i < 40 && !opened.isCompleted; i++) {
+        await t.runAsync(() => Future<void>.delayed(Duration.zero));
+        await t.pump();
+      }
+      expect(retried, isTrue);
+      expect(
+        writes.last,
+        allOf(
+          contains('diagnostic=$diag'),
+          contains('detail=schema_v18'),
+          contains('[REDACTED]'),
+          isNot(contains('sk-proj-secret1234567890')),
+        ),
+      );
+      bool hit(String a, String b, String k, String v) =>
+          calls.any((c) => (c.$1 == a || c.$1 == b) && c.$2[k] == v);
+      expect(hit('openFolder', 'open_folder', 'path', dir.path), isTrue);
+      const url = BootFailedPage.supportUrl;
+      expect(hit('openWebLink', 'open_web_link', 'url', url), isTrue);
+      await pumpFresh(t, page(false));
+      expect(btn(L10nKey.bootOpenDataFolder), findsNothing);
+    },
+  );
 }

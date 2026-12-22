@@ -30,7 +30,7 @@ struct ScopedWinHandle {
 };
 
 BOOL CALLBACK FindExistingBistreWindowProc(HWND hwnd, LPARAM lparam) {
-  if (::GetPropW(hwnd, kSingleInstanceWindowProp) != nullptr) {
+  if (::GetPropW(hwnd, GetSingleInstanceWindowProp().c_str()) != nullptr) {
     *reinterpret_cast<HWND*>(lparam) = hwnd;
     return FALSE;
   }
@@ -41,7 +41,7 @@ void ActivateExistingBistreWindow() {
   HWND existing = nullptr;
   ::EnumWindows(FindExistingBistreWindowProc,
                 reinterpret_cast<LPARAM>(&existing));
-  if (existing == nullptr) {
+  if (existing == nullptr && GetSingleInstanceScopeSuffix().empty()) {
     existing = ::FindWindowW(kFlutterWindowClassName, L"Bistre");
   }
   const UINT activate_msg = GetSingleInstanceActivateMessage();
@@ -78,41 +78,10 @@ std::wstring ReadEnvVar(const wchar_t* name) {
   return std::wstring(buf, len);
 }
 
-// Per-data_dir single-instance mutex name (A-159) so isolated BISTRE_DATA_DIR runs never collide.
+// Per-data_dir single-instance mutex name (A-159 / R2-F12) so isolated BISTRE_DATA_DIR runs never collide.
 std::wstring ResolveSingleInstanceMutexName() {
-  const DWORD needed = ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", nullptr, 0);
-  if (needed <= 1) {
-    return kSingleInstanceMutexName;
-  }
-  std::vector<wchar_t> raw(needed, L'\0');
-  const DWORD written = ::GetEnvironmentVariableW(L"BISTRE_DATA_DIR", raw.data(), needed);
-  if (written == 0 || written >= needed) {
-    return kSingleInstanceMutexName;
-  }
-  std::wstring norm(raw.data(), written);
-  while (!norm.empty() && std::iswspace(norm.back())) norm.pop_back();
-  size_t start = 0;
-  while (start < norm.size() && std::iswspace(norm[start])) ++start;
-  norm.erase(0, start);
-  if (norm.empty()) {
-    return kSingleInstanceMutexName;
-  }
-  for (wchar_t& ch : norm) {
-    ch = (ch == L'/') ? L'\\' : static_cast<wchar_t>(std::towlower(ch));
-  }
-  while (norm.size() > 3 && norm.back() == L'\\') norm.pop_back();
-  uint64_t hash = 14695981039346656037ULL;
-  for (wchar_t ch : norm) {
-    hash ^= static_cast<uint64_t>(ch);
-    hash *= 1099511628211ULL;
-  }
-  constexpr wchar_t kHex[] = L"0123456789abcdef";
-  std::wstring suffix(16, L'0');
-  for (int i = 15; i >= 0; --i) {
-    suffix[static_cast<size_t>(i)] = kHex[hash & 0xFU];
-    hash >>= 4U;
-  }
-  return std::wstring(kSingleInstanceMutexName) + L"_" + suffix;
+  return std::wstring(kSingleInstanceMutexName) +
+         GetSingleInstanceScopeSuffix();
 }
 
 void ConfigureWindowsRenderer(flutter::DartProject& project) {

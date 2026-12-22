@@ -28,8 +28,7 @@ class MediaOptionsControl extends StatefulWidget {
   final EngineModelCatalogInfo info;
   final MediaOptions value;
   final ValueChanged<MediaOptions> onChanged;
-  final bool reduceMotionOverride;
-  final bool compact;
+  final bool reduceMotionOverride, compact;
 
   @override
   State<MediaOptionsControl> createState() => _MediaOptionsControlState();
@@ -44,9 +43,7 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final summary = widget.value.summaryFor(l10n, widget.info);
-    final full = l10n.t(L10nKey.chatMediaChip, <String, Object?>{
-      'value': summary,
-    });
+    final full = l10n.t(L10nKey.chatMediaChip, {'value': summary});
     final active = widget.value.hasActiveFor(widget.info);
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -57,10 +54,9 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
         semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatMediaHint),
         active: active,
         expanded: isOpen,
-        leading: BistreIcon(
-          BistreUiIcon.sliders,
-          size: 13,
-          color: active ? theme.accentBrass : theme.inkSecondary,
+        leading: BistreUiIcon.sliders.glyph(
+          13,
+          active ? theme.accentBrass : theme.inkSecondary,
         ),
         onPressed: _popover.toggle,
       ),
@@ -103,18 +99,16 @@ class MediaShapeGlyph extends StatelessWidget {
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: _box,
-        child: Center(
-          child: SizedBox(
-            width: w,
-            height: h,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BistreRadius.tiny,
-                border: Border.all(color: theme.inkSecondary, width: 1.2),
-              ),
+        child: SizedBox(
+          width: w,
+          height: h,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BistreRadius.tiny,
+              border: Border.all(color: theme.inkSecondary, width: 1.2),
             ),
           ),
-        ),
+        ).centered,
       ),
     );
   }

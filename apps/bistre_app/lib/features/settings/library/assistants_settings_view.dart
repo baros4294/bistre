@@ -7,10 +7,10 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/inline_editor_dialog.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../providers/model_picker_field.dart';
 import '../shell/settings_helpers.dart';
@@ -27,10 +27,12 @@ class AssistantsSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onRegisterBackHandler,
+    this.inlineModal = false,
   });
 
   final FolioController controller;
   final void Function(bool Function()? handler)? onRegisterBackHandler;
+  final bool inlineModal;
 
   @override
   State<AssistantsSettingsView> createState() => _AssistantsSettingsViewState();
@@ -46,63 +48,68 @@ enum _AssistantField {
   emoji,
 }
 
-class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
+class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
+    with SettingsControllerListenerMixin<AssistantsSettingsView> {
   String? _selectedId;
-  bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
-  bool _iconPickerOpen = false;
-  bool _nameRequiredError = false;
-  bool _maxTokensError = false;
+  bool _creating = false, _mobileShowingDetail = false, _lastWide = true;
+  bool _iconPickerOpen = false, _nameRequiredError = false;
+  bool _maxTokensError = false, _confirmDiscard = false;
 
-  final List<TextEditingController> _ctrls =
-      List<TextEditingController>.generate(
-        _AssistantField.values.length,
-        (_) => TextEditingController(),
-        growable: false,
-      );
-  final List<FocusNode> _focus = List<FocusNode>.generate(
+  final SettingsTextFields _fields = SettingsTextFields(
     _AssistantField.values.length,
-    (_) => FocusNode(),
-    growable: false,
   );
+  TextEditingController _ctrl(_AssistantField f) => _fields.ctrl(f);
+  FocusNode _node(_AssistantField f) => _fields.node(f);
 
-  TextEditingController _ctrl(_AssistantField f) => _ctrls[f.index];
-  FocusNode _node(_AssistantField f) => _focus[f.index];
-
-  String _iconSlug = '';
-  String _defaultProviderId = '';
-  int? _temperatureMilli;
-  int? _topPMilli;
+  String _iconSlug = '', _defaultProviderId = '';
+  int? _temperatureMilli, _topPMilli;
   AssistantToolConfig _toolConfig = AssistantToolConfig.empty;
-  String _syncedName = '';
-  String _syncedSubtitle = '';
-  String _syncedPrompt = '';
-  String _syncedModel = '';
-  String _syncedMaxTokens = '';
+  String _syncedName = '', _syncedSubtitle = '', _syncedPrompt = '';
+  String _syncedModel = '', _syncedMaxTokens = '';
 
-  bool get _isDirty =>
-      !_creating &&
-      _selectedId != null &&
-      (_ctrl(_AssistantField.name).text != _syncedName ||
-          _ctrl(_AssistantField.subtitle).text != _syncedSubtitle ||
-          _ctrl(_AssistantField.prompt).text != _syncedPrompt ||
-          _ctrl(_AssistantField.model).text != _syncedModel ||
-          _ctrl(_AssistantField.maxTokens).text != _syncedMaxTokens);
+  bool get _isDirty {
+    if (_creating) {
+      return widget.inlineModal &&
+          (_ctrl(_AssistantField.name).text.isNotEmpty ||
+              _ctrl(_AssistantField.subtitle).text.isNotEmpty ||
+              _ctrl(_AssistantField.prompt).text.isNotEmpty ||
+              _defaultProviderId.isNotEmpty ||
+              _ctrl(_AssistantField.model).text.isNotEmpty);
+    }
+    return _selectedId != null &&
+        (_ctrl(_AssistantField.name).text != _syncedName ||
+            _ctrl(_AssistantField.subtitle).text != _syncedSubtitle ||
+            _ctrl(_AssistantField.prompt).text != _syncedPrompt ||
+            _ctrl(_AssistantField.model).text != _syncedModel ||
+            _ctrl(_AssistantField.maxTokens).text != _syncedMaxTokens);
+  }
 
   @override
   void deactivate() {
-    if (_isDirty && _ctrl(_AssistantField.name).text.trim().isNotEmpty) {
+    if (!widget.inlineModal &&
+        _isDirty &&
+        _ctrl(_AssistantField.name).text.trim().isNotEmpty) {
       unawaited(_save());
     }
     super.deactivate();
   }
 
   @override
+  Listenable get listenedController => widget.controller;
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler => _handleMobileBack;
+
+  @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onControllerChanged);
-    widget.onRegisterBackHandler?.call(_handleMobileBack);
+    if (widget.inlineModal) {
+      widget.controller.prefs.assistantEditorCloseGuard = _handleCloseAttempt;
+    }
     final targetId = widget.controller.editingAssistantId;
     if (targetId != null && targetId.isNotEmpty) {
       final target = widget.controller.assistants
@@ -114,7 +121,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         return;
       }
     }
-    if (widget.controller.assistants.isNotEmpty) {
+    if (!widget.inlineModal && widget.controller.assistants.isNotEmpty) {
       _loadAssistant(widget.controller.assistants.first);
       if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
         _mobileShowingDetail = true;
@@ -128,14 +135,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   @override
   void didUpdateWidget(covariant AssistantsSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller.removeListener(_onControllerChanged);
-      widget.controller.addListener(_onControllerChanged);
-    }
-    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
-      oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleMobileBack);
-    }
     if (widget.controller.prefs.pendingSettingsAnchorKey != null) {
       _mobileShowingDetail = true;
     }
@@ -158,7 +157,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
   EngineAssistant? _selectedAssistant(FolioController ctrl) =>
       ctrl.assistants.where((a) => a.id == _selectedId).firstOrNull;
 
-  void _onControllerChanged() {
+  @override
+  void onListenedControllerChanged() {
     if (!mounted) return;
     if (widget.controller.prefs.pendingSettingsAnchorKey != null &&
         !_mobileShowingDetail) {
@@ -185,54 +185,62 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
 
   @override
   void dispose() {
-    widget.onRegisterBackHandler?.call(null);
-    widget.controller.removeListener(_onControllerChanged);
-    disposeNotifiers(<ChangeNotifier>[..._ctrls, ..._focus]);
+    if (widget.inlineModal) {
+      widget.controller.prefs.assistantEditorCloseGuard = null;
+    }
+    _fields.dispose();
     super.dispose();
+  }
+
+  bool _handleCloseAttempt() {
+    if (!mounted || !_isDirty || _confirmDiscard) return false;
+    setState(() => _confirmDiscard = true);
+    return true;
   }
 
   void _loadAssistant(EngineAssistant a) {
     _selectedId = a.id;
-    _creating = false;
-    _iconPickerOpen = false;
-    _nameRequiredError = false;
-    _maxTokensError = false;
-    _syncedName = a.name;
-    _syncedSubtitle = a.roleSubtitle;
-    _syncedPrompt = a.systemPrompt;
-    _syncedModel = a.defaultModelId;
-    _syncedMaxTokens = a.maxOutputTokens?.toString() ?? '';
-    _ctrl(_AssistantField.name).text = a.name;
-    _ctrl(_AssistantField.subtitle).text = a.roleSubtitle;
-    _ctrl(_AssistantField.prompt).text = a.systemPrompt;
+    _creating = _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
+    _syncedName = _ctrl(_AssistantField.name).text = a.name;
+    _syncedSubtitle = _ctrl(_AssistantField.subtitle).text = a.roleSubtitle;
+    _syncedPrompt = _ctrl(_AssistantField.prompt).text = a.systemPrompt;
+    _syncedModel = _ctrl(_AssistantField.model).text = a.defaultModelId;
+    _syncedMaxTokens = _ctrl(_AssistantField.maxTokens).text =
+        a.maxOutputTokens?.toString() ?? '';
     _ctrl(_AssistantField.greeting).clear();
     unawaited(_loadGreeting(a.id));
     _iconSlug = a.iconSlug;
     _ctrl(_AssistantField.emoji).text =
         AssistantIcon.emojiFromSlug(a.iconSlug) ?? '';
     _defaultProviderId = a.defaultProviderId;
-    _ctrl(_AssistantField.model).text = a.defaultModelId;
     _temperatureMilli = a.temperatureMilli;
     _topPMilli = a.topPMilli;
-    _ctrl(_AssistantField.maxTokens).text = _syncedMaxTokens;
     _toolConfig = widget.controller.assistantToolsFor(a.id);
   }
 
   void _startNew() {
     _selectedId = null;
     _creating = true;
-    _iconPickerOpen = false;
-    _nameRequiredError = false;
-    _maxTokensError = false;
-    for (final c in _ctrls) {
+    _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
+    for (final c in _fields.ctrls) {
       c.clear();
     }
-    _iconSlug = '';
-    _defaultProviderId = '';
-    _temperatureMilli = null;
-    _topPMilli = null;
+    _iconSlug = _defaultProviderId = '';
+    _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
     restoreFocusNextFrame(_node(_AssistantField.name));
+  }
+
+  Future<void> _deleteSelectedAssistant(FolioController ctrl) async {
+    final id = _selectedId;
+    if (id == null) return;
+    final ok = await ctrl.deleteAssistant(id);
+    if (ok && mounted && ctrl.assistants.isNotEmpty) {
+      setState(() {
+        _loadAssistant(ctrl.assistants.first);
+        _mobileShowingDetail = false;
+      });
+    }
   }
 
   void _selectPresetIcon(String slug) => setState(() {
@@ -317,7 +325,12 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
         maxOutputTokens: parsedMaxTokens,
         topPMilli: topPMilli,
       );
-      if (ok && mounted && ctrl.assistants.isNotEmpty) {
+      if (ok && mounted) {
+        if (widget.inlineModal) {
+          ctrl.closeInlineEditor(project: false);
+          return;
+        }
+        if (ctrl.assistants.isEmpty) return;
         final active = ctrl.activeAssistant;
         final created = (active != null && !beforeIds.contains(active.id))
             ? active
@@ -337,6 +350,18 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     _syncedSubtitle = subtitle;
     _syncedPrompt = prompt;
     _syncedModel = defaultModelId;
+    if (widget.inlineModal) {
+      final ok = await ctrl.updateAssistant(
+        assistantId: selectedId,
+        name: name,
+        roleSubtitle: subtitle,
+        systemPrompt: prompt,
+        defaultProviderId: defaultProviderId,
+        defaultModelId: defaultModelId,
+      );
+      if (ok && mounted) ctrl.closeInlineEditor(project: false);
+      return;
+    }
     _syncedMaxTokens = parsedMaxTokens?.toString() ?? '';
     await ctrl.setAssistantGreeting(selectedId, greeting);
     await ctrl.saveAssistantTools(selectedId, toolConfig);
@@ -358,11 +383,26 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     if (mounted) setState(() {});
   }
 
+  String _editorTitle(BistreLocalizationController l10n) => _creating
+      ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
+      : l10n.t(L10nKey.settingsAssistantsEditTitle);
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    if (widget.inlineModal) {
+      return buildInlineEditorDialog(
+        context,
+        controller: ctrl,
+        title: _editorTitle(l10n),
+        onClose: ctrl.dismissAssistantEditor,
+        onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
+        body: _buildEditor(theme, l10n, ctrl),
+        footer: _buildActionBar(theme, l10n, ctrl),
+      );
+    }
 
     final showDetailOnly =
         ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
@@ -383,68 +423,54 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     );
   }
 
-  Widget _assistantTile(
-    BistreThemeData theme,
-    EngineAssistant a, {
-    required bool selected,
-    required bool cardRow,
-    required VoidCallback onTap,
-  }) => SettingsEntityTile(
-    label: a.name,
-    subtitle: a.roleSubtitle,
-    selected: selected,
-    cardRow: cardRow,
-    leading: AssistantIcon(
-      iconSlug: a.iconSlug,
-      size: 17,
-      color: selected || cardRow ? theme.accentBrass : theme.inkSecondary,
-    ),
-    onTap: onTap,
-  );
-
   Widget _buildList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool phone = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.sidebarAddAssistant),
-          primary: _creating && !phone,
-          leading: BistreIcon(
-            BistreUiIcon.plus,
-            size: 14,
-            color: (_creating && !phone)
-                ? theme.onAccentWax
-                : theme.accentBrass,
-          ),
-          onPressed: () => setState(() {
-            _startNew();
-            _mobileShowingDetail = true;
-          }),
-        ),
-        const SizedBox(height: BistreSpacing.s12),
-        if (ctrl.assistants.isNotEmpty)
-          ...buildSettingsEntityList<EngineAssistant>(
-            ctrl.assistants,
-            phone: phone,
-            itemBuilder: (a, cardRow) => _assistantTile(
-              theme,
-              a,
-              selected: !cardRow && !_creating && _selectedId == a.id,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.sidebarAddAssistant),
+        primary: _creating && !phone,
+        icon: BistreUiIcon.plus,
+        iconColor: (_creating && !phone)
+            ? theme.onAccentWax
+            : theme.accentBrass,
+        onPressed: () => setState(() {
+          _startNew();
+          _mobileShowingDetail = true;
+        }),
+      ),
+      const SizedBox(height: BistreSpacing.s12),
+      if (ctrl.assistants.isNotEmpty)
+        ...buildSettingsEntityList<EngineAssistant>(
+          ctrl.assistants,
+          phone: phone,
+          itemBuilder: (a, cardRow) {
+            final selected = !cardRow && !_creating && _selectedId == a.id;
+            return SettingsEntityTile(
+              label: a.name,
+              subtitle: a.roleSubtitle,
+              selected: selected,
               cardRow: cardRow,
+              leading: AssistantIcon(
+                iconSlug: a.iconSlug,
+                size: 17,
+                color: selected || cardRow
+                    ? theme.accentBrass
+                    : theme.inkSecondary,
+              ),
               onTap: () => setState(() {
                 _loadAssistant(a);
                 if (cardRow) _mobileShowingDetail = true;
               }),
-            ),
-          ),
-      ],
-    );
-  }
+            );
+          },
+        ),
+    ],
+  );
 
   Widget _milliSliderRow(
     BistreLocalizationController l10n,
@@ -489,19 +515,19 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsPageHeader(
-          title: _creating
-              ? l10n.t(L10nKey.settingsAssistantsCreateTitle)
-              : l10n.t(L10nKey.settingsAssistantsEditTitle),
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        if (_isDirty)
+        if (!widget.inlineModal) ...[
+          SettingsPageHeader(title: _editorTitle(l10n)),
+          const SizedBox(height: BistreSpacing.s16),
+        ],
+        if (widget.inlineModal ? _confirmDiscard : _isDirty)
           SettingsDirtyBar(
             onSave: () => unawaited(_save()),
-            onDiscard: () {
-              final cur = _selectedAssistant(ctrl);
-              if (cur != null) setState(() => _loadAssistant(cur));
-            },
+            onDiscard: widget.inlineModal
+                ? () => ctrl.closeInlineEditor(project: false)
+                : () {
+                    final cur = _selectedAssistant(ctrl);
+                    if (cur != null) setState(() => _loadAssistant(cur));
+                  },
           ),
         // The page title names this card; no heading repeats it.
         BistreSettingsSection(
@@ -533,131 +559,48 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
               ),
               onChanged: (_) => setState(() {}),
             ),
-            BistreSettingRow(
-              anchorKey: 'assistants.icon',
-              label: l10n.t(L10nKey.settingsAssistantsIconLabel),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AssistantIcon(
-                    iconSlug: _iconSlug,
-                    size: 18,
-                    color: theme.accentBrass,
-                  ),
-                  const SizedBox(width: 8),
-                  BistreIconButton(
-                    icon: _iconPickerOpen
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    semanticsLabel: l10n.t(L10nKey.settingsAssistantsIconLabel),
-                    onPressed: () =>
-                        setState(() => _iconPickerOpen = !_iconPickerOpen),
-                  ),
-                ],
+            if (!widget.inlineModal)
+              AssistantIconPickerRow(
+                iconSlug: _iconSlug,
+                open: _iconPickerOpen,
+                emojiController: _ctrl(_AssistantField.emoji),
+                emojiFocusNode: _node(_AssistantField.emoji),
+                onToggleOpen: () =>
+                    setState(() => _iconPickerOpen = !_iconPickerOpen),
+                onSelectPreset: _selectPresetIcon,
+                onEmojiChanged: _setEmojiIcon,
               ),
-              bottom: _iconPickerOpen
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: EngravedButton(
-                            label: l10n.t(
-                              L10nKey.settingsAssistantsParamsDefault,
-                            ),
-                            compact: true,
-                            onPressed: _iconSlug.isEmpty
-                                ? null
-                                : () => _selectPresetIcon(''),
-                          ),
-                        ),
-                        const SizedBox(height: BistreSpacing.s8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            for (final preset in AssistantPresetIcon.values)
-                              AssistantIconTile(
-                                semanticsLabel: l10n.t(preset.labelKey),
-                                selected: _iconSlug == preset.storedSlug,
-                                onTap: () =>
-                                    _selectPresetIcon(preset.storedSlug),
-                                child: AssistantIcon(
-                                  iconSlug: preset.storedSlug,
-                                  size: 18,
-                                  color: _iconSlug == preset.storedSlug
-                                      ? theme.accentBrass
-                                      : theme.inkPrimary,
-                                ),
-                              ),
-                            for (final entry in LabIconCatalog.all.take(12))
-                              AssistantIconTile(
-                                semanticsLabel: entry.displayName,
-                                selected: _iconSlug == entry.slug,
-                                onTap: () => _selectPresetIcon(entry.slug),
-                                child: LabIcon(iconSlug: entry.slug, size: 18),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: BistreSpacing.s12),
-                        InkText(
-                          l10n.t(L10nKey.settingsAssistantCustomEmoji),
-                          role: InkTextRole.captionMeta,
-                        ),
-                        const SizedBox(height: 6),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: textScaledWidth(context, 220),
-                          ),
-                          child: QuillInput(
-                            controller: _ctrl(_AssistantField.emoji),
-                            focusNode: _node(_AssistantField.emoji),
-                            placeholder: l10n.t(
-                              L10nKey.settingsAssistantCustomEmojiPlaceholder,
-                            ),
-                            semanticsLabel: l10n.t(
-                              L10nKey.settingsAssistantCustomEmoji,
-                            ),
-                            maxLines: 1,
-                            compact: true,
-                            submitOnEnter: false,
-                            onChanged: _setEmojiIcon,
-                            onSubmitted: () {},
-                          ),
-                        ),
-                      ],
-                    )
-                  : null,
-            ),
             SettingsInputRow(
-              anchorKey: 'assistants.instructions',
+              anchorKey: widget.inlineModal ? null : 'assistants.instructions',
               label: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
               controller: _ctrl(_AssistantField.prompt),
               focusNode: _node(_AssistantField.prompt),
               placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
-              maxLines: 6,
-              onChanged: (_) => setState(() {}),
+              maxLines: widget.inlineModal ? 5 : 6,
+              minLines: widget.inlineModal ? 3 : 1,
+              onChanged: (_) => setState(() => _confirmDiscard = false),
             ),
-            BistreSettingRow(
-              anchorKey: 'assistants.presets',
-              label: l10n.t(L10nKey.settingsPresetsLabel),
-              bottom: PromptPresetsRow(
-                controller: ctrl,
-                prompt: _ctrl(_AssistantField.prompt),
+            if (!widget.inlineModal) ...[
+              BistreSettingRow(
+                anchorKey: 'assistants.presets',
+                label: l10n.t(L10nKey.settingsPresetsLabel),
+                bottom: PromptPresetsRow(
+                  controller: ctrl,
+                  prompt: _ctrl(_AssistantField.prompt),
+                ),
               ),
-            ),
-            SettingsInputRow(
-              anchorKey: 'assistants.greeting',
-              label: l10n.t(L10nKey.settingsAssistantsGreeting),
-              description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
-              controller: _ctrl(_AssistantField.greeting),
-              focusNode: _node(_AssistantField.greeting),
-              placeholder: l10n.t(
-                L10nKey.settingsAssistantsGreetingPlaceholder,
+              SettingsInputRow(
+                anchorKey: 'assistants.greeting',
+                label: l10n.t(L10nKey.settingsAssistantsGreeting),
+                description: l10n.t(L10nKey.settingsAssistantsGreetingHint),
+                controller: _ctrl(_AssistantField.greeting),
+                focusNode: _node(_AssistantField.greeting),
+                placeholder: l10n.t(
+                  L10nKey.settingsAssistantsGreetingPlaceholder,
+                ),
+                maxLines: 4,
               ),
-              maxLines: 4,
-            ),
+            ],
           ],
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -677,13 +620,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                   for (final p in ctrl.providers)
                     SettingsOptionTile(
                       label: p.name,
-                      leading: LabIcon(
-                        iconSlug: p.iconSlug,
-                        customIconPath: p.customIconPath,
-                        dialect: p.dialect,
-                        providerName: p.name,
-                        size: 15,
-                      ),
+                      leading: providerLabIcon(p, size: 15),
                       selected: _defaultProviderId == p.id,
                       onTap: () => setState(() => _defaultProviderId = p.id),
                     ),
@@ -703,112 +640,112 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView> {
                     setState(() => _ctrl(_AssistantField.model).text = id),
               ),
             ),
-            _milliSliderRow(
-              l10n,
-              ctrl,
-              anchorKey: 'assistants.temperature',
-              labelKey: L10nKey.settingsAssistantsTemperature,
-              milli: _temperatureMilli,
-              defaultMilli: 700,
-              min: 0.0,
-              max: 2.0,
-              onChanged: (v) => _temperatureMilli = v,
-            ),
-            SettingsInputRow(
-              anchorKey: 'assistants.max_tokens',
-              label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
-              controller: _ctrl(_AssistantField.maxTokens),
-              focusNode: _node(_AssistantField.maxTokens),
-              placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-              errorText: _maxTokensError
-                  ? l10n.t(L10nKey.settingsModelInvalidLimit)
-                  : null,
-              onChanged: (_) => setState(() {
-                if (_maxTokensError) _maxTokensError = false;
-              }),
-            ),
-            _milliSliderRow(
-              l10n,
-              ctrl,
-              anchorKey: 'assistants.top_p',
-              labelKey: L10nKey.settingsAssistantsTopP,
-              milli: _topPMilli,
-              defaultMilli: 950,
-              min: 0.05,
-              max: 1.0,
-              onChanged: (v) => _topPMilli = v,
-            ),
+            if (!widget.inlineModal) ...[
+              _milliSliderRow(
+                l10n,
+                ctrl,
+                anchorKey: 'assistants.temperature',
+                labelKey: L10nKey.settingsAssistantsTemperature,
+                milli: _temperatureMilli,
+                defaultMilli: 700,
+                min: 0.0,
+                max: 2.0,
+                onChanged: (v) => _temperatureMilli = v,
+              ),
+              SettingsInputRow(
+                anchorKey: 'assistants.max_tokens',
+                label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
+                controller: _ctrl(_AssistantField.maxTokens),
+                focusNode: _node(_AssistantField.maxTokens),
+                placeholder: l10n.t(L10nKey.settingsAssistantsParamsDefault),
+                errorText: _maxTokensError
+                    ? l10n.t(L10nKey.settingsModelInvalidLimit)
+                    : null,
+                onChanged: (_) => setState(() {
+                  if (_maxTokensError) _maxTokensError = false;
+                }),
+              ),
+              _milliSliderRow(
+                l10n,
+                ctrl,
+                anchorKey: 'assistants.top_p',
+                labelKey: L10nKey.settingsAssistantsTopP,
+                milli: _topPMilli,
+                defaultMilli: 950,
+                min: 0.05,
+                max: 1.0,
+                onChanged: (v) => _topPMilli = v,
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: BistreSpacing.s16),
-        AssistantToolsSection(
-          value: _toolConfig,
-          globalTrustPreset: ctrl.settings.trustPreset,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: (next) => setState(() => _toolConfig = next),
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            vertical: BistreSpacing.s8,
+        if (!widget.inlineModal) ...[
+          const SizedBox(height: BistreSpacing.s16),
+          AssistantToolsSection(
+            value: _toolConfig,
+            globalTrustPreset: ctrl.settings.trustPreset,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          child: BistreActionBar(
-            primary: EngravedButton(
-              label: _creating
-                  ? l10n.t(L10nKey.settingsAssistantsCreateAction)
-                  : l10n.t(L10nKey.settingsAssistantsSaveAction),
-              primary: true,
-              onPressed: () => unawaited(_save()),
-            ),
-            secondary: [
-              if (!_creating && _selectedId != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-                  leading: BistreIcon(
-                    BistreUiIcon.copy,
-                    size: 13,
-                    color: theme.inkSecondary,
-                  ),
-                  onPressed: () async {
-                    final source = _selectedAssistant(ctrl);
-                    if (source == null) return;
-                    final ok = await ctrl.duplicateAssistant(
-                      source.id,
-                      l10n.t(
-                        L10nKey.settingsAssistantsCopyName,
-                        <String, Object?>{'name': source.name},
-                      ),
-                    );
-                    final copy = ctrl.activeAssistant;
-                    if (ok && mounted && copy != null) {
-                      setState(() => _loadAssistant(copy));
-                    }
-                  },
-                ),
-              if (!_creating &&
-                  _selectedId != null &&
-                  ctrl.assistants.length > 1)
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-                  leading: BistreIcon(
-                    BistreUiIcon.trash,
-                    size: 13,
-                    color: theme.statusErr,
-                  ),
-                  onPressed: () async {
-                    final ok = await ctrl.deleteAssistant(_selectedId!);
-                    if (ok && mounted && ctrl.assistants.isNotEmpty) {
-                      setState(() {
-                        _loadAssistant(ctrl.assistants.first);
-                        _mobileShowingDetail = false;
-                      });
-                    }
-                  },
-                ),
-            ],
-          ),
-        ),
+          const SizedBox(height: BistreSpacing.s8),
+          BistreSpacing.symV(BistreSpacing.s8)
+              .pad(_buildActionBar(theme, l10n, ctrl)),
+        ],
       ],
     );
   }
+
+  Widget _buildActionBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) => BistreActionBar(
+    primary: EngravedButton(
+      label: _creating
+          ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+          : l10n.t(L10nKey.settingsAssistantsSaveAction),
+      primary: true,
+      onPressed: () => unawaited(_save()),
+    ),
+    secondary: [
+      if (widget.inlineModal)
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          onPressed: ctrl.dismissAssistantEditor,
+        ),
+      if (!widget.inlineModal && !_creating && _selectedId != null)
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAssistantsDuplicate),
+          icon: BistreUiIcon.copy,
+          iconSize: 13,
+          onPressed: () async {
+            final source = _selectedAssistant(ctrl);
+            if (source == null) return;
+            final ok = await ctrl.duplicateAssistant(
+              source.id,
+              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
+                'name': source.name,
+              }),
+            );
+            final copy = ctrl.activeAssistant;
+            if (ok && mounted && copy != null) {
+              setState(() => _loadAssistant(copy));
+            }
+          },
+        ),
+      if (!widget.inlineModal &&
+          !_creating &&
+          _selectedId != null &&
+          ctrl.assistants.length > 1)
+        BistreTwoPressConfirmButton.labeled(
+          key: ValueKey<String>('assistant_delete_$_selectedId'),
+          label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+          icon: BistreUiIcon.trash,
+          iconSize: 13,
+          compact: false,
+          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
+        ),
+    ],
+  );
 }

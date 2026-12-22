@@ -21,16 +21,26 @@ class HoverHint extends StatefulWidget {
   static int _activeOverlayCount = 0;
   static bool _suppressedUntilMove = false;
   static Offset? _suppressedAtPosition;
-  static final Set<_HoverHintState> _mountedHints = <_HoverHintState>{};
+  static final Set<_HoverHintState> _mountedHints = {};
 
-  /// Suppresses all hover hints while an overlay or popover is open.
-  static void beginOverlay() {
+  /// Scopes descendant [HoverHint]s to overlay [depth] so hints inside the
+  /// topmost active overlay stay enabled while lower layers stay suppressed.
+  static Widget overlayScope({required int depth, required Widget child}) =>
+      _HoverHintOverlayScope(depth: depth, child: child);
+
+  static int _overlayDepthOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_HoverHintOverlayScope>()?.depth ??
+      0;
+
+  /// Suppresses hover hints beneath the newly opened overlay and returns its depth.
+  static int beginOverlay() {
     _activeOverlayCount++;
-    _suppressedUntilMove = true;
+    _suppressedUntilMove = false;
     _suppressedAtPosition = null;
     for (final hint in _mountedHints.toList(growable: false)) {
       hint._leave();
     }
+    return _activeOverlayCount;
   }
 
   /// Ends overlay suppression; hints remain quiet until the pointer moves >= 4 px
@@ -67,6 +77,16 @@ class HoverHint extends StatefulWidget {
   State<HoverHint> createState() => _HoverHintState();
 }
 
+class _HoverHintOverlayScope extends InheritedWidget {
+  const _HoverHintOverlayScope({required this.depth, required super.child});
+
+  final int depth;
+
+  @override
+  bool updateShouldNotify(_HoverHintOverlayScope oldWidget) =>
+      depth != oldWidget.depth;
+}
+
 /// Shared `HardwareKeyboard` Escape-key listener guard used by `HoverHint` and
 /// non-focus-stealing `BistreAnchoredPopover` previews.
 class EscapeKeyGuard {
@@ -99,7 +119,7 @@ class _HoverHintState extends State<HoverHint> {
   static const Duration _delay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   static const double _moveUnsuppressPx = 4.0;
-  static const Set<PointerDeviceKind> _touchDevices = <PointerDeviceKind>{
+  static const Set<PointerDeviceKind> _touchDevices = {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
   };
@@ -108,16 +128,12 @@ class _HoverHintState extends State<HoverHint> {
   final LayerLink _link = LayerLink();
   final GlobalKey _surfaceKey = GlobalKey();
   late final EscapeKeyGuard _escapeGuard = EscapeKeyGuard(_onEscape);
-  Timer? _timer;
-  Timer? _exitTimer;
+  Timer? _timer, _exitTimer;
   Alignment _target = Alignment.bottomCenter;
   Alignment _follower = Alignment.topCenter;
   Offset _gap = const Offset(0, 6);
-  bool _triggerHovered = false;
-  bool _surfaceHovered = false;
-  bool _focused = false;
-  bool _touchOpened = false;
-  bool _suppressFocusFromPointer = false;
+  bool _triggerHovered = false, _surfaceHovered = false, _focused = false;
+  bool _touchOpened = false, _suppressFocusFromPointer = false;
   bool _pointerRouteRegistered = false;
   KeyEvent? _consumedEscapeEvent;
 
@@ -183,13 +199,17 @@ class _HoverHintState extends State<HoverHint> {
     _hide();
   }
 
+  bool get _isSuppressedByOverlay =>
+      mounted &&
+      HoverHint._overlayDepthOf(context) < HoverHint._activeOverlayCount;
+
   void _enter(Offset? position) {
     _triggerHovered = true;
     _exitTimer?.cancel();
     _exitTimer = null;
     if (_portal.isShowing) return;
     _timer?.cancel();
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     if (HoverHint._suppressedUntilMove) {
       HoverHint._suppressedAtPosition ??= position;
       return;
@@ -198,9 +218,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (HoverHint._activeOverlayCount > 0 || !HoverHint._suppressedUntilMove) {
-      return;
-    }
+    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) return;
     final anchor = HoverHint._suppressedAtPosition;
     if (anchor == null) {
       HoverHint._suppressedAtPosition = event.position;
@@ -259,7 +277,7 @@ class _HoverHintState extends State<HoverHint> {
       }
       _exitTimer?.cancel();
       _exitTimer = null;
-      if (_portal.isShowing || HoverHint._activeOverlayCount > 0) return;
+      if (_portal.isShowing || _isSuppressedByOverlay) return;
       _timer?.cancel();
       _timer = Timer(_delay, () => _show(preferAbove: false));
       return;
@@ -298,7 +316,7 @@ class _HoverHintState extends State<HoverHint> {
   }
 
   void _onTouchLongPress() {
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     _timer?.cancel();
     _exitTimer?.cancel();
     _touchOpened = true;
@@ -308,7 +326,7 @@ class _HoverHintState extends State<HoverHint> {
 
   void _show({required bool preferAbove}) {
     _timer = null;
-    if (HoverHint._activeOverlayCount > 0) return;
+    if (_isSuppressedByOverlay) return;
     final box = context.findRenderObject();
     final view = MediaQuery.maybeSizeOf(context);
     if (!mounted || box is! RenderBox || !box.hasSize || view == null) return;
@@ -330,7 +348,9 @@ class _HoverHintState extends State<HoverHint> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.message.isEmpty) return widget.child;
+    if (widget.message.isEmpty || Overlay.maybeOf(context) == null) {
+      return widget.child;
+    }
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _buildHint,
@@ -382,24 +402,14 @@ class _HoverHintState extends State<HoverHint> {
             onExit: (_) => _setSurfaceHover(false),
             child: FolioFadeSlide(
               beginOffset: Offset.zero,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
-                child: FolioSurface(
-                  key: _surfaceKey,
-                  tone: FolioTone.elevated,
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  borderRadius: 6,
-                  boxShadow: theme.cardShadow,
-                  child: InkText(
-                    widget.message,
-                    role: InkTextRole.captionMeta,
-                    color: theme.inkPrimary,
-                  ),
-                ),
-              ),
+              child: FolioSurface(
+                key: _surfaceKey,
+                tone: FolioTone.elevated,
+                padding: BistreSpacing.xy(8, 4),
+                borderRadius: 6,
+                boxShadow: theme.cardShadow,
+                child: InkText.caption(widget.message, color: theme.inkPrimary),
+              ).constrain(maxWidth: 260),
             ),
           ),
         ),

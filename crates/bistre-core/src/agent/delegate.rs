@@ -25,7 +25,7 @@ use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolResult;
-use crate::subagents::cap_subagent_summary;
+use crate::subagents::{cap_subagent_summary, format_helper_results};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -117,19 +117,62 @@ pub(crate) async fn run_helpers(
         .get("background")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let profile_slug = args
+        .get("profile")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("explore");
+    let profile = crate::agent::subagent::profiles::load_subagent_profile(
+        profile_slug,
+        catalog.workspace_root.as_deref(),
+    )?;
+    let parent_tool_names: Vec<String> = catalog
+        .canonical_schemas
+        .iter()
+        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    let parent_mode = storage
+        .get_thread(thread_id)?
+        .map_or(ThreadMode::Act, |t| t.mode);
+    let parent_depth = storage.get_agent_run(run_id)?.map_or(0, |r| r.spawn_depth);
+    let caps = crate::agent::subagent::profiles::attenuate_capabilities(
+        catalog.read_only,
+        parent_mode,
+        catalog.trust_preset,
+        &parent_tool_names,
+        parent_depth,
+        &profile,
+    )?;
+    let tasks: Vec<String> = if profile.blind_verifier {
+        tasks
+            .into_iter()
+            .map(|t| crate::agent::subagent::profiles::sanitize_blind_verifier_prompt(&t, &[]))
+            .collect()
+    } else {
+        tasks
+    };
+    let host_resources = crate::agent::subagent::scheduler::HostResources::probe_live();
+    let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
+    let _build_env = services.subagent_scheduler.build_env(host_resources);
+    let env_note = services.workspace_env.unavailable_summary(run_id);
+    if let Some(note) = env_note.as_deref() {
+        tracing::debug!(run_id, note, "workspace env negative-cache note");
+    }
     let tools = ActiveToolCatalog {
         canonical_schemas: catalog
             .canonical_schemas
             .iter()
             .filter(|s| {
-                s.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|n| HELPER_TOOLS.contains(&n))
+                s.get("name").and_then(Value::as_str).is_some_and(|n| {
+                    HELPER_TOOLS.contains(&n) || caps.allowed_tools.iter().any(|a| a == n)
+                })
             })
             .cloned()
             .collect(),
         workspace_roots: catalog.workspace_roots.clone(),
         workspace_root: catalog.workspace_root.clone(),
+        read_only: caps.read_only,
         ..ActiveToolCatalog::default()
     };
 
@@ -143,59 +186,129 @@ pub(crate) async fn run_helpers(
         .iter()
         .map(|t| start_helper_run_record(storage, events_tx, thread_id, run_id, t))
         .collect();
+    let use_worktree = !caps.read_only
+        && profile.isolation == crate::agent::subagent::profiles::SubagentIsolation::Worktree;
+    if use_worktree
+        && let Some(repo_root) = tools.workspace_root.as_deref()
+        && services.workspace_env.lookup(run_id, "git").is_none()
+    {
+        let git_path = repo_root.join(".git");
+        let has_git = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(git_path))
+            .await
+            .is_ok_and(|res| res.is_ok());
+        let status = if has_git {
+            crate::agent::subagent::scheduler::EnvProbeStatus::Available
+        } else {
+            crate::agent::subagent::scheduler::EnvProbeStatus::Unavailable("not_a_git_repo".into())
+        };
+        services.workspace_env.record(run_id, "git", status);
+    }
     let runs = tasks
         .iter()
         .zip(sub_run_ids.iter())
         .enumerate()
         .map(|(index, (task, sub_rid))| {
-            let tools = &tools;
+            let tools_base = tools.clone();
             async move {
+                let mut child_tools = tools_base;
+                let mut wt_state = None;
+                if use_worktree
+                    && let Some(repo_root) = child_tools.workspace_root.as_deref()
+                    && let Some(srid) = sub_rid.as_deref()
+                    && let Ok(state) = crate::agent::subagent::worktree::prepare_overlay_worktree(
+                        repo_root,
+                        &services.data_dir,
+                        srid,
+                    )
+                    .await
+                {
+                    let wt_pb = std::path::PathBuf::from(&state.worktree_path);
+                    child_tools.workspace_root = Some(wt_pb.clone());
+                    child_tools.workspace_roots = vec![wt_pb];
+                    wt_state = Some(state);
+                }
                 let helper = Helper {
                     storage,
                     services,
                     events_tx,
                     ctx,
-                    tools,
+                    tools: &child_tools,
                     thread_id,
                     run_id,
                     sub_run_id: sub_rid.as_deref(),
+                    child_run_id: Uuid::now_v7().to_string(),
                     index: index + 1,
                 };
                 let res = helper.run(task).await;
+                if let Some(state) = wt_state {
+                    let src_root = std::path::Path::new(&state.source_root);
+                    let wt_path = std::path::Path::new(&state.worktree_path);
+                    if res.is_ok() {
+                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
+                            Ok(
+                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
+                            ) => {
+                                if let Some(srid) = sub_rid.as_deref()
+                                    && let Err(err) = storage.update_agent_run(
+                                        srid.to_owned(),
+                                        AgentRunUpdate {
+                                            status: Some(RunStatus::ConflictPreserved),
+                                            ..AgentRunUpdate::default()
+                                        },
+                                    )
+                                {
+                                    tracing::warn!(
+                                        key = err.key.as_key(),
+                                        sub_run_id = srid,
+                                        "failed to mark conflict_preserved"
+                                    );
+                                }
+                            }
+                            Ok(_) => {
+                                if let Err(err) =
+                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
+                                        src_root, wt_path,
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+                                }
+                            }
+                            Err(err) => {
+                                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
+                            }
+                        }
+                    } else if let Err(err) =
+                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
+                            src_root, wt_path,
+                        )
+                        .await
+                    {
+                        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
+                    }
+                }
+                let final_cost = helper.accumulated_cost();
                 finish_helper_run_record(
                     storage,
                     events_tx,
                     sub_rid.as_deref(),
                     &res,
                     ctx.cancel_flag.load(Ordering::SeqCst),
+                    final_cost,
                 );
                 res
             }
         });
     let results = join_in_order(runs).await;
-    let mut text = String::new();
-    let mut any_ok = false;
-    for (index, (task, result)) in tasks.iter().zip(results).enumerate() {
-        let title: String = task.chars().take(80).collect();
-        let body = match result {
-            Ok(summary) => {
-                any_ok = true;
-                cap_subagent_summary(&summary)
-            }
-            Err(err) => format!("Helper failed: {err}"),
-        };
-        let number = (index + 1).to_string();
-        text.extend(["## Helper ", &number, ": ", &title, "\n", &body, "\n\n"]);
-    }
-    if ctx.cancel_flag.load(Ordering::SeqCst) {
-        text.push_str("Stopped before every helper finished.\n");
-    }
+    services.workspace_env.clear_parent(run_id);
+    let (any_ok, text) =
+        format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
     Ok(ToolExecutionOutput {
         tool_name: "agent_delegate".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
         ok: any_ok,
         summary: format!("{} helpers reported", tasks.len()),
-        output_text: text.trim_end().to_owned(),
+        output_text: text,
         diff_text: None,
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
@@ -220,9 +333,10 @@ fn launch_background_helpers(
 ) -> ToolExecutionOutput {
     let mut lines = Vec::with_capacity(tasks.len());
     for (index, task) in tasks.into_iter().enumerate() {
+        // R2-S3 + A-037: register notifier & RAII active_subagents guard BEFORE persisting or spawning.
+        let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
         let sub_run_id = start_helper_run_record(storage, events_tx, thread_id, run_id, &task);
         let title: String = task.chars().take(72).collect();
-        services.bg_tasks.track_async_subagent_start(thread_id);
         let storage_c = Arc::clone(storage);
         let services_c = services.clone();
         let events_c = events_tx.clone();
@@ -252,29 +366,29 @@ fn launch_background_helpers(
                 thread_id: &tid_c,
                 run_id: &parent_rid,
                 sub_run_id: sub_rid.as_deref(),
+                child_run_id: Uuid::now_v7().to_string(),
                 index: index + 1,
             };
             let res = helper.run(&task).await;
+            let final_cost = helper.accumulated_cost();
             let (status, summary_text) = finish_helper_run_record(
                 &storage_c,
                 &events_c,
                 sub_rid.as_deref(),
                 &res,
                 cancel_c.load(Ordering::SeqCst),
+                final_cost,
             );
-            services_c.bg_tasks.record_async_subagent_done(
-                &tid_c,
-                CompletedWakeup {
-                    kind: WakeupKind::Subagent,
-                    id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
-                    label: label_c,
-                    status,
-                    exit_code: None,
-                    duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
-                    output_tail: summary_text,
-                    overflow_path: None,
-                },
-            );
+            subagent_guard.finish_with_wakeup(CompletedWakeup {
+                kind: WakeupKind::Subagent,
+                id: sub_rid.unwrap_or_else(|| format!("helper_{}", index + 1)),
+                label: label_c,
+                status,
+                exit_code: None,
+                duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                output_tail: summary_text,
+                overflow_path: None,
+            });
         });
         lines.push(format!(
             "- {} ({title})",
@@ -344,6 +458,7 @@ fn finish_helper_run_record(
     sub_run_id: Option<&str>,
     res: &BistreResult<String>,
     cancelled: bool,
+    cost_micros: MoneyMicros,
 ) -> (BackgroundTaskStatus, String) {
     let (bg_status, run_status, summary_text, err_key) = match res {
         Ok(s) => (
@@ -371,6 +486,7 @@ fn finish_helper_run_record(
             AgentRunUpdate {
                 status: Some(run_status),
                 partial_text_buffer: Some(summary_text.clone()),
+                cost_micros: Some(cost_micros),
                 error_key: Some(err_key),
                 ..AgentRunUpdate::default()
             },
@@ -423,6 +539,7 @@ struct Helper<'a> {
     thread_id: &'a str,
     run_id: &'a str,
     sub_run_id: Option<&'a str>,
+    child_run_id: String,
     index: usize,
 }
 
@@ -439,7 +556,53 @@ impl Helper<'_> {
         }
     }
 
-    /// Books one helper request's real cost in place of its reservation.
+    fn accumulated_cost(&self) -> MoneyMicros {
+        let Some(id) = self.sub_run_id else {
+            return MoneyMicros::ZERO;
+        };
+        match self.storage.get_agent_run(id) {
+            Ok(Some(r)) => r.cost_micros,
+            Ok(None) => MoneyMicros::ZERO,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    sub_run_id = id,
+                    "read subagent cost failed"
+                );
+                MoneyMicros::ZERO
+            }
+        }
+    }
+
+    fn persist_transcript_node(&self, node: &NodeRecord, step_index: u32) {
+        let Some(sub_id) = self.sub_run_id else {
+            return;
+        };
+        note_write(
+            "subagent_transcript_node",
+            self.storage.append_subagent_transcript_node(
+                sub_id.to_owned(),
+                self.thread_id.to_owned(),
+                node.role,
+                node.content.clone(),
+                node.provider_meta_json.clone(),
+            ),
+        );
+        emit(
+            self.events_tx,
+            EngineEvent::SubagentTranscriptUpdated {
+                thread_id: self.thread_id.to_owned(),
+                parent_run_id: self.run_id.to_owned(),
+                sub_run_id: sub_id.to_owned(),
+                role: node.role,
+                content: node.content.clone(),
+                step_index,
+            },
+        );
+    }
+
+    /// Books one helper request's real cost in place of its reservation, including `thinking_text`
+    /// in fallback output token estimation (`A-038`).
     fn settle(
         &self,
         reservation: crate::wallet::SpendReservation,
@@ -449,7 +612,8 @@ impl Helper<'_> {
         step: u32,
     ) -> BistreResult<MoneyMicros> {
         let (provider, model) = (self.ctx.provider, self.ctx.model);
-        let counted = std::iter::once(res.full_text.as_str())
+        let counted = [res.full_text.as_str(), res.thinking_text.as_str()]
+            .into_iter()
             .chain(res.tool_calls.iter().map(|c| c.arguments_json.as_str()))
             .map(|t| crate::compaction::estimate_tokens_for_model(t, Some(model)))
             .fold(0_u64, u64::saturating_add);
@@ -469,8 +633,9 @@ impl Helper<'_> {
         } else {
             "settled"
         };
+        let helper_scope = self.sub_run_id.unwrap_or(&self.child_run_id);
         reservation.settle_for_request(
-            Some(format!("{}:helper{}:{step}", self.run_id, self.index)),
+            Some(format!("{helper_scope}:step:{step}")),
             cost,
             usage.input_tokens,
             usage.output_tokens,
@@ -491,10 +656,45 @@ impl Helper<'_> {
         let tools_wire = self.tools.wire_tools_for_dialect(provider.dialect);
         let tools_canonical = self.tools.canonical_json();
         let mut history = vec![self.node(NodeRole::User, task.to_owned(), None)];
+        if let Some(first) = history.first() {
+            self.persist_transcript_node(first, 0);
+        }
+        let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
+        let child_stop = self.services.subagent_registry.register(&child_scope);
         let mut total_cost = MoneyMicros::ZERO;
         for step in 0..MAX_HELPER_STEPS {
-            if self.ctx.cancel_flag.load(Ordering::SeqCst) {
+            if self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst) {
+                crate::agent::subagent::reconcile_stopped_transcript(&mut history, None);
+                self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
+            }
+            if let Some(sub_id) = self.sub_run_id
+                && let Ok(Some(msg)) = self
+                    .storage
+                    .consume_next_subagent_mailbox(sub_id.to_owned(), i64::from(step))
+            {
+                let steer_node = self.node(NodeRole::User, msg.content, None);
+                self.persist_transcript_node(&steer_node, step);
+                history.push(steer_node);
+                emit(
+                    self.events_tx,
+                    EngineEvent::SubagentMailboxUpdated {
+                        thread_id: self.thread_id.to_owned(),
+                        sub_run_id: sub_id.to_owned(),
+                        seq: msg.seq,
+                        sender: msg.sender,
+                        delivery_mode: msg.delivery_mode,
+                        consumed: true,
+                    },
+                );
+            }
+            // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
+            if history.len() > 24 {
+                let keep_tail = history.split_off(history.len().saturating_sub(10));
+                let refs: Vec<&NodeRecord> = history.iter().collect();
+                let summary = crate::compaction::synthesize_local_summary(&refs);
+                history = vec![self.node(NodeRole::User, summary, None)];
+                history.extend(keep_tail);
             }
             if let Some(sub_id) = self.sub_run_id
                 && let Ok(run) = self.storage.update_agent_run(
@@ -526,7 +726,8 @@ impl Helper<'_> {
                 .await?;
                 (Some(r), est)
             };
-            let cache_seed = format!("{}:helper:{}:{}", self.thread_id, self.run_id, step);
+            // Key KV-cache seed on stable `sub_run_id` rather than `step` so multi-step workers hit cache.
+            let cache_seed = format!("{}:subagent:{}", self.thread_id, child_scope);
             let replay_ctx = crate::replay_policy::ReplayContext::new(
                 provider.dialect,
                 &provider.id,
@@ -577,10 +778,14 @@ impl Helper<'_> {
                 total_cost =
                     total_cost.saturating_add(self.settle(r, &adv, &res, estimated_input, step)?);
             }
-            if res.cancelled {
+            if res.cancelled || child_stop.load(Ordering::SeqCst) {
+                self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
             }
             if res.tool_calls.is_empty() {
+                let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
+                self.persist_transcript_node(&final_node, step.saturating_add(1));
+                self.services.subagent_registry.unregister(&child_scope);
                 return Ok(res.full_text);
             }
             let calls = res.tool_calls.clone();
@@ -591,9 +796,13 @@ impl Helper<'_> {
             {
                 obj.insert("reasoning_blocks".to_owned(), blocks);
             }
-            history.push(self.node(NodeRole::Assistant, res.full_text, Some(meta)));
-            self.append_tool_results(&mut history, calls).await;
+            let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
+            self.persist_transcript_node(&asst_node, step.saturating_add(1));
+            history.push(asst_node);
+            self.append_tool_results(&mut history, calls, step.saturating_add(1))
+                .await;
         }
+        self.services.subagent_registry.unregister(&child_scope);
         Err(BistreError::with_detail(
             DiagnosticKey::RunStepLimitReached,
             "helper",
@@ -604,20 +813,31 @@ impl Helper<'_> {
         &self,
         history: &mut Vec<NodeRecord>,
         calls: Vec<crate::replay_policy::StoredToolCall>,
+        step_index: u32,
     ) {
         for call in calls {
             let output = self.call_tool(&call.name, &call.arguments_json).await;
-            let (text, is_error) = match output {
+            let (raw_text, is_error) = match output {
                 Ok(out) => (out.output_text, !out.ok),
                 Err(err) => (format!("Error: {}", err.key.as_key()), true),
             };
+            // Spill oversized tool outputs inside subagents (`A-072`).
+            let text = crate::tools::tool_spill::spill_off_worker(
+                &self.services.data_dir,
+                self.thread_id,
+                &call.call_id,
+                &raw_text,
+            )
+            .await;
             let result = StoredToolResult {
                 call_id: call.call_id.clone(),
                 name: call.name.clone(),
                 is_error,
                 media_attachments: Vec::new(),
             };
-            history.push(self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result }))));
+            let tool_node = self.node(NodeRole::Tool, text, Some(json!({ "tool_result": result })));
+            self.persist_transcript_node(&tool_node, step_index);
+            history.push(tool_node);
         }
     }
 
@@ -633,12 +853,11 @@ impl Helper<'_> {
                 "helper_tool_not_allowed",
             ));
         }
-        let args: Value = if raw_args.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(raw_args)
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?
-        };
+        let raw = Some(raw_args.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("{}");
+        let args: Value = serde_json::from_str(raw)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
         if crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ToolTierBlocked,
@@ -659,6 +878,7 @@ impl Helper<'_> {
                     roots: &roots,
                     thread_id: &scope,
                     run_id: None,
+                    node_id: None,
                     data_dir: None,
                 },
                 &name,
@@ -670,16 +890,5 @@ impl Helper<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tasks_are_bounded() -> BistreResult<()> {
-        assert!(parse_tasks(&json!({ "tasks": [] })).is_err());
-        assert!(parse_tasks(&json!({ "tasks": ["a", "b", "c", "d"] })).is_err());
-        assert!(parse_tasks(&json!({ "tasks": ["  "] })).is_err());
-        let tasks = parse_tasks(&json!({ "tasks": [" find the parser ", "list docs"] }))?;
-        assert_eq!(tasks, ["find the parser", "list docs"]);
-        Ok(())
-    }
-}
+#[path = "delegate_tests.rs"]
+mod tests;

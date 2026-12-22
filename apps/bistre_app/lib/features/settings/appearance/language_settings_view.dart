@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
@@ -37,12 +38,8 @@ class LanguageSettingsView extends StatelessWidget {
         title: l10n.t(L10nKey.settingsLanguageHeading),
         children: [
           for (final (code, name) in _locales)
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 6,
-                vertical: 2,
-              ),
-              child: SettingsOptionTile(
+            BistreSpacing.xy(6, 2).pad(
+              SettingsOptionTile(
                 label: name,
                 selected: currentLocale == code,
                 onTap: () => controller.syncLocale(code),

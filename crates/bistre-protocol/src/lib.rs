@@ -20,13 +20,22 @@ pub use dialect::{
 };
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
+pub mod path_utils;
+pub use path_utils::{
+    canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,
+};
 pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
+mod prompts;
+pub use prompts::{PromptLibraryCommand, PromptLibraryResult, PromptScope, PromptTemplateRecord};
 mod queries;
 mod records;
+mod rewind;
 mod rpc_meta;
+mod search_filter;
 mod settings;
 pub mod spend;
+mod subagent;
 mod sync;
 mod text_utils;
 pub use queries::{
@@ -36,14 +45,25 @@ pub use queries::{
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
     MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SearchHit,
-    SteeringMessage, StorageFileEntry, StorageStats, StoredAttachment, StreamChunk,
-    SystemPowerEvent, ThreadPatch, ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics,
-    WorkspaceCheckpointRecord,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SteeringMessage,
+    StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
+    ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+};
+pub use rewind::{
+    RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,
+    RewindTarget,
 };
 pub use rpc_meta::{RpcMutabilityKind, RpcWaitKind, classify_rpc_method};
+pub use search_filter::{SearchHit, SearchNodesFilter};
 pub use settings::{AppSettings, DEFAULT_OTA_MANIFEST_URL, ServiceTier, UnattendedPolicy};
-pub use spend::{PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown};
+pub use spend::{
+    DailySpendRow, PurposeUsage, SpendBreakdownRow, SpendPurpose, WalletSpendBreakdown,
+};
+pub use subagent::{
+    SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
+    SubagentInspectMode, SubagentTranscriptEntry, SubagentTranscriptIndexRow,
+    SubagentTranscriptSlice, WorktreeConflictResult,
+};
 pub use sync::*;
 pub use text_utils::{
     DATA_DIR_PATH_PREFIX, IdRefRewriter, build_search_snippet, relativize_under_data_dir,
@@ -237,6 +257,9 @@ pub enum DiagnosticKey {
     /// Snapshot sync transfer, authentication, or decryption failed.
     #[serde(rename = "diag.sync.failed")]
     SyncFailed,
+    /// An MCP server connection, handshake, or JSON-RPC request failed.
+    #[serde(rename = "diag.mcp.request_failed")]
+    McpRequestFailed,
     #[serde(rename = "diag.internal.error")]
     InternalError,
 }
@@ -315,6 +338,7 @@ impl DiagnosticKey {
             Self::ToolTierBlocked => "diag.tool.tier_blocked",
             Self::SyncConflict => "diag.sync.conflict",
             Self::SyncFailed => "diag.sync.failed",
+            Self::McpRequestFailed => "diag.mcp.request_failed",
             Self::InternalError => "diag.internal.error",
         }
     }
@@ -456,7 +480,7 @@ pub mod events;
 pub use events::{
     BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
     DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, IPC_PROTOCOL_VERSION,
-    ToolApprovalDecision,
+    ToolApprovalDecision, ToolApprovalResponse,
 };
 
 /// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).
@@ -490,6 +514,14 @@ mod tests {
         assert_eq!(
             DiagnosticKey::CryptoSignatureInvalid.to_string(),
             "diag.crypto.signature_invalid"
+        );
+        assert_eq!(
+            serde_json::to_string(&DiagnosticKey::McpRequestFailed)?,
+            "\"diag.mcp.request_failed\""
+        );
+        assert_eq!(
+            DiagnosticKey::McpRequestFailed.to_string(),
+            "diag.mcp.request_failed"
         );
         Ok(())
     }

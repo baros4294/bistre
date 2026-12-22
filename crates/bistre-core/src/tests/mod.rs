@@ -7,7 +7,7 @@ mod gemini_signature_tests;
 mod ipc_hardening_tests;
 mod markdown_links_tests;
 pub(crate) mod media_pipeline_tests;
-mod off_worker_rpc_tests;
+pub(crate) mod off_worker_rpc_tests;
 mod prompt_surface_tests;
 mod slot_and_agent_tests;
 mod storage_and_ipc_tests;

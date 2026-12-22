@@ -22,6 +22,7 @@ import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapSettled, tapVisible;
 import '../support/test_helpers.dart';
+import 'onboarding_verify_and_picker_cases.dart';
 
 Finder _headerSem(String label) => find.descendant(
   of: find.byType(ChatHeaderActions),
@@ -166,7 +167,7 @@ void main() {
         expect(find.bySemanticsLabel('Send'), findsNothing);
         has(const [
           'Connect an AI provider',
-          'Connect and start chatting',
+          'Verify & connect',
           'Open full provider settings',
         ]);
         await tapVisible(t, find.text('Open full provider settings'));
@@ -214,7 +215,8 @@ void main() {
         expect(find.text('Quick actions'), findsOne);
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         c.dismissToast();
-        await openSettingsOn(s, SettingsTab.appearance);
+        c.openSettingsAt(SettingsTab.appearance, sectionKey: 'profile');
+        await t.pumpAndSettle(const Duration(milliseconds: 250));
         await scrollSettingsTo(t, find.text('Tiếng Việt'));
         await tapVisible(t, find.text('Tiếng Việt'));
         expect(find.text('Quay lại trò chuyện'), findsOne);
@@ -348,6 +350,10 @@ void main() {
         await tapVisible(
           t,
           find.byKey(const ValueKey('quick_setup_chip_custom')),
+        );
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey('quick_setup_preset_custom')),
         );
         await t.enterText(
           editableIn('quick_setup_server_url_input'),
@@ -652,6 +658,10 @@ void main() {
       expect(t.widget<QuillInput>(urlField).errorText, isNull);
 
       // Invalid server URL binds inline errorText and clears on edit.
+      await tapSettled(
+        t,
+        find.byKey(const ValueKey('quick_setup_preset_custom')),
+      );
       await tapSettled(t, submit);
       expect(
         t.widget<QuillInput>(urlField).errorText,
@@ -678,4 +688,5 @@ void main() {
       expect(find.byType(QuillInlineError), findsOneWidget);
     },
   );
+  registerOnboardingVerifyAndPickerTests();
 }

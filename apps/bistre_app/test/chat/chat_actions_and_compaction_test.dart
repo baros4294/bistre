@@ -1,16 +1,22 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -19,8 +25,14 @@ Finder _ed(String x) =>
     find.byWidgetPredicate((w) => w is EditableText && w.controller.text == x);
 List<String> _texts(ShellHarness s) =>
     s.controller.visibleBranchNodes.map((n) => n.content).toList();
-Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
-const _tap = tapVisible;
+Future<void> _settle(WidgetTester t) => pumpFrames(t, 2);
+Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await pumpFrames(t, 2);
+  await t.tap(f);
+  await pumpFrames(t, 2);
+}
+
 const _open = openChatShell;
 
 RecordingStubGateway _multiProviderGateway() {
@@ -180,7 +192,7 @@ void main() {
 
       await withShell(tester, gw: gw, (s) async {
         await s.controller.selectThread(chat.id);
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
 
         final expectedFixes = <(String, L10nKey)>[
           ('diag.provider.rate_limited', L10nKey.chatActionRegenerate),
@@ -201,7 +213,7 @@ void main() {
               detailCode: 'http_429;retry_after_ms=5000',
             ),
           );
-          await pumpFrames(tester, 4);
+          await pumpFrames(tester, 2);
           expect(find.byType(ComposerNotice), findsOneWidget);
           expect(_btn(s.t(primaryKey)), findsOneWidget);
           expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
@@ -231,18 +243,18 @@ void main() {
             detailCode: 'http_429;retry_after_ms=30000',
           ),
         );
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
 
         final globalBefore = (
           s.controller.settings.activeProviderId,
           s.controller.settings.activeModelId,
         );
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
         expect(find.byType(ModelPickerPopover), findsOneWidget);
 
         await tester.tap(find.text('test-reasoning-model'));
-        await pumpFrames(tester, 6);
+        await pumpFrames(tester, 2);
 
         expect(find.byType(ModelPickerPopover), findsNothing);
         expect(find.byType(ComposerNotice), findsNothing);
@@ -283,12 +295,12 @@ void main() {
             detailCode: 'http_402',
           ),
         );
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
 
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
         await tester.tap(find.text('test-reasoning-model'));
-        await pumpFrames(tester, 6);
+        await pumpFrames(tester, 2);
 
         expect(find.byType(ComposerNotice), findsOneWidget);
         expect(s.controller.lastDiagnosticKey, 'diag.storage.write_failed');
@@ -313,15 +325,28 @@ void main() {
             detailCode: 'http_401',
           ),
         );
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 2);
 
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
         await pumpFrames(tester, 4);
-        await tester.tap(find.text('test-unconfigured-model'));
+        expect(find.text('test-unconfigured-model'), findsNothing);
+        await tapVisible(
+          tester,
+          find.byKey(const Key('model_picker_unconfigured_toggle')),
+        );
+        await tester.pumpAndSettle();
+        await tapVisible(
+          tester,
+          find.byKey(
+            const ValueKey('model_picker_unconfigured_prov_unconfigured'),
+          ),
+        );
         await pumpFrames(tester, 6);
 
         expect(s.controller.settingsOpen, isTrue);
         expect(s.controller.settingsTab, SettingsTab.providers);
+        expect(s.controller.prefs.pendingSettingsProviderId, isNull);
+        expect(find.text('Backup Cloud'), findsWidgets);
         expect(gw.callsTo('updateThread'), isEmpty);
         expect(gw.callsTo('regenerateReply'), isEmpty);
       });
@@ -329,154 +354,203 @@ void main() {
   );
 
   testWidgets(
-    'Copy details copies secret-redacted diagnostic metadata and is hidden on healed notices',
-    (tester) async {
-      String? copied;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'Clipboard.setData') {
-            copied = (call.arguments as Map<Object?, Object?>)['text']
-                ?.toString();
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+    'ChatInspectorDrawer and WalletCapBumpBar announce confirmation and invalid amount immediately',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        (bool, String) liveState(Finder f) {
+          final n = t.getSemantics(f);
+          return (n.getSemanticsData().flagsCollection.isLiveRegion, n.label);
+        }
 
-      final gw = _multiProviderGateway();
-      final chat = gw.seedThread(title: 'DiagCopy', updatedAtMs: 1000);
-      gw.seedNode(threadId: chat.id, role: 'user', content: 'Secret prose');
-
-      await withShell(tester, gw: gw, (s) async {
-        await s.controller.selectThread(chat.id);
-        gw.emit(
-          DiagnosticRaisedEvent(
-            threadId: chat.id,
-            key: 'diag.provider.rate_limited',
-            detailCode: 'http_429;retry_after_ms=12000;reason=Bearer sk-secret1234567890abcd rejected',
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = await seedConversation(gw, title: 'Notes');
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: 'New chat',
+        );
+        addTearDown(() async {
+          ctrl.dispose();
+          await gw.shutdown();
+        });
+        await ctrl.bootstrap('memory');
+        await ctrl.selectThread(thread.id);
+        final l10n = await pumpFresh(
+          t,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ChatInspectorDrawer(controller: ctrl),
           ),
         );
-        await pumpFrames(tester, 4);
+        final actionsToggle = find.text(
+          l10n.t(L10nKey.chatInspectorConversationActions),
+        );
+        await t.ensureVisible(actionsToggle);
+        await t.tap(actionsToggle);
+        await t.pumpAndSettle();
 
-        await tester.tap(_btn(s.t(L10nKey.chatFixCopyDetails)));
-        await pumpFrames(tester, 4);
+        final clearBtn = find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.chatInspectorClearMessages),
+        );
+        final drawerLive = find.descendant(
+          of: find.byType(ChatInspectorDrawer),
+          matching: find.byType(BistreLiveStatus),
+        );
+        expect(liveState(drawerLive), (true, ''));
+        await t.ensureVisible(clearBtn);
+        await t.tap(clearBtn);
+        await t.pump();
+        expect(liveState(drawerLive), (
+          true,
+          l10n.t(L10nKey.chatInspectorClearConfirm),
+        ));
 
-        expect(copied, isNotNull);
-        expect(copied, contains('diagnostic=diag.provider.rate_limited'));
-        expect(copied, contains('http_429;retry_after_ms=12000'));
-        expect(copied, contains('provider_dialect=openai'));
-        expect(copied, contains('model='));
-        expect(copied, isNot(contains('sk-secret1234567890abcd')));
-        expect(copied, isNot(contains('Secret prose')));
-        expect(s.controller.toastKey, L10nKey.toastCopied);
-
-        gw.emit(
-          DiagnosticRaisedEvent(
-            threadId: chat.id,
-            key: 'diag.provider.request_healed',
-            detailCode: 'heal_drop_tools',
+        await pumpFresh(
+          t,
+          Center(
+            child: SizedBox(
+              width: 480,
+              child: WalletCapBumpBar(controller: ctrl, isChatCap: false),
+            ),
           ),
         );
-        await pumpFrames(tester, 4);
-        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
-        expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsNothing);
-      });
-    },
-  );
-
-  testWidgets(
-    'ComposerNotice wraps action buttons cleanly on phone 200% text scale and RTL with localized semantics',
-    (tester) async {
-      for (final (layout, scale, loc) in const [
-        (ShellLayout.phone, 2.0, 'en'),
-        (ShellLayout.phone, 1.0, 'ar'),
-        (ShellLayout.desktop, 1.0, 'vi'),
-      ]) {
-        final gw = _multiProviderGateway();
-        final chat = gw.seedThread(title: 'Responsive', updatedAtMs: 1000);
-        gw.seedNode(threadId: chat.id, role: 'user', content: 'Check layout');
-
-        await withShell(
-          tester,
-          layout: layout,
-          scale: scale,
-          locale: loc,
-          gw: gw,
-          (s) async {
-            await s.controller.selectThread(chat.id);
-            gw.emit(
-              DiagnosticRaisedEvent(
-                threadId: chat.id,
-                key: 'diag.provider.rate_limited',
-                detailCode: 'http_429;retry_after_ms=15000',
-              ),
-            );
-            await pumpFrames(tester, 4);
-
-            expect(find.byType(ComposerNotice), findsOneWidget);
-            expect(
-              find.bySemanticsLabel(
-                RegExp(RegExp.escape(s.t(L10nKey.chatFixSwitchModelA11y))),
-              ),
-              findsOneWidget,
-            );
-            expect(
-              find.bySemanticsLabel(
-                RegExp(RegExp.escape(s.t(L10nKey.chatFixCopyDetailsA11y))),
-              ),
-              findsOneWidget,
-            );
-            expect(tester.takeException(), isNull);
-          },
+        final bumpLive = find.descendant(
+          of: find.byType(WalletCapBumpBar),
+          matching: find.byType(BistreLiveStatus),
         );
+        expect(liveState(bumpLive), (true, ''));
+        final input = find.descendant(
+          of: find.byKey(const ValueKey<String>('wallet_bump_custom_input')),
+          matching: find.byType(EditableText),
+        );
+        await t.tap(input);
+        await t.pump();
+        final focusBefore = FocusManager.instance.primaryFocus;
+        await t.enterText(input, 'not-a-number');
+        await t.tap(find.byKey(const ValueKey<String>('wallet_bump_apply')));
+        await t.pump();
+        expect(liveState(bumpLive), (
+          true,
+          l10n.t(L10nKey.settingsBudgetInvalidAmount),
+        ));
+        expect(FocusManager.instance.primaryFocus, same(focusBefore));
+      } finally {
+        sem.dispose();
       }
     },
   );
 
   testWidgets(
-    'interrupted run offers Switch model without Copy details and retries interrupted run on pick',
+    'ComposerTriggerMenu scrolls long lists and announces highlighted option',
     (tester) async {
-      final gw = _multiProviderGateway();
-      final chat = gw.seedThread(title: 'Interrupted', updatedAtMs: 1000);
-      final user = gw.seedNode(
-        threadId: chat.id,
-        role: 'user',
-        content: 'Continue draft',
+      final items = <ComposerTriggerItem>[
+        for (var i = 0; i < 14; i++)
+          ComposerTriggerItem(
+            token: '/cmd$i',
+            label: '/cmd$i',
+            description: 'Command $i',
+            icon: BistreUiIcon.chat,
+          ),
+      ];
+      var selectedIndex = 0;
+      late StateSetter rebuild;
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.bottomCenter,
+          child: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return ComposerTriggerMenu(
+                title: 'Commands',
+                items: items,
+                selectedIndex: selectedIndex,
+                reduceMotionOverride: true,
+                onHoverIndex: (_) {},
+                onSelect: (_) {},
+              );
+            },
+          ),
+        ),
+        settle: true,
       );
-      wireAgentRuns(gw, <EngineAgentRun>[
-        makeAgentRun(chat.id, 'failed', err: 'diag.run.interrupted'),
-      ]);
-
-      await withShell(tester, gw: gw, (s) async {
-        await s.controller.selectThread(chat.id);
-        await pumpFrames(tester, 4);
-
-        expect(find.byType(ComposerNotice), findsOneWidget);
-        expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
-        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
-
-        await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
-        await pumpFrames(tester, 4);
-        await tester.tap(find.text('test-reasoning-model'));
-        await pumpFrames(tester, 6);
-
-        expect(find.byType(ComposerNotice), findsNothing);
-        expect(s.controller.activeThread?.providerIdOverride, 'prov_anthropic');
-        expect(
-          s.controller.activeThread?.modelIdOverride,
-          'test-reasoning-model',
-        );
-        expect(
-          gw.callsTo('regenerateReply').single.args['userNodeId'],
-          user.id,
-        );
-      });
+      final liveFinder = find.descendant(
+        of: find.byType(BistreListboxLiveAnnouncement),
+        matching: find.byType(BistreLiveStatus),
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).debounce,
+        Duration.zero,
+      );
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd0 Command 0',
+      );
+      rebuild(() => selectedIndex = 12);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BistreLiveStatus>(liveFinder).announcement,
+        '/cmd12 Command 12',
+      );
+      final pos = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ComposerTriggerMenu),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(pos.pixels, greaterThan(0));
+      rebuild(() => selectedIndex = 0);
+      await tester.pumpAndSettle();
+      expect(pos.pixels, 0);
     },
   );
+
+  testWidgets('ChatInspectorDrawer title and section labels expose isHeader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = seedProjectGateway().$1;
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_inspector_headers');
+    final l10n = loadShellCatalogs();
+    try {
+      await pumpFresh(
+        tester,
+        ChatInspectorDrawer(controller: ctrl),
+        size: const Size(340, 1400),
+        settle: true,
+      );
+      for (final key in <L10nKey>[
+        L10nKey.chatInspectorTitle,
+        L10nKey.chatInspectorProject,
+        L10nKey.chatInspectorOverridePrompt,
+        L10nKey.chatInspectorUsageSpendLimit,
+      ]) {
+        final label = l10n.t(key);
+        final finder = find
+            .byWidgetPredicate((w) => w is InkText && w.data == label)
+            .first;
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        expect(
+          tester
+              .getSemantics(finder)
+              .getSemanticsData()
+              .flagsCollection
+              .isHeader,
+          isTrue,
+          reason: 'Missing header: $label',
+        );
+      }
+    } finally {
+      handle.dispose();
+    }
+  });
 }

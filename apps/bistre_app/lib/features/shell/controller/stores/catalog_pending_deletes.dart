@@ -181,8 +181,7 @@ class CatalogPendingDeletes {
     int? removeIndex,
   }) async {
     if (_apiKeys.containsKey(pid)) await commitApiKeyNow(c, pid);
-    final existing = await guardControllerOrNull(
-      c,
+    final existing = await c.guardNullable(
       () async => List<String>.of(await c.gateway.getProviderApiKeys(pid)),
     );
     if (existing == null) return false;
@@ -223,6 +222,14 @@ class CatalogPendingDeletes {
     c.notify(StoreMask.provider);
   }
 
+  static Future<void> _writeApiKeys(
+    FolioControllerBase c,
+    String pid,
+    List<String> rem,
+  ) => rem.isEmpty
+      ? c.gateway.clearProviderApiKey(pid)
+      : c.gateway.setProviderApiKey(providerId: pid, apiKey: rem.join('\n'));
+
   Future<void> _finishApiKey(
     FolioControllerBase c,
     String pid, {
@@ -239,12 +246,7 @@ class CatalogPendingDeletes {
     final clearedAll = rem.isEmpty;
     snap.wipe();
     try {
-      await (clearedAll
-          ? c.gateway.clearProviderApiKey(pid)
-          : c.gateway.setProviderApiKey(
-              providerId: pid,
-              apiKey: rem.join('\n'),
-            ));
+      await _writeApiKeys(c, pid, rem);
     } catch (e) {
       reload ? c.fail(e) : c.noteNonFatal('flush_pending_key_delete', e);
       return;
@@ -286,7 +288,14 @@ class CatalogPendingDeletes {
   );
 
   void removeMcpServer(FolioControllerBase c, String id) =>
-      _stage(c, _mcp, id, () => c.persistMcpServers());
+      _stage(c, _mcp, id, () {
+        if (c.catalog.mcpCachedTools.containsKey(id)) {
+          c.catalog.mcpCachedTools = Map<String, List<String>>.from(
+            c.catalog.mcpCachedTools,
+          )..remove(id);
+        }
+        return c.persistMcpServers();
+      });
 
   void _stageReload<T>(
     FolioControllerBase c,
@@ -326,7 +335,7 @@ class CatalogPendingDeletes {
     var flushed = false;
     Future<void> run(String tag, Future<void> Function() fn) async {
       flushed = true;
-      await runControllerNonFatal<void>(c, tag, fn, null);
+      await c.nonFatalVoid(tag, fn);
     }
 
     for (final id in _assistants.drain()) {
@@ -335,25 +344,14 @@ class CatalogPendingDeletes {
     }
     for (final pid in _apiKeys.drain()) {
       flushed = true;
-      final snap = _apiKeySnaps.remove(pid);
-      if (snap != null) {
+      if (_apiKeySnaps.remove(pid) case final snap?) {
         final rem = List<String>.of(snap.remaining);
         snap.wipe();
-        await run(
-          'flush_key',
-          () => rem.isEmpty
-              ? c.gateway.clearProviderApiKey(pid)
-              : c.gateway.setProviderApiKey(
-                  providerId: pid,
-                  apiKey: rem.join('\n'),
-                ),
-        );
+        await run('flush_key', () => _writeApiKeys(c, pid, rem));
         rem.clear();
       }
     }
-    if (_mcp.drain().isNotEmpty) {
-      await run('flush_mcp', () => c.persistMcpServers());
-    }
+    if (_mcp.drain().isNotEmpty) await run('flush_mcp', c.persistMcpServers);
     for (final id in _memory.drain()) {
       await run('flush_memory', () => c.gateway.deleteMemoryEntry(id));
     }

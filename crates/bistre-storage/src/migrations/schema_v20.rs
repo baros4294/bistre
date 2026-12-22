@@ -5,10 +5,8 @@
 //! chat file listings, forensic cleanup, storage GC, and archive export scan only
 //! attachment-bearing rows without full-table scans or temp B-tree sorts.
 
-use std::path::Path;
-
 use bistre_protocol::BistreResult;
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 
 use crate::{
     LiveAttachmentRefs, durability::map_sqlite_err, thread_queries::collect_non_empty_strings,
@@ -38,12 +36,10 @@ CREATE INDEX IF NOT EXISTS idx_nodes_attachments_thread_rowid
     WHERE instr(provider_meta_json, '"attachments"') > 0;
 "#;
 
-/// Runs the idempotent `v19 -> v20` migration step when `PRAGMA user_version < 20`.
-pub(crate) fn apply_if_needed(conn: &mut Connection, db_path: &Path) -> BistreResult<()> {
-    crate::schema::run_tx_migration(conn, db_path, 20, "v19_to_v20", |tx| {
-        tx.execute_batch(SCHEMA_V20_NODES_ATTACHMENTS_INDEX_SQL)
-            .map_err(map_sqlite_err)
-    })
+/// Runs the idempotent `v19 -> v20` migration step inside the unified migration transaction.
+pub(crate) fn apply_v19_to_v20_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+    tx.execute_batch(SCHEMA_V20_NODES_ATTACHMENTS_INDEX_SQL)
+        .map_err(map_sqlite_err)
 }
 
 /// Collects live `attachments.storage_rel_path` values and attachment-bearing `nodes` metadata

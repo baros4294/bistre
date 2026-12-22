@@ -298,8 +298,16 @@ void main() {
         expect(find.text(s.t(L10nKey.providerImportShareCode)), findsWidgets);
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
-          findsNWidgets(3),
+          findsOneWidget,
         );
+        for (final id in const [kTestChatModel, kTestReasoningModel]) {
+          expect(
+            iconButtonByLabel(
+              s.l10n.t(L10nKey.providerModelSettingsNamed, {'model': id}),
+            ),
+            findsOneWidget,
+          );
+        }
         expect(find.textContaining('Restore hidden'), findsNothing);
 
         final input = find.byKey(const Key('provider_api_key_input'));
@@ -632,6 +640,45 @@ void main() {
         (c.settings.activeProviderId, c.settings.activeModelId),
         ('openai', kTestChatModel),
       );
+    },
+  );
+
+  testWidgets(
+    'ProviderFieldRow inline error fits 320dp width at 200% text scale in RTL',
+    (t) async {
+      final ctrl = TextEditingController(text: 'bad'), focus = FocusNode();
+      addTearDown(() {
+        ctrl.dispose();
+        focus.dispose();
+      });
+      final l = await pumpFresh(
+        t,
+        Builder(
+          builder: (ctx) {
+            final ar = BistreLocalizations.of(ctx);
+            return MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 400),
+                textScaler: TextScaler.linear(2.0),
+              ),
+              child: SingleChildScrollView(
+                child: ProviderFieldRow(
+                  label: ar.t(L10nKey.settingsModelContextLimit),
+                  ctrl: ctrl,
+                  focus: focus,
+                  placeholder: '128000',
+                  errorText: ar.t(L10nKey.settingsModelInvalidLimit),
+                ),
+              ),
+            );
+          },
+        ),
+        size: const Size(320, 400),
+        locale: 'ar',
+        settle: true,
+      );
+      expect(t.takeException(), isNull);
+      expect(find.text(l.t(L10nKey.settingsModelInvalidLimit)), findsOneWidget);
     },
   );
 }

@@ -8,13 +8,11 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
@@ -23,6 +21,7 @@ import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/chat_tab_strip.dart';
+import '../chrome/inline_find_bar.dart';
 import '../chrome/model_picker_popover.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
@@ -53,9 +52,8 @@ class FolioShellScreen extends StatefulWidget {
 class _FolioShellScreenState extends State<FolioShellScreen> {
   static const Duration _kBackExitWindow = Duration(seconds: 2);
 
-  final FocusNode _composerFocus = FocusNode();
+  final FocusNode _composerFocus = FocusNode(), _searchFocus = FocusNode();
   final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
   final FolioOverlayController _providerPopoverCtrl = FolioOverlayController();
   final LayerLink _providerPillLink = LayerLink();
   final InteractiveSidebarController _mobileSidebarCtrl =
@@ -65,12 +63,36 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final GlobalKey _providerPillKey = GlobalKey();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
-  bool _isWideViewport = true;
-  bool _wasInspectorDocked = false;
+  bool _isWideViewport = true, _wasInspectorDocked = false;
   bool _hadConfiguredProvider = false;
+  String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final Map<Type, Action<Intent>> _shellActions;
+  VoidCallback? _detachQuickAskOpen;
+
+  void _invokeShellAction(String action) {
+    final c = widget.controller;
+    (<String, VoidCallback>{
+      'palette': c.toggleCommandPalette,
+      'new_chat': () => unawaited(c.createNewFolio()),
+      'sidebar': _toggleSidebarAdaptive,
+      'settings': c.openSettings,
+      'shortcuts': () =>
+          c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts'),
+      'find_in_chat': _openSearchAndFocus,
+      'search': _toggleGlobalSearch,
+      'stop_reply': () {
+        if (c.isStreaming) unawaited(c.cancelStreaming());
+      },
+      'jump_prompt': () => c.openSessionTree(onlyUserPrompts: true),
+      'theme': c.toggleTheme,
+      'layout': c.toggleLayoutMode,
+      'escape': _handleEscape,
+      'next_tab': () => unawaited(c.cycleTab(1)),
+      'prev_tab': () => unawaited(c.cycleTab(-1)),
+    })[action]?.call();
+  }
 
   @override
   void initState() {
@@ -78,39 +100,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _shellActions = <Type, Action<Intent>>{
       _ShellIntent: CallbackAction<_ShellIntent>(
         onInvoke: (intent) {
-          switch (intent.action) {
-            case 'palette':
-              widget.controller.toggleCommandPalette();
-            case 'new_chat':
-              unawaited(widget.controller.createNewFolio());
-            case 'sidebar':
-              _toggleSidebarAdaptive();
-            case 'settings':
-              widget.controller.openSettings();
-            case 'shortcuts':
-              widget.controller.openSettingsAt(
-                SettingsTab.appearance,
-                sectionKey: 'shortcuts',
-              );
-            case 'search':
-              _toggleSearch();
-            case 'stop_reply':
-              if (widget.controller.isStreaming) {
-                unawaited(widget.controller.cancelStreaming());
-              }
-            case 'jump_prompt':
-              widget.controller.openSessionTree(onlyUserPrompts: true);
-            case 'theme':
-              widget.controller.toggleTheme();
-            case 'layout':
-              widget.controller.toggleLayoutMode();
-            case 'escape':
-              _handleEscape();
-            case 'next_tab':
-              unawaited(widget.controller.cycleTab(1));
-            case 'prev_tab':
-              unawaited(widget.controller.cycleTab(-1));
-          }
+          _invokeShellAction(intent.action);
           return null;
         },
       ),
@@ -120,7 +110,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.addListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.attachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen = attachShellQuickAskListeners(
+      widget.controller,
+      _composerFocus,
+      () => mounted,
+    );
   }
 
   @override
@@ -172,15 +166,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
   }
 
-  /// The quick entry shortcut: the window is already in front; a new chat (the open one
-  /// when it has no messages yet) waits with the composer focused.
-  Future<void> _onQuickEntry() async {
-    final ctrl = widget.controller;
-    ctrl.closeSettings();
-    if (ctrl.visibleBranchNodes.isNotEmpty) await ctrl.createNewFolio();
-    if (mounted) _composerFocus.requestFocus();
-  }
-
   void _registerSettingsBackHandler(bool Function()? handler) =>
       _settingsBackHandler = handler;
 
@@ -200,18 +185,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
     if (ctrl.settingsOpen) {
       _lastRootBackAt = null;
-      if (_settingsBackHandler?.call() != true) {
-        ctrl.closeSettings();
-      }
+      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
     final dismissals = <(bool, VoidCallback)>[
       (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
       (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
+      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
+      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
       (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
       (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
+      (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),
       (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
       (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
+      (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
       (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
       (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
       (ctrl.inspectorOpen, ctrl.toggleInspector),
@@ -251,7 +238,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     widget.controller.catalog.composerRevision.removeListener(
       _onProviderReadinessChanged,
     );
-    BistreDesktopHost.detachQuickEntryListener(_onQuickEntry);
+    _detachQuickAskOpen?.call();
     _mobileSidebarCtrl.dispose();
     _composerFocus.dispose();
     _searchController.dispose();
@@ -285,6 +272,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
   }
 
+  void _toggleGlobalSearch() {
+    _globalSearchInitialQuery = '';
+    widget.controller.toggleGlobalSearch();
+  }
+
+  void _openGlobalSearchFromInlineFind() {
+    final ctrl = widget.controller;
+    _globalSearchInitialQuery = _searchController.text.trim();
+    _searchController.clear();
+    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
+    ctrl.openGlobalSearch();
+  }
+
   void _handleEscape() {
     if (AnchoredPopoverRegistry.dismissTop()) return;
     final ctrl = widget.controller;
@@ -312,6 +312,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'sidebar',
       'settings',
       'shortcuts',
+      'find_in_chat',
       'search',
       'theme',
       'layout',
@@ -337,22 +338,23 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _composerFocus.requestFocus();
   }
 
-  void _handleSelectSearchHit(EngineSearchHit hit) {
-    final ctrl = widget.controller;
-    _searchController.clear();
-    if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
-    unawaited(ctrl.revealNode(hit.threadId, hit.nodeId));
+  void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
+    _globalSearchInitialQuery = '';
+    _searchController.text = query;
+    _searchController.selection = TextSelection.collapsed(offset: query.length);
+    unawaited(
+      widget.controller.seedInlineFindFromGlobalHit(
+        query: query,
+        threadId: hit.threadId,
+        nodeId: hit.nodeId,
+      ),
+    );
   }
 
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
       ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
-          ctrl.commandPaletteOpen ||
-          ctrl.tabSwitcherOpen ||
-          ctrl.sessionTreeOpen ||
-          ctrl.pinnedPanelOpen ||
-          ctrl.inspectingTurnNode != null ||
-          ctrl.previewingAttachment != null);
+          hasFolioModalOverlayOpen(ctrl));
 
   @override
   Widget build(BuildContext context) {
@@ -378,6 +380,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             case BootState.failed:
               return BootFailedPage(
                 diagnosticKey: boot.$2,
+                diagnosticDetail: ctrl.lastDiagnosticDetail,
+                bootDataDir: ctrl.session.bootDataDir,
                 onRetry: () => unawaited(ctrl.retryBootstrap()),
               );
             case BootState.ready:
@@ -410,7 +414,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
         onReplyToPassage: _handleReplyToPassage,
-        onSelectSearchHit: _handleSelectSearchHit,
       ),
     );
     final composerLeaf = RepaintBoundary(
@@ -423,10 +426,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final workspace = ListenableSelector<(bool, bool, bool)>(
       listenable: ctrl.stores.workspace,
       selector: () {
-        final empty =
-            ctrl.visibleBranchNodes.isEmpty &&
-            !ctrl.isStreaming &&
-            ctrl.searchQuery.isEmpty;
+        final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
         final hide = !ctrl.hasConfiguredProvider && empty;
         return (
           empty && !hide && !keyboardOpen && size.height >= 520,
@@ -457,16 +457,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         final chatPanes = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: ws!),
+            ws!.exp,
             if (splitDocked) ...[
               const FolioDivider(vertical: true),
-              Expanded(
-                child: SidebarDockSlideFollower(
-                  leadingFactor: 0.25,
-                  trailingFactor: 0.75,
-                  child: SplitSecondaryPane(controller: ctrl),
-                ),
-              ),
+              SidebarDockSlideFollower(
+                leadingFactor: 0.25,
+                trailingFactor: 0.75,
+                child: SplitSecondaryPane(controller: ctrl),
+              ).exp,
             ],
           ],
         );
@@ -490,32 +488,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final mainArea = BistreScaffold(
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (context, _) {
-          final hasCrash = ctrl.pendingCrashReport != null;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(
-                theme,
-                l10n,
-                ctrl,
-                isWide: isWide,
-                canDockInspector: canDockInspector,
-              ),
-              FolioTopBanner(
-                visible: hasCrash,
-                icon: BistreUiIcon.info,
-                message: l10n.t(L10nKey.shellCrashBanner),
-                actionLabel: l10n.t(L10nKey.shellCrashCopy),
-                onAction: () => unawaited(ctrl.copyCrashReport()),
-                dismissLabel: l10n.t(L10nKey.shellDismiss),
-                onDismiss: ctrl.dismissCrashReport,
-              ),
-              UpdateTopBanner(controller: ctrl, suppressed: hasCrash),
-            ],
-          );
-        },
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(
+              theme,
+              l10n,
+              ctrl,
+              isWide: isWide,
+              canDockInspector: canDockInspector,
+            ),
+            FolioShellBanners(controller: ctrl),
+          ],
+        ),
       ),
       body: panes,
       footer: const SizedBox.shrink(),
@@ -539,7 +525,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: isWide
-          ? ValueListenableBuilder<bool>(
+          ? ValueListenableBuilder(
               valueListenable: ctrl.sidebarOpenNotifier,
               child: mainArea,
               builder: (context, open, child) => SidebarDock(
@@ -598,7 +584,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           controller: ctrl,
           isWide: isWide,
           canDockInspector: canDockInspector,
-          onTriggerSearch: _openSearchAndFocus,
+          onTriggerFindInChat: _openSearchAndFocus,
+          onTriggerSearch: _toggleGlobalSearch,
+          onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
+          globalSearchInitialQuery: _globalSearchInitialQuery,
         ),
         FolioToastOverlay(controller: ctrl),
       ],
@@ -653,14 +642,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final modelDisplay = ctrl.activeProviderModelDisplay;
     final hasProvider = ctrl.hasConfiguredProvider;
     final activeProv = ctrl.activeProvider;
-    final searchHint = l10n.t(L10nKey.shellSearchPlaceholder);
 
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: BistreSpacing.s16,
-        vertical: 8,
-      ),
-      child: Column(
+    return BistreSpacing.xy(BistreSpacing.s16, 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -673,7 +657,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               final stackActions =
                   scale >= kHeaderStackTextScale && headerW / scale < 600;
               final modelSubtitle = hasProvider && activeProv != null
-                  ? l10n.t(L10nKey.shellModelOnProvider, <String, Object?>{
+                  ? l10n.t(L10nKey.shellModelOnProvider, {
                       'model': l10n.isolate(modelDisplay),
                       'provider': l10n.isolate(activeProv.name),
                     })
@@ -683,19 +667,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               // search, and the palette live in the composer, Ctrl+K, and shortcuts.
               final leading = <Widget>[
                 // The one sidebar toggle, always first in the header, open or closed.
-                ListenableBuilder(
-                  listenable: Listenable.merge(<Listenable>[
-                    ctrl.sidebarOpenNotifier,
-                    _mobileSidebarCtrl.openNotifier,
-                  ]),
-                  builder: (_, _) => BistreIconButton(
+                ValueListenableBuilder<bool>(
+                  valueListenable: isWide
+                      ? ctrl.sidebarOpenNotifier
+                      : _mobileSidebarCtrl.openNotifier,
+                  builder: (_, sidebarOpen, _) => BistreIconButton(
                     icon: BistreUiIcon.sidebar,
-                    color:
-                        (isWide
-                            ? ctrl.sidebarOpenNotifier.value
-                            : _mobileSidebarCtrl.openNotifier.value)
-                        ? theme.inkPrimary
-                        : theme.inkSecondary,
+                    color: sidebarOpen ? theme.inkPrimary : theme.inkSecondary,
+                    expanded: sidebarOpen,
                     semanticsLabel: l10n.t(L10nKey.sidebarToggle),
                     onPressed: _toggleSidebarAdaptive,
                   ),
@@ -709,40 +688,35 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       HeaderTitleRow(active: active, controller: ctrl),
                       // The one model picker: `model on Provider ▾` under the title.
                       if (modelSubtitle != null)
-                        FolioOverlay(
+                        anchoredPopoverTrigger(
+                          targetKey: _providerPillKey,
                           controller: _providerPopoverCtrl,
+                          link: _providerPillLink,
                           overlayBuilder: (_) => ModelPickerPopover(
                             controller: ctrl,
                             link: _providerPillLink,
                             anchorKey: _providerPillKey,
                             onDismiss: _providerPopoverCtrl.hide,
                           ),
-                          child: CompositedTransformTarget(
-                            key: _providerPillKey,
-                            link: _providerPillLink,
-                            child: HeaderPressable(
-                              semanticsLabel: modelSubtitle,
-                              onPressed: _providerPopoverCtrl.toggle,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: InkText(
-                                      modelSubtitle,
-                                      role: InkTextRole.captionMeta,
-                                      color: theme.inkSecondary,
-                                      maxLines: stackActions || !isWide ? 2 : 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  BistreIcon(
-                                    BistreUiIcon.chevronDown,
-                                    size: 11,
-                                    color: theme.inkMuted,
-                                  ),
-                                ],
-                              ),
+                          builder: (_, open) => HeaderPressable(
+                            semanticsLabel: modelSubtitle,
+                            expanded: open,
+                            onPressed: _providerPopoverCtrl.toggle,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                InkText.caption(
+                                  modelSubtitle,
+                                  color: theme.inkSecondary,
+                                  maxLines: stackActions || !isWide ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ).flexible,
+                                const SizedBox(width: 4),
+                                BistreUiIcon.chevronDown.glyph(
+                                  11,
+                                  theme.inkMuted,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -750,7 +724,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ),
                 ),
               ];
-              return ValueListenableBuilder<bool>(
+              return ValueListenableBuilder(
                 valueListenable: ctrl.sidebarOpenNotifier,
                 builder: (context, sidebarOpen, _) {
                   final trailing = ChatHeaderActions(
@@ -778,7 +752,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   }
                   return Row(
                     children: [
-                      Expanded(child: leadingRow),
+                      leadingRow.exp,
                       const SizedBox(width: BistreSpacing.s8),
                       trailing,
                     ],
@@ -792,71 +766,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             ChatTabStrip(controller: ctrl),
           ],
           if (ctrl.searchPanelOpen)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s8),
-              child: FolioFadeSlide(
+            BistreSpacing.only(t: BistreSpacing.s8).pad(
+              FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: ListenableBuilder(
-                  listenable: ctrl.search,
-                  builder: (context, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: 180,
-                              maxWidth: (MediaQuery.sizeOf(context).width - 64)
-                                  .clamp(180.0, 420.0),
-                            ),
-                            child: QuillInput(
-                              controller: _searchController,
-                              focusNode: _searchFocus,
-                              placeholder: searchHint,
-                              semanticsLabel: searchHint,
-                              maxLines: 1,
-                              submitOnEnter: false,
-                              onSubmitted: () {},
-                              onChanged: (q) => unawaited(ctrl.updateSearch(q)),
-                            ),
-                          ),
-                          InkChip(
-                            label: l10n.t(L10nKey.chatSearchThreadScope),
-                            selected: !ctrl.searchAllThreads,
-                            onSelected: () => ctrl.setSearchAllThreads(false),
-                          ),
-                          InkChip(
-                            label: l10n.t(L10nKey.chatSearchAllScope),
-                            selected: ctrl.searchAllThreads,
-                            onSelected: () => ctrl.setSearchAllThreads(true),
-                          ),
-                          BistreIconButton(
-                            icon: BistreUiIcon.close,
-                            size: 14,
-                            dimension: 30,
-                            semanticsLabel: l10n.t(L10nKey.shellClose),
-                            onPressed: _toggleSearch,
-                          ),
-                        ],
-                      ),
-                      BistreLiveStatus.text(
-                        ctrl.searchQuery.isEmpty
-                            ? ''
-                            : l10n.t(
-                                L10nKey.shellSearchResults,
-                                <String, Object?>{
-                                  'count': ctrl.searchHits.length,
-                                },
-                              ),
-                        padding: const EdgeInsetsDirectional.only(top: 6),
-                        debounce: BistreLiveStatus.defaultDebounce,
-                      ),
-                    ],
-                  ),
+                child: InlineFindBar(
+                  controller: ctrl,
+                  textController: _searchController,
+                  focusNode: _searchFocus,
+                  onClose: _toggleSearch,
+                  onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
                 ),
               ),
             ),

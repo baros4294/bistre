@@ -123,9 +123,7 @@ class ClipboardAttachments {
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
 class EventFrame {
   final int kind;
-  final String threadId;
-  final String nodeId;
-  final String text;
+  final String threadId, nodeId, text;
 
   const EventFrame({
     required this.kind,

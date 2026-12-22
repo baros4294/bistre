@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bistre_guard/gates/clippy_gate.dart';
+import 'package:bistre_guard/gates/plan_path_verifier.dart';
 import 'package:bistre_guard/gates/test_quality_gates.dart';
 import 'package:bistre_guard/guard_violation.dart';
 import 'package:test/test.dart';
@@ -223,4 +225,39 @@ test('sample', () {
     expect(growth.dropPercent, 0.0);
     expect(growth.exceedsDropBudget, isFalse);
   });
+
+  test(
+    'verifyJustRecipeParity accepts valid recipes and rejects nonexistent ones',
+    () {
+      final tmp = Directory.systemTemp.createTempSync('bistre_just_parity_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      File(
+        '${tmp.path}/justfile',
+      ).writeAsStringSync('check-all:\n\techo ok\ntest-rust:\n\techo rust\n');
+      Directory('${tmp.path}/.github/workflows').createSync(recursive: true);
+      Directory('${tmp.path}/.github/scripts').createSync(recursive: true);
+      File('${tmp.path}/AGENTS.md')
+          .writeAsStringSync('Run `just check-all`.\n');
+      File('${tmp.path}/.github/workflows/ci.yml')
+          .writeAsStringSync('run: just test-rust\n');
+      File('${tmp.path}/.github/scripts/ci_summary.py')
+          .writeAsStringSync('repro = "just check-all"\n');
+      expect(verifyJustRecipeParity(tmp), isEmpty);
+
+      File('${tmp.path}/.github/scripts/ci_summary.py')
+          .writeAsStringSync('repro = "just nonexistent-recipe"\n');
+      final errs = verifyJustRecipeParity(tmp);
+      expect(errs, hasLength(1));
+      expect(errs.single, contains('nonexistent-recipe'));
+    },
+  );
+
+  test(
+    'sprawl fix hint is non-empty and omits removed legacyPartOfAllowlist',
+    () {
+      final hint = fixHintForRule('sprawl');
+      expect(hint, isNotEmpty);
+      expect(hint, isNot(contains('legacyPartOfAllowlist')));
+    },
+  );
 }

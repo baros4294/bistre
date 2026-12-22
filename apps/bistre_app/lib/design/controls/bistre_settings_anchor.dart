@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
@@ -46,12 +47,11 @@ class SettingsAnchorScope extends StatefulWidget {
 }
 
 class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
-  final Map<String, GlobalKey> _anchors = <String, GlobalKey>{};
+  final Map<String, GlobalKey> _anchors = {};
   ScrollController? Function()? _scrollProvider;
 
-  String? _highlightedAnchorKey;
+  String? _highlightedAnchorKey, _liveAnnouncement;
   int _highlightEpoch = 0;
-  String? _liveAnnouncement;
   Timer? _clearTimer;
   int _lastHandledSeq = -1;
 
@@ -125,6 +125,15 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
       if (!mounted || widget.navigationSeq != seq) return;
       final ctx = _anchors[anchorKey]?.currentContext;
       if (ctx != null) {
+        if (_isInsideCollapsedSliver(ctx) && attempt < 24) {
+          _scrollToAnchor(
+            anchorKey,
+            seq: seq,
+            attempt: attempt + 1,
+            wrappedFromTop: wrappedFromTop,
+          );
+          return;
+        }
         final reduceMotion = BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.reduceMotionOverride,
@@ -165,6 +174,17 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
         wrappedFromTop: nextWrapped,
       );
     });
+  }
+
+  static bool _isInsideCollapsedSliver(BuildContext ctx) {
+    RenderObject? node = ctx.findRenderObject();
+    while (node != null && node is! RenderViewportBase) {
+      if (node is RenderSliver && (node.geometry?.scrollExtent ?? 0.0) <= 0.0) {
+        return true;
+      }
+      node = node.parent;
+    }
+    return false;
   }
 
   void _activateHighlight(String anchorKey) {
@@ -391,13 +411,14 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       return KeyedSubtree(
         key: _targetKey,
         child: DecoratedBox(
-          key: ValueKey<String>('setting_highlight_static_${widget.anchorKey}'),
-          decoration: BoxDecoration(
+          key: ValueKey('setting_highlight_static_${widget.anchorKey}'),
+          decoration: bistreBox(
             color: theme.accentBrass.withValues(
               alpha: theme.isDark ? 0.16 : 0.11,
             ),
-            borderRadius: widget.borderRadius,
-            border: Border.all(color: theme.accentBrass, width: 1.5),
+            radius: widget.borderRadius,
+            borderColor: theme.accentBrass,
+            borderWidth: 1.5,
           ),
           child: widget.child,
         ),
@@ -416,9 +437,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
           final baseAlpha = theme.isDark ? 0.18 : 0.14;
           final alpha = (baseAlpha + peak * 0.12).clamp(0.0, 0.35);
           return DecoratedBox(
-            key: ValueKey<String>(
-              'setting_highlight_pulse_${widget.anchorKey}',
-            ),
+            key: ValueKey('setting_highlight_pulse_${widget.anchorKey}'),
             decoration: BoxDecoration(
               color: theme.accentBrass.withValues(alpha: alpha),
               borderRadius: widget.borderRadius,

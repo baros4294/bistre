@@ -23,10 +23,7 @@ class CriticallyDampedSpringSimulation extends Simulation {
        _y0 = start - end,
        _b = velocity + math.sqrt(stiffness / mass) * (start - end);
 
-  final double _end;
-  final double _omega;
-  final double _y0;
-  final double _b;
+  final double _end, _omega, _y0, _b;
 
   @override
   double x(double time) {
@@ -69,8 +66,7 @@ class _ClampedStartSimulation extends Simulation {
        super(tolerance: _inner.tolerance);
 
   final Simulation _inner;
-  final double _firstStepSec;
-  final double _stallThresholdSec;
+  final double _firstStepSec, _stallThresholdSec;
   double? _timeOffset;
 
   double _adjust(double time) {
@@ -118,10 +114,9 @@ class DisclosureReveal extends StatefulWidget {
          'Provide exactly one of child or childBuilder.',
        );
 
-  final bool open;
+  final bool open, reduceMotionOverride;
   final Widget? child;
   final WidgetBuilder? childBuilder;
-  final bool reduceMotionOverride;
 
   @override
   State<DisclosureReveal> createState() => _DisclosureRevealState();
@@ -268,8 +263,7 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
     required super.child,
   });
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
@@ -286,15 +280,8 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox {
-  _RenderPixelSnappedDisclosureBox({
-    required double factor,
-    required double dpr,
-  }) : _factor = factor,
-       _dpr = dpr,
-       super(null);
-
-  double _factor;
+mixin _DisclosureClipMetrics on RenderObject {
+  double _factor = 0.0;
   set factor(double value) {
     final next = value.clamp(0.0, 1.0);
     if (_factor == next) return;
@@ -302,11 +289,22 @@ class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox {
     markNeedsLayout();
   }
 
-  double _dpr;
+  double _dpr = 1.0;
   set dpr(double value) {
     if (_dpr == value) return;
     _dpr = value;
     markNeedsLayout();
+  }
+}
+
+class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox
+    with _DisclosureClipMetrics {
+  _RenderPixelSnappedDisclosureBox({
+    required double factor,
+    required double dpr,
+  }) : super(null) {
+    _factor = factor;
+    _dpr = dpr;
   }
 
   @override
@@ -337,9 +335,8 @@ class SliverDisclosureReveal extends StatefulWidget {
     this.reduceMotionOverride = false,
   });
 
-  final bool open;
+  final bool open, reduceMotionOverride;
   final Widget sliver;
-  final bool reduceMotionOverride;
 
   @override
   State<SliverDisclosureReveal> createState() => _SliverDisclosureRevealState();
@@ -389,8 +386,7 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
     required Widget sliver,
   }) : super(child: sliver);
 
-  final double factor;
-  final double dpr;
+  final double factor, dpr;
 
   @override
   _RenderSliverClipReveal createRenderObject(BuildContext context) =>
@@ -407,28 +403,15 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderSliverClipReveal extends RenderProxySliver {
-  _RenderSliverClipReveal({required double factor, required double dpr})
-    : _factor = factor,
-      _dpr = dpr;
+class _RenderSliverClipReveal extends RenderProxySliver
+    with _DisclosureClipMetrics {
+  _RenderSliverClipReveal({required double factor, required double dpr}) {
+    _factor = factor;
+    _dpr = dpr;
+  }
 
   static const double _glideOffsetPx = 8.0;
   final LayerHandle<ClipRectLayer> _clipHandle = LayerHandle<ClipRectLayer>();
-
-  double _factor;
-  set factor(double value) {
-    final clamped = value.clamp(0.0, 1.0);
-    if (_factor == clamped) return;
-    _factor = clamped;
-    markNeedsLayout();
-  }
-
-  double _dpr;
-  set dpr(double value) {
-    if (_dpr == value) return;
-    _dpr = value;
-    markNeedsLayout();
-  }
 
   @override
   void performLayout() {

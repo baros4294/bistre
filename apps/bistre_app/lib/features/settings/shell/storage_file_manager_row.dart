@@ -23,35 +23,28 @@ class StorageFileManagerRow extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(bottom: 4),
-    child: FolioSurface(
+  ) => BistreSpacing.only(b: 4).pad(
+    FolioSurface(
       borderRadius: BistreRadius.r8,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 5, 6, 5),
+      padding: BistreSpacing.steb(10, 5, 6, 5),
       child: Row(
         children: [
-          Expanded(
-            child: InkText(
-              f.relPath,
-              role: InkTextRole.codeBlock,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
           const SizedBox(width: 8),
-          InkText(
-            l10n.fileSize(f.sizeBytes),
-            role: InkTextRole.captionMeta,
-            color: theme.inkMuted,
-          ),
+          InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
           if (f.deletable) ...[
             const SizedBox(width: 6),
             BistreTwoPressConfirmButton.icon(
-              key: ValueKey<String>('storage_delete_${f.relPath}'),
+              key: ValueKey('storage_delete_${f.relPath}'),
               icon: BistreUiIcon.trash,
               iconSize: 12,
-              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile),
+              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
+                'name': f.relPath,
+              }),
               confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
+              confirmSemanticsLabel: l10n.t(
+                L10nKey.settingsStorageDeleteFileConfirm,
+              ),
               onConfirmed: () =>
                   unawaited(controller.deleteStorageFile(f.relPath)),
             ),
@@ -75,9 +68,8 @@ class StorageFileManagerRow extends StatelessWidget {
         onPressed: () => unawaited(controller.refreshStorageFiles()),
       ),
       bottom: files.isEmpty
-          ? InkText(
+          ? InkText.caption(
               l10n.t(L10nKey.settingsStorageFilesEmpty),
-              role: InkTextRole.captionMeta,
               color: theme.inkMuted,
             )
           : SizedBox(

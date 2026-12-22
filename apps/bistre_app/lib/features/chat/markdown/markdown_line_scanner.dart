@@ -19,10 +19,7 @@ final class MdInlineFlags {
     hasEscape: false,
   );
 
-  final bool hasCode;
-  final bool hasMath;
-  final bool hasLink;
-  final bool hasEscape;
+  final bool hasCode, hasMath, hasLink, hasEscape;
 
   bool get isPlain => !hasCode && !hasMath && !hasLink && !hasEscape;
 
@@ -79,13 +76,13 @@ final class MdScannedLine {
     required this.firstNonSpaceChar,
   });
 
-  final int startOffset;
-  final int endOffset;
-  final int contentEnd;
+  final int startOffset,
+      endOffset,
+      contentEnd,
+      leadingCols,
+      firstNonSpaceIdx,
+      firstNonSpaceChar;
   final String text;
-  final int leadingCols;
-  final int firstNonSpaceIdx;
-  final int firstNonSpaceChar;
 
   bool get isBlank => firstNonSpaceChar == 0;
 }
@@ -99,7 +96,7 @@ List<MdScannedLine> scanMarkdownLines(
   MdBlockWorkCounter? work,
 }) {
   final len = endOffset ?? text.length;
-  if (startOffset >= len) return const <MdScannedLine>[];
+  if (startOffset >= len) return const [];
   final lines = <MdScannedLine>[];
   var pos = startOffset;
   while (pos < len) {
@@ -138,31 +135,9 @@ MdScannedLine _classifyScannedLine(
   int contentEnd,
   String lineText,
 ) {
-  if (lineText.isEmpty) {
-    return MdScannedLine(
-      startOffset: startOffset,
-      endOffset: endOffset,
-      contentEnd: contentEnd,
-      text: lineText,
-      leadingCols: 0,
-      firstNonSpaceIdx: 0,
-      firstNonSpaceChar: 0,
-    );
-  }
-  final first = lineText.codeUnitAt(0);
-  if (first != 0x20 && first != 0x09) {
-    return MdScannedLine(
-      startOffset: startOffset,
-      endOffset: endOffset,
-      contentEnd: contentEnd,
-      text: lineText,
-      leadingCols: 0,
-      firstNonSpaceIdx: 0,
-      firstNonSpaceChar: first,
-    );
-  }
   var cols = 0;
   var idx = 0;
+  var firstNonSpace = 0;
   while (idx < lineText.length) {
     final cu = lineText.codeUnitAt(idx);
     if (cu == 0x20) {
@@ -170,15 +145,8 @@ MdScannedLine _classifyScannedLine(
     } else if (cu == 0x09) {
       cols += 4 - (cols & 3);
     } else {
-      return MdScannedLine(
-        startOffset: startOffset,
-        endOffset: endOffset,
-        contentEnd: contentEnd,
-        text: lineText,
-        leadingCols: cols,
-        firstNonSpaceIdx: idx,
-        firstNonSpaceChar: cu,
-      );
+      firstNonSpace = cu;
+      break;
     }
     idx++;
   }
@@ -189,7 +157,7 @@ MdScannedLine _classifyScannedLine(
     text: lineText,
     leadingCols: cols,
     firstNonSpaceIdx: idx,
-    firstNonSpaceChar: 0,
+    firstNonSpaceChar: firstNonSpace,
   );
 }
 
@@ -228,12 +196,8 @@ final class MdFenceOpenInfo {
     required this.lang,
   });
 
-  final int leadingCols;
-  final String fenceChar;
-  final int fenceCodeUnit;
-  final int fenceLen;
-  final String info;
-  final String lang;
+  final int leadingCols, fenceCodeUnit, fenceLen;
+  final String fenceChar, info, lang;
 }
 
 /// Matches a CommonMark fenced code opener (`>= 3` backticks or tildes at `cols <= 3`).
@@ -369,13 +333,9 @@ final class MdListMarkerInfo {
     required this.rest,
   });
 
-  final int leadingCols;
-  final int contentCol;
+  final int leadingCols, contentCol, orderNumber;
   final bool ordered;
-  final String markerChar;
-  final String displayMarker;
-  final int orderNumber;
-  final String rest;
+  final String markerChar, displayMarker, rest;
 }
 
 /// Matches an unordered (`-`/`*`/`+`) or ordered (`0-9{1,9}[.)]`) list marker at any indent.

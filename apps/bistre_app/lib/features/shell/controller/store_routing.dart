@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, Listenable, VoidCallback;
 
 import 'catalog_store.dart';
 import 'media_voice_store.dart';
@@ -8,16 +9,10 @@ import 'ui_prefs_store.dart';
 
 /// Bitmask flags selecting which domain stores and side-effects a controller mutation notifies.
 abstract final class StoreMask {
-  static const int session = 1 << 0;
-  static const int feed = 1 << 1;
-  static const int sidebarRun = 1 << 2;
-  static const int composerSession = 1 << 3;
-  static const int thread = 1 << 4;
-  static const int catalog = 1 << 5;
-  static const int composerCatalog = 1 << 6;
-  static const int media = 1 << 7;
-  static const int prefs = 1 << 8;
-  static const int appearance = 1 << 9;
+  static const int session = 1 << 0, feed = 1 << 1, sidebarRun = 1 << 2;
+  static const int composerSession = 1 << 3, thread = 1 << 4;
+  static const int catalog = 1 << 5, composerCatalog = 1 << 6, media = 1 << 7;
+  static const int prefs = 1 << 8, appearance = 1 << 9;
   static const int contextUsage = 1 << 10;
 
   static const int run = session | feed | sidebarRun | composerSession;
@@ -41,6 +36,7 @@ final class ShellStoreBindings {
     UiPrefsStore prefs,
   ) : _session = session,
       _prefs = prefs,
+      _stores = <ChangeNotifier>[session, thread, catalog, media, prefs],
       _routes = <(int, VoidCallback)>[
         (StoreMask.session, session.notify),
         (StoreMask.feed, session.notifyFeed),
@@ -54,6 +50,7 @@ final class ShellStoreBindings {
       ],
       feed = Listenable.merge([
         thread,
+        thread.search,
         session.feedRevision,
         catalog.composerRevision,
         prefs,
@@ -82,18 +79,12 @@ final class ShellStoreBindings {
 
   final SessionStore _session;
   final UiPrefsStore _prefs;
+  final List<ChangeNotifier> _stores;
   final List<(int, VoidCallback)> _routes;
 
-  final Listenable feed;
-  final Listenable feedUpdates;
-  final Listenable composer;
-  final Listenable header;
-  final Listenable sidebar;
-  final Listenable sidebarFilter;
-  final Listenable sidebarAssistants;
-  final Listenable workspace;
-  final Listenable modal;
-  final Listenable windowTitle;
+  final Listenable feed, feedUpdates, composer, header, sidebar;
+  final Listenable sidebarFilter, sidebarAssistants, workspace;
+  final Listenable modal, windowTitle;
 
   Listenable sidebarList(bool assistantTab) =>
       assistantTab ? sidebarAssistants : sidebarFilter;
@@ -113,5 +104,12 @@ final class ShellStoreBindings {
       if ((mask & bit) != 0) notify();
     }
     onAggregate();
+  }
+
+  /// Disposes all five bound domain stores.
+  void dispose() {
+    for (final store in _stores) {
+      store.dispose();
+    }
   }
 }

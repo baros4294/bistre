@@ -1,27 +1,31 @@
 //! The `EngineClient` boundary shared by the in-process and daemon IPC engines.
+//!
+//! All standard RPC methods are generated from [`crate::engine_rpc::with_engine_rpc_table`] so
+//! the trait, `InProcessEngine`, `LocalIpcEngine`, and `dispatch_engine_rpc` share a single
+//! source of truth; only streaming/base64-byte methods are declared explicitly below.
 
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalDecision, WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
+    WalletSpendBreakdown, WorktreeConflictResult,
 };
 
 use crate::chat_files::ChatFile;
 use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
 use crate::engine_grounding::NodeGrounding;
 use crate::goal::ThreadGoal;
-use crate::hooks::WorkspaceHooksStatus;
-use crate::mcp::{McpDiscoveryReport, McpServerConfig};
 use crate::mcp_registry::McpRegistryPage;
-use crate::ota_install::StagedInstall;
 use crate::raw_exchange::RawExchange;
-use crate::skills::SkillIndexEntry;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SteeringMessage, StorageFileEntry, StorageStats,
-    SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode,
-    UnreadDoneEntry, UpdateCheckResult, broadcast,
+    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    catalog::prompts::EnginePromptClient, hooks, mcp, ota_install, skills,
+    sync::engine_ops::EngineSyncClient, tools::engine_ops::EngineRewindClient,
 };
 
 /// Unified engine boundary implemented by:
@@ -29,142 +33,311 @@ use crate::{
 /// - `LocalIpcEngine` (Desktop UDS/Named Pipe to `bistre-daemon`)
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
-pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync {
-    fn health(&self) -> EngineFuture<'_, AppHealthSnapshot>;
-    fn boot_snapshot(&self, node_window_limit: usize) -> EngineFuture<'_, BootSnapshot>;
-    fn list_projects(&self) -> EngineFuture<'_, Vec<ProjectRecord>>;
-    /// Creates (empty id) or updates a project.
-    fn save_project(&self, project: ProjectRecord) -> EngineFuture<'_, ProjectRecord>;
-    /// Deletes a project; its chats stay, outside any project.
-    fn delete_project(&self, project_id: String) -> EngineFuture<'_, ()>;
-    /// Moves a chat into a project, or out of every project with `None`.
-    fn move_thread_to_project(
-        &self,
-        thread_id: String,
-        project_id: Option<String>,
-    ) -> EngineFuture<'_, ()>;
-    /// Moves multiple chats into a project (or out of every project with `None`) atomically.
-    fn move_threads_to_project_batch(
-        &self,
-        thread_ids: Vec<String>,
-        project_id: Option<String>,
-    ) -> EngineFuture<'_, u32>;
-    fn list_providers(&self) -> EngineFuture<'_, Vec<ProviderProfile>>;
-    fn update_provider(
-        &self,
-        provider_id: String,
-        patch: ProviderPatch,
-    ) -> EngineFuture<'_, ProviderProfile>;
-    fn set_provider_api_key(
-        &self,
-        provider_id: String,
-        api_key: String,
-    ) -> EngineFuture<'_, ProviderProfile>;
-    fn clear_provider_api_key(&self, provider_id: String) -> EngineFuture<'_, ProviderProfile>;
-    fn get_provider_api_keys(&self, provider_id: String) -> EngineFuture<'_, Vec<String>>;
-    /// The catalog's prices and limits for `model_id` as `provider_id` serves it.
-    fn lookup_model_catalog_info(
-        &self,
-        provider_id: String,
-        model_id: String,
-    ) -> EngineFuture<'_, Option<ModelCatalogInfo>>;
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit provider creation fields map directly across EngineClient implementations."
-    )]
-    fn create_provider(
-        &self,
-        name: String,
-        dialect: ProviderDialect,
-        base_url: String,
-        default_model: String,
-        icon_slug: String,
-        custom_icon_path: String,
-        api_key: Option<String>,
-    ) -> EngineFuture<'_, ProviderProfile>;
-    fn delete_provider(&self, provider_id: String) -> EngineFuture<'_, ()>;
-    fn fetch_provider_models(
-        &self,
-        provider_id: String,
-    ) -> EngineFuture<'_, Vec<ProviderModelInfo>>;
-    fn list_assistants(&self) -> EngineFuture<'_, Vec<AssistantRecord>>;
-    fn create_assistant(
-        &self,
-        name: String,
-        role_subtitle: String,
-        system_prompt: String,
-        default_mode: ThreadMode,
-        badge_code: String,
-    ) -> EngineFuture<'_, AssistantRecord>;
-    fn update_assistant(
-        &self,
-        assistant_id: String,
-        patch: AssistantPatch,
-    ) -> EngineFuture<'_, AssistantRecord>;
-    fn delete_assistant(&self, assistant_id: String) -> EngineFuture<'_, ()>;
-    fn create_thread(
-        &self,
-        workspace_id: Option<String>,
-        title: String,
-        mode: ThreadMode,
-        topic: Option<String>,
-        assistant_id: Option<String>,
-    ) -> EngineFuture<'_, ThreadSummary>;
-    fn update_thread(
-        &self,
-        thread_id: String,
-        patch: ThreadPatch,
-    ) -> EngineFuture<'_, ThreadSummary>;
-    fn delete_thread(&self, thread_id: String) -> EngineFuture<'_, ()>;
-    /// Sets `is_pinned` for multiple chats in one transaction.
-    fn set_threads_pinned_batch(
-        &self,
-        thread_ids: Vec<String>,
-        is_pinned: bool,
-    ) -> EngineFuture<'_, u32>;
-    /// Deletes multiple chats in one forensic transaction.
-    fn delete_threads_batch(&self, thread_ids: Vec<String>) -> EngineFuture<'_, u32>;
-    fn list_threads(&self, workspace_id: Option<String>) -> EngineFuture<'_, Vec<ThreadSummary>>;
-    fn append_node(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        role: NodeRole,
-        content: String,
-        provider_meta_json: Option<String>,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn send_and_stream_reply(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        user_content: String,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn send_and_stream_reply_with_attachments(
-        &self,
-        thread_id: String,
-        parent_id: Option<String>,
-        user_content: String,
-        attachments: Vec<AttachmentInput>,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn steer_active_run_now(
-        &self,
-        thread_id: String,
-        content: String,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn import_threads_json(&self, raw_json: String) -> EngineFuture<'_, u32>;
-    fn export_settings_json(&self) -> EngineFuture<'_, String>;
-    /// Imports settings JSON. A file that would loosen trust or the spending limit fails with
-    /// `diag.import.loosens_safety` unless `allow_loosening` (the user confirmed); every import
-    /// revokes outstanding tool permits.
-    fn import_settings_json(
-        &self,
-        raw_json: String,
-        allow_loosening: bool,
-    ) -> EngineFuture<'_, AppSettings>;
-    fn reset_user_settings(&self) -> EngineFuture<'_, AppSettings>;
-    fn list_storage_files(&self) -> EngineFuture<'_, Vec<StorageFileEntry>>;
-    fn delete_storage_file(&self, rel_path: String) -> EngineFuture<'_, bool>;
-    fn clean_unused_storage_files(&self) -> EngineFuture<'_, u64>;
+/// Calls `$callback!` with every `EngineClient` method the daemon answers:
+/// `Wait Mutability fn name(arg: Type, ...) -> Return;`. `subscribe_events` (a stream),
+/// `shutdown` (the app leaving, not the daemon stopping), and base64-byte methods
+/// (`synthesize_speech`, `get_checkpoint_blob`) are declared separately.
+macro_rules! with_engine_rpc_table {
+    ($callback:ident) => {
+        $callback! {
+            Reply Idempotent fn health() -> AppHealthSnapshot;
+            Reply Idempotent fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
+            Reply Idempotent fn list_projects() -> Vec<ProjectRecord>;
+            Reply Mutating fn save_project(project: ProjectRecord) -> ProjectRecord;
+            Reply Mutating fn delete_project(project_id: String) -> ();
+            Reply Mutating fn move_thread_to_project(thread_id: String, project_id: Option<String>) -> ();
+            Reply Mutating fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
+            Reply Idempotent fn list_providers() -> Vec<ProviderProfile>;
+            Reply Mutating fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
+            Reply Mutating fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
+            Reply Mutating fn clear_provider_api_key(provider_id: String) -> ProviderProfile;
+            Reply Idempotent fn get_provider_api_keys(provider_id: String) -> Vec<String>;
+            Work Idempotent fn lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo>;
+            Reply Mutating fn create_provider(
+                name: String,
+                dialect: ProviderDialect,
+                base_url: String,
+                default_model: String,
+                icon_slug: String,
+                custom_icon_path: String,
+                api_key: Option<String>,
+            ) -> ProviderProfile;
+            Reply Mutating fn delete_provider(provider_id: String) -> ();
+            Work Idempotent fn fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo>;
+            Reply Idempotent fn list_assistants() -> Vec<AssistantRecord>;
+            Reply Mutating fn create_assistant(
+                name: String,
+                role_subtitle: String,
+                system_prompt: String,
+                default_mode: ThreadMode,
+                badge_code: String,
+            ) -> AssistantRecord;
+            Reply Mutating fn update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord;
+            Reply Mutating fn delete_assistant(assistant_id: String) -> ();
+            Reply Mutating fn create_thread(
+                workspace_id: Option<String>,
+                title: String,
+                mode: ThreadMode,
+                topic: Option<String>,
+                assistant_id: Option<String>,
+            ) -> ThreadSummary;
+            Reply Mutating fn update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary;
+            Reply Mutating fn delete_thread(thread_id: String) -> ();
+            Reply Mutating fn set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32;
+            Reply Mutating fn delete_threads_batch(thread_ids: Vec<String>) -> u32;
+            Reply Idempotent fn list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary>;
+            Reply Mutating fn append_node(
+                thread_id: String,
+                parent_id: Option<String>,
+                role: NodeRole,
+                content: String,
+                provider_meta_json: Option<String>,
+            ) -> NodeRecord;
+            Work Mutating fn send_and_stream_reply(
+                thread_id: String,
+                parent_id: Option<String>,
+                user_content: String,
+            ) -> NodeRecord;
+            Work Mutating fn send_and_stream_reply_with_attachments(
+                thread_id: String,
+                parent_id: Option<String>,
+                user_content: String,
+                attachments: Vec<AttachmentInput>,
+            ) -> NodeRecord;
+            Work Mutating fn steer_active_run_now(thread_id: String, content: String) -> NodeRecord;
+            Work Mutating fn import_threads_json(raw_json: String) -> u32;
+            Reply Idempotent fn export_settings_json() -> String;
+            Reply Mutating fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
+            Reply Mutating fn reset_user_settings() -> AppSettings;
+            Reply Idempotent fn list_storage_files() -> Vec<StorageFileEntry>;
+            Reply Mutating fn delete_storage_file(rel_path: String) -> bool;
+            Work Mutating fn clean_unused_storage_files() -> u64;
+            Work Mutating fn start_live_voice_session(
+                provider_id: String,
+                model_id: String,
+                voice: String,
+                system_prompt: String,
+            ) -> String;
+            Reply Mutating fn send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> ();
+            Reply Mutating fn stop_live_voice_session(session_id: String) -> ();
+            Work Mutating fn regenerate_reply(thread_id: String, user_node_id: String) -> String;
+            Work Mutating fn edit_user_node_and_stream(
+                thread_id: String,
+                node_id: String,
+                new_content: String,
+            ) -> NodeRecord;
+            Reply Mutating fn delete_node(thread_id: String, node_id: String) -> ();
+            Work Mutating fn fork_thread(thread_id: String, node_id: String) -> ThreadSummary;
+            Work Mutating fn delete_from_node(thread_id: String, node_id: String) -> ();
+            Work Mutating fn clear_thread_messages(thread_id: String) -> ();
+            Reply Mutating fn set_node_excluded(
+                thread_id: String,
+                node_id: String,
+                excluded: bool,
+            ) -> Vec<String>;
+            Reply Idempotent fn list_excluded_nodes(thread_id: String) -> Vec<String>;
+            Work Mutating fn edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord;
+            Work Mutating fn ask_side_question(thread_id: String, question: String) -> String;
+            Work Mutating fn summarize_into_new_chat(thread_id: String) -> ThreadSummary;
+            Reply Idempotent fn get_thread_goal(thread_id: String) -> Option<ThreadGoal>;
+            Reply Mutating fn set_thread_goal(thread_id: String, objective: String) -> Option<ThreadGoal>;
+            Reply Idempotent fn raw_exchange(request_id: String) -> Option<RawExchange>;
+            Reply Idempotent fn diagnostic_log() -> String;
+            Reply Mutating fn clear_diagnostic_log() -> ();
+            Work Mutating fn regenerate_reply_guided(
+                thread_id: String,
+                user_node_id: String,
+                guidance: String,
+            ) -> String;
+            Work Mutating fn continue_turn(
+                thread_id: String,
+                assistant_node_id: String,
+            ) -> String;
+            Work Mutating fn draft_next_message(thread_id: String, note: String) -> String;
+            Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
+            Reply Idempotent fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
+            Work Mutating fn install_skill(source: String) -> skills::SkillIndexEntry;
+            Work Mutating fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
+            Reply Mutating fn remove_app_skill(skill_path: String) -> ();
+            Work Mutating fn export_chats_zip(dest_path: String) -> u32;
+            Work Mutating fn import_chats_zip(src_path: String) -> u32;
+            Work Mutating fn request_data_wipe() -> ();
+            Work Mutating fn cancel_data_wipe() -> bool;
+            Reply Idempotent fn data_wipe_pending() -> bool;
+            Work Idempotent fn export_thread(thread_id: String, format: String) -> String;
+            Work Mutating fn backup_database(dest_path: String) -> ();
+            Reply Idempotent fn storage_stats() -> StorageStats;
+            Reply Idempotent fn wallet_daily_spend_micros() -> MoneyMicros;
+            Work Idempotent fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
+            Reply Idempotent fn thread_spend_micros(thread_id: String) -> MoneyMicros;
+            Reply Idempotent fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
+            Reply Idempotent fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
+            Work Idempotent fn export_wallet_ledger(since_unix_ms: i64, format: String) -> String;
+            Work Idempotent fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
+            Work Mutating fn stage_update(expected_version: String) -> String;
+            Work Mutating fn reinstall_update(expected_version: String) -> String;
+            Reply Idempotent fn pending_update_version() -> Option<String>;
+            Work Mutating fn install_staged_update() -> ota_install::StagedInstall;
+            Reply Mutating fn cancel_active_run(thread_id: String) -> bool;
+            Reply Mutating fn retry_run_now(thread_id: String) -> bool;
+            Reply Idempotent fn list_nodes(thread_id: String) -> Vec<NodeRecord>;
+            Reply Mutating fn save_draft(thread_id: String, text: String) -> DraftRecord;
+            Reply Idempotent fn load_draft(thread_id: String) -> Option<DraftRecord>;
+            Reply Idempotent fn load_settings() -> AppSettings;
+            Reply Mutating fn save_settings(settings: AppSettings) -> AppSettings;
+            Reply Idempotent fn wallet_spend_micros() -> MoneyMicros;
+            Reply Idempotent fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
+            Reply Idempotent fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
+            Reply Idempotent fn list_agent_runs(
+                thread_id: Option<String>,
+                only_active: bool,
+                limit: u32,
+            ) -> Vec<AgentRunRecord>;
+            Reply Idempotent fn list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<BackgroundTaskRecord>;
+            Reply Mutating fn kill_background_task(task_id: String) -> bool;
+            Reply Idempotent fn get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord>;
+            Reply Idempotent fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
+            Reply Mutating fn enqueue_steering(thread_id: String, content: String) -> SteeringMessage;
+            Reply Idempotent fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;
+            Reply Mutating fn delete_steering(steering_id: String) -> ();
+            Reply Idempotent fn power_guard_status() -> PowerGuardStatus;
+            Reply Mutating fn notify_power_event(event: SystemPowerEvent) -> u32;
+            Reply Mutating fn set_android_power_state(
+                fgs_active: bool,
+                battery_unrestricted: bool,
+            ) -> PowerGuardStatus;
+            Reply Mutating fn resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord;
+            Reply Idempotent fn replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord>;
+            Reply Idempotent fn latest_event_cursor() -> u64;
+            Reply Idempotent fn model_context_tokens(provider_id: String, model: String) -> Option<u32>;
+            Work Idempotent fn context_breakdown(
+                thread_id: String,
+                leaf_node_id: String,
+                draft: String,
+            ) -> ContextBreakdown;
+            Work Mutating fn refresh_prices() -> ();
+            Reply Mutating fn allow_unpriced_once(thread_id: String) -> ();
+            Reply Mutating fn save_provider_overrides(
+                provider_id: String,
+                headers_json: String,
+                body_json: String,
+            ) -> ();
+            Reply Idempotent fn pending_tool_approvals() -> Vec<EngineEvent>;
+            Reply Mutating fn respond_tool_approval(
+                thread_id: String,
+                run_id: String,
+                call_id: String,
+                response: ToolApprovalResponse,
+            ) -> bool;
+            Reply Mutating fn respond_host_action(
+                request_id: String,
+                ok: bool,
+                output_text: String,
+                image_base64: Option<String>,
+            ) -> bool;
+            Reply Idempotent fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
+            Work Mutating fn compact_thread(
+                thread_id: String,
+                keep_recent_turns: u32,
+                custom_summary: Option<String>,
+                instructions: Option<String>,
+            ) -> NodeRecord;
+            Reply Mutating fn rewrite_compaction_summary(
+                thread_id: String,
+                node_id: String,
+                content: String,
+            ) -> NodeRecord;
+            Reply Mutating fn undo_compaction(thread_id: String, compaction_node_id: String) -> ();
+            Reply Mutating fn set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String>;
+            Reply Idempotent fn get_context_start_pin(thread_id: String) -> Option<String>;
+            Work Idempotent fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;
+            Work Mutating fn set_mcp_token(server_id: String, token: String) -> ();
+            Work Idempotent fn has_mcp_token(server_id: String) -> bool;
+            Reply Idempotent fn get_kv_meta(key: String) -> Option<String>;
+            Reply Mutating fn set_kv_meta(key: String, value: String) -> ();
+            Reply Idempotent fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
+            Reply Mutating fn upsert_memory_entry(
+                id: Option<String>,
+                scope: String,
+                scope_id: String,
+                key: String,
+                content: String,
+                pinned: bool,
+            ) -> MemoryEntryRecord;
+            Reply Mutating fn delete_memory_entry(entry_id: String) -> ();
+            Work Idempotent fn discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry>;
+            Reply Idempotent fn load_skill_body(workspace_root: String, skill_path: String) -> String;
+            Reply Idempotent fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
+            Reply Idempotent fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
+            Reply Mutating fn approve_workspace_hooks(workspace_root: String, digest: String) -> ();
+            Reply Idempotent fn list_cron_jobs() -> Vec<CronJobRecord>;
+            Reply Mutating fn upsert_cron_job(job: CronJobRecord) -> CronJobRecord;
+            Reply Mutating fn delete_cron_job(job_id: String) -> ();
+            Work Mutating fn start_scheduled_run(job: CronJobRecord) -> String;
+            Work Idempotent fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
+            Work Mutating fn generate_thread_title(thread_id: String) -> ThreadSummary;
+            Work Mutating fn translate_node(
+                thread_id: String,
+                node_id: String,
+                target_language: Option<String>,
+            ) -> NodeRecord;
+            Reply Idempotent fn export_provider_share_code(provider_id: String, include_api_key: bool) -> String;
+            Reply Mutating fn import_provider_share_code(code: String) -> ProviderProfile;
+            Reply Idempotent fn list_nodes_window(
+                thread_id: String,
+                before_node_id: Option<String>,
+                limit: usize,
+            ) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_nodes_window_around(
+                thread_id: String,
+                anchor_node_id: String,
+                before: u32,
+                after: u32,
+            ) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_thread_summary(thread_id: String) -> ThreadNodeSummary;
+            Reply Idempotent fn list_pinned_nodes(thread_id: String) -> Vec<NodeRecord>;
+            Reply Idempotent fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
+            Reply Idempotent fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
+            Reply Idempotent fn thread_history_rev(thread_id: String) -> i64;
+            Reply Idempotent fn list_subagent_transcript(
+                sub_run_id: String,
+                cursor: Option<u32>,
+                mode: SubagentInspectMode,
+                step_range: Option<(u32, u32)>,
+                max_chars: Option<u32>,
+            ) -> SubagentTranscriptSlice;
+            Reply Mutating fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
+            Work Mutating fn manage_subagent_worktree(
+                action: String,
+                sub_run_id: Option<String>,
+            ) -> WorktreeConflictResult;
+            Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
+            Reply Mutating fn set_skill_enabled(
+                slug: String,
+                enabled: bool,
+                thread_id: Option<String>,
+            ) -> SkillStateEntry;
+        }
+    };
+}
+
+pub(crate) use with_engine_rpc_table;
+
+macro_rules! engine_client_trait_methods {
+    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+        $(fn $name(&self, $($arg: $ty),*) -> EngineFuture<'_, $ret>;)*
+    };
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit provider creation fields map directly across EngineClient implementations."
+)]
+pub trait EngineClient:
+    EngineSyncClient + EnginePromptClient + EngineRewindClient + Send + Sync
+{
+    with_engine_rpc_table!(engine_client_trait_methods);
+
     fn synthesize_speech(
         &self,
         provider_id: String,
@@ -172,361 +345,8 @@ pub trait EngineClient: crate::sync::engine_ops::EngineSyncClient + Send + Sync 
         text: String,
         voice: Option<String>,
     ) -> EngineFuture<'_, Vec<u8>>;
-    fn start_live_voice_session(
-        &self,
-        provider_id: String,
-        model_id: String,
-        voice: String,
-        system_prompt: String,
-    ) -> EngineFuture<'_, String>;
-    fn send_live_voice_pcm_chunk(
-        &self,
-        session_id: String,
-        pcm_base64: String,
-    ) -> EngineFuture<'_, ()>;
-    fn stop_live_voice_session(&self, session_id: String) -> EngineFuture<'_, ()>;
-    fn regenerate_reply(&self, thread_id: String, user_node_id: String)
-    -> EngineFuture<'_, String>;
-    fn edit_user_node_and_stream(
-        &self,
-        thread_id: String,
-        node_id: String,
-        new_content: String,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn delete_node(&self, thread_id: String, node_id: String) -> EngineFuture<'_, ()>;
-    fn fork_thread(&self, thread_id: String, node_id: String) -> EngineFuture<'_, ThreadSummary>;
-    fn delete_from_node(&self, thread_id: String, node_id: String) -> EngineFuture<'_, ()>;
-    fn clear_thread_messages(&self, thread_id: String) -> EngineFuture<'_, ()>;
-    /// Leaves `node_id` out of the chat's context (or brings it back); returns the new list.
-    fn set_node_excluded(
-        &self,
-        thread_id: String,
-        node_id: String,
-        excluded: bool,
-    ) -> EngineFuture<'_, Vec<String>>;
-    fn list_excluded_nodes(&self, thread_id: String) -> EngineFuture<'_, Vec<String>>;
-    /// Saves `content` as a new version of the reply `node_id`.
-    fn edit_reply(
-        &self,
-        thread_id: String,
-        node_id: String,
-        content: String,
-    ) -> EngineFuture<'_, NodeRecord>;
-    /// Answers a question about the chat without adding it to the chat.
-    fn ask_side_question(&self, thread_id: String, question: String) -> EngineFuture<'_, String>;
-    /// Opens a new chat that starts from a summary of this one.
-    fn summarize_into_new_chat(&self, thread_id: String) -> EngineFuture<'_, ThreadSummary>;
-    fn get_thread_goal(&self, thread_id: String) -> EngineFuture<'_, Option<ThreadGoal>>;
-    /// Sets a new open goal for the chat; blank text clears it.
-    fn set_thread_goal(
-        &self,
-        thread_id: String,
-        objective: String,
-    ) -> EngineFuture<'_, Option<ThreadGoal>>;
-    /// The raw request and response of a recent reply (`request_id` metadata).
-    fn raw_exchange(&self, request_id: String) -> EngineFuture<'_, Option<RawExchange>>;
-    /// Formatted, secret-redacted in-memory diagnostic log lines from core.
-    fn diagnostic_log(&self) -> EngineFuture<'_, String>;
-    /// Clears the in-memory diagnostic log buffer.
-    fn clear_diagnostic_log(&self) -> EngineFuture<'_, ()>;
-    /// Regenerate whose reply follows `guidance`; empty guidance is a plain Regenerate.
-    fn regenerate_reply_guided(
-        &self,
-        thread_id: String,
-        user_node_id: String,
-        guidance: String,
-    ) -> EngineFuture<'_, String>;
-    /// Continues an incomplete or interrupted assistant reply directly without adding a user bubble.
-    fn continue_turn(
-        &self,
-        thread_id: String,
-        assistant_node_id: String,
-    ) -> EngineFuture<'_, String>;
-    /// Drafts the user's next message, following `note` when given; nothing is saved.
-    fn draft_next_message(&self, thread_id: String, note: String) -> EngineFuture<'_, String>;
-    /// Every file of the chat, newest first.
-    fn list_chat_files(&self, thread_id: String) -> EngineFuture<'_, Vec<ChatFile>>;
-    /// Bistre's own skills (`<data dir>/skills`).
-    fn list_app_skills(&self) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
-    /// Installs a skill from a GitHub link or a folder, `SKILL.md`, or zip path.
-    fn install_skill(&self, source: String) -> EngineFuture<'_, SkillIndexEntry>;
-    /// Saves a reply as a new skill named by its chat.
-    fn save_reply_as_skill(
-        &self,
-        thread_id: String,
-        node_id: String,
-    ) -> EngineFuture<'_, SkillIndexEntry>;
-    fn remove_app_skill(&self, skill_path: String) -> EngineFuture<'_, ()>;
-    /// Writes every chat with its files to a zip; returns the files written.
-    fn export_chats_zip(&self, dest_path: String) -> EngineFuture<'_, u32>;
-    /// Imports the chats and files of a chats zip; returns the chats imported.
-    fn import_chats_zip(&self, src_path: String) -> EngineFuture<'_, u32>;
-    /// Asks the next start to erase everything Bistre keeps on this device.
-    fn request_data_wipe(&self) -> EngineFuture<'_, ()>;
-    /// Withdraws a pending erase; returns whether one was pending.
-    fn cancel_data_wipe(&self) -> EngineFuture<'_, bool>;
-    fn data_wipe_pending(&self) -> EngineFuture<'_, bool>;
-    fn export_thread(&self, thread_id: String, format: String) -> EngineFuture<'_, String>;
-    fn backup_database(&self, dest_path: String) -> EngineFuture<'_, ()>;
-    fn storage_stats(&self) -> EngineFuture<'_, StorageStats>;
-    fn wallet_daily_spend_micros(&self) -> EngineFuture<'_, MoneyMicros>;
-    /// Searches the public MCP Registry; entries come back turned off, ready to add.
-    fn search_mcp_registry(
-        &self,
-        query: String,
-        cursor: Option<String>,
-    ) -> EngineFuture<'_, McpRegistryPage>;
-    /// Settled spend of one chat, all purposes, all time.
-    fn thread_spend_micros(&self, thread_id: String) -> EngineFuture<'_, MoneyMicros>;
-    /// Settled spend since `since_unix_ms`, one entry per purpose with any use.
-    fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> EngineFuture<'_, Vec<PurposeUsage>>;
-    /// Unified settled spend breakdown since `since_unix_ms` by model, provider, and purpose.
-    fn wallet_spend_breakdown(&self, since_unix_ms: i64) -> EngineFuture<'_, WalletSpendBreakdown>;
-    fn check_for_updates(
-        &self,
-        feed_url_override: Option<String>,
-    ) -> EngineFuture<'_, UpdateCheckResult>;
-    fn stage_update(&self, expected_version: String) -> EngineFuture<'_, String>;
-    fn reinstall_update(&self, expected_version: String) -> EngineFuture<'_, String>;
-    /// The staged update a restart would install, if any.
-    fn pending_update_version(&self) -> EngineFuture<'_, Option<String>>;
-    /// Hands the staged update to the platform installer; desktop apps quit after it.
-    fn install_staged_update(&self) -> EngineFuture<'_, StagedInstall>;
-    fn cancel_active_run(&self, thread_id: String) -> EngineFuture<'_, bool>;
-    /// Ends a backoff wait immediately (`Retry now`). Returns `false` when no run is waiting.
-    fn retry_run_now(&self, thread_id: String) -> EngineFuture<'_, bool>;
-    fn list_nodes(&self, thread_id: String) -> EngineFuture<'_, Vec<NodeRecord>>;
-    fn save_draft(&self, thread_id: String, text: String) -> EngineFuture<'_, DraftRecord>;
-    fn load_draft(&self, thread_id: String) -> EngineFuture<'_, Option<DraftRecord>>;
-    fn load_settings(&self) -> EngineFuture<'_, AppSettings>;
-    fn save_settings(&self, settings: AppSettings) -> EngineFuture<'_, AppSettings>;
-    fn wallet_spend_micros(&self) -> EngineFuture<'_, MoneyMicros>;
-    fn search_nodes(
-        &self,
-        query: String,
-        thread_id: Option<String>,
-        limit: u32,
-    ) -> EngineFuture<'_, Vec<SearchHit>>;
-    fn list_agent_runs(
-        &self,
-        thread_id: Option<String>,
-        only_active: bool,
-        limit: u32,
-    ) -> EngineFuture<'_, Vec<AgentRunRecord>>;
-    fn list_run_steps(&self, run_id: String) -> EngineFuture<'_, Vec<RunStepRecord>>;
-    fn enqueue_steering(
-        &self,
-        thread_id: String,
-        content: String,
-    ) -> EngineFuture<'_, SteeringMessage>;
-    fn list_pending_steering(&self, thread_id: String) -> EngineFuture<'_, Vec<SteeringMessage>>;
-    fn delete_steering(&self, steering_id: String) -> EngineFuture<'_, ()>;
-    fn power_guard_status(&self) -> EngineFuture<'_, PowerGuardStatus>;
-    fn notify_power_event(&self, event: SystemPowerEvent) -> EngineFuture<'_, u32>;
-    fn set_android_power_state(
-        &self,
-        fgs_active: bool,
-        battery_unrestricted: bool,
-    ) -> EngineFuture<'_, PowerGuardStatus>;
-    fn resolve_indeterminate_run(
-        &self,
-        run_id: String,
-        confirm_completed: bool,
-    ) -> EngineFuture<'_, AgentRunRecord>;
-    fn replay_events_after(
-        &self,
-        after_cursor: u64,
-        limit: u32,
-    ) -> EngineFuture<'_, Vec<CursorEventRecord>>;
-    fn latest_event_cursor(&self) -> EngineFuture<'_, u64>;
-    /// The model's conversation limit in tokens as `provider_id` serves it: a saved
-    /// override, else the cached public model lists.
-    fn model_context_tokens(
-        &self,
-        provider_id: String,
-        model: String,
-    ) -> EngineFuture<'_, Option<u32>>;
-    /// What the next request sends for the branch ending at `leaf_node_id`, by category
-    /// , counting `draft` as the message about to be sent.
-    fn context_breakdown(
-        &self,
-        thread_id: String,
-        leaf_node_id: String,
-        draft: String,
-    ) -> EngineFuture<'_, ContextBreakdown>;
-    /// Starts a public price-list refresh now (the user's "Update prices now").
-    fn refresh_prices(&self) -> EngineFuture<'_, ()>;
-    /// Lets the chat's next run send requests whose price is unknown while a spending cap is
-    /// active ("Allow once"); the allowance ends with that run.
-    fn allow_unpriced_once(&self, thread_id: String) -> EngineFuture<'_, ()>;
-    /// Validates and saves a provider's custom headers and body fields, bound to its
-    /// current origin; an invalid header or body is refused with a `DiagnosticKey`.
-    fn save_provider_overrides(
-        &self,
-        provider_id: String,
-        headers_json: String,
-        body_json: String,
-    ) -> EngineFuture<'_, ()>;
-    /// The `ToolApprovalRequested` events whose runs still wait for the user, for an app that
-    /// missed them (lagged events, a window opened while a run waited).
-    fn pending_tool_approvals(&self) -> EngineFuture<'_, Vec<EngineEvent>>;
-    /// Delivers the user's decision (`approve_once` / `approve_for_thread` / `deny` / `stop`)
-    /// to the run paused at `ToolApprovalRequested` with exactly this thread, run, and call id.
-    fn respond_tool_approval(
-        &self,
-        thread_id: String,
-        run_id: String,
-        call_id: String,
-        decision: ToolApprovalDecision,
-    ) -> EngineFuture<'_, bool>;
-    /// Delivers the native host-bridge result for a `HostActionRequested` event (`computer_use`).
-    fn respond_host_action(
-        &self,
-        request_id: String,
-        ok: bool,
-        output_text: String,
-        image_base64: Option<String>,
-    ) -> EngineFuture<'_, bool>;
-    fn rewind_checkpoint(
-        &self,
-        workspace_root: String,
-        checkpoint_id: String,
-    ) -> EngineFuture<'_, String>;
-    fn list_checkpoints(
-        &self,
-        thread_id: String,
-        limit: u32,
-    ) -> EngineFuture<'_, Vec<CheckpointMetadata>>;
     fn get_checkpoint_blob(&self, checkpoint_id: String) -> EngineFuture<'_, Option<Vec<u8>>>;
-    /// Condenses the chat into a summary (`custom_summary` as written, or one the Summary
-    /// model writes, following the user's `instructions` on what to keep).
-    fn compact_thread(
-        &self,
-        thread_id: String,
-        keep_recent_turns: u32,
-        custom_summary: Option<String>,
-        instructions: Option<String>,
-    ) -> EngineFuture<'_, NodeRecord>;
-    /// Replaces the text of a compaction summary; the messages it condenses stay saved.
-    fn rewrite_compaction_summary(
-        &self,
-        thread_id: String,
-        node_id: String,
-        content: String,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn undo_compaction(
-        &self,
-        thread_id: String,
-        compaction_node_id: String,
-    ) -> EngineFuture<'_, ()>;
-    fn set_context_start_pin(
-        &self,
-        thread_id: String,
-        node_id: Option<String>,
-    ) -> EngineFuture<'_, Option<String>>;
-    fn get_context_start_pin(&self, thread_id: String) -> EngineFuture<'_, Option<String>>;
-    fn discover_mcp_server(&self, server: McpServerConfig) -> EngineFuture<'_, McpDiscoveryReport>;
-    /// Saves the server's Bearer token in the vault; a blank token removes it.
-    fn set_mcp_token(&self, server_id: String, token: String) -> EngineFuture<'_, ()>;
-    /// Whether the server has a token saved.
-    fn has_mcp_token(&self, server_id: String) -> EngineFuture<'_, bool>;
-    fn get_kv_meta(&self, key: String) -> EngineFuture<'_, Option<String>>;
-    fn set_kv_meta(&self, key: String, value: String) -> EngineFuture<'_, ()>;
-    fn list_memory_entries(
-        &self,
-        scope: Option<String>,
-    ) -> EngineFuture<'_, Vec<MemoryEntryRecord>>;
-    fn upsert_memory_entry(
-        &self,
-        id: Option<String>,
-        scope: String,
-        scope_id: String,
-        key: String,
-        content: String,
-        pinned: bool,
-    ) -> BoxFuture<'_, BistreResult<MemoryEntryRecord>>;
-    fn delete_memory_entry(&self, entry_id: String) -> EngineFuture<'_, ()>;
-    fn discover_workspace_skills(
-        &self,
-        workspace_root: String,
-    ) -> EngineFuture<'_, Vec<SkillIndexEntry>>;
-    fn load_skill_body(
-        &self,
-        workspace_root: String,
-        skill_path: String,
-    ) -> EngineFuture<'_, String>;
-    /// Web sources used by the replies in a chat (search results and citations).
-    fn list_thread_grounding(&self, thread_id: String) -> EngineFuture<'_, Vec<NodeGrounding>>;
-    /// The workspace's `.bistre/hooks.json` hooks, their digest, and whether the user approved
-    /// exactly this file. `None` when the workspace has no hooks file.
-    fn workspace_hooks_status(
-        &self,
-        workspace_root: String,
-    ) -> EngineFuture<'_, Option<WorkspaceHooksStatus>>;
-    /// Approves the hooks file whose digest the user reviewed; a file changed since then is
-    /// refused (`hooks_changed`) so the user approves only what they saw.
-    fn approve_workspace_hooks(
-        &self,
-        workspace_root: String,
-        digest: String,
-    ) -> EngineFuture<'_, ()>;
-    fn list_cron_jobs(&self) -> EngineFuture<'_, Vec<CronJobRecord>>;
-    fn upsert_cron_job(&self, job: CronJobRecord) -> EngineFuture<'_, CronJobRecord>;
-    fn delete_cron_job(&self, job_id: String) -> EngineFuture<'_, ()>;
-    /// Starts a due job's run in a new chat under its unattended policy; returns the chat id.
-    fn start_scheduled_run(&self, job: CronJobRecord) -> EngineFuture<'_, String>;
-    /// Builds the exact credential-free wire request core would send next for `thread_id`.
-    fn inspect_next_request(
-        &self,
-        thread_id: String,
-        draft: String,
-    ) -> EngineFuture<'_, InspectedRequest>;
-    /// Transcribes a desktop dictation WAV clip through an audio-capable provider (Wallet Shield gated).
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
-    /// Generates and saves a short title for `thread_id` using Settings > Default models > Chat titles.
-    fn generate_thread_title(&self, thread_id: String) -> EngineFuture<'_, ThreadSummary>;
-    /// Translates `node_id` into `target_language` (or Settings > Default models > Target language)
-    /// and commits the translation as a new sibling version on the same parent.
-    fn translate_node(
-        &self,
-        thread_id: String,
-        node_id: String,
-        target_language: Option<String>,
-    ) -> EngineFuture<'_, NodeRecord>;
-    fn export_provider_share_code(
-        &self,
-        provider_id: String,
-        include_api_key: bool,
-    ) -> EngineFuture<'_, String>;
-    fn import_provider_share_code(&self, code: String) -> EngineFuture<'_, ProviderProfile>;
-    fn list_nodes_window(
-        &self,
-        thread_id: String,
-        before_node_id: Option<String>,
-        limit: usize,
-    ) -> EngineFuture<'_, Vec<NodeRecord>>;
-    fn list_nodes_window_around(
-        &self,
-        thread_id: String,
-        anchor_node_id: String,
-        before: u32,
-        after: u32,
-    ) -> EngineFuture<'_, Vec<NodeRecord>>;
-    fn list_thread_summary(&self, thread_id: String) -> EngineFuture<'_, ThreadNodeSummary>;
-    fn list_pinned_nodes(&self, thread_id: String) -> EngineFuture<'_, Vec<NodeRecord>>;
-    fn list_tree_outline(&self, thread_id: String) -> EngineFuture<'_, Vec<TreeOutlineNode>>;
-    fn list_unread_done_summary(&self) -> EngineFuture<'_, Vec<UnreadDoneEntry>>;
-    fn thread_history_rev(&self, thread_id: String) -> EngineFuture<'_, i64>;
-    fn list_background_tasks(
-        &self,
-        thread_id: Option<String>,
-        limit: u32,
-    ) -> EngineFuture<'_, Vec<BackgroundTaskRecord>>;
-    fn kill_background_task(&self, task_id: String) -> EngineFuture<'_, bool>;
-    fn get_background_task_output(
-        &self,
-        task_id: String,
-    ) -> EngineFuture<'_, Option<BackgroundTaskRecord>>;
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

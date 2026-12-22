@@ -13,6 +13,7 @@ import 'package:bistre_app/features/settings/providers/spend_breakdown_section.d
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,6 +25,11 @@ import '../support/test_helpers.dart';
 
 Finder _k(String key) => find.byKey(ValueKey<String>(key));
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
+Finder _btn(String label) => find.widgetWithText(EngravedButton, label);
+Finder _q(String label) =>
+    find.byWidgetPredicate((w) => w is QuillInput && w.semanticsLabel == label);
+Future<void> _type(WidgetTester t, Finder f, String v) =>
+    t.enterText(_in(f, find.byType(EditableText)), v);
 
 void main() {
   test('schedules read as words and engine metrics pluralize singulars', () {
@@ -79,6 +85,7 @@ void main() {
         findsOneWidget,
       );
       expect(isControlStacked(t, rRow), isFalse);
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
       await scrollSettingsTo(t, f(L10nKey.settingsAgentMcpDiscover));
       expect(f(L10nKey.settingsAgentMcpDiscover), findsOneWidget);
       expect(f(L10nKey.providerActionLoadModels), findsNothing);
@@ -90,6 +97,7 @@ void main() {
         isFalse,
       );
 
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
       final wRow = _k('tool_perm_row_web_search');
       await scrollSettingsTo(t, wRow);
       await tapSettled(t, _in(wRow, f(L10nKey.settingsAgentPermOff)));
@@ -123,6 +131,12 @@ void main() {
         s.t(L10nKey.settingsAgentPermOff),
       );
       expect(s.controller.toolPermissions['web_search'], 'off');
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'mcp',
+      );
       await scrollSettingsTo(t, _k('agent_unattended_policy_dropdown'));
       expect(_k('agent_unattended_policy_dropdown'), findsOneWidget);
       final ph = _k('agent_phone_use_row');
@@ -187,7 +201,12 @@ void main() {
       }
 
       await withShell(t, gw: wireMcpRegistryErrorGateway(), (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
         await tapScrolled(
           t,
           find.widgetWithText(
@@ -425,119 +444,192 @@ void main() {
     'desktopNotifySound defaults to true in UiDisplayPrefs and fromJson',
     () {
       expect(const UiDisplayPrefs().desktopNotifySound, isTrue);
+      expect(UiDisplayPrefs.fromJson(const {}).desktopNotifySound, isTrue);
       expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{}).desktopNotifySound,
-        isTrue,
-      );
-      expect(
-        UiDisplayPrefs.fromJson(const <String, Object?>{
-          'desktopNotifySound': false,
-        }).desktopNotifySound,
+        UiDisplayPrefs.fromJson(const {'desktopNotifySound': false})
+            .desktopNotifySound,
         isFalse,
       );
     },
   );
 
   testWidgets(
-    'AgentToolsSettingsView, McpImportDialog, and MemorySkillsSettingsView bind inline errorText',
-    (tester) async {
-      final (gw, ctrl, _) = await _bootedBudgetChat();
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      final l = await pumpFresh(
-        tester,
-        Navigator(
-          onGenerateRoute: (_) => PageRouteBuilder<void>(
-            pageBuilder: (_, _, _) => AgentToolsSettingsView(controller: ctrl),
-          ),
-        ),
-        size: const Size(860, 1800),
-        settle: true,
-      );
-      final nameIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpNameLabel),
-      );
-      final urlIn = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentMcpUrlLabel),
-      );
-      final mcpAdd = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.settingsAgentMcpAdd),
-      );
-      await tester.ensureVisible(mcpAdd);
-      await _tapAndSettle(tester, mcpAdd);
-      expect(tester.widget<QuillInput>(nameIn).errorText, isNotNull);
-      expect(tester.widget<QuillInput>(urlIn).errorText, isNotNull);
-      // Switching transport clears inline MCP errors.
-      await _tapAndSettle(
-        tester,
-        find.text(l.t(L10nKey.settingsAgentTransportStdio)),
-      );
-      expect(tester.widget<QuillInput>(nameIn).errorText, isNull);
-      // Import MCP JSON dialog binds inline errorText and clears on edit.
-      final importBtn = find.widgetWithText(
-        EngravedButton,
-        l.t(L10nKey.settingsAgentImportMcpJson),
-      );
-      await tapVisible(tester, importBtn);
-      final dlgInput = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l.t(L10nKey.settingsAgentImportMcpJson),
-      );
-      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{bad');
-      await _tapAndSettle(
-        tester,
-        find.widgetWithText(
-          EngravedButton,
-          l.t(L10nKey.settingsAgentMcpImportAction),
-        ),
-      );
-      expect(tester.widget<QuillInput>(dlgInput).errorText, isNotNull);
-      await tester.enterText(_in(dlgInput, find.byType(EditableText)), '{}');
-      await tester.pump();
-      expect(tester.widget<QuillInput>(dlgInput).errorText, isNull);
+    'BistreSegmentedControl exposes group semantics labels on agent tools and MCP transport',
+    (t) async {
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          for (final (toolId, nameKey) in const <(String, L10nKey)>[
+            ('read_file', L10nKey.settingsAgentToolReadFile),
+            ('edit_file', L10nKey.settingsAgentToolEditFile),
+            ('grep', L10nKey.settingsAgentToolGrep),
+            ('glob', L10nKey.settingsAgentToolGlob),
+            ('shell', L10nKey.settingsAgentToolShell),
+            ('web_fetch', L10nKey.settingsAgentToolWebFetch),
+            ('web_search', L10nKey.settingsAgentWebSearch),
+            ('mcp', L10nKey.settingsAgentToolMcp),
+            ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
+          ]) {
+            final row = _k('tool_perm_row_$toolId');
+            await scrollSettingsTo(t, row);
+            final seg = _in(row, find.byType(BistreSegmentedControl<String>));
+            expect(seg, findsOneWidget);
+            expect(t.getSemantics(seg).label, s.t(nameKey));
+          }
 
-      final l2 = await pumpFresh(
-        tester,
-        MemorySkillsSettingsView(controller: ctrl),
-        size: const Size(860, 1800),
-        settle: true,
-      );
-      final taskName = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.automationsNameLabel),
-      );
-      final taskPrompt = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.semanticsLabel == l2.t(L10nKey.automationsPromptLabel),
-      );
-      await tester.enterText(
-        _in(taskName, find.byType(EditableText)),
-        'Morning',
-      );
-      await _tapAndSettle(
-        tester,
-        find.widgetWithText(EngravedButton, l2.t(L10nKey.automationsAddAction)),
-      );
-      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNotNull);
-      await tester.enterText(
-        _in(taskPrompt, find.byType(EditableText)),
-        'Digest',
-      );
-      await tester.pump();
-      expect(tester.widget<QuillInput>(taskPrompt).errorText, isNull);
-      expect(tester.widget<QuillInput>(taskName).controller.text, 'Morning');
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'mcp',
+          );
+          final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
+          final transportSeg = find.byWidgetPredicate(
+            (w) =>
+                w is BistreSegmentedControl<String> &&
+                w.semanticsLabel == transportLabel,
+          );
+          await scrollSettingsTo(t, transportSeg);
+          expect(transportSeg, findsOneWidget);
+          expect(t.getSemantics(transportSeg).label, transportLabel);
+        });
+      } finally {
+        sem.dispose();
+      }
     },
   );
+
+  testWidgets('MCP env editor remove button announces variable name', (
+    t,
+  ) async {
+    final sem = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        await s.controller.addMcpServer(
+          kStdioLocalFilesMcp.copyWith(envSecretKeys: const ['API_TOKEN']),
+        );
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'mcp',
+        );
+        final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
+        await scrollSettingsTo(t, editBtn);
+        await tapSettled(t, editBtn);
+        final removeLabel = s.l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+          'name': 'API_TOKEN',
+        });
+        final removeBtn = iconButtonByLabel(removeLabel);
+        await scrollSettingsTo(t, removeBtn);
+        expect(removeBtn, findsOneWidget);
+        expect(find.bySemanticsLabel(removeLabel), findsOneWidget);
+      });
+    } finally {
+      sem.dispose();
+    }
+  });
+  testWidgets(
+    'MCP server add form and import dialog bind per-field errors, focus first invalid, and clear on edit',
+    (t) async {
+      String? err(Finder f) => t.widget<QuillInput>(f).errorText;
+      bool foc(Finder f) => t.widget<QuillInput>(f).focusNode.hasFocus;
+      await withShell(t, (s) async {
+        final c = s.controller, view = find.byType(AgentToolsSettingsView);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
+        final addBtn = _in(view, _btn(s.t(L10nKey.settingsAgentMcpAdd)));
+        await scrollSettingsTo(t, addBtn);
+        await tapSettled(t, addBtn);
+        final nameIn = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
+        final urlIn = _q(s.t(L10nKey.settingsAgentMcpUrlLabel));
+        expect(err(nameIn), s.t(L10nKey.settingsAgentMcpNameRequired));
+        expect(err(urlIn), s.t(L10nKey.settingsAgentInvalidUrl));
+        expect(foc(nameIn), isTrue);
+
+        await _type(t, nameIn, 'Docs');
+        await t.pumpAndSettle();
+        expect((err(nameIn) == null, err(urlIn) != null), (true, true));
+
+        await tapSettled(t, addBtn);
+        expect(foc(urlIn), isTrue);
+        await _type(t, urlIn, 'https://mcp.example.com/sse');
+        await tapSettled(t, addBtn);
+        expect(c.mcpServers.length, 1);
+
+        await tapSettled(t, addBtn);
+        await tapSettled(
+          t,
+          _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
+        );
+        expect(err(nameIn), isNull);
+        final cmdIn = _q(s.t(L10nKey.settingsAgentMcpCmdLabel));
+        await _type(t, nameIn, 'Local');
+        await _type(t, cmdIn, 'npx "unclosed');
+        await tapSettled(t, addBtn);
+        expect(err(cmdIn), s.t(L10nKey.settingsAgentMcpInvalidCmd));
+        expect(foc(cmdIn), isTrue);
+
+        final impBtn = _in(view, _btn(s.t(L10nKey.settingsAgentImportMcpJson)));
+        await scrollSettingsTo(t, impBtn);
+        await tapSettled(t, impBtn);
+        final dlgIn = _q(s.t(L10nKey.settingsAgentImportMcpJson));
+        await _type(t, dlgIn, '{bad');
+        await tapSettled(t, _btn(s.t(L10nKey.settingsAgentMcpImportAction)));
+        expect(err(dlgIn), isNotNull);
+        await _type(t, dlgIn, '{}');
+        await t.pump();
+        expect(err(dlgIn), isNull);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+      });
+    },
+  );
+
+  testWidgets(
+    'Scheduled tasks add form marks Schedule and Prompt per-field, focuses first invalid, and flags rejected schedules',
+    (t) async {
+      String? err(Finder f) => t.widget<QuillInput>(f).errorText;
+      bool foc(Finder f) => t.widget<QuillInput>(f).focusNode.hasFocus;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineCronJob>('upsertCronJob', (call) {
+          final job = call.arg(0) as EngineCronJob;
+          if (job.scheduleExpr == 'bad expr') throw StateError('invalid');
+          return job;
+        });
+      await withShell(t, gw: gw, (s) async {
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'memory',
+        );
+        final mv = find.byType(MemorySkillsSettingsView);
+        final add = _in(mv, _btn(s.t(L10nKey.automationsAddAction)));
+        await scrollSettingsTo(t, add);
+        await tapSettled(t, add);
+        final schIn = _q(s.t(L10nKey.automationsScheduleLabel));
+        final prmIn = _q(s.t(L10nKey.automationsPromptLabel));
+        expect(err(schIn), s.t(L10nKey.automationsScheduleRequired));
+        expect(err(prmIn), s.t(L10nKey.automationsPromptRequired));
+        expect(foc(schIn), isTrue);
+
+        await _type(t, schIn, 'bad expr');
+        await t.pumpAndSettle();
+        expect((err(schIn) == null, err(prmIn) != null), (true, true));
+
+        await _type(t, prmIn, 'Summarize');
+        await tapSettled(t, add);
+        expect(err(schIn), s.t(L10nKey.automationsInvalidSchedule));
+        expect(foc(schIn), isTrue);
+      });
+    },
+  );
+}
+
+Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
 }
 
 const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
@@ -587,11 +679,6 @@ const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
     ),
   ],
 );
-
-Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
 
 Future<(RecordingStubGateway, FolioController, String)> _bootedBudgetChat({
   int? dailyCapMicros = 5000000,

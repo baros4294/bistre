@@ -85,6 +85,12 @@ abstract class FolioControllerBase extends ChangeNotifier {
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
+  String get appWorkspaceRootPath => threadStore.workspaceRootPath;
+  String get webSearchEndpoint => catalog.webSearchEndpoint;
+  List<EngineMcpServerConfig> get mcpServers => catalog.mcpServers;
+  String? get pinnedContextNodeId => threadStore.pinnedContextNodeId;
+  List<EngineCheckpoint> get checkpoints => threadStore.checkpoints;
+  String get activeThreadMode => threadStore.activeThread?.mode ?? 'act';
   ToastNotifier get toast => prefs.toast;
   ValueNotifier<({String threadId, int rev})> get threadLiveRevision =>
       threadStore.threadLiveRevision;
@@ -109,12 +115,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
     syncContextUsage();
   }
 
+  void invalidateContextUsage() {
+    threadStore.contextUsageKey = null;
+    syncContextUsage();
+  }
+
   void syncContextUsage() {
     if (session.bootState != BootState.ready ||
         session.postBootDeferred ||
-        session.contextUsageDeferred) {
+        session.contextUsageDeferred)
       return;
-    }
     final thread = threadStore.activeThread?.id;
     final leaf = visibleBranchNodes.lastOrNull?.id;
     final key = '$thread|$leaf|${threadStore.pinnedContextNodeId}';
@@ -125,18 +135,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.contextBreakdown.value = EngineContextBreakdown.empty;
       return;
     }
+    bool stale() => seq != threadStore.contextUsageSeq || session.disposed;
     unawaited(
       gateway
           .contextBreakdown(thread, leaf)
           .then(
             (usage) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
-              threadStore.contextBreakdown.value = usage;
+              if (!stale()) threadStore.contextBreakdown.value = usage;
             },
             onError: (Object e) {
-              if (seq != threadStore.contextUsageSeq || session.disposed)
-                return;
+              if (stale()) return;
               threadStore.contextUsageKey = null;
               noteNonFatal('context_usage', e);
             },
@@ -168,16 +176,24 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (session.disposed) return;
     final key = extractDiagKey(error);
     final detail = extractDiagDetail(error);
-    final targetTid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(
-      targetTid,
-      key,
-      detail: detail,
-      reason: extractDiagReason(detail),
-    );
+    final reason = extractDiagReason(detail);
+    if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+      session.setSettingsDiagnostic(key, detail: detail, reason: reason);
+      recordUiLog('error', 'settings', '$key ($error)');
+      notify(StoreMask.session);
+      return;
+    }
+    final tid = threadId ?? threadStore.activeThread?.id;
+    session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
     session.chatState.lastDiagnosticDetail = detail;
     recordUiLog('error', 'action', '$key ($error)');
     notify(StoreMask.sessionComposer);
+  }
+
+  void clearSettingsDiagnostic() {
+    if (session.disposed || session.settingsDiagnostic == null) return;
+    session.clearSettingsDiagnostic();
+    notify(StoreMask.session);
   }
 
   /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
@@ -187,6 +203,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
       threadStore.activeThread?.id == threadId &&
       threadStore.threadGeneration == threadGen &&
       threadStore.branchGeneration == branchGen;
+
+  /// Returns the subset of [candidateIds] with an active/starting run, active
+  /// agent run, or running background task.
+  List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
+      session.activeThreadIdsIn(candidateIds);
 
   /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
   void cleanupThreadState(String threadId) {
@@ -200,24 +221,34 @@ abstract class FolioControllerBase extends ChangeNotifier {
     }
   }
 
-  Future<void> guardVoid(
-    Future<void> Function() action, {
-    String? threadId,
-  }) async {
+  Future<void> guardVoid(Future<void> Function() action, {String? threadId}) =>
+      guardBool(action, threadId: threadId);
+
+  Future<T> runNonFatal<T>(
+    String where,
+    Future<T> Function() action,
+    T fallback,
+  ) async {
     try {
-      await action();
+      return await action();
     } catch (e) {
-      fail(e, threadId: threadId);
+      noteNonFatal(where, e);
+      return fallback;
     }
   }
+
+  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
+      runNonFatal<void>(where, action, null);
+
+  Future<T?> guardNullable<T>(Future<T?> Function() run, [String? tid]) =>
+      guardOr<T?>(null, run, threadId: tid);
 
   void replaceSettings(EngineSettings next) {
     prefs.settingsSaveTimer?.cancel();
     prefs.pendingQuietSettings = null;
     ++prefs.settingsSeq;
     prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    prefs.sidebarOpenNotifier.value = next.sidebarOpen;
+    prefs.sidebarOpen = prefs.sidebarOpenNotifier.value = next.sidebarOpen;
   }
 
   EngineSettings get settings => prefs.settings;
@@ -238,7 +269,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   );
   List<EngineProvider> get providers => catalog.providers;
   List<EngineProviderModel> modelsForProvider(String providerId) =>
-      catalog.modelsByProvider[providerId] ?? const <EngineProviderModel>[];
+      catalog.modelsByProvider[providerId] ?? const [];
   List<EngineAssistant> get assistants => catalog.assistants;
   List<EngineThread> get threads => threadStore.threads;
   EngineThread? get activeThread => threadStore.activeThread;
@@ -249,12 +280,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
       catalog.assistants.where((a) => a.id == activeAssistantId).firstOrNull ??
       catalog.assistants.firstOrNull;
 
-  bool get isStreaming {
-    final active = threadStore.activeThread?.id;
-    return active != null &&
-        (session.liveRuns.containsKey(active) ||
-            session.startingRuns.contains(active));
-  }
+  bool get isStreaming =>
+      threadStore.activeThread != null &&
+      isThreadStreaming(threadStore.activeThread!.id);
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
@@ -263,18 +291,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   EngineNode? lastVisibleByRole(String role) =>
       visibleBranchNodes.reversed.where((n) => n.role == role).firstOrNull;
 
-  static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
-  static final RegExp _diagDetailRe = RegExp(
-    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
-  );
-  static final RegExp _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
+  static final _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
+  static final _detailRe = RegExp(r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)');
+  static final _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
 
   static String extractDiagKey(Object error) =>
       _diagKeyRe.firstMatch(error.toString())?.group(0) ??
       'diag.internal.error';
 
   static String? extractDiagDetail(Object error) {
-    final match = _diagDetailRe.firstMatch(error.toString());
+    final match = _detailRe.firstMatch(error.toString());
     if (match == null) return null;
     final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
     var raw = match.group(3)!.trim();
@@ -284,13 +310,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   static String? extractDiagReason(String? detail) {
-    if (detail == null || detail.isEmpty) return null;
-    final raw = _diagReasonRe.firstMatch(detail)?.group(1)?.trim();
+    final raw = _diagReasonRe.firstMatch(detail ?? '')?.group(1)?.trim();
     return (raw == null || raw.isEmpty) ? null : raw;
   }
 
   // Cross-mixin contracts.
-  FolioLayoutMode get layoutMode;
   bool isThreadStreaming(String threadId);
   bool isDefaultThreadTitle(String title);
   void selectSiblingNodeById(String parentKey, String nodeId);
@@ -306,9 +330,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool get liveVoiceHandsFree;
   String? get lastDiagnosticDetail;
   List<ComposerAttachment> get attachments;
-  List<EngineCheckpoint> get checkpoints;
-  List<EngineMcpServerConfig> get mcpServers;
-  String get webSearchEndpoint;
   ({EngineProvider provider, String modelId})? get readAloudModel;
   String get sideQuestion;
   String? get sideAnswer;
@@ -319,9 +340,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     int keep = 0,
   });
   Future<void> reloadActiveNodes(String threadId);
-  Future<bool> loadEarlierNodes();
-  Future<void> loadEarlierUntil(bool Function() found);
-  Future<void> loadAllEarlierNodes();
   Future<int> refreshThreadSummary({bool notifyOnComplete = true});
   Future<int> refreshTreeOutline({bool notifyOnComplete = true});
   Future<void> loadProjects();
@@ -349,7 +367,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> restorePendingApprovals();
   Future<void> reconcileLiveRuns();
   Future<void> reconcileAfterReconnect();
-  Future<void> cancelStreamingFor(String threadId);
   Future<void> syncAndroidService();
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
   void onRunStarted(String threadId, String nodeId);
@@ -367,8 +384,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     VoidCallback? onAction,
   });
   void dismissToast({bool triggerExpire = false});
-  String? get pendingSettingsSectionKey;
-  void clearPendingSettingsSectionKey();
   void openSettings([SettingsTab? tab]);
   void openSettingsAt(
     SettingsTab tab, {
@@ -376,12 +391,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
+    String? providerId,
   });
-  String effectiveWindowTitle({
-    required String appTitle,
-    String? defaultThreadTitle,
-  });
-  void syncPrivacyWindowTitle({required String appTitle});
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -411,7 +422,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     bool showErrorToast = false,
   });
   Future<bool> saveProviderApiKey(String providerId, String rawKey);
-  Future<void> clearProviderApiKey(String providerId);
   Future<void> loadAgentWorkspaceConfig();
   Future<int> loadThreadKvExtras(
     String threadId,
@@ -425,6 +435,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String guidance = '',
   });
   Future<void> updateSearch(String query);
+  Future<void> revealNode(String threadId, String nodeId);
+  void refreshInlineFindMatches({
+    String? preferredNodeId,
+    List<EngineSearchHit>? hits,
+  });
   Future<void> setWorkspaceRootPath(String path);
   Future<void> setWebSearchEndpoint(String endpoint);
   Future<void> addMcpServer(EngineMcpServerConfig server);
@@ -449,8 +464,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<int> refreshChatFiles({bool notifyOnComplete = true, int? generation});
   Future<void> refreshCheckpoints();
   Future<void> refreshLibrary();
-  Future<void> ensureLibraryLoaded();
-  Future<void> ensureAgentRunsLoaded();
   Future<void> loadExtendedKvPrefs();
   Future<int> refreshThreadGrounding({
     bool notifyOnComplete = true,
@@ -463,8 +476,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String dialect,
     String baseUrl,
   );
-  Future<void> saveUiPrefs(UiDisplayPrefs next, {bool quiet = false});
-  Future<void> loadCachedModelsForProviders();
   Future<void> saveCachedModels(
     String providerId,
     List<EngineProviderModel> models,
@@ -475,6 +486,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
+  void closeInlineEditor({required bool project, bool respectGuard = false}) {
+    if (prefs.dismissInlineEditor(project: project, respectGuard: respectGuard))
+      notify(StoreMask.prefs);
+  }
+
+  void dismissProjectEditor() =>
+      closeInlineEditor(project: true, respectGuard: true);
+  void dismissAssistantEditor() =>
+      closeInlineEditor(project: false, respectGuard: true);
+
   @override
   void dispose() {
     session.disposed = true;
@@ -482,20 +503,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());
     prefs.settingsSaveTimer?.cancel();
-    final unsaved = prefs.pendingQuietSettings;
-    if (unsaved != null) unawaited(gateway.saveSettings(unsaved));
+    if (prefs.pendingQuietSettings case final unsaved?)
+      unawaited(gateway.saveSettings(unsaved));
     BistreDesktopHost.detachMicPcmListener();
     unawaited(BistreDesktopHost.stopMicCapture());
-    final activeVoiceId = media.liveVoiceSessionId;
-    media.liveVoiceSessionId = null;
-    if (activeVoiceId != null)
+    if (media.liveVoiceSessionId case final activeVoiceId?) {
+      media.liveVoiceSessionId = null;
       unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    }
     unawaited(flushPendingDeletes());
-    session.dispose();
-    threadStore.dispose();
-    catalog.dispose();
-    media.dispose();
-    prefs.dispose();
+    stores.dispose();
     super.dispose();
   }
 }

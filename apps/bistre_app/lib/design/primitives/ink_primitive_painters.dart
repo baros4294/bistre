@@ -43,8 +43,7 @@ class EngravedVectorPicture extends StatefulWidget {
     this.color,
   });
 
-  final String assetPath;
-  final String semanticsLabel;
+  final String assetPath, semanticsLabel;
   final double size;
   final Color? color;
 
@@ -53,13 +52,12 @@ class EngravedVectorPicture extends StatefulWidget {
 }
 
 class _EngravedVectorPictureState extends State<EngravedVectorPicture> {
-  static final Map<String, PictureInfo> _pictureCache = <String, PictureInfo>{};
+  static final Map<String, PictureInfo> _pictureCache = {};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
 
   PictureInfo? _pictureInfo;
-  String? _picturePath;
-  String? _loadedPath;
+  String? _picturePath, _loadedPath;
 
   @override
   void didChangeDependencies() {
@@ -375,16 +373,14 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
   );
-  bool _closing = false;
-  bool _started = false;
-  bool _overlayTracked = false;
+  bool _closing = false, _started = false;
+  int _overlayDepth = 0;
 
   @override
   void initState() {
     super.initState();
     widget.controller._fade = this;
-    _overlayTracked = true;
-    HoverHint.beginOverlay();
+    _overlayDepth = HoverHint.beginOverlay();
   }
 
   @override
@@ -412,11 +408,9 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   void _resetVisible() {
-    if (_closing && mounted) setState(() => _closing = false);
-    if (!_overlayTracked) {
-      _overlayTracked = true;
-      HoverHint.beginOverlay();
-    }
+    final reopened = _overlayDepth == 0;
+    if (reopened) _overlayDepth = HoverHint.beginOverlay();
+    if ((_closing || reopened) && mounted) setState(() => _closing = false);
     if (mounted && BistreMotion.shouldReduceMotion(context)) {
       _opacity.value = 1;
     } else {
@@ -425,8 +419,8 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   void _endOverlay() {
-    if (!_overlayTracked) return;
-    _overlayTracked = false;
+    if (_overlayDepth == 0) return;
+    _overlayDepth = 0;
     HoverHint.endOverlay();
   }
 
@@ -447,7 +441,10 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   Widget build(BuildContext context) => IgnorePointer(
     ignoring: _closing,
-    child: FadeTransition(opacity: _curved, child: widget.child),
+    child: HoverHint.overlayScope(
+      depth: _overlayDepth,
+      child: FadeTransition(opacity: _curved, child: widget.child),
+    ),
   );
 }
 
@@ -461,21 +458,17 @@ class ImeSubmitGuard {
     int Function()? nowMs,
   }) : _nowMs = nowMs;
 
-  static final Stopwatch _clock = Stopwatch()..start();
-
-  final int windowMs;
-  final int staleClearWindowMs;
+  final int windowMs, staleClearWindowMs;
   final int Function()? _nowMs;
   bool _wasComposing = false;
   int? _endedMs;
   ({String text, int ms})? _cleared;
-  Timer? _endedTimer;
-  Timer? _clearedTimer;
+  Timer? _endedTimer, _clearedTimer;
 
-  int get _now => _nowMs?.call() ?? _clock.elapsedMilliseconds;
+  int get _now => _nowMs?.call() ?? 0;
 
   bool _fresh(int stampMs, int limitMs) {
-    final elapsed = _now - stampMs;
+    final elapsed = _nowMs == null ? 0 : _nowMs() - stampMs;
     return elapsed >= 0 && elapsed <= limitMs;
   }
 

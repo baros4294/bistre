@@ -10,18 +10,17 @@ import 'stores/catalog_pending_deletes.dart';
 /// Standalone store for providers, models, assistants, projects, OTA updates,
 /// storage stats, wallet totals, library/skills/presets, MCP, memory, and cron jobs.
 class CatalogStore extends ChangeNotifier {
-  List<EngineProvider> providers = const <EngineProvider>[];
+  List<EngineProvider> providers = const [];
   final Map<String, List<EngineProviderModel>> modelsByProvider =
       <String, List<EngineProviderModel>>{};
   String? loadingModelsProviderId;
 
-  List<EngineAssistant> assistants = const <EngineAssistant>[];
+  List<EngineAssistant> assistants = const [];
   String activeAssistantId = 'default_assistant';
   String? editingAssistantId;
-  final Map<String, AssistantToolConfig> assistantTools =
-      <String, AssistantToolConfig>{};
+  final Map<String, AssistantToolConfig> assistantTools = {};
 
-  List<EngineProject> projects = const <EngineProject>[];
+  List<EngineProject> projects = const [];
   String? editingProjectId;
 
   int? contextLimit;
@@ -30,29 +29,41 @@ class CatalogStore extends ChangeNotifier {
   DefaultModelsConfig defaultModels = const DefaultModelsConfig();
 
   EngineStorageStats? storageStats;
-  List<EngineStorageFileEntry> storageFiles = const <EngineStorageFileEntry>[];
+  List<EngineStorageFileEntry> storageFiles = const [];
   int walletDailySpendMicros = 0;
 
   EngineUpdateCheck? updateCheck;
-  bool checkingUpdates = false;
-  bool stagingUpdate = false;
+  bool checkingUpdates = false, stagingUpdate = false;
   bool installingUpdate = false;
   final ValueNotifier<UpdateDownloadProgress?> updateDownloadProgress =
       ValueNotifier<UpdateDownloadProgress?>(null);
 
   /// Narrow notifier for composer-relevant catalog state (providers, assistants, model/context info).
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
-  String? pendingUpdateVersion;
+  String? pendingUpdateVersion, lastOtaDiagnostic, lastOtaDetail;
   bool updateBannerDismissed = false;
-  String? lastOtaDiagnostic;
-  String? lastOtaDetail;
 
   final FolioLibraryState library = FolioLibraryState();
   String webSearchEndpoint = '';
-  List<EngineMcpServerConfig> mcpServers = const <EngineMcpServerConfig>[];
-  List<EngineMemoryEntry> memoryEntries = const <EngineMemoryEntry>[];
-  List<EngineSkillIndex> discoveredSkills = const <EngineSkillIndex>[];
-  List<EngineCronJob> cronJobs = const <EngineCronJob>[];
+  List<EngineMcpServerConfig> mcpServers = const [];
+  Map<String, List<String>> mcpCachedTools = const {};
+  List<EngineMemoryEntry> memoryEntries = const [];
+  List<EngineSkillIndex> discoveredSkills = const [];
+  List<EngineSkillStateEntry> skillsState = const [];
+  List<EngineCronJob> cronJobs = const [];
+
+  EngineSkillStateEntry? skillStateFor(String nameOrSlug) {
+    final needle = nameOrSlug.trim().toLowerCase();
+    for (final s in skillsState) {
+      if (s.slug.toLowerCase() == needle || s.name.toLowerCase() == needle) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  bool isSkillEnabled(String nameOrSlug) =>
+      skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
 
   final CatalogPendingDeletes pendingDeletes = CatalogPendingDeletes();
   int providerKeysRevision = 0;

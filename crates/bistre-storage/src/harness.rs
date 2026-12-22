@@ -19,7 +19,8 @@ const AGENT_RUN_SELECT: &str =
     "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
     unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
     partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-    created_at_ms, updated_at_ms FROM agent_runs";
+    created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason
+    FROM agent_runs";
 const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -45,144 +46,24 @@ pub fn spill_step_output(output_json: String) -> (String, Option<Vec<u8>>) {
     (inline, Some(output_json.into_bytes()))
 }
 
-pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS agent_runs (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    parent_run_id TEXT,
-    root_node_id TEXT,
-    mode TEXT NOT NULL DEFAULT 'chat',
-    status TEXT NOT NULL DEFAULT 'running',
-    step_index INTEGER NOT NULL DEFAULT 0,
-    max_steps INTEGER NOT NULL DEFAULT 40,
-    unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify',
-    worktree_path TEXT,
-    retry_after_ms INTEGER,
-    last_heartbeat_ms INTEGER NOT NULL,
-    partial_text_buffer TEXT NOT NULL DEFAULT '',
-    partial_thinking_buffer TEXT NOT NULL DEFAULT '',
-    cost_micros INTEGER NOT NULL DEFAULT 0,
-    error_key TEXT,
-    created_at_ms INTEGER NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated
-    ON agent_runs (status, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated
-    ON agent_runs (thread_id, updated_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS run_steps (
-    id TEXT PRIMARY KEY,
-    run_id TEXT NOT NULL,
-    step_index INTEGER NOT NULL,
-    kind TEXT NOT NULL,
-    tool_name TEXT NOT NULL DEFAULT '',
-    risk_tier INTEGER NOT NULL DEFAULT 0,
-    idempotency_key TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    input_json TEXT NOT NULL DEFAULT '{}',
-    output_json TEXT NOT NULL DEFAULT '{}',
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    created_at_ms INTEGER NOT NULL,
-    completed_at_ms INTEGER,
-    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx
-    ON run_steps (run_id, step_index ASC, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS steering_queue (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    run_id TEXT,
-    content TEXT NOT NULL,
-    attachments_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status
-    ON steering_queue (thread_id, status, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS workspace_checkpoints (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    run_id TEXT,
-    node_id TEXT,
-    file_path TEXT NOT NULL,
-    before_blake3 TEXT NOT NULL,
-    after_blake3 TEXT NOT NULL DEFAULT '',
-    pre_image_blob BLOB NOT NULL,
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread
-    ON workspace_checkpoints (thread_id, created_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS attachments (
-    id TEXT PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    node_id TEXT,
-    kind TEXT NOT NULL,
-    filename TEXT NOT NULL,
-    mime_type TEXT NOT NULL,
-    byte_len INTEGER NOT NULL,
-    sha256 TEXT NOT NULL,
-    storage_rel_path TEXT NOT NULL,
-    extracted_text TEXT NOT NULL DEFAULT '',
-    created_at_ms INTEGER NOT NULL,
-    FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_attachments_thread_node
-    ON attachments (thread_id, node_id, created_at_ms ASC);
-
-CREATE TABLE IF NOT EXISTS memory_entries (
-    id TEXT PRIMARY KEY,
-    scope TEXT NOT NULL DEFAULT 'global',
-    scope_id TEXT NOT NULL DEFAULT '',
-    key TEXT NOT NULL,
-    content TEXT NOT NULL,
-    source_thread_id TEXT,
-    pinned INTEGER NOT NULL DEFAULT 0,
-    updated_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned
-    ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC);
-
-CREATE TABLE IF NOT EXISTS cron_jobs (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    workspace_id TEXT NOT NULL,
-    assistant_id TEXT NOT NULL,
-    schedule_expr TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    mode TEXT NOT NULL DEFAULT 'code',
-    unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue',
-    use_worktree INTEGER NOT NULL DEFAULT 1,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    next_run_ms INTEGER NOT NULL DEFAULT 0,
-    last_run_id TEXT,
-    last_status TEXT NOT NULL DEFAULT 'idle'
-);
-
-CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next
-    ON cron_jobs (enabled, next_run_ms ASC);
-
-CREATE TABLE IF NOT EXISTS engine_events_log (
-    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
-    thread_id TEXT,
-    event_json TEXT NOT NULL,
-    created_at_ms INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread
-    ON engine_events_log (thread_id, cursor ASC);
+pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS agent_runs (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_run_id TEXT, root_node_id TEXT, mode TEXT NOT NULL DEFAULT 'chat', status TEXT NOT NULL DEFAULT 'running', step_index INTEGER NOT NULL DEFAULT 0, max_steps INTEGER NOT NULL DEFAULT 40, unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify', worktree_path TEXT, retry_after_ms INTEGER, last_heartbeat_ms INTEGER NOT NULL, partial_text_buffer TEXT NOT NULL DEFAULT '', partial_thinking_buffer TEXT NOT NULL DEFAULT '', cost_micros INTEGER NOT NULL DEFAULT 0, error_key TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, updated_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC);
+CREATE TABLE IF NOT EXISTS run_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, kind TEXT NOT NULL, tool_name TEXT NOT NULL DEFAULT '', risk_tier INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', input_json TEXT NOT NULL DEFAULT '{}', output_json TEXT NOT NULL DEFAULT '{}', duration_ms INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, completed_at_ms INTEGER, FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx ON run_steps (run_id, step_index ASC, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS steering_queue (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, content TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status ON steering_queue (thread_id, status, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS workspace_checkpoints (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, file_path TEXT NOT NULL, before_blake3 TEXT NOT NULL, after_blake3 TEXT NOT NULL DEFAULT '', pre_image_blob BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread ON workspace_checkpoints (thread_id, created_at_ms DESC);
+CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, node_id TEXT, kind TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, byte_len INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_rel_path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_attachments_thread_node ON attachments (thread_id, node_id, created_at_ms ASC);
+CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'global', scope_id TEXT NOT NULL DEFAULT '', key TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, pinned INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC);
+CREATE TABLE IF NOT EXISTS cron_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace_id TEXT NOT NULL, assistant_id TEXT NOT NULL, schedule_expr TEXT NOT NULL, prompt TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'code', unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue', use_worktree INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, next_run_ms INTEGER NOT NULL DEFAULT 0, last_run_id TEXT, last_status TEXT NOT NULL DEFAULT 'idle');
+CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next ON cron_jobs (enabled, next_run_ms ASC);
+CREATE TABLE IF NOT EXISTS engine_events_log (cursor INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, event_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread ON engine_events_log (thread_id, cursor ASC);
 ";
 
 /// Input parameters for creating a durable `agent_runs` record.
@@ -208,6 +89,11 @@ pub struct AgentRunUpdate {
     pub cost_micros: Option<MoneyMicros>,
     pub error_key: Option<Option<String>>,
     pub worktree_path: Option<Option<String>>,
+    pub spawn_depth: Option<u32>,
+    pub sub_run_id: Option<Option<String>>,
+    pub worktree_owner: Option<Option<String>>,
+    pub held_by: Option<Option<String>>,
+    pub stop_reason: Option<Option<String>>,
 }
 
 impl StorageHandle {
@@ -264,6 +150,11 @@ impl StorageHandle {
                 error_key: None,
                 created_at_ms: now,
                 updated_at_ms: now,
+                spawn_depth: 0,
+                sub_run_id: None,
+                worktree_owner: None,
+                held_by: None,
+                stop_reason: None,
             })
         })
     }
@@ -279,7 +170,7 @@ impl StorageHandle {
         }
         let now = now_unix_ms();
         self.try_write_queued("agent_run_chunks", move |conn| {
-            write_staged_chunks(conn, &batch, now)
+            crate::wal_maintenance::write_staged_chunks(conn, &batch, now)
         })
     }
 
@@ -292,7 +183,7 @@ impl StorageHandle {
             return Ok(());
         }
         let now = now_unix_ms();
-        self.write(move |conn| write_staged_chunks(conn, &batch, now))
+        self.write(move |conn| crate::wal_maintenance::write_staged_chunks(conn, &batch, now))
     }
 
     pub fn update_agent_run(
@@ -312,7 +203,13 @@ impl StorageHandle {
                 .map_err(map_sqlite_err)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
-            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("");
+            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
+                || patch.status.is_some_and(|st| {
+                    matches!(
+                        st,
+                        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
+                    )
+                });
             let touch_buffers =
                 patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
             let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
@@ -669,6 +566,11 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
         error_key: row.get(15)?,
         created_at_ms: row.get(16)?,
         updated_at_ms: row.get(17)?,
+        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
+        sub_run_id: row.get(19)?,
+        worktree_owner: row.get(20)?,
+        held_by: row.get(21)?,
+        stop_reason: row.get(22)?,
     })
 }
 
@@ -761,38 +663,6 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
         next_run_ms: row.get(10)?,
         last_run_id: row.get(11)?,
         last_status: row.get(12)?,
-    })
-}
-
-fn write_staged_chunks(
-    conn: &mut Connection,
-    batch: &[crate::wal_maintenance::StagedChunkWrite],
-    now: i64,
-) -> BistreResult<()> {
-    crate::run_tx(conn, |tx| {
-        let mut insert_chunk = tx
-            .prepare_cached(
-                "INSERT OR REPLACE INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-            )
-            .map_err(map_sqlite_err)?;
-        let mut touch_run = tx
-            .prepare_cached("UPDATE agent_runs SET last_heartbeat_ms = ?2 WHERE id = ?1")
-            .map_err(map_sqlite_err)?;
-        for item in batch {
-            insert_chunk
-                .execute(params![
-                    item.run_id,
-                    item.kind.as_str(),
-                    item.seq,
-                    item.payload,
-                    now
-                ])
-                .map_err(map_sqlite_err)?;
-            touch_run
-                .execute(params![item.run_id, now])
-                .map_err(map_sqlite_err)?;
-        }
-        Ok(())
     })
 }
 

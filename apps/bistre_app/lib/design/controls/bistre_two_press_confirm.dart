@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../primitives/bistre_icons.dart';
+import '../primitives/bistre_live_status.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
@@ -44,15 +45,11 @@ class BistreTwoPressConfirmButton extends StatefulWidget {
   static const Duration defaultArmTimeout = Duration(seconds: 5);
 
   final BistreUiIcon? icon;
-  final String? idleLabel;
+  final String? idleLabel, semanticsLabel, confirmSemanticsLabel;
   final String confirmLabel;
-  final String? semanticsLabel;
-  final String? confirmSemanticsLabel;
-  final double iconSize;
-  final double dimension;
-  final bool compact;
+  final double iconSize, dimension;
+  final bool compact, enabled;
   final Duration armTimeout;
-  final bool enabled;
   final VoidCallback onConfirmed;
 
   @override
@@ -64,8 +61,7 @@ class _BistreTwoPressConfirmButtonState
     extends State<BistreTwoPressConfirmButton> {
   static VoidCallback? _activeDisarm;
   final _focusNode = FocusNode(debugLabel: 'bistre_two_press');
-  bool _armed = false;
-  bool _listening = false;
+  bool _armed = false, _listening = false;
   Timer? _armTimer;
 
   @override
@@ -85,11 +81,9 @@ class _BistreTwoPressConfirmButtonState
     if (_listening == attach) return;
     _listening = attach;
     if (attach) {
-      HardwareKeyboard.instance.addHandler(_onKey);
       FocusManager.instance.addListener(_onPrimaryFocus);
       GestureBinding.instance.pointerRouter.addGlobalRoute(_onGlobalPointer);
     } else {
-      HardwareKeyboard.instance.removeHandler(_onKey);
       FocusManager.instance.removeListener(_onPrimaryFocus);
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_onGlobalPointer);
     }
@@ -115,16 +109,6 @@ class _BistreTwoPressConfirmButtonState
             (!identical(p, _focusNode) && !p.ancestors.contains(_focusNode)))) {
       _disarm();
     }
-  }
-
-  bool _onKey(KeyEvent event) {
-    if (_armed &&
-        event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
-      _disarm();
-      return true;
-    }
-    return false;
   }
 
   void _clearArm() {
@@ -160,13 +144,28 @@ class _BistreTwoPressConfirmButtonState
     _focusNode.requestFocus();
   }
 
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (!_armed || event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _disarm();
+      return KeyEventResult.handled;
+    }
+    if (node.hasPrimaryFocus &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.space)) {
+      _handlePress();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final onPressed = widget.enabled ? _handlePress : null;
     final trigger = !_armed && widget.idleLabel == null
         ? BistreIconButton(
-            icon: widget.icon!,
+            icon: widget.icon,
             size: widget.iconSize,
             dimension: widget.dimension,
             semanticsLabel: widget.semanticsLabel ?? widget.confirmLabel,
@@ -181,28 +180,34 @@ class _BistreTwoPressConfirmButtonState
             destructive: _armed,
             leading: widget.icon == null
                 ? null
-                : BistreIcon(
-                    widget.icon!,
-                    size: widget.iconSize,
-                    color: _armed ? theme.statusErr : theme.inkSecondary,
+                : widget.icon!.glyph(
+                    widget.iconSize,
+                    _armed ? theme.statusErr : theme.inkSecondary,
                   ),
             onPressed: onPressed,
           );
-    return Focus(
-      focusNode: _focusNode,
-      skipTraversal: true,
-      onKeyEvent: (node, event) {
-        if (_armed &&
-            event is KeyDownEvent &&
-            node.hasPrimaryFocus &&
-            (event.logicalKey == LogicalKeyboardKey.enter ||
-                event.logicalKey == LogicalKeyboardKey.space)) {
-          _handlePress();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: trigger,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Focus(
+          focusNode: _focusNode,
+          skipTraversal: true,
+          onKeyEvent: _handleKeyEvent,
+          child: trigger,
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          child: BistreLiveStatus(
+            announcement: _armed
+                ? (widget.confirmSemanticsLabel ?? widget.confirmLabel)
+                : '',
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      ],
     );
   }
 }

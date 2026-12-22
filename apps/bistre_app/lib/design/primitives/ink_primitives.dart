@@ -7,8 +7,9 @@ import '../overlays/bistre_selection_controls.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
-import 'bistre_icons.dart' show TapTargetExpander, minTapTarget;
+import 'bistre_icons.dart';
 import 'ink_primitive_painters.dart';
+import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
 export 'ink_primitive_painters.dart'
@@ -17,6 +18,7 @@ export 'ink_primitive_painters.dart'
         FolioOverlayController,
         ImeSubmitGuard,
         WaxSealStatus;
+export 'ink_text_style.dart' show InkTextRole;
 export 'quill_input_helpers.dart'
     show
         QuillInlineError,
@@ -33,39 +35,32 @@ class BistreScaffold extends StatelessWidget {
     required this.footer,
   });
 
-  final Widget header;
-  final Widget body;
-  final Widget footer;
+  final Widget header, body, footer;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final pad = MediaQuery.paddingOf(context);
     final insets = MediaQuery.viewInsetsOf(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final bottomAvoidance = insets.bottom > pad.bottom
         ? insets.bottom
         : pad.bottom;
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          top: pad.top,
-          start: isRtl ? pad.right : pad.left,
-          end: isRtl ? pad.left : pad.right,
-          bottom: bottomAvoidance,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            header,
-            const FolioDivider(),
-            Expanded(child: body),
-            footer,
-          ],
-        ),
-      ),
+      child: pad
+          .copyWith(bottom: bottomAvoidance)
+          .pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const FolioDivider(),
+                Expanded(child: body),
+                footer,
+              ],
+            ),
+          ),
     );
   }
 }
@@ -109,19 +104,9 @@ class FolioSurface extends StatelessWidget {
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
       ),
-      child: Padding(padding: padding, child: child),
+      child: padding.pad(child),
     );
   }
-}
-
-enum InkTextRole {
-  titleLarge,
-  titleMedium,
-  bodyProse,
-  bodyCompact,
-  labelStrong,
-  captionMeta,
-  codeBlock,
 }
 
 /// 3. `InkText`: Semantic text primitive bound to Sepia Book typography & contrast tokens.
@@ -131,61 +116,96 @@ class InkText extends StatelessWidget {
     super.key,
     this.role = InkTextRole.bodyProse,
     this.color,
+    this.fontWeight,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+    this.isHeader = false,
+  });
+
+  const InkText.caption(
+    this.data, {
+    super.key,
+    this.color,
+    this.fontWeight,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
+    this.textAlign,
+    this.isHeader = false,
+  }) : role = InkTextRole.captionMeta;
+
+  const InkText.label(
+    this.data, {
+    super.key,
+    this.color,
     this.maxLines,
     this.overflow,
     this.softWrap,
+    this.singleLine = false,
+    this.isHeader = false,
+  }) : role = InkTextRole.labelStrong,
+       fontWeight = null,
+       textAlign = null;
+
+  const InkText.compact(
+    this.data, {
+    super.key,
+    this.color,
+    this.fontWeight,
+    this.maxLines,
+    this.overflow,
+    this.singleLine = false,
+    this.softWrap,
     this.textAlign,
-  });
+    this.isHeader = false,
+  }) : role = InkTextRole.bodyCompact;
+
+  const InkText.title(
+    this.data, {
+    super.key,
+    this.color,
+    this.singleLine = false,
+    this.isHeader = false,
+  }) : role = InkTextRole.titleMedium,
+       fontWeight = null,
+       maxLines = null,
+       overflow = null,
+       softWrap = null,
+       textAlign = null;
 
   final String data;
   final InkTextRole role;
   final Color? color;
+  final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
+  final bool singleLine;
   final bool? softWrap;
   final TextAlign? textAlign;
+  final bool isHeader;
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final baseColor =
-        color ??
-        switch (role) {
-          InkTextRole.captionMeta => theme.inkMuted,
-          InkTextRole.labelStrong => theme.inkSecondary,
-          _ => theme.inkPrimary,
-        };
-    final cfg = theme.typography;
-    final styleBuilder = switch (role) {
-      InkTextRole.titleLarge => BistreTypography.titleLarge,
-      InkTextRole.titleMedium => BistreTypography.titleMedium,
-      InkTextRole.bodyProse => BistreTypography.bodyProse,
-      InkTextRole.bodyCompact => BistreTypography.bodyCompact,
-      InkTextRole.labelStrong => BistreTypography.labelStrong,
-      InkTextRole.captionMeta => BistreTypography.captionMeta,
-      InkTextRole.codeBlock => BistreTypography.codeBlock,
-    };
-    final style = styleBuilder(baseColor, config: cfg);
-
-    final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
-    final effectiveStyle = !boldText
-        ? style
-        : style.copyWith(
-            fontWeight: switch (style.fontWeight) {
-              FontWeight.w400 || null => FontWeight.w600,
-              FontWeight.w500 => FontWeight.w700,
-              final other => other,
-            },
-          );
-
-    return Text(
+    final effectiveStyle = resolveInkTextStyle(
+      role,
+      BistreTheme.of(context),
+      color: color,
+      boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+      fontWeight: fontWeight,
+    );
+    final text = Text(
       data,
       style: effectiveStyle,
-      maxLines: maxLines,
-      overflow: overflow,
+      maxLines: maxLines ?? (singleLine ? 1 : null),
+      overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
       softWrap: softWrap,
       textAlign: textAlign,
     );
+    return isHeader ? Semantics(header: true, child: text) : text;
   }
 }
 
@@ -198,26 +218,26 @@ class EngravedButton extends StatefulWidget {
     this.primary = false,
     this.destructive = false,
     this.leading,
+    this.icon,
+    this.iconSize,
+    this.iconColor,
     this.trailing,
     this.compact = false,
     this.semanticsLabel,
     this.expanded,
+    this.focusNode,
   });
 
   final String label;
-
-  /// A small mark after the label, such as the chevron of a picker that opens a list.
-  final Widget? trailing;
-
-  /// A fuller name when [label] is shortened (e.g. `Auto` for `Thinking: Auto`): screen
-  /// readers announce it and a hover hint shows it.
   final String? semanticsLabel;
+  final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary;
-  final bool destructive;
-  final Widget? leading;
-  final bool compact;
+  final bool primary, destructive, compact;
+  final BistreUiIcon? icon;
+  final double? iconSize;
+  final Color? iconColor;
   final bool? expanded;
+  final FocusNode? focusNode;
 
   @override
   State<EngravedButton> createState() => _EngravedButtonState();
@@ -243,6 +263,7 @@ class _EngravedButtonState extends State<EngravedButton> {
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
           enabled: enabled,
+          focusNode: widget.focusNode,
           showDefaultFocusRing: false,
           onTap: widget.onPressed,
           semanticsLabel: widget.semanticsLabel ?? widget.label,
@@ -271,12 +292,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                 : widget.destructive
                 ? theme.statusErr
                 : theme.inkPrimary;
-            final fgScale = !enabled || widget.primary
-                ? 1.0
-                : (_pressed ? 0.84 : (hovered ? 0.93 : 1.0));
-            final fg = fgScale == 1.0
+            final fg = !enabled || widget.primary || (!_pressed && !hovered)
                 ? baseFg
-                : baseFg.withValues(alpha: baseFg.a * fgScale);
+                : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
             final outline = !enabled
                 ? theme.borderHairline
                 : widget.primary
@@ -285,68 +303,72 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ? theme.statusErr
                 : theme.borderControl;
             final secondaryFocus = focused && !widget.primary;
+            final leadingWidget =
+                widget.leading ??
+                BistreIcon.optional(
+                  widget.icon,
+                  size: widget.iconSize ?? (widget.compact ? 13 : 14),
+                  color:
+                      widget.iconColor ??
+                      (widget.primary ? fg : theme.inkSecondary),
+                );
             Widget tint(Widget w) =>
                 enabled ? w : BistreIconTintScope(color: fg, child: w);
             return Listener(
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
               onPointerUp: (_) => _setPressed(false),
               onPointerCancel: (_) => _setPressed(false),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minH, minWidth: 40),
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: secondaryFocus ? theme.accentBrass : outline,
-                      width: secondaryFocus ? 2 : 1,
-                    ),
-                    boxShadow: !enabled || !widget.primary
-                        ? null
-                        : focused
-                        ? dualFocusRingShadows(
-                            theme,
-                            baseShadows: theme.cardShadow,
-                          )
-                        : theme.cardShadow,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.symmetric(
-                      horizontal: widget.compact ? 12 : 14,
-                      vertical: widget.compact ? 6 : 8,
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.leading != null) ...[
-                            tint(widget.leading!),
+              child: EaseDecoration(
+                decoration: bistreBox(
+                  color: bg,
+                  radius: BorderRadius.circular(9),
+                  borderColor: secondaryFocus ? theme.accentBrass : outline,
+                  borderWidth: secondaryFocus ? 2 : 1,
+                  boxShadow: !enabled || !widget.primary
+                      ? null
+                      : focused
+                      ? dualFocusRingShadows(
+                          theme,
+                          baseShadows: theme.cardShadow,
+                        )
+                      : theme.cardShadow,
+                ),
+                child:
+                    BistreSpacing.xy(
+                      widget.compact ? 12 : 14,
+                      widget.compact ? 6 : 8,
+                    ).pad(
+                      Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (leadingWidget != null) ...[
+                              tint(leadingWidget),
+                              if (widget.label.isNotEmpty)
+                                const SizedBox(width: 7),
+                            ],
                             if (widget.label.isNotEmpty)
-                              const SizedBox(width: 7),
-                          ],
-                          if (widget.label.isNotEmpty)
-                            Flexible(
-                              child: InkText(
-                                widget.label,
-                                role: InkTextRole.labelStrong,
-                                color: fg,
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
+                              Flexible(
+                                child: InkText(
+                                  widget.label,
+                                  role: InkTextRole.labelStrong,
+                                  color: fg,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          if (widget.trailing != null) ...[
-                            const SizedBox(width: 6),
-                            tint(widget.trailing!),
+                            if (widget.trailing != null) ...[
+                              const SizedBox(width: 6),
+                              tint(widget.trailing!),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
+              ).constrain(minHeight: minH, minWidth: 40),
             );
           },
         ),
@@ -378,18 +400,12 @@ class WaxSealBadge extends StatelessWidget {
 
     return Semantics(
       label: label,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: accent),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s12,
-            vertical: 6,
-          ),
-          child: Row(
+      child: bistrePanel(
+        theme.bgSurface,
+        radius: BorderRadius.circular(999),
+        border: accent,
+        child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               CustomPaint(
@@ -398,13 +414,7 @@ class WaxSealBadge extends StatelessWidget {
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
-                child: InkText(
-                  label,
-                  role: InkTextRole.captionMeta,
-                  color: accent,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: InkText.caption(label, color: accent, singleLine: true),
               ),
             ],
           ),
@@ -443,20 +453,14 @@ class QuillInput extends StatefulWidget {
 
   final TextEditingController controller;
   final FocusNode focusNode;
-  final String placeholder;
-  final String semanticsLabel;
+  final String placeholder, semanticsLabel;
   final VoidCallback onSubmitted;
   final ValueChanged<String>? onChanged;
-  final int maxLines;
-  final int minLines;
-  final bool submitOnEnter;
-  final bool obscureText;
-  final bool frameless;
-  final bool compact;
+  final int maxLines, minLines;
+  final bool submitOnEnter, obscureText, frameless, compact, hasError;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
-  final bool hasError;
   final ContentInsertionConfiguration? contentInsertionConfiguration;
   final Widget? trailing;
 
@@ -550,28 +554,15 @@ class _QuillInputState extends State<QuillInput>
     if (isEmpty != _wasEmpty) setState(() => _wasEmpty = isEmpty);
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    _idleCursor.wake(focused: _focused);
-    // Never intercept Enter while an IME composition (Vietnamese/CJK) is active.
-    if (event.logicalKey != LogicalKeyboardKey.enter ||
-        isImeComposing(widget.controller.value)) {
-      return KeyEventResult.ignored;
-    }
-    final keys = HardwareKeyboard.instance;
-    if (keys.isShiftPressed) return KeyEventResult.ignored;
-    // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
-    if (!widget.submitOnEnter &&
-        !keys.isControlPressed &&
-        !keys.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-    if (_imeGuard.recentlyEndedComposing()) {
-      return KeyEventResult.handled;
-    }
-    widget.onSubmitted();
-    return KeyEventResult.handled;
-  }
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) =>
+      handleQuillSubmitKeyEvent(
+        event: event,
+        value: widget.controller.value,
+        submitOnEnter: widget.submitOnEnter,
+        imeGuard: _imeGuard,
+        onWakeCursor: () => _idleCursor.wake(focused: _focused),
+        onSubmitted: widget.onSubmitted,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -590,17 +581,9 @@ class _QuillInputState extends State<QuillInput>
           : AlignmentDirectional.centerStart,
       children: [
         if (isEmpty)
-          IgnorePointer(
-            // The field carries the name; the drawn placeholder is not read twice.
-            child: ExcludeSemantics(
-              child: InkText(
-                widget.placeholder,
-                role: InkTextRole.bodyCompact,
-                color: theme.inkMuted,
-                maxLines: wrapsPlaceholder ? widget.maxLines : 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+          QuillPlaceholder(
+            text: widget.placeholder,
+            maxLines: wrapsPlaceholder ? widget.maxLines : 1,
           ),
         Semantics(
           label: widget.semanticsLabel,
@@ -666,35 +649,28 @@ class _QuillInputState extends State<QuillInput>
     Widget surface = trailing == null
         ? editorStack
         : Row(
+            spacing: BistreSpacing.s4,
             children: [
               Expanded(child: wrapEditor(editorStack)),
-              const SizedBox(width: BistreSpacing.s4),
               trailing,
             ],
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
     if (!widget.frameless) {
-      surface = DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: hasError
-                ? theme.statusErr
-                : (_focused ? theme.accentBrass : theme.borderControl),
-            width: _focused ? 1.8 : 1,
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: BistreSpacing.s12,
-            end: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
-            top: vPad,
-            bottom: vPad,
-          ),
-          child: surface,
-        ),
+      surface = bistrePanel(
+        theme.bgElevated,
+        radius: BorderRadius.circular(10),
+        border: hasError
+            ? theme.statusErr
+            : (_focused ? theme.accentBrass : theme.borderControl),
+        borderWidth: _focused ? 1.8 : 1,
+        child: BistreSpacing.only(
+          s: BistreSpacing.s12,
+          e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
+          t: vPad,
+          b: vPad,
+        ).pad(surface),
       );
     } else if (_focused) {
       surface = DecoratedBox(
@@ -752,13 +728,14 @@ class InkChip extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.semanticsLabel,
+    this.tooltip,
     this.leading,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onSelected;
-  final String? semanticsLabel;
+  final String? semanticsLabel, tooltip;
 
   /// Drawn before the label (a format chip's shape).
   final Widget? leading;
@@ -769,42 +746,33 @@ class InkChip extends StatelessWidget {
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: minTapTarget,
-      child: BistreInteractive(
-        onTap: onSelected,
-        selected: selected,
-        semanticsLabel: semanticsLabel ?? label,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        focusBorderRadius: 6,
-        builder: (context, _, _) => ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-          child: EaseDecoration(
-            decoration: BoxDecoration(
+      child: HoverHint(
+        message: tooltip ?? semanticsLabel ?? label,
+        child: BistreInteractive(
+          onTap: onSelected,
+          selected: selected,
+          semanticsLabel: semanticsLabel ?? label,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          focusBorderRadius: 6,
+          builder: (context, _, _) => EaseDecoration(
+            decoration: bistreBox(
               color: selected ? theme.bgElevated : theme.bgSurface,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: selected ? theme.accentBrass : theme.borderControl,
-              ),
+              borderColor: selected ? theme.accentBrass : theme.borderControl,
+              radius: BorderRadius.circular(6),
             ),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s12,
-                vertical: 6,
-              ),
-              child: Center(
+            child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+              Center(
                 widthFactor: 1,
                 heightFactor: 1,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
-                    if (leading case final lead?) ...[
-                      lead,
-                      const SizedBox(width: 6),
-                    ],
+                    if (leading case final lead?) lead,
                     Flexible(
-                      child: InkText(
+                      child: InkText.caption(
                         label,
-                        role: InkTextRole.captionMeta,
                         color: selected ? theme.inkPrimary : theme.inkSecondary,
                       ),
                     ),
@@ -812,7 +780,7 @@ class InkChip extends StatelessWidget {
                 ),
               ),
             ),
-          ),
+          ).constrain(minHeight: 36, minWidth: 36),
         ),
       ),
     );
@@ -843,6 +811,7 @@ class FolioOverlay extends StatelessWidget {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
               !isPrimaryFocusImeComposing()) {
+            if (HoverHint.dismissActive()) return KeyEventResult.handled;
             controller.hide();
             return KeyEventResult.handled;
           }
@@ -874,8 +843,7 @@ class EngravedIcon extends StatelessWidget {
     this.color,
   });
 
-  final String assetPath;
-  final String semanticsLabel;
+  final String assetPath, semanticsLabel;
   final double size;
   final Color? color;
 

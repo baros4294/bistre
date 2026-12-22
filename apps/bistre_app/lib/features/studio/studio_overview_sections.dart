@@ -4,39 +4,14 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
-import '../../design/layout/formatters.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-
-/// Section header with title and compact count badge for Studio Overview groups.
-Widget _studioSectionHeader(BistreThemeData theme, String title, int count) =>
-    Row(
-      children: [
-        InkText(title, role: InkTextRole.captionMeta, color: theme.inkMuted),
-        const SizedBox(width: 6),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.bgCanvas,
-            borderRadius: BistreRadius.full,
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 6,
-              vertical: 1,
-            ),
-            child: InkText(
-              '$count',
-              role: InkTextRole.captionMeta,
-              color: theme.inkSecondary,
-            ),
-          ),
-        ),
-      ],
-    );
+import '../chat/composer/composer_asides.dart' show goalStatusPresentation;
+import 'studio_section_header.dart';
 
 /// First-class `/goal` card shown in Studio Overview with inline objective and check-cap editing.
 class StudioGoalSection extends StatefulWidget {
@@ -83,38 +58,40 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
     setState(() => _editing = false);
   }
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'checking' => L10nKey.studioGoalStatusVerifying,
-    'waiting_tasks' => L10nKey.studioGoalStatusWaitingForTasks,
-    'completed' => L10nKey.studioGoalStatusCompleted,
-    'stopped' => L10nKey.studioGoalStatusStopped,
-    _ => L10nKey.studioGoalStatusActive,
-  };
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final g = widget.goal;
-    final badgeStatus = switch (g.status) {
-      'completed' => WaxSealStatus.ok,
-      'checking' || 'waiting_tasks' => WaxSealStatus.warn,
-      'stopped' => WaxSealStatus.error,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = goalStatusPresentation(g.status);
     final hasDetails =
         g.summary.trim().isNotEmpty || g.verification.trim().isNotEmpty;
+    Widget smallBtn(BistreUiIcon icon, L10nKey label, VoidCallback? onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l10n.t(label),
+          onPressed: onTap,
+        );
+    final objectiveText = InkText.compact(
+      g.objective,
+      color: theme.inkPrimary,
+      maxLines: hasDetails && _expanded ? 6 : 2,
+      overflow: TextOverflow.ellipsis,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
       children: [
-        _studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
-        const SizedBox(height: 6),
+        studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         FolioSurface(
           tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+          padding: BistreSpacing.steb(10, 8, 6, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
               if (_editing) ...[
                 QuillInput(
@@ -126,7 +103,6 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   maxLines: 4,
                   onSubmitted: _commitEdit,
                 ),
-                const SizedBox(height: 6),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -135,38 +111,24 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
-                        InkText(
+                        InkText.caption(
                           l10n.t(L10nKey.studioGoalMaxChecks),
-                          role: InkTextRole.captionMeta,
                           color: theme.inkSecondary,
                         ),
-                        const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronStart,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalDecreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks > 1
+                        smallBtn(
+                          BistreUiIcon.chevronStart,
+                          L10nKey.studioGoalDecreaseMaxChecks,
+                          _editMaxChecks > 1
                               ? () => setState(() => _editMaxChecks--)
                               : null,
                         ),
-                        const SizedBox(width: 6),
-                        InkText(
-                          '$_editMaxChecks',
-                          role: InkTextRole.labelStrong,
-                        ),
-                        const SizedBox(width: 6),
-                        BistreIconButton(
-                          icon: BistreUiIcon.chevronEnd,
-                          size: 12,
-                          dimension: 24,
-                          semanticsLabel: l10n.t(
-                            L10nKey.studioGoalIncreaseMaxChecks,
-                          ),
-                          onPressed: _editMaxChecks < 10
+                        InkText.label('$_editMaxChecks'),
+                        smallBtn(
+                          BistreUiIcon.chevronEnd,
+                          L10nKey.studioGoalIncreaseMaxChecks,
+                          _editMaxChecks < 10
                               ? () => setState(() => _editMaxChecks++)
                               : null,
                         ),
@@ -174,13 +136,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
                       children: [
                         EngravedButton(
                           label: l10n.t(L10nKey.threadCancel),
                           compact: true,
                           onPressed: () => setState(() => _editing = false),
                         ),
-                        const SizedBox(width: 6),
                         EngravedButton(
                           label: l10n.t(L10nKey.threadSave),
                           primary: true,
@@ -194,101 +156,71 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
               ] else
                 Row(
                   children: [
-                    BistreIcon(
-                      g.completed ? BistreUiIcon.check : BistreUiIcon.think,
-                      size: 13,
-                      color: g.completed ? theme.statusOk : theme.accentBrass,
-                    ),
+                    (g.completed ? BistreUiIcon.check : BistreUiIcon.think)
+                        .glyph(
+                          13,
+                          g.completed ? theme.statusOk : theme.accentBrass,
+                        ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: hasDetails
-                          ? TapTargetExpander(
-                              minSize: minTapTarget,
-                              child: BistreInteractive(
-                                semanticsLabel: g.objective,
-                                expanded: _expanded,
-                                pressScale: 1.0,
-                                onTap: () =>
-                                    setState(() => _expanded = !_expanded),
-                                builder: (_, _, _) => InkText(
-                                  g.objective,
-                                  role: InkTextRole.bodyCompact,
-                                  color: theme.inkPrimary,
-                                  maxLines: _expanded ? 6 : 2,
-                                  overflow: TextOverflow.ellipsis,
+                    (hasDetails
+                            ? TapTargetExpander(
+                                minSize: minTapTarget,
+                                child: BistreInteractive(
+                                  semanticsLabel: g.objective,
+                                  expanded: _expanded,
+                                  pressScale: 1.0,
+                                  onTap: () =>
+                                      setState(() => _expanded = !_expanded),
+                                  builder: (_, _, _) => objectiveText,
                                 ),
-                              ),
-                            )
-                          : InkText(
-                              g.objective,
-                              role: InkTextRole.bodyCompact,
-                              color: theme.inkPrimary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                    ),
+                              )
+                            : objectiveText)
+                        .exp,
                     if (widget.onSave != null) ...[
                       const SizedBox(width: 2),
-                      BistreIconButton(
-                        icon: BistreUiIcon.edit,
-                        size: 12,
-                        dimension: 24,
-                        semanticsLabel: l10n.t(L10nKey.studioGoalEditObjective),
-                        onPressed: _startEdit,
+                      smallBtn(
+                        BistreUiIcon.edit,
+                        L10nKey.studioGoalEditObjective,
+                        _startEdit,
                       ),
                     ],
                     const SizedBox(width: 2),
-                    BistreIconButton(
-                      icon: BistreUiIcon.close,
-                      size: 12,
-                      dimension: 24,
-                      semanticsLabel: l10n.t(L10nKey.composerGoalClear),
-                      onPressed: widget.onClear,
+                    smallBtn(
+                      BistreUiIcon.close,
+                      L10nKey.composerGoalClear,
+                      widget.onClear,
                     ),
                   ],
                 ),
-              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  WaxSealBadge(
-                    label: l10n.t(_statusKey(g.status)),
-                    status: badgeStatus,
-                  ),
+                  WaxSealBadge(label: l10n.t(statusKey), status: badgeStatus),
                   if (g.checkCount > 0)
-                    InkText(
-                      l10n.t(
-                        L10nKey.studioGoalChecksProgress,
-                        <String, Object?>{
-                          'used': g.checkCount,
-                          'max': g.maxChecks,
-                        },
-                      ),
-                      role: InkTextRole.captionMeta,
+                    InkText.caption(
+                      l10n.t(L10nKey.studioGoalChecksProgress, {
+                        'used': g.checkCount,
+                        'max': g.maxChecks,
+                      }),
                     ),
                 ],
               ),
               if (hasDetails && (_expanded || g.completed)) ...[
-                const SizedBox(height: 6),
                 if (g.summary.trim().isNotEmpty)
-                  InkText(
+                  InkText.caption(
                     g.summary,
-                    role: InkTextRole.captionMeta,
                     color: theme.inkSecondary,
                     maxLines: _expanded ? 12 : 3,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (g.verification.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  InkText(
+                if (g.verification.trim().isNotEmpty)
+                  InkText.caption(
                     g.verification,
-                    role: InkTextRole.captionMeta,
                     maxLines: _expanded ? 12 : 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ],
               ],
             ],
           ),
@@ -324,21 +256,14 @@ Widget _studioItemHeaderRow(
   required WaxSealStatus badgeStatus,
 }) => Row(
   children: [
-    BistreIcon(
-      icon,
-      size: 13,
-      color: active ? theme.accentBrass : theme.inkMuted,
-    ),
+    icon.glyph(13, active ? theme.accentBrass : theme.inkMuted),
     const SizedBox(width: 8),
-    Expanded(
-      child: InkText(
-        title,
-        role: InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
-        maxLines: expanded ? 3 : 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    ),
+    InkText.compact(
+      title,
+      color: theme.inkPrimary,
+      maxLines: expanded ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+    ).exp,
     const SizedBox(width: 6),
     WaxSealBadge(label: badgeLabel, status: badgeStatus),
   ],
@@ -346,31 +271,39 @@ Widget _studioItemHeaderRow(
 
 class _StudioBackgroundTasksSectionState
     extends State<StudioBackgroundTasksSection> {
-  static const int _collapsedVisibleLimit = 3;
+  static const int _limit = 3;
   bool _showAll = false;
   final Set<String> _expandedIds = <String>{};
 
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioBgTasksStatusRunning,
-    'completed' => L10nKey.studioBgTasksStatusCompleted,
-    'killed' => L10nKey.studioBgTasksStatusKilled,
-    'timed_out' => L10nKey.studioBgTasksStatusTimedOut,
-    _ => L10nKey.studioBgTasksStatusFailed,
-  };
+  static (L10nKey, WaxSealStatus) _taskStatusMeta(String status) =>
+      switch (status) {
+        'running' => (L10nKey.studioBgTasksStatusRunning, WaxSealStatus.warn),
+        'completed' => (L10nKey.studioBgTasksStatusCompleted, WaxSealStatus.ok),
+        'killed' => (L10nKey.studioBgTasksStatusKilled, WaxSealStatus.neutral),
+        'timed_out' => (
+          L10nKey.studioBgTasksStatusTimedOut,
+          WaxSealStatus.error,
+        ),
+        'failed' => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.error),
+        _ => (L10nKey.studioBgTasksStatusFailed, WaxSealStatus.neutral),
+      };
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tasks = widget.tasks;
-    final visible = _showAll || tasks.length <= _collapsedVisibleLimit
+    final visible = _showAll || tasks.length <= _limit
         ? tasks
-        : tasks.sublist(0, _collapsedVisibleLimit);
+        : tasks.sublist(0, _limit);
+    final toggleKey = _showAll
+        ? L10nKey.studioBgTasksShowLess
+        : L10nKey.studioBgTasksSeeAll;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _studioSectionHeader(
+        studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
           tasks.length,
@@ -378,45 +311,32 @@ class _StudioBackgroundTasksSectionState
         const SizedBox(height: 6),
         for (var i = 0; i < visible.length; i++) ...[
           if (i > 0) const SizedBox(height: 6),
-          _buildTaskRow(context, theme, l10n, visible[i]),
+          _buildTaskRow(theme, l10n, visible[i]),
         ],
-        if (tasks.length > _collapsedVisibleLimit) ...[
+        if (tasks.length > _limit) ...[
           const SizedBox(height: 6),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: EngravedButton(
-              label: l10n.t(
-                _showAll
-                    ? L10nKey.studioBgTasksShowLess
-                    : L10nKey.studioBgTasksSeeAll,
-              ),
-              compact: true,
-              onPressed: () => setState(() => _showAll = !_showAll),
-            ),
-          ),
+          EngravedButton(
+            label: l10n.t(toggleKey),
+            compact: true,
+            onPressed: () => setState(() => _showAll = !_showAll),
+          ).align(AlignmentDirectional.centerStart),
         ],
       ],
     );
   }
 
   Widget _buildTaskRow(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineBackgroundTask task,
   ) {
     final expanded = _expandedIds.contains(task.id);
-    final badgeStatus = switch (task.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'timed_out' => WaxSealStatus.error,
-      'running' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
+    final (statusKey, badgeStatus) = _taskStatusMeta(task.status);
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
+      padding: BistreSpacing.steb(10, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -432,7 +352,7 @@ class _StudioBackgroundTasksSectionState
               active: task.isRunning,
               title: title,
               expanded: expanded,
-              badgeLabel: l10n.t(_statusKey(task.status)),
+              badgeLabel: l10n.t(statusKey),
               badgeStatus: badgeStatus,
             ),
           ),
@@ -463,147 +383,24 @@ class _StudioBackgroundTasksSectionState
             ),
             if (task.outputTail.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
-              DecoratedBox(
-                decoration: BoxDecoration(
+              Container(
+                padding: const EdgeInsetsDirectional.all(8),
+                decoration: bistreBox(
                   color: theme.bgCanvas,
-                  borderRadius: BistreRadius.chip,
+                  radius: BistreRadius.chip,
                 ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: InkText(
-                    task.outputTail.trim(),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                    maxLines: 10,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: InkText(
+                  task.outputTail.trim(),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                  maxLines: 10,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ],
         ],
       ),
-    );
-  }
-}
-
-/// Child helper subagents spawned via `agent_delegate`, shown separately from top-level runs.
-class StudioSubagentsSection extends StatefulWidget {
-  const StudioSubagentsSection({super.key, required this.subagents});
-
-  final List<EngineAgentRun> subagents;
-
-  @override
-  State<StudioSubagentsSection> createState() => _StudioSubagentsSectionState();
-}
-
-class _StudioSubagentsSectionState extends State<StudioSubagentsSection> {
-  final Set<String> _expandedIds = <String>{};
-
-  static L10nKey _statusKey(String status) => switch (status) {
-    'running' => L10nKey.studioRunStatusRunning,
-    'waiting_approval' => L10nKey.studioRunStatusWaitingApproval,
-    'waiting_for_tasks' => L10nKey.studioRunStatusWaitingForTasks,
-    'backoff_wait' => L10nKey.studioRunStatusBackoffWait,
-    'sleep_paused' => L10nKey.studioRunStatusSleepPaused,
-    'completed' => L10nKey.studioRunStatusCompleted,
-    'cancelled' => L10nKey.studioRunStatusCancelled,
-    _ => L10nKey.studioRunStatusFailed,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final subs = widget.subagents;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _studioSectionHeader(
-          theme,
-          l10n.t(L10nKey.studioSectionSubagents),
-          subs.length,
-        ),
-        const SizedBox(height: 6),
-        for (var i = 0; i < subs.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildSubagentRow(theme, l10n, subs[i]),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildSubagentRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    EngineAgentRun run,
-  ) {
-    final expanded = _expandedIds.contains(run.id);
-    final modeLabel = switch (run.mode) {
-      'act' || 'chat' || 'code' || 'build' => l10n.t(L10nKey.modeAct),
-      'plan' => l10n.t(L10nKey.modePlan),
-      _ => l10n.t(L10nKey.studioSectionSubagents),
-    };
-    final thinking = run.partialThinkingBuffer.trim();
-    final preview = run.partialTextBuffer.trim();
-    final title = thinking.isNotEmpty ? thinking : modeLabel;
-    final badgeStatus = switch (run.status) {
-      'completed' => WaxSealStatus.ok,
-      'failed' || 'indeterminate_halt' => WaxSealStatus.error,
-      'waiting_approval' ||
-      'waiting_for_tasks' ||
-      'backoff_wait' => WaxSealStatus.warn,
-      _ => WaxSealStatus.neutral,
-    };
-    final meta = l10n.joinMeta(<String>[
-      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-      formatMicrosUsd(
-        run.costMicros,
-        showSubCent: true,
-        isolateLtr: l10n.textDirection == TextDirection.rtl,
-      ),
-    ]);
-
-    final body = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _studioItemHeaderRow(
-          theme,
-          icon: BistreUiIcon.server,
-          active: run.isActive,
-          title: title,
-          expanded: expanded,
-          badgeLabel: l10n.t(_statusKey(run.status)),
-          badgeStatus: badgeStatus,
-        ),
-        const SizedBox(height: 4),
-        InkText(meta, role: InkTextRole.captionMeta, color: theme.inkMuted),
-        if (expanded && preview.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          InkText(
-            preview,
-            role: InkTextRole.captionMeta,
-            color: theme.inkSecondary,
-            maxLines: 6,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
-    );
-
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 8, 8),
-      child: preview.isNotEmpty
-          ? PressableArea(
-              label: title,
-              expanded: expanded,
-              onPressed: () => setState(() {
-                if (!_expandedIds.remove(run.id)) _expandedIds.add(run.id);
-              }),
-              child: body,
-            )
-          : body,
     );
   }
 }

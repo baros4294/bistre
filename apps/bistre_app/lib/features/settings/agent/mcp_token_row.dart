@@ -19,8 +19,7 @@ class McpTokenRow extends StatefulWidget {
   });
 
   final FolioController controller;
-  final String serverId;
-  final String authMode;
+  final String serverId, authMode;
   final ValueChanged<String>? onAuthModeChanged;
 
   @override
@@ -30,8 +29,7 @@ class McpTokenRow extends StatefulWidget {
 class _McpTokenRowState extends State<McpTokenRow> {
   final TextEditingController _field = TextEditingController();
   final FocusNode _focus = FocusNode();
-  bool _saved = false;
-  bool _editing = false;
+  bool _saved = false, _editing = false;
 
   @override
   void initState() {
@@ -90,6 +88,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
           if (onModeChanged != null) ...[
             InkChip(
               label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
+              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthBearerHint),
               selected: !isOauth,
               onSelected: () {
                 if (isOauth) onModeChanged('bearer');
@@ -97,6 +96,7 @@ class _McpTokenRowState extends State<McpTokenRow> {
             ),
             InkChip(
               label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
+              tooltip: l10n.t(L10nKey.settingsAgentMcpAuthOauthHint),
               selected: isOauth,
               onSelected: () {
                 if (!isOauth) onModeChanged('oauth');
@@ -104,15 +104,9 @@ class _McpTokenRowState extends State<McpTokenRow> {
             ),
           ],
           if (_saved)
-            InkText(
-              l10n.t(L10nKey.settingsAgentMcpTokenSaved),
-              role: InkTextRole.captionMeta,
-            )
+            InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenSaved))
           else if (isOauth)
-            InkText(
-              l10n.t(L10nKey.settingsAgentMcpOauthUnset),
-              role: InkTextRole.captionMeta,
-            ),
+            InkText.caption(l10n.t(L10nKey.settingsAgentMcpOauthUnset)),
           EngravedButton(
             label: l10n.t(
               _saved
@@ -133,15 +127,9 @@ class _McpTokenRowState extends State<McpTokenRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpToken),
-          role: InkTextRole.labelStrong,
-        ),
+        InkText.label(l10n.t(L10nKey.settingsAgentMcpToken)),
         const SizedBox(height: 2),
-        InkText(
-          l10n.t(L10nKey.settingsAgentMcpTokenHint),
-          role: InkTextRole.captionMeta,
-        ),
+        InkText.caption(l10n.t(L10nKey.settingsAgentMcpTokenHint)),
         const SizedBox(height: 6),
         QuillInput(
           controller: _field,

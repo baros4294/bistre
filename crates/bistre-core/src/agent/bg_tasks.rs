@@ -111,6 +111,60 @@ struct ManagerState {
     active_subagents: HashMap<String, usize>,
 }
 
+/// RAII guard for one active async subagent on `thread_id` (`A-037`).
+/// Decrements `active_subagents` automatically on drop even if the spawned task panics or is aborted.
+pub(crate) struct AsyncSubagentGuard {
+    state: Arc<Mutex<ManagerState>>,
+    thread_id: String,
+    active: bool,
+}
+
+impl AsyncSubagentGuard {
+    /// Completes the async subagent, decrementing `active_subagents`, queuing `wakeup`, and notifying.
+    pub(crate) fn finish_with_wakeup(mut self, wakeup: CompletedWakeup) {
+        self.active = false;
+        let notify = {
+            let mut guard = lock_or_recover(&self.state, "bg_subagent_done");
+            decrement_subagent_count(&mut guard, &self.thread_id);
+            guard
+                .wakeups
+                .entry(self.thread_id.clone())
+                .or_default()
+                .push(wakeup);
+            guard.notifiers.get(&self.thread_id).cloned()
+        };
+        if let Some(n) = notify {
+            n.notify_one();
+        }
+    }
+}
+
+impl Drop for AsyncSubagentGuard {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        let notify = {
+            let mut guard = lock_or_recover(&self.state, "bg_subagent_drop");
+            decrement_subagent_count(&mut guard, &self.thread_id);
+            guard.notifiers.get(&self.thread_id).cloned()
+        };
+        if let Some(n) = notify {
+            n.notify_one();
+        }
+    }
+}
+
+fn decrement_subagent_count(guard: &mut ManagerState, thread_id: &str) {
+    if let Some(count) = guard.active_subagents.get_mut(thread_id) {
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            guard.active_subagents.remove(thread_id);
+        }
+    }
+}
+
 /// Process-wide coordinator for contained background shell commands and async subagents.
 pub struct BackgroundTaskManager {
     data_dir: PathBuf,
@@ -186,26 +240,34 @@ impl BackgroundTaskManager {
         guard.wakeups.remove(thread_id).unwrap_or_default()
     }
 
-    /// Tracks one async subagent starting on `thread_id`.
-    pub(crate) fn track_async_subagent_start(&self, thread_id: &str) {
-        let mut guard = lock_or_recover(&self.state, "bg_subagent_start");
-        let count = guard
-            .active_subagents
-            .entry(thread_id.to_owned())
-            .or_insert(0);
-        *count = count.saturating_add(1);
+    /// Tracks one async subagent starting on `thread_id`, registering the wakeup notifier BEFORE
+    /// spawning (`R2-S3`) and returning an RAII drop guard (`A-037`).
+    #[must_use]
+    pub(crate) fn track_async_subagent_start(&self, thread_id: &str) -> AsyncSubagentGuard {
+        {
+            let mut guard = lock_or_recover(&self.state, "bg_subagent_start");
+            guard
+                .notifiers
+                .entry(thread_id.to_owned())
+                .or_insert_with(|| Arc::new(Notify::new()));
+            let count = guard
+                .active_subagents
+                .entry(thread_id.to_owned())
+                .or_insert(0);
+            *count = count.saturating_add(1);
+        }
+        AsyncSubagentGuard {
+            state: Arc::clone(&self.state),
+            thread_id: thread_id.to_owned(),
+            active: true,
+        }
     }
 
-    /// Completes one async subagent on `thread_id`, queuing a reactive wakeup and notifying.
-    pub(crate) fn record_async_subagent_done(&self, thread_id: &str, wakeup: CompletedWakeup) {
+    /// Enqueues a structured reactive wakeup for `thread_id` (e.g., user subagent control event)
+    /// and notifies any waiting parent run immediately.
+    pub(crate) fn enqueue_external_wakeup(&self, thread_id: &str, wakeup: CompletedWakeup) {
         let notify = {
-            let mut guard = lock_or_recover(&self.state, "bg_subagent_done");
-            if let Some(count) = guard.active_subagents.get_mut(thread_id) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    guard.active_subagents.remove(thread_id);
-                }
-            }
+            let mut guard = lock_or_recover(&self.state, "bg_external_wakeup");
             guard
                 .wakeups
                 .entry(thread_id.to_owned())
@@ -214,7 +276,7 @@ impl BackgroundTaskManager {
             guard.notifiers.get(thread_id).cloned()
         };
         if let Some(n) = notify {
-            n.notify_one();
+            n.notify_waiters();
         }
     }
 
@@ -363,6 +425,11 @@ impl BackgroundTaskManager {
 
         {
             let mut guard = lock_or_recover(&self.state, "bg_tasks_insert");
+            // R2-S3: register wakeup notifier BEFORE persisting task state or spawning supervisor.
+            guard
+                .notifiers
+                .entry(thread_id.to_owned())
+                .or_insert_with(|| Arc::new(Notify::new()));
             guard.tasks.insert(
                 task_id.to_owned(),
                 LiveTaskEntry {
@@ -415,7 +482,7 @@ impl BackgroundTaskManager {
         promoted: &Arc<AtomicBool>,
         mut done_rx: watch::Receiver<bool>,
     ) -> BistreResult<Option<ToolExecutionOutput>> {
-        let wait_dur = Duration::from_millis(wait_ms.clamp(1_000, MAX_SHELL_WAIT_MS));
+        let wait_dur = Duration::from_millis(wait_ms.min(MAX_SHELL_WAIT_MS));
         let finished_sync = tokio::select! {
             _ = done_rx.changed() => *done_rx.borrow(),
             () = tokio::time::sleep(wait_dur) => false,
@@ -431,8 +498,17 @@ impl BackgroundTaskManager {
         if cancel_flag.load(Ordering::SeqCst) {
             return Err(BistreError::new(DiagnosticKey::RunInterrupted));
         }
-        promoted.store(true, Ordering::SeqCst);
-        let live_rec = lock_or_recover(snapshot, "bg_task_promote").clone();
+        // R2-S3: coordinate promotion with `finalize_supervised_task` under `self.state` so a task
+        // that finishes right after the select! timeout cannot lose its completion/wakeup.
+        let live_rec = {
+            let _state_guard = lock_or_recover(&self.state, "bg_task_promote_handoff");
+            let rec = lock_or_recover(snapshot, "bg_task_promote").clone();
+            if rec.finished_at_ms.is_some() {
+                return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
+            }
+            promoted.store(true, Ordering::SeqCst);
+            rec
+        };
         note_write(
             "bg_task_promote",
             self.storage.upsert_background_task(live_rec.clone()),
@@ -504,6 +580,8 @@ impl BackgroundTaskManager {
         let killers: Vec<oneshot::Sender<()>> = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill_thread");
             guard.wakeups.remove(thread_id);
+            guard.notifiers.remove(thread_id);
+            guard.active_subagents.remove(thread_id);
             guard
                 .tasks
                 .values_mut()
@@ -653,21 +731,22 @@ struct SupervisorContext {
 fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     let finished_at_ms = utc_now_unix_ms();
     let duration_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let final_record = {
-        let mut rec = lock_or_recover(&ctx.snapshot, "bg_task_finalize");
-        rec.status = result.status;
-        rec.exit_code = result.exit_code;
-        rec.output_tail = result.tail;
-        rec.output_overflow_path = result.overflow_path;
-        rec.finished_at_ms = Some(finished_at_ms);
-        rec.clone()
-    };
-
-    let was_promoted = ctx.promoted.load(Ordering::SeqCst);
-    let notify = {
+    // R2-S3: acquire `ctx.state` BEFORE updating `snapshot` and reading `promoted` so the
+    // handoff with `wait_for_sync_window` is atomic and never loses a promotion or wakeup.
+    let (final_record, was_promoted, notify) = {
         let mut guard = lock_or_recover(&ctx.state, "bg_task_remove");
+        let final_record = {
+            let mut rec = lock_or_recover(&ctx.snapshot, "bg_task_finalize");
+            rec.status = result.status;
+            rec.exit_code = result.exit_code;
+            rec.output_tail = result.tail;
+            rec.output_overflow_path = result.overflow_path;
+            rec.finished_at_ms = Some(finished_at_ms);
+            rec.clone()
+        };
+        let was_promoted = ctx.promoted.load(Ordering::SeqCst);
         guard.tasks.remove(&ctx.task_id);
-        if was_promoted && !ctx.is_daemon {
+        let notify = if was_promoted && !ctx.is_daemon {
             guard
                 .wakeups
                 .entry(ctx.thread_id.clone())
@@ -685,7 +764,8 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
             guard.notifiers.get(&ctx.thread_id).cloned()
         } else {
             None
-        }
+        };
+        (final_record, was_promoted, notify)
     };
 
     if was_promoted {
@@ -876,83 +956,5 @@ async fn supervise_child(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    #[tokio::test]
-    async fn short_shell_command_completes_synchronously_without_backgrounding() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("bg.sqlite"))?;
-        let thread =
-            storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
-        let (tx, _rx) = broadcast::channel(32);
-        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let out = mgr
-            .run_or_background_shell(
-                dir.path(),
-                &thread.id,
-                "run-1",
-                "echo hello_sync",
-                Some("Echo test"),
-                10_000,
-                false,
-                false,
-                &cancel,
-            )
-            .await?;
-        assert!(out.ok);
-        assert!(out.output_text.contains("hello_sync"));
-        assert!(!mgr.has_active_non_daemon_tasks(&thread.id));
-        assert_eq!(mgr.list_tasks(Some(&thread.id), 10)?.len(), 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestResult {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("bg2.sqlite"))?;
-        let thread =
-            storage.create_thread(None, "bg2", bistre_protocol::ThreadMode::Act, None, None)?;
-        let (tx, _rx) = broadcast::channel(32);
-        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let notifier = mgr.wakeup_notifier(&thread.id);
-
-        let out = mgr
-            .run_or_background_shell(
-                dir.path(),
-                &thread.id,
-                "run-2",
-                "echo wake_payload",
-                Some("Background echo"),
-                0,
-                true,
-                false,
-                &cancel,
-            )
-            .await?;
-        assert!(out.ok);
-        assert!(out.output_text.contains("Background task started:"));
-
-        let mut wakeups = mgr.drain_wakeups(&thread.id);
-        if wakeups.is_empty() {
-            tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
-            wakeups = mgr.drain_wakeups(&thread.id);
-        }
-        let [wakeup] = wakeups.as_slice() else {
-            return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
-        };
-        assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
-        assert!(wakeup.output_tail.contains("wake_payload"));
-
-        let listed = mgr.list_tasks(Some(&thread.id), 10)?;
-        let [item] = listed.as_slice() else {
-            return Err(format!("expected 1 listed task, got {}", listed.len()).into());
-        };
-        assert_eq!(item.status, BackgroundTaskStatus::Completed);
-        Ok(())
-    }
-}
+#[path = "bg_tasks_tests.rs"]
+mod tests;

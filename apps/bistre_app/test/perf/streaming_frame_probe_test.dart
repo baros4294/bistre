@@ -1,11 +1,24 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
+import 'package:bistre_app/design/primitives/folio_async_panel.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
+import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gallery_harness.dart';
+import '../support/recording_stub_gateway.dart';
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
 
 /// `just perf` streaming probe (Spec 11 §5): streams an ~87 KB code fence into a seeded chat in
 /// 16 ms delta batches and reports build + layout + paint time per frame (p50/p95).
@@ -32,6 +45,74 @@ void main() {
     expect(result.thinkingLen, result.expectedThinkingLen);
     expect(result.answerLen, result.expectedAnswerLen);
   }, semanticsEnabled: false);
+
+  testWidgets('variable fill dialog previews, substitutes, and honors IME', (
+    t,
+  ) async {
+    final composerEd = find.descendant(
+      of: find.byKey(const Key('composer_input')),
+      matching: find.byType(EditableText),
+    );
+    await withShell(t, (s) async {
+      await s.controller.savePromptTemplate(
+        const EnginePromptTemplate(
+          title: 'Explain Topic',
+          body: 'Explain {{topic}} for {{audience|beginners}} clearly.',
+          tags: <String>['learn'],
+        ),
+        showSavedToast: false,
+      );
+      await t.tap(composerEd);
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('prompt_variable_fill_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Explain  for beginners clearly.'), findsOneWidget);
+
+      final topicField = find.descendant(
+        of: find.byKey(const Key('prompt_var_input_topic')),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(topicField, 'B-trees');
+      await t.pump();
+      expect(
+        find.text('Explain B-trees for beginners clearly.'),
+        findsOneWidget,
+      );
+
+      final composerCtrl = t.widget<EditableText>(composerEd).controller;
+      composerCtrl.value = const TextEditingValue(
+        text: '/explain',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      );
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(composerCtrl.text, '/explain');
+
+      composerCtrl.value = const TextEditingValue(
+        text: '/ex',
+        selection: TextSelection.collapsed(offset: 3),
+      );
+      await t.enterText(composerEd, '/explain');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Explain Topic'));
+      await t.pumpAndSettle();
+      await t.enterText(topicField, 'B-trees');
+      await t.tap(find.byKey(const Key('prompt_variable_insert_btn')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<EditableText>(composerEd).controller.text,
+        'Explain B-trees for beginners clearly.',
+      );
+    });
+  });
+
+  _registerAsyncPanelTests();
 }
 
 Future<({int frames, int streamedLen, int expectedLen})> _probe(
@@ -279,5 +360,300 @@ _thinkingToolProbe(WidgetTester tester) async {
     expectedThinkingLen: thinking.length,
     answerLen: answerLen,
     expectedAnswerLen: answer.length,
+  );
+}
+
+const EngineWalletSpendBreakdown _kSampleBreakdown = EngineWalletSpendBreakdown(
+  totalRequests: 4,
+  totalInputTokens: 1500,
+  totalOutputTokens: 500,
+  totalCostMicros: 1250000,
+  byModel: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'test-reasoning-model',
+      requests: 1,
+      inputTokens: 900,
+      outputTokens: 300,
+      costMicros: 900000,
+    ),
+    EngineSpendBreakdownRow(
+      key: 'test-chat-model',
+      requests: 3,
+      inputTokens: 600,
+      outputTokens: 200,
+      costMicros: 350000,
+    ),
+  ],
+  byProvider: <EngineSpendBreakdownRow>[
+    EngineSpendBreakdownRow(
+      key: 'openai',
+      requests: 4,
+      inputTokens: 1500,
+      outputTokens: 500,
+      costMicros: 1250000,
+    ),
+  ],
+  byPurpose: <EnginePurposeUsage>[
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.chat,
+      requests: 3,
+      costMicros: 1100000,
+      inputTokens: 1300,
+      outputTokens: 450,
+    ),
+    EnginePurposeUsage(
+      purpose: EngineSpendPurpose.title,
+      requests: 1,
+      costMicros: 150000,
+      inputTokens: 200,
+      outputTokens: 50,
+    ),
+  ],
+);
+
+void _registerAsyncPanelTests() {
+  test('AsyncPanelState exposes tri-state predicates and dataOrNull', () {
+    const loading = AsyncPanelState<int>.loading();
+    const refreshing = AsyncPanelState<int>.refreshing(7);
+    const ready = AsyncPanelState<int>.ready(42);
+    const empty = AsyncPanelState<int>.empty();
+    final err = AsyncPanelState<int>.error(StateError('boom'));
+    expect(
+      (loading.isLoading, loading.isBusy, loading.dataOrNull),
+      (true, true, null),
+    );
+    expect(
+      (refreshing.isRefreshing, refreshing.isBusy, refreshing.dataOrNull),
+      (true, true, 7),
+    );
+    expect(
+      (ready.dataOrNull, ready.isBusy, empty.dataOrNull),
+      (42, false, null),
+    );
+    expect((err.hasError, err.dataOrNull), (true, null));
+  });
+
+  testWidgets(
+    'FolioAsyncPanel renders skeleton, refresh bar, error retry, and stops shimmer on reduce motion',
+    (tester) async {
+      var retried = 0;
+      AsyncPanelState<String> state = const AsyncPanelState<String>.loading();
+      late StateSetter rebuild;
+
+      final l10n = await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return FolioAsyncPanel<String>(
+              state: state,
+              reduceMotionOverride: true,
+              emptyAnnouncement: 'Nothing here',
+              onRetry: () => retried++,
+              emptyBuilder: (_) => const InkText('Nothing here'),
+              builder: (_, data) => InkText(data),
+            );
+          },
+        ),
+        settle: true,
+      );
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.byType(BistreLiveStatus), findsOneWidget);
+      expect(find.text('Nothing here'), findsNothing);
+
+      rebuild(() => state = const AsyncPanelState<String>.refreshing('Prior'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('Prior'), findsOneWidget);
+
+      rebuild(() => state = AsyncPanelState<String>.error(StateError('fail')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pump();
+      expect(retried, 1);
+
+      rebuild(() => state = const AsyncPanelState<String>.empty());
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing here'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection shows neutral -- badge and skeletons during delayed load, refreshes on range switch, and ignores stale responses',
+    (tester) async {
+      final initial = Completer<EngineWalletSpendBreakdown>();
+      final todayReq = Completer<EngineWalletSpendBreakdown>();
+      final weekReq = Completer<EngineWalletSpendBreakdown>();
+      var callCount = 0;
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          callCount++;
+          if (callCount == 1) return initial.future;
+          if (callCount == 2) return todayReq.future;
+          return weekReq.future;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_async');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+      );
+      await tester.pump();
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      initial.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+      expect(find.byType(FolioSkeletonRows), findsNothing);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_today')));
+      await tester.pump();
+      expect(find.byType(FolioProgressBar), findsOneWidget);
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('spend_range_7d')));
+      await tester.pump();
+      weekReq.complete(EngineWalletSpendBreakdown.empty);
+      await tester.pumpAndSettle();
+      todayReq.complete(_kSampleBreakdown);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SpendBreakdownSection surfaces errors with inline Retry and recovers',
+    (tester) async {
+      var fail = true;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineWalletSpendBreakdown>('getWalletSpendBreakdown', (_) {
+          if (fail) throw StateError('storage unavailable');
+          return _kSampleBreakdown;
+        });
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_spend_retry');
+
+      final l10n = await pumpFresh(
+        tester,
+        SpendBreakdownSection(controller: ctrl),
+        size: const Size(820, 640),
+        settle: true,
+      );
+
+      final badge = tester.widget<WaxSealBadge>(
+        find.byKey(const ValueKey<String>('spend_breakdown_total_badge')),
+      );
+      expect((badge.label, badge.status), ('--', WaxSealStatus.neutral));
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.asyncPanelLoadFailed)), findsOneWidget);
+      expect(
+        find.text(l10n.t(L10nKey.settingsBudgetBreakdownEmpty)),
+        findsNothing,
+      );
+
+      fail = false;
+      await tester.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await tester.pumpAndSettle();
+      expect(find.text('test-reasoning-model'), findsOneWidget);
+      expect(find.text(r'$1.25'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ChatFilesTab shows skeletons while pending, empty after both settle, and recovers on Retry',
+    (t) async {
+      var filesCompleter = Completer<List<EngineChatFile>>()
+        ..complete(const []);
+      var cpsCompleter = Completer<List<EngineCheckpoint>>()
+        ..complete(const []);
+      var failFiles = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<List<EngineChatFile>>('listChatFiles', (_) {
+          if (failFiles) return Future<List<EngineChatFile>>.error('io_err');
+          return filesCompleter.future;
+        })
+        ..on<List<EngineCheckpoint>>(
+          'listCheckpoints',
+          (_) => cpsCompleter.future,
+        );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('/tmp/bistre_studio_files_async');
+
+      filesCompleter = Completer<List<EngineChatFile>>();
+      cpsCompleter = Completer<List<EngineCheckpoint>>();
+      final l10n = await pumpFresh(
+        t,
+        SizedBox(
+          width: 340,
+          height: 520,
+          child: ListenableBuilder(
+            listenable: ctrl,
+            builder: (_, _) => ChatFilesTab(controller: ctrl),
+          ),
+        ),
+      );
+      await t.pump();
+
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      cpsCompleter.complete(const <EngineCheckpoint>[]);
+      await t.pump();
+      expect(find.byType(FolioSkeletonRows), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsNothing);
+
+      filesCompleter.complete(const <EngineChatFile>[]);
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+
+      failFiles = true;
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await ctrl.refreshChatFiles();
+      await t.pumpAndSettle();
+      expect(find.byType(BistreStatusMark), findsOneWidget);
+      expect(find.text(l10n.t(L10nKey.commonRetry)), findsOneWidget);
+
+      failFiles = false;
+      filesCompleter = Completer<List<EngineChatFile>>()..complete(const []);
+      cpsCompleter = Completer<List<EngineCheckpoint>>()..complete(const []);
+      await t.tap(find.text(l10n.t(L10nKey.commonRetry)));
+      await t.pumpAndSettle();
+      expect(find.text(l10n.t(L10nKey.studioFilesEmpty)), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
   );
 }

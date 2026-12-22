@@ -8,6 +8,7 @@ import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -16,7 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'settings_fixtures.dart';
 import 'shell_harness.dart';
 import 'studio_fixtures.dart';
-import 'test_helpers.dart';
 
 /// All 9 appearance preset keys verified in Appearance settings.
 const kAllAppearancePresetKeys = <L10nKey>[
@@ -60,12 +60,15 @@ Future<void> openSettingsTab(
   FolioController c,
   SettingsTab tab, {
   bool reopen = false,
+  String? sectionKey,
 }) async {
   if (reopen) {
     c.closeSettings();
     await t.pumpAndSettle(const Duration(milliseconds: 250));
   }
-  c.openSettings(tab);
+  sectionKey != null
+      ? c.openSettingsAt(tab, sectionKey: sectionKey)
+      : c.openSettings(tab);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 
@@ -83,7 +86,7 @@ Future<TestGesture> createHoverMouse(WidgetTester t) async {
   return mouse;
 }
 
-/// Hovers a sidebar thread row named [title] and clicks its delete icon button.
+/// Hovers a sidebar thread row named [title], opens its overflow menu, and clicks Delete.
 Future<void> hoverAndClickThreadDelete(
   WidgetTester t,
   TestGesture mouse,
@@ -92,13 +95,17 @@ Future<void> hoverAndClickThreadDelete(
 ) async {
   await mouse.moveTo(Offset.zero);
   await t.pump();
-  final row = find.descendant(
+  final label = find.descendant(
     of: find.byType(FolioSidebar),
     matching: find.text(title),
   );
-  await mouse.moveTo(t.getCenter(row));
+  await mouse.moveTo(t.getCenter(label));
   await t.pump(const Duration(milliseconds: 200));
-  await t.tap(iconButtonByLabel(s.t(L10nKey.threadDelete)));
+  final row = find.ancestor(of: label, matching: find.byType(ThreadListTile));
+  final menu = find.bySemanticsLabel(s.t(L10nKey.shellHeaderChatActions));
+  await t.tap(find.descendant(of: row, matching: menu));
+  await t.pump();
+  await t.tap(find.text(s.t(L10nKey.threadDelete)));
   await t.pump();
 }
 

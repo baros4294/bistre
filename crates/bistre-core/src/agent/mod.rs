@@ -12,8 +12,14 @@ pub(crate) mod reactive_wakeup;
 mod runner;
 pub mod shell_exec;
 pub(crate) mod shell_launch;
+pub(crate) mod shell_prefix_allowlist;
+pub(crate) mod subagent;
 pub(crate) mod subagents;
 pub(crate) mod tool_batch;
 pub(crate) mod tool_prefetch;
 
 pub(crate) use runner::*;
+
+#[cfg(test)]
+#[path = "../tests/approval_prefix_tests.rs"]
+mod approval_prefix_tests;

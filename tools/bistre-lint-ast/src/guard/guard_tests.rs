@@ -513,3 +513,130 @@ fn workspace_cargo_lints_guard_rejects_weakening_and_allows_dep_bumps() -> Resul
     cleanup_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn file_names_detect_ntfs_case_collisions() {
+    let files = vec![
+        "docs/notes/readme.md".to_owned(),
+        "docs/notes/README.md".to_owned(),
+    ];
+    let mut findings = Vec::new();
+    check_file_names(&files, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "naming" && f.message.contains("NTFS case-collision")),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn just_recipe_parity_accepts_valid_and_rejects_missing_recipes() -> Result<(), String> {
+    let tmp = make_test_dir("just_parity")?;
+    atomic_write_bytes(
+        &tmp.join("justfile"),
+        b"check-all:\n\techo ok\ntest-rust:\n\techo rust\n",
+    )?;
+    atomic_write_bytes(&tmp.join("AGENTS.md"), b"Run `just check-all`.\n")?;
+    atomic_write_bytes(
+        &tmp.join(".github/workflows/ci.yml"),
+        b"run: just test-rust\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".github/scripts/ci_summary.py"),
+        b"repro = \"just check-all\"\n",
+    )?;
+    let mut ok_findings = Vec::new();
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut ok_findings);
+    assert!(ok_findings.is_empty(), "{ok_findings:?}");
+
+    atomic_write_bytes(
+        &tmp.join(".github/scripts/ci_summary.py"),
+        b"repro = \"just dead-recipe\"\n",
+    )?;
+    let mut bad_findings = Vec::new();
+    crate::guard::gates::doc_indexes::check_just_recipe_parity(&tmp, &mut bad_findings);
+    assert_eq!(bad_findings.len(), 1, "{bad_findings:?}");
+    let first = bad_findings
+        .first()
+        .ok_or_else(|| "expected one just-parity finding".to_owned())?;
+    assert_eq!(first.rule, "just-parity");
+    assert!(first.message.contains("dead-recipe"));
+    cleanup_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn policy_lock_hashes_live_from_disk_ignoring_stale_cached_digest() -> Result<(), String> {
+    let tmp = make_test_dir("live_sha256")?;
+    atomic_write_bytes(&tmp.join("justfile"), b"tampered:\n\techo bad\n")?;
+    let expected_hash = sha256_hex(b"clean:\n\techo ok\n");
+    let mut lock = crate::guard::policy_lock::PolicyLockData::default();
+    lock.files
+        .insert("justfile".to_owned(), expected_hash.clone());
+    for (k, v) in compiled_numeric_ratchets() {
+        lock.ratchets.insert(k.to_owned(), v);
+    }
+    let mut stale_metrics = BTreeMap::new();
+    stale_metrics.insert(
+        "justfile".to_owned(),
+        crate::guard::ratchets::FileRatchetMetrics {
+            sloc: Some(2),
+            prod_sloc: None,
+            is_barrel: false,
+            sha256: Some(expected_hash),
+        },
+    );
+    let mut findings = Vec::new();
+    check_policy_lock(
+        &tmp,
+        &["justfile".to_owned()],
+        Some(&lock),
+        &stale_metrics,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "policy-lock" && f.message.contains("SHA-256 mismatch")),
+        "{findings:?}"
+    );
+    cleanup_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn i18n_glossary_rejects_expanded_jargon_and_ignores_icu_placeholders() {
+    use crate::guard::gates::i18n_catalog::EntryRef;
+    use crate::guard::gates::i18n_icu::validate_plain_words;
+
+    let en_ctx = EntryRef {
+        rel: "l10n/catalog/en.bistre-l10n.json",
+        locale: "en",
+        key: "sample.key",
+    };
+    for (sample, term) in [
+        ("Protocol & auth", "protocol"),
+        ("Choose wire dialect", "wire dialect"),
+        ("Signed reasoning", "reasoning"),
+        ("Offline SQLite storage", "sqlite"),
+        ("Schema v{schema}", "schema"),
+        ("Background daemon", "daemon"),
+        ("Stdio transport", "stdio"),
+        ("Streamable HTTP", "streamable http"),
+        ("Needs RUN_COMMAND", "run_command"),
+        ("Glob", "glob"),
+        ("Grep", "grep"),
+        ("Reply prefill omitted", "prefill"),
+    ] {
+        let mut hits = Vec::new();
+        validate_plain_words(&en_ctx, sample, &mut hits);
+        assert!(
+            hits.iter().any(|f| f.message.contains(term)),
+            "expected glossary violation for '{term}' in '{sample}', got {hits:?}"
+        );
+    }
+    let mut placeholder_ok = Vec::new();
+    validate_plain_words(&en_ctx, "Storage format v{schema}", &mut placeholder_ok);
+    assert!(placeholder_ok.is_empty(), "{placeholder_ok:?}");
+}

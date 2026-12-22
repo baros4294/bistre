@@ -1,12 +1,30 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show Tristate;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/feed/earlier_messages_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
+import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
+import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
+import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
+import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/kv_persistence_helper.dart';
+import 'package:bistre_app/features/sidebar/sidebar_batch_actions.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/settings_fixtures.dart';
 import 'support/shell_harness.dart';
+import 'support/test_helpers.dart';
 
 /// A chat of [count] messages in one line (seeded synchronously to avoid async timer overhead).
 (RecordingStubGateway, String) _longChat(int count) {
@@ -163,4 +181,523 @@ void main() {
       await shell.dispose();
     },
   );
+
+  testWidgets(
+    'ModelPickerPopover loads 10 uncached providers with cap 6 and 1 catalog notify',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.providers
+        ..clear()
+        ..addAll(List<EngineProvider>.generate(10, _stubProvider));
+      for (var i = 0; i < 10; i++) {
+        gw.kvMeta['provider.cached_models:prov-$i'] = jsonEncode(
+          <String, Object?>{
+            'v': 1,
+            'models': <Map<String, String>>[
+              <String, String>{
+                'id': 'test-chat-model-$i',
+                'displayName': 'm-$i',
+              },
+            ],
+          },
+        );
+      }
+      final tracker = _DelayedRpcTracker();
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        return key.startsWith('provider.cached_models:')
+            ? tracker.run(() => gw.kvMeta[key])
+            : gw.kvMeta[key];
+      });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      await c.bootstrap('/tmp/test');
+      await t.pumpAndSettle();
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      var catalogNotifies = 0;
+      void onCatalog() => catalogNotifies++;
+      c.catalog.addListener(onCatalog);
+      addTearDown(() => c.catalog.removeListener(onCatalog));
+
+      await pumpThemed(
+        t,
+        ModelPickerPopover(controller: c, link: LayerLink(), onDismiss: () {}),
+      );
+      expect(tracker.inFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+      expect(catalogNotifies, 0);
+      await t.pump(const Duration(milliseconds: 25));
+      await t.pump();
+      expect(tracker.totalCalls, 10);
+      expect(catalogNotifies, 1);
+      expect(c.modelsForProvider('prov-9').single.id, 'test-chat-model-9');
+
+      await c.loadCachedModelsForProviders();
+      expect(tracker.totalCalls, 10);
+      c.catalog.modelsByProvider.remove('prov-0');
+      final single = c.ensureCachedModelsLoaded('prov-0');
+      await t.pump(const Duration(milliseconds: 25));
+      await single;
+      expect(catalogNotifies, 2);
+    },
+  );
+
+  testWidgets(
+    'loadAllAssistantTools runs 12 getKvMeta calls with cap 6 and isolates failures',
+    (t) async {
+      final gw = RecordingStubGateway();
+      gw.assistants
+        ..clear()
+        ..addAll(List<EngineAssistant>.generate(12, _stubAssistant));
+      for (var i = 0; i < 12; i++) {
+        gw.kvMeta['${AssistantToolConfig.kvPrefix}asst-$i'] =
+            const AssistantToolConfig(trustPreset: 'strict').toJsonString();
+      }
+      final tracker = _DelayedRpcTracker();
+      var trackActive = false;
+      gw.on<String?>('getKvMeta', (call) {
+        final key = call.arg(0) as String;
+        if (!trackActive || !key.startsWith(AssistantToolConfig.kvPrefix)) {
+          return gw.kvMeta[key];
+        }
+        return tracker.run(() {
+          if (key == '${AssistantToolConfig.kvPrefix}asst-3') {
+            throw StateError('diag.storage.unavailable');
+          }
+          return gw.kvMeta[key];
+        });
+      });
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.catalog.assistantTools.clear();
+        trackActive = true;
+        final loadFuture = c.loadAllAssistantTools();
+        await t.pump(const Duration(milliseconds: 25));
+        expect(tracker.peakInFlight, kMaxClientIpcConcurrency);
+        await t.pump(const Duration(milliseconds: 25));
+        await loadFuture;
+        expect(tracker.totalCalls, 12);
+        expect(c.catalog.assistantTools.length, 11);
+        expect(c.catalog.assistantTools.containsKey('asst-3'), isFalse);
+        expect(c.assistantToolsFor('asst-11').trustPreset, 'strict');
+      });
+    },
+  );
+
+  testWidgets(
+    'refreshMemorySkillsAndCron starts all 3 RPCs concurrently and finishes in 1 roundtrip',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final tracker = _DelayedRpcTracker();
+      gw.on<List<EngineMemoryEntry>>(
+        'listMemoryEntries',
+        (_) => tracker.run(
+          () => const <EngineMemoryEntry>[
+            EngineMemoryEntry(
+              id: 'm1',
+              scope: 'global',
+              scopeId: 'default',
+              key: 'k1',
+              content: 'Remember tests',
+              updatedAtMs: 100,
+            ),
+          ],
+        ),
+      );
+      gw.on<List<EngineCronJob>>(
+        'listCronJobs',
+        (_) => tracker.run(
+          () => const <EngineCronJob>[
+            EngineCronJob(
+              id: 'c1',
+              name: 'Daily',
+              scheduleExpr: '0 9 * * *',
+              prompt: 'Check status',
+            ),
+          ],
+        ),
+      );
+      gw.on<List<EngineSkillIndex>>(
+        'discoverWorkspaceSkills',
+        (_) => tracker.run(
+          () => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'lint',
+              description: 'Run linter',
+              path: 'skills/lint.md',
+            ),
+          ],
+        ),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        c.threadStore.workspaceRootPath = '/tmp/workspace';
+        var catalogNotifies = 0;
+        void onCatalog() => catalogNotifies++;
+        c.catalog.addListener(onCatalog);
+        addTearDown(() => c.catalog.removeListener(onCatalog));
+
+        final refreshFuture = c.refreshMemorySkillsAndCron();
+        await t.pump();
+        expect(tracker.inFlight, 3);
+        await t.pump(const Duration(milliseconds: 25));
+        await refreshFuture;
+        expect(catalogNotifies, 1);
+        expect(c.memoryEntries.single.id, 'm1');
+        expect(c.cronJobs.single.id, 'c1');
+        expect(c.discoveredSkills.single.name, 'lint');
+
+        c.threadStore.workspaceRootPath = '';
+        final emptyFuture = c.refreshMemorySkillsAndCron();
+        await t.pump(const Duration(milliseconds: 25));
+        await emptyFuture;
+        expect(gw.callsTo('discoverWorkspaceSkills'), hasLength(1));
+        expect(c.discoveredSkills, isEmpty);
+      });
+    },
+  );
+
+  test('clearAllThreads sends 0 cancels for 100 idle threads, filters active runs, and parallelizes stats', () async {
+    final gw = RecordingStubGateway();
+    for (var i = 0; i < 100; i++) {
+      gw.seedThread(title: 'Idle $i');
+    }
+    var statsHookActive = false;
+    var statsInFlight = 0;
+    final bothStarted = Completer<void>();
+    final healthGate = Completer<EngineHealth>();
+    final storageGate = Completer<EngineStorageStats>();
+    const health = EngineHealth(
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+      statusKey: 'ok',
+    );
+    const stats = EngineStorageStats(
+      dataDir: '/tmp/test',
+      dbSizeBytes: 1024,
+      coreVersion: '0.1.0',
+      schemaVersion: 1,
+      walModeActive: true,
+      threadCount: 1,
+      nodeCount: 0,
+      activeRuns: 0,
+    );
+    gw.on<EngineHealth>('getHealth', (_) {
+      if (!statsHookActive) return health;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
+      }
+      return healthGate.future;
+    });
+    gw.on<EngineStorageStats>('getStorageStats', (_) {
+      if (!statsHookActive) return stats;
+      if (++statsInFlight == 2 && !bothStarted.isCompleted) {
+        bothStarted.complete();
+      }
+      return storageGate.future;
+    });
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    await c.bootstrap('/tmp/test');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+
+    statsHookActive = true;
+    final clearFuture = c.clearAllThreads();
+    await bothStarted.future.timeout(const Duration(seconds: 2));
+    healthGate.complete(health);
+    storageGate.complete(stats);
+    await clearFuture;
+    statsHookActive = false;
+    expect(gw.callsTo('cancelActiveRun'), isEmpty);
+    expect(
+      (gw.callsTo('deleteThreadsBatch').single.arg(0) as List).length,
+      100,
+    );
+
+    final seeded = List<EngineThread>.generate(
+      5,
+      (i) => gw.seedThread(title: 'Run $i'),
+    );
+    c.threadStore.threads = seeded;
+    c.session.liveRuns[seeded[0].id] = 'n-live';
+    c.session.startingRuns.add(seeded[1].id);
+    c.session.agentRuns = <EngineAgentRun>[
+      _stubAgentRun('r-done', seeded[2].id, 'completed'),
+      _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
+    ];
+    c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+      _stubBgTask('bg-run', seeded[4].id, 'running'),
+    ];
+    await c.clearAllThreads();
+    expect(
+      gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+      <String>{seeded[0].id, seeded[1].id, seeded[3].id, seeded[4].id},
+    );
+  });
+
+  testWidgets(
+    'deleteThreadsBatch skips cancels for 50 idle threads and cancels only 3 active with Undo',
+    (t) async {
+      final gw = RecordingStubGateway();
+      final threads = List<EngineThread>.generate(
+        50,
+        (i) => gw.seedThread(title: 'Bulk $i'),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        final allIds = threads.map((th) => th.id).toList();
+        await c.deleteThreadsBatch(allIds);
+        await t.pump();
+        expect(gw.callsTo('cancelActiveRun'), isEmpty);
+        await c.undoDeleteThreadsBatch(allIds);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(allIds));
+
+        c.session.liveRuns[threads[0].id] = 'n0';
+        c.session.startingRuns.add(threads[1].id);
+        c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
+          _stubBgTask('bg-active', threads[2].id, 'running'),
+        ];
+        final batch = threads.take(10).map((th) => th.id).toList();
+        await c.deleteThreadsBatch(batch);
+        await t.pump();
+        expect(
+          gw.callsTo('cancelActiveRun').map((call) => call.arg(0)).toSet(),
+          <String>{threads[0].id, threads[1].id, threads[2].id},
+        );
+        await c.undoDeleteThreadsBatch(batch);
+        await t.pump();
+        expect(c.threads.map((th) => th.id), containsAll(batch));
+        expect(gw.callsTo('deleteThreadsBatch'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'SettingsWorkspace searchable sub-items expose selected semantics',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          shell.controller.openSettings();
+          await tester.pumpAndSettle();
+          final l10n = shell.l10n;
+          final searchField = find
+              .descendant(
+                of: find.byType(SettingsWorkspace),
+                matching: find.byType(EditableText),
+              )
+              .first;
+          await tester.enterText(
+            searchField,
+            l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          await tester.pumpAndSettle();
+
+          final subItem = find.byWidgetPredicate(
+            (w) =>
+                w is PressableArea &&
+                w.label == l10n.t(L10nKey.settingsLanguageHeading),
+          );
+          expect(subItem, findsOneWidget);
+          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isFalse);
+          await tester.tap(subItem);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, subItem).isSelected, Tristate.isTrue);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'ModelPickerField chevron exposes expanded semantics on tap and Escape',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await withShell(tester, (shell) async {
+          final modelCtrl = TextEditingController();
+          final modelFocus = FocusNode();
+          addTearDown(() {
+            modelCtrl.dispose();
+            modelFocus.dispose();
+          });
+
+          await pumpFresh(
+            tester,
+            ModelPickerField(
+              controller: shell.controller,
+              providerId: shell.controller.providers.first.id,
+              textController: modelCtrl,
+              focusNode: modelFocus,
+              placeholder: 'Select model',
+              semanticsLabel: 'Default model',
+              onSelectedModel: (_) {},
+            ),
+            size: const Size(900, 760),
+          );
+
+          final chevronBtn = iconButtonByLabel('Default model');
+          expect(_buttonFlags(tester, chevronBtn).isExpanded, Tristate.isFalse);
+          await tester.tap(chevronBtn);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, chevronBtn).isExpanded, Tristate.isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_buttonFlags(tester, chevronBtn).isExpanded, Tristate.isFalse);
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets('Standalone Agent Settings cards expose header semantics', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final gw = wireShareCodeGateway();
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      ctrl.dispose();
+      await gw.shutdown();
+    });
+    await ctrl.bootstrap('/tmp/bistre_agent_card_headers');
+    final l10n = loadShellCatalogs();
+    Finder ink(String s) =>
+        find.byWidgetPredicate((w) => w is InkText && w.data == s);
+    bool isHdr(Finder f) =>
+        tester.getSemantics(f).getSemanticsData().flagsCollection.isHeader;
+    try {
+      await pumpFresh(
+        tester,
+        AgentToolsSettingsView(controller: ctrl),
+        size: const Size(1000, 1200),
+        settle: true,
+      );
+      await tester.tap(
+        find.text(l10n.t(L10nKey.settingsSubtabAgentMcpRuntime)),
+      );
+      await tester.pumpAndSettle();
+      final mcp = ink(l10n.t(L10nKey.settingsAgentMcpTitle));
+      await tester.ensureVisible(mcp);
+      await tester.pump();
+      expect(isHdr(mcp), isTrue);
+
+      await pumpFresh(
+        tester,
+        WebSearchSettingsCard(controller: ctrl),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentWebSearch))), isTrue);
+
+      await pumpFresh(
+        tester,
+        AndroidTermuxBridgeCard(
+          controller: ctrl,
+          onToggle: (_) {},
+          onRequestGrant: () {},
+        ),
+        size: const Size(800, 400),
+        settle: true,
+      );
+      expect(isHdr(ink(l10n.t(L10nKey.settingsAgentTermuxTitle))), isTrue);
+    } finally {
+      handle.dispose();
+    }
+  });
 }
+
+SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
+  final matches = find.descendant(
+    of: finder,
+    matching: find.byWidgetPredicate(
+      (w) => w is Semantics && (w.properties.button ?? false),
+    ),
+    matchRoot: true,
+  );
+  return tester.getSemantics(matches.first).getSemanticsData().flagsCollection;
+}
+
+class _DelayedRpcTracker {
+  static const Duration _kLatency = Duration(milliseconds: 25);
+  int inFlight = 0, peakInFlight = 0, totalCalls = 0;
+
+  Future<T> run<T>(T Function() compute) {
+    totalCalls++;
+    if (++inFlight > peakInFlight) peakInFlight = inFlight;
+    final completer = Completer<T>();
+    Timer(_kLatency, () {
+      inFlight--;
+      try {
+        completer.complete(compute());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+}
+
+EngineProvider _stubProvider(int i) => EngineProvider(
+  id: 'prov-$i',
+  name: 'Provider $i',
+  dialect: 'openai',
+  baseUrl: 'https://example.invalid/v1',
+  defaultModel: 'test-chat-model',
+  keyHint: 'sk-***',
+  hasApiKey: true,
+  isEnabled: true,
+  isBuiltin: false,
+  useServerStateCache: false,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+);
+
+EngineAssistant _stubAssistant(int i) => EngineAssistant(
+  id: 'asst-$i',
+  name: 'Assistant $i',
+  roleSubtitle: 'Helper',
+  systemPrompt: 'Helpful assistant $i',
+  defaultMode: 'chat',
+  badgeCode: 'A$i',
+  isBuiltin: false,
+  createdAtMs: 1000,
+);
+
+EngineAgentRun _stubAgentRun(String id, String threadId, String status) =>
+    EngineAgentRun(
+      id: id,
+      threadId: threadId,
+      mode: 'act',
+      status: status,
+      stepIndex: 0,
+      maxSteps: 10,
+      unattendedPolicy: 'pause_and_notify',
+      lastHeartbeatMs: 1000,
+      costMicros: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+    );
+
+EngineBackgroundTask _stubBgTask(String id, String threadId, String status) =>
+    EngineBackgroundTask(
+      id: id,
+      threadId: threadId,
+      label: 'task-$id',
+      command: 'echo ok',
+      status: status,
+      startedAtMs: 1000,
+    );

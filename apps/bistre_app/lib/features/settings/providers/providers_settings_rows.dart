@@ -27,10 +27,8 @@ class ProviderListRow extends StatelessWidget {
   });
 
   final EngineProvider provider;
-  final bool selected;
-  final bool isActiveGlobal;
+  final bool selected, isActiveGlobal, cardRow;
   final VoidCallback onTap;
-  final bool cardRow;
 
   @override
   Widget build(BuildContext context) {
@@ -42,13 +40,7 @@ class ProviderListRow extends StatelessWidget {
       selected: selected,
       cardRow: cardRow,
       onTap: onTap,
-      leading: LabIcon(
-        iconSlug: provider.iconSlug,
-        customIconPath: provider.customIconPath,
-        dialect: provider.dialect,
-        providerName: provider.name,
-        size: 18,
-      ),
+      leading: providerLabIcon(provider, size: 18),
       trailing: BistreStatusMark.providerStatus(
         context,
         isActiveGlobal: isActiveGlobal,
@@ -70,14 +62,15 @@ class SelectableModelRow extends StatelessWidget {
 
   final EngineProviderModel model;
   final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback onConfigure;
-  final VoidCallback onHide;
+  final VoidCallback onTap, onConfigure, onHide;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final modelArgs = {'model': model.id};
+    final settingsLabel = l10n.t(L10nKey.providerModelSettingsNamed, modelArgs);
+    final removeLabel = l10n.t(L10nKey.settingsProviderRemoveModel, modelArgs);
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
@@ -89,48 +82,32 @@ class SelectableModelRow extends StatelessWidget {
               ? Border.all(color: theme.accentBrass, width: 1.5)
               : null,
         ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 10,
-            vertical: 6,
-          ),
-          child: Row(
+        child: BistreSpacing.xy(10, 6).pad(
+          Row(
             children: [
-              Expanded(
-                child: BistreInteractive(
-                  semanticsLabel: model.id,
-                  selected: selected,
-                  onTap: onTap,
-                  builder: (_, _, _) => Row(
-                    children: [
-                      Expanded(
-                        child: InkText(
-                          model.id,
-                          role: InkTextRole.captionMeta,
-                          color: selected
-                              ? theme.inkPrimary
-                              : theme.inkSecondary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (selected) ...[
-                        BistreIcon(
-                          BistreUiIcon.check,
-                          size: 13,
-                          color: theme.accentBrass,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
+              BistreInteractive(
+                semanticsLabel: model.id,
+                selected: selected,
+                onTap: onTap,
+                builder: (_, _, _) => Row(
+                  children: [
+                    InkText.caption(
+                      model.id,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      singleLine: true,
+                    ).exp,
+                    if (selected) ...[
+                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                      const SizedBox(width: 4),
                     ],
-                  ),
+                  ],
                 ),
-              ),
+              ).exp,
               BistreIconButton(
                 icon: BistreUiIcon.settings,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                semanticsLabel: settingsLabel,
                 onPressed: onConfigure,
               ),
               const SizedBox(width: 4),
@@ -138,7 +115,7 @@ class SelectableModelRow extends StatelessWidget {
                 icon: BistreUiIcon.trash,
                 size: 12,
                 dimension: 28,
-                semanticsLabel: l10n.t(L10nKey.settingsProviderRemoveModel),
+                semanticsLabel: removeLabel,
                 onPressed: onHide,
               ),
             ],
@@ -167,16 +144,12 @@ class ProviderIconRow extends StatelessWidget {
   });
 
   final Key searchFieldKey;
-  final String iconSlug;
-  final String customIconPath;
-  final String dialect;
-  final String providerName;
+  final String iconSlug, customIconPath, dialect, providerName;
   final bool open;
   final double maxHeight;
   final VoidCallback onToggle;
   final ValueChanged<LabIconEntry> onSelected;
-  final VoidCallback? onUploadCustom;
-  final VoidCallback? onClearCustom;
+  final VoidCallback? onUploadCustom, onClearCustom;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +170,7 @@ class ProviderIconRow extends StatelessWidget {
       label: l10n.t(L10nKey.providerIconLabel),
       trailing: EngravedButton(
         label: l10n.t(L10nKey.providerIconChange),
+        expanded: open,
         compact: true,
         leading: LabIcon(
           iconSlug: iconSlug,
@@ -205,11 +179,8 @@ class ProviderIconRow extends StatelessWidget {
           providerName: providerName,
           size: 15,
         ),
-        trailing: BistreIcon(
-          open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 12,
-          color: theme.inkMuted,
-        ),
+        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
+            .glyph(12, theme.inkMuted),
         onPressed: onToggle,
       ),
       bottom: !open
@@ -258,14 +229,13 @@ Widget buildProviderEmptyState(
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      InkText(
-        l10n.t(L10nKey.providerEmptyTitle),
+      SettingsPageHeader(
+        title: l10n.t(L10nKey.providerEmptyTitle),
         role: InkTextRole.titleMedium,
       ),
       const SizedBox(height: 6),
-      InkText(
+      InkText.compact(
         l10n.t(L10nKey.providerEmptyBody),
-        role: InkTextRole.bodyCompact,
         color: theme.inkSecondary,
       ),
       const SizedBox(height: BistreSpacing.s16),
@@ -276,20 +246,13 @@ Widget buildProviderEmptyState(
           EngravedButton(
             label: l10n.t(L10nKey.providerAddButton),
             primary: true,
-            leading: BistreIcon(
-              BistreUiIcon.plus,
-              size: 14,
-              color: theme.onAccentWax,
-            ),
+            icon: BistreUiIcon.plus,
             onPressed: () => onOpenCreate(null),
           ),
           EngravedButton(
             label: l10n.t(L10nKey.providerImportShareCode),
-            leading: BistreIcon(
-              BistreUiIcon.download,
-              size: 13,
-              color: theme.inkSecondary,
-            ),
+            icon: BistreUiIcon.download,
+            iconSize: 13,
             onPressed: onOpenImport,
           ),
         ],
@@ -318,14 +281,9 @@ class ProviderCreatePanel extends StatefulWidget {
 }
 
 class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _urlCtrl = TextEditingController();
-  final TextEditingController _modelCtrl = TextEditingController();
-  final TextEditingController _keyCtrl = TextEditingController();
-  final FocusNode _nameFocus = FocusNode();
-  final FocusNode _urlFocus = FocusNode();
-  final FocusNode _modelFocus = FocusNode();
-  final FocusNode _keyFocus = FocusNode();
+  final SettingsTextFields _fields = SettingsTextFields(4);
+  List<TextEditingController> get _ctrls => _fields.ctrls;
+  List<FocusNode> get _focus => _fields.focus;
   String _dialect = 'custom_openai';
   String _iconSlug = 'openai';
   bool _iconPickerOpen = false;
@@ -347,31 +305,22 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[
-      _nameCtrl,
-      _urlCtrl,
-      _modelCtrl,
-      _keyCtrl,
-      _nameFocus,
-      _urlFocus,
-      _modelFocus,
-      _keyFocus,
-    ]);
+    _fields.dispose();
     super.dispose();
   }
 
   void _applyPreset(EngineProviderPreset? tpl) {
     final preset =
         tpl ?? widget.controller.gateway.providerPresets().firstOrNull;
-    _nameCtrl.text = preset?.name ?? '';
+    _ctrls[0].text = preset?.name ?? '';
     _dialect = preset?.dialect ?? 'custom_openai';
     final presetUrl = preset?.defaultBaseUrl ?? '';
-    _urlCtrl.text = presetUrl.isNotEmpty
+    _ctrls[1].text = presetUrl.isNotEmpty
         ? presetUrl
         : (widget.controller.dialectDescriptor(_dialect)?.defaultBaseUrl ?? '');
-    _modelCtrl.clear();
+    _ctrls[2].clear();
     _iconSlug = preset?.iconSlug ?? 'server';
-    _keyCtrl.clear();
+    _ctrls[3].clear();
   }
 
   @override
@@ -384,9 +333,8 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
       children: [
         SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
         const SizedBox(height: 4),
-        InkText(
+        InkText.compact(
           l10n.t(L10nKey.providerAddSubtitle),
-          role: InkTextRole.bodyCompact,
           color: theme.inkSecondary,
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -413,16 +361,16 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldName),
-              controller: _nameCtrl,
-              focusNode: _nameFocus,
+              controller: _ctrls[0],
+              focusNode: _focus[0],
               placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
-            SettingsDropdownRow<String>(
+            SettingsDropdownRow(
               dropdownKey: const ValueKey('provider_add_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _dialect,
               onSelected: (v) => setState(() => _dialect = v),
-              options: settingsDropdownOptions<String>(l10n, const [
+              options: settingsDropdownOptions(l10n, const [
                 ('openai', L10nKey.providerDialectOpenai),
                 ('google_gemini', L10nKey.providerDialectGemini),
                 ('anthropic', L10nKey.providerDialectAnthropic),
@@ -431,39 +379,38 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldBaseUrl),
-              controller: _urlCtrl,
-              focusNode: _urlFocus,
+              controller: _ctrls[1],
+              focusNode: _focus[1],
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldModel),
-              controller: _modelCtrl,
-              focusNode: _modelFocus,
+              controller: _ctrls[2],
+              focusNode: _focus[2],
               placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldApiKey),
               description: l10n.t(L10nKey.providerVaultNote),
-              controller: _keyCtrl,
-              focusNode: _keyFocus,
+              controller: _ctrls[3],
+              focusNode: _focus[3],
               placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
               obscureText: true,
             ),
-            Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: Row(
+            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              Row(
                 children: [
                   EngravedButton(
                     label: l10n.t(L10nKey.providerAddButton),
                     primary: true,
                     onPressed: () async {
                       final created = await ctrl.createProvider(
-                        name: _nameCtrl.text,
+                        name: _ctrls[0].text,
                         dialect: _dialect,
-                        baseUrl: _urlCtrl.text,
-                        defaultModel: _modelCtrl.text,
+                        baseUrl: _ctrls[1].text,
+                        defaultModel: _ctrls[2].text,
                         iconSlug: _iconSlug,
-                        apiKey: _keyCtrl.text,
+                        apiKey: _ctrls[3].text,
                       );
                       if (created != null && mounted) widget.onCreated(created);
                     },
@@ -494,7 +441,7 @@ List<Widget> buildProviderFooterActions({
   required bool shareWithKey,
   required ValueChanged<bool> onShareWithKeyChanged,
   required VoidCallback onSave,
-  required VoidCallback onDeletePressed,
+  required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
   if (provider.hasApiKey)
     SettingsToggleRow(
@@ -505,14 +452,10 @@ List<Widget> buildProviderFooterActions({
       onChanged: onShareWithKeyChanged,
       bottom: shareWithKey
           ? SettingsNoticeBox(message: l10n.t(L10nKey.providerShareKeyWarning))
-          : InkText(
-              l10n.t(L10nKey.providerShareStripNote),
-              role: InkTextRole.captionMeta,
-            ),
+          : InkText.caption(l10n.t(L10nKey.providerShareStripNote)),
     ),
-  Padding(
-    padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-    child: BistreActionBar(
+  (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+    BistreActionBar(
       primary: EngravedButton(
         label: l10n.t(L10nKey.providerActionSaveConfig),
         primary: true,
@@ -521,11 +464,8 @@ List<Widget> buildProviderFooterActions({
       secondary: [
         EngravedButton(
           label: l10n.t(L10nKey.providerShareConfig),
-          leading: BistreIcon(
-            BistreUiIcon.copy,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
+          icon: BistreUiIcon.copy,
+          iconSize: 13,
           onPressed: () => unawaited(
             ctrl.copyProviderShareCode(
               provider,
@@ -534,13 +474,13 @@ List<Widget> buildProviderFooterActions({
           ),
         ),
         BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('provider_delete_${provider.id}'),
+          key: ValueKey('provider_delete_${provider.id}'),
           label: l10n.t(L10nKey.providerDeleteButton),
           confirmLabel: l10n.t(L10nKey.providerDeleteConfirm),
           icon: BistreUiIcon.trash,
           iconSize: 13,
           compact: false,
-          onConfirmed: onDeletePressed,
+          onConfirmed: onDeleteConfirmed,
         ),
       ],
     ),

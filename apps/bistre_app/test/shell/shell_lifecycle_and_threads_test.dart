@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -575,6 +579,85 @@ void main() {
           ctrl.notify();
           await t.pump();
         }
+      });
+    },
+  );
+
+  testWidgets(
+    'FolioShellScreen shows safe-mode banner after 3 startup crashes and Exit safe mode clears it',
+    (t) async {
+      final tempDir = Directory.systemTemp.createTempSync('bistre_safe_ui_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      for (var i = 0; i < CrashRecorder.safeModeCrashThreshold; i++) {
+        CrashRecorder.recordStartupCrashSync(tempDir.path);
+      }
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(t, gw: gw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.bootstrap(tempDir.path);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isTrue);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isTrue);
+
+        final banner = find.byKey(const Key('shell.safe_mode_banner'));
+        expect(banner, findsOneWidget);
+        final exitBtn = find.descendant(
+          of: banner,
+          matching: find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.shellSafeModeExit),
+          ),
+        );
+        expect(exitBtn, findsOneWidget);
+        await t.tap(exitBtn);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(ctrl.safeMode, isFalse);
+        expect(CrashRecorder.isSafeModeActive(tempDir.path), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'CommandPalette keeps query focus, scrolls, and announces active entry on arrow navigation',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      for (var i = 0; i < 16; i++) {
+        gw.seedThread(title: 'Topic $i', updatedAtMs: 1000 + i);
+      }
+      await withShell(tester, gw: gw, (shell) async {
+        shell.controller.toggleCommandPalette();
+        await tester.pumpAndSettle();
+        final palette = find.byType(CommandPalette);
+        String liveText() => tester
+            .widget<BistreLiveStatus>(
+              find.descendant(
+                of: find.byType(BistreListboxLiveAnnouncement),
+                matching: find.byType(BistreLiveStatus),
+              ),
+            )
+            .announcement;
+        final firstAnnouncement = liveText();
+        expect(firstAnnouncement, isNotEmpty);
+        for (var i = 0; i < 12; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        final editable = tester.widget<EditableText>(
+          find.descendant(of: palette, matching: find.byType(EditableText)),
+        );
+        expect(editable.focusNode.hasFocus, isTrue);
+        expect(liveText(), isNot(firstAnnouncement));
+        final pos = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: palette, matching: find.byType(Scrollable))
+                  .last,
+            )
+            .position;
+        expect(pos.pixels, greaterThan(0));
       });
     },
   );

@@ -4,27 +4,15 @@
 //! so crash recovery transitions in-flight non-replay-safe calls fail-closed to `indeterminate`
 //! while resetting replay-safe calls to `pending` for explicit caller replay.
 
-use std::path::Path;
-
 use bistre_protocol::BistreResult;
 use rusqlite::{Connection, Transaction, params};
 
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = r"
-CREATE TABLE IF NOT EXISTS tool_execution_intents (
-    run_id TEXT NOT NULL,
-    tool_call_id TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL,
-    replay_safe INTEGER NOT NULL DEFAULT 0,
-    state TEXT NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (run_id, tool_call_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state
-    ON tool_execution_intents (state, updated_at_ms);
+const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id));
+CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);
 ";
 
 /// Lifecycle state of one persisted tool-execution intent row (`v18`).
@@ -73,18 +61,6 @@ pub struct ToolExecutionIntent {
     pub replay_safe: bool,
     pub state: ToolIntentState,
     pub updated_at_ms: i64,
-}
-
-/// Runs the idempotent `v17 -> v18` migration step when `current_v < 18`.
-pub(crate) fn apply_if_needed(
-    conn: &mut Connection,
-    db_path: &Path,
-    current_v: u32,
-) -> BistreResult<()> {
-    if current_v < 18 {
-        crate::schema::run_tx_migration(conn, db_path, 18, "v17_to_v18", apply_v17_to_v18_tx)?;
-    }
-    Ok(())
 }
 
 /// Applies the idempotent `v17 -> v18` migration inside the caller's `BEGIN IMMEDIATE` transaction.
@@ -141,17 +117,22 @@ pub(crate) fn recover_tool_intents_in_tx(
         map_tool_intent_row,
     )?;
 
-    if !replayable.is_empty() {
+    if replayable
+        .iter()
+        .any(|intent| intent.state == ToolIntentState::Executing)
+    {
         tx.execute(
             "UPDATE tool_execution_intents
              SET state = 'pending', updated_at_ms = ?1
-             WHERE state IN ('pending', 'executing') AND replay_safe = 1",
+             WHERE state = 'executing' AND replay_safe = 1",
             [now_ms],
         )
         .map_err(map_sqlite_err)?;
         for intent in &mut replayable {
-            intent.state = ToolIntentState::Pending;
-            intent.updated_at_ms = now_ms;
+            if intent.state == ToolIntentState::Executing {
+                intent.state = ToolIntentState::Pending;
+                intent.updated_at_ms = now_ms;
+            }
         }
     }
 

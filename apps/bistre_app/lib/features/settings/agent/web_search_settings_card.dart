@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/bistre_settings_anchor.dart';
+import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -47,34 +47,24 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
 
   @override
   void dispose() {
-    _urlCtrl.dispose();
-    _urlFocus.dispose();
+    disposeNotifiers([_urlCtrl, _urlFocus]);
     super.dispose();
   }
 
-  static String _modeOf(String raw) {
+  static (String, String) _parse(String raw) {
     final ep = raw.trim();
-    if (ep.isEmpty) return 'off';
-    if (ep == 'auto' || ep == 'duckduckgo') return 'auto';
-    if (ep.toLowerCase().startsWith('searxng:')) return 'searxng';
-    return 'custom';
-  }
-
-  static String _urlOf(String raw) {
-    final ep = raw.trim();
-    if (ep.isEmpty || ep == 'auto' || ep == 'duckduckgo') return '';
+    if (ep.isEmpty) return ('off', '');
+    if (ep == 'auto' || ep == 'duckduckgo') return ('auto', '');
     if (ep.toLowerCase().startsWith('searxng:')) {
-      return ep.substring('searxng:'.length).trim();
+      return ('searxng', ep.substring('searxng:'.length).trim());
     }
-    return ep;
+    return ('custom', ep);
   }
 
   void _syncFromController(String raw) {
-    _selectedMode = _modeOf(raw);
-    final nextUrl = _urlOf(raw);
-    if (_urlCtrl.text != nextUrl) {
-      _urlCtrl.text = nextUrl;
-    }
+    final (mode, nextUrl) = _parse(raw);
+    _selectedMode = mode;
+    if (_urlCtrl.text != nextUrl) _urlCtrl.text = nextUrl;
   }
 
   Future<void> _saveCurrentUrl() async {
@@ -84,12 +74,12 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       return;
     }
     if (_urlInvalid) setState(() => _urlInvalid = false);
-    if (_selectedMode == 'searxng') {
+    if (_selectedMode == 'searxng' || _selectedMode == 'custom') {
       await widget.controller.setWebSearchEndpoint(
-        clean.isEmpty ? '' : 'searxng:$clean',
+        _selectedMode == 'searxng' && clean.isNotEmpty
+            ? 'searxng:$clean'
+            : clean,
       );
-    } else if (_selectedMode == 'custom') {
-      await widget.controller.setWebSearchEndpoint(clean);
     }
   }
 
@@ -98,17 +88,19 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       _selectedMode = next;
       _urlInvalid = false;
     });
-    if (next == 'off') {
+    if (next == 'off' || next == 'auto') {
       if (!isImeComposing(_urlCtrl.value)) _urlCtrl.clear();
-      unawaited(widget.controller.setWebSearchEndpoint(''));
-    } else if (next == 'auto') {
-      if (!isImeComposing(_urlCtrl.value)) _urlCtrl.clear();
-      unawaited(widget.controller.setWebSearchEndpoint('auto'));
+      unawaited(
+        widget.controller.setWebSearchEndpoint(next == 'off' ? '' : 'auto'),
+      );
     } else {
       final clean = _urlCtrl.text.trim();
       if (clean.isNotEmpty && isValidSettingsHttpUrl(clean)) {
-        final target = next == 'searxng' ? 'searxng:$clean' : clean;
-        unawaited(widget.controller.setWebSearchEndpoint(target));
+        unawaited(
+          widget.controller.setWebSearchEndpoint(
+            next == 'searxng' ? 'searxng:$clean' : clean,
+          ),
+        );
       }
     }
   }
@@ -129,43 +121,34 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
         boxShadow: theme.cardShadow,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
           children: [
             LabelControlLayout(
               label: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  BistreIcon(
-                    BistreUiIcon.globe,
-                    size: 16,
-                    color: theme.accentBrass,
-                  ),
+                  const BistreIcon.accent(BistreUiIcon.globe),
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: InkText(
-                      l10n.t(L10nKey.settingsAgentWebSearch),
-                      role: InkTextRole.titleMedium,
-                    ),
-                  ),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsAgentWebSearch),
+                    role: InkTextRole.titleMedium,
+                  ).flexible,
                 ],
               ),
-              control: BistreDropdown<String>(
-                key: const ValueKey<String>('web_search_provider_dropdown'),
+              control: BistreDropdown(
+                key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
                 selected: _selectedMode,
                 onSelected: _onModeSelected,
-                options: settingsDropdownOptions<String>(
-                  l10n,
-                  const <(String, L10nKey)>[
-                    ('off', L10nKey.settingsAppearanceOff),
-                    ('auto', L10nKey.settingsAgentWebFree),
-                    ('searxng', L10nKey.settingsAgentWebSearxng),
-                    ('custom', L10nKey.settingsAgentWebCustom),
-                  ],
-                ),
+                options: settingsDropdownOptions(l10n, const [
+                  ('off', L10nKey.settingsAppearanceOff),
+                  ('auto', L10nKey.settingsAgentWebFree),
+                  ('searxng', L10nKey.settingsAgentWebSearxng),
+                  ('custom', L10nKey.settingsAgentWebCustom),
+                ]),
               ),
             ),
-            if (showUrlInput) ...[
-              const SizedBox(height: 10),
+            if (showUrlInput)
               SettingsInputActionBar(
                 controller: _urlCtrl,
                 focusNode: _urlFocus,
@@ -182,7 +165,6 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 },
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
-            ],
           ],
         ),
       ),

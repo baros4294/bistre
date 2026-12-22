@@ -65,8 +65,7 @@ pub(crate) async fn prefetch_parallel_reads(
                 &storage_c,
                 &services_c,
                 &catalog_c,
-                &tid_c,
-                &rid_c,
+                (&tid_c, &rid_c),
                 &call.name,
                 &args,
             )

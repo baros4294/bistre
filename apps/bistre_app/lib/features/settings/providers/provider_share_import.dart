@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -41,23 +42,16 @@ Widget buildProviderSidebarList({
     label: l10n.t(L10nKey.providerAddButton),
     primary: !creating && ctrl.providers.isEmpty,
     compact: phone,
-    leading: BistreIcon(
-      BistreUiIcon.plus,
-      size: 14,
-      color: (!creating && ctrl.providers.isEmpty)
-          ? theme.onAccentWax
-          : theme.accentBrass,
-    ),
+    icon: BistreUiIcon.plus,
+    iconColor: (!creating && ctrl.providers.isEmpty)
+        ? theme.onAccentWax
+        : theme.accentBrass,
     onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
   );
   final importBtn = EngravedButton(
     label: l10n.t(L10nKey.providerImportShareCode),
     compact: true,
-    leading: BistreIcon(
-      BistreUiIcon.download,
-      size: 13,
-      color: theme.inkSecondary,
-    ),
+    icon: BistreUiIcon.download,
     onPressed: onOpenImport,
   );
   final shown = fuzzyFilter<EngineProvider>(
@@ -78,7 +72,7 @@ Widget buildProviderSidebarList({
       if (showSearch) ...[
         const SizedBox(height: BistreSpacing.s8),
         SettingsSearchField(
-          fieldKey: const ValueKey<String>('providers_sidebar_search'),
+          fieldKey: const ValueKey('providers_sidebar_search'),
           controller: searchCtrl,
           focusNode: searchFocus,
           placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
@@ -87,15 +81,10 @@ Widget buildProviderSidebarList({
       ],
       const SizedBox(height: BistreSpacing.s12),
       if (shown.isEmpty && ctrl.providers.isNotEmpty)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: 8,
-            vertical: 10,
-          ),
-          child: InkText(
-            l10n.t(L10nKey.commonNoMatches),
-            role: InkTextRole.captionMeta,
-          ),
+        BistreLiveStatus.text(
+          l10n.t(L10nKey.commonNoMatches),
+          padding: BistreSpacing.xy(8, 10),
+          debounce: BistreLiveStatus.defaultDebounce,
         )
       else if (shown.isNotEmpty)
         ...buildSettingsEntityList<EngineProvider>(
@@ -136,9 +125,7 @@ class ProviderModelsList extends StatelessWidget {
   final List<EngineProviderModel> models;
   final TextEditingController filterCtrl;
   final FocusNode filterFocus;
-  final ValueChanged<String> onFilterChanged;
-  final ValueChanged<String> onSelectModel;
-  final ValueChanged<String> onConfigureModel;
+  final ValueChanged<String> onFilterChanged, onSelectModel, onConfigureModel;
   final ValueChanged<String> onHideModel;
 
   @override
@@ -194,35 +181,38 @@ class ProviderFieldRow extends StatelessWidget {
     required this.focus,
     required this.placeholder,
     this.errorText,
+    this.hasError = false,
     this.onChanged,
   });
 
-  final String label;
+  final String label, placeholder;
   final TextEditingController ctrl;
   final FocusNode focus;
-  final String placeholder;
   final String? errorText;
+  final bool hasError;
   final ValueChanged<String>? onChanged;
 
   @override
-  Widget build(BuildContext context) => BistreSettingRow(
-    label: label,
-    trailing: SizedBox(
-      width: textScaledWidth(context, 148),
-      child: QuillInput(
+  Widget build(BuildContext context) {
+    final err = errorText;
+    final invalid = hasError || (err != null && err.isNotEmpty);
+    return BistreSettingRow(
+      label: label,
+      trailing: QuillInput(
         controller: ctrl,
         focusNode: focus,
         placeholder: placeholder,
         semanticsLabel: label,
-        errorText: errorText,
+        errorText: err,
         maxLines: 1,
         compact: true,
         submitOnEnter: false,
+        hasError: invalid,
         onChanged: onChanged,
         onSubmitted: () {},
-      ),
-    ),
-  );
+      ).constrain(maxWidth: textScaledWidth(context, 148)),
+    );
+  }
 }
 
 /// "Add from a share code" in Add provider: paste a code copied on another device; core reads
@@ -248,8 +238,7 @@ class ProviderShareImportCard extends StatefulWidget {
 class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
   final TextEditingController _code = TextEditingController();
   final FocusNode _focus = FocusNode();
-  bool _failed = false;
-  bool _confirmKeyImport = false;
+  bool _failed = false, _confirmKeyImport = false;
 
   @override
   void initState() {
@@ -315,9 +304,8 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
     return BistreSettingsSection(
       title: l10n.t(L10nKey.providerImportTitle),
       children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          child: Column(
+        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SettingsInputActionBar(
@@ -355,10 +343,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
                   message: l10n.t(L10nKey.providerImportKeyWarning),
                 )
               else
-                InkText(
-                  l10n.t(L10nKey.providerImportSecurityNote),
-                  role: InkTextRole.captionMeta,
-                ),
+                InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
             ],
           ),
         ),

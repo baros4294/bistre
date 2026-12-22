@@ -16,12 +16,11 @@ void recordInlineParseWorkSteps(int steps) {
 
 /// Per-document linear memoization table preventing O(N^2) unclosed delimiter rescans.
 final class MdInlineScanMemo {
-  bool noCloseParenMath = false;
-  bool noDoubleDollarClose = false;
+  bool noCloseParenMath = false, noDoubleDollarClose = false;
   bool noHtmlCommentClose = false;
   int noCloseParenDestFrom = -1;
   int noAngleDestFrom = -1;
-  final Set<String> unclosedHtmlTags = <String>{};
+  final Set<String> unclosedHtmlTags = {};
   Map<int, List<int>>? _backtickPositions;
   Map<int, int>? _bracketMatches;
 
@@ -145,7 +144,7 @@ final class AngleResult {
   final int nextIndex;
 }
 
-const Set<String> _kPairedInlineTags = <String>{
+const Set<String> _kPairedInlineTags = {
   'sub',
   'sup',
   'code',
@@ -234,11 +233,7 @@ AngleResult? _tryParseAngleAutolink(
           ? rawUrl.substring(7)
           : rawUrl;
       return AngleResult(
-        MdLink(
-          children: <MdInline>[MdText(display)],
-          url: rawUrl,
-          raw: '<$rawUrl>',
-        ),
+        MdLink(children: [MdText(display)], url: rawUrl, raw: '<$rawUrl>'),
         p + 1,
       );
     }
@@ -332,38 +327,23 @@ MdInline _buildPairedInlineNode(
   required bool renderMath,
   required int depth,
   required MdInlineWorkCounter work,
-}) => switch (tag) {
-  'sub' => MdSubscript(decodeHtmlEntities(inner)),
-  'sup' => MdSuperscript(decodeHtmlEntities(inner)),
-  'code' => MdCodeSpan(decodeHtmlEntities(inner)),
-  'del' || 's' => MdStrikethrough(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-  'strong' || 'b' => MdStrong(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-  _ => MdEmphasis(
-    parseMarkdownInlines(
-      inner,
-      refs: refs,
-      renderMath: renderMath,
-      depth: depth + 1,
-      work: work,
-    ),
-  ),
-};
+}) {
+  List<MdInline> parseInner() => parseMarkdownInlines(
+    inner,
+    refs: refs,
+    renderMath: renderMath,
+    depth: depth + 1,
+    work: work,
+  );
+  return switch (tag) {
+    'sub' => MdSubscript(decodeHtmlEntities(inner)),
+    'sup' => MdSuperscript(decodeHtmlEntities(inner)),
+    'code' => MdCodeSpan(decodeHtmlEntities(inner)),
+    'del' || 's' => MdStrikethrough(parseInner()),
+    'strong' || 'b' => MdStrong(parseInner()),
+    _ => MdEmphasis(parseInner()),
+  };
+}
 
 bool _startsWithIgnoreCase(String text, int offset, String lowerTarget) {
   final n = lowerTarget.length;

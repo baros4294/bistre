@@ -15,8 +15,7 @@ export 'markdown_table_parser.dart'
 
 /// Per-document unclosed-HTML memoization preventing O(L^2) rescans to EOF.
 final class MdHtmlScanState {
-  bool noHtmlCommentClose = false;
-  bool noDetailsClose = false;
+  bool noHtmlCommentClose = false, noDetailsClose = false;
   final Set<String> unclosedGenericTags = <String>{};
 }
 
@@ -100,6 +99,39 @@ bool startsHtmlBlockLine(MdScannedLine line) {
   );
 }
 
+MdSpanBlock _internHtmlSpan(
+  String source,
+  List<MdScannedLine> lines,
+  int startIndex,
+  int endIndex, {
+  required int baseOffset,
+  required MdParserCaches caches,
+  required String tag,
+  required bool closed,
+  required bool asParagraph,
+}) {
+  final start = lines[startIndex].startOffset;
+  final end = lines[endIndex].endOffset;
+  final raw = source.substring(start - baseOffset, end - baseOffset);
+  final meta = (tag, closed);
+  final content = caches.internContent(
+    MdSpanKind.htmlBlock,
+    raw,
+    meta,
+    () => MdBlockContent(
+      kind: MdSpanKind.htmlBlock,
+      raw: raw,
+      meta: meta,
+      block: asParagraph ? MdParagraph(text: raw.trim()) : null,
+      inlineFlags: asParagraph
+          ? caches.inlineFlagsFor(raw)
+          : MdInlineFlags.plain,
+      closed: closed,
+    ),
+  );
+  return caches.internSpanBlock(start, end, content);
+}
+
 (MdSpanBlock, int) _parseGenericHtmlTag(
   String source,
   List<MdScannedLine> lines,
@@ -131,25 +163,18 @@ bool startsHtmlBlockLine(MdScannedLine line) {
     }
     if (nesting > 0) htmlState.unclosedGenericTags.add(tag);
   }
-  final closed = selfClosed || nesting <= 0;
-  final start = lines[startIndex].startOffset;
-  final end = lines[i - 1].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (tag, closed);
-  final content = caches.internContent(
-    MdSpanKind.htmlBlock,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: MdParagraph(text: raw.trim()),
-      inlineFlags: caches.inlineFlagsFor(raw),
-      closed: closed,
-    ),
+  final span = _internHtmlSpan(
+    source,
+    lines,
+    startIndex,
+    i - 1,
+    baseOffset: baseOffset,
+    caches: caches,
+    tag: tag,
+    closed: selfClosed || nesting <= 0,
+    asParagraph: true,
   );
-  return (caches.internSpanBlock(start, end, content), i);
+  return (span, i);
 }
 
 (MdSpanBlock, int) _parseHtmlComment(
@@ -172,28 +197,18 @@ bool startsHtmlBlockLine(MdScannedLine line) {
     if (i >= lines.length) htmlState.noHtmlCommentClose = true;
   }
   final closed = i < lines.length;
-  final endIdx = closed ? i : lines.length - 1;
-  final start = lines[startIndex].startOffset;
-  final end = lines[endIdx].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = ('!--', closed);
-  final content = caches.internContent(
-    MdSpanKind.htmlBlock,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: null,
-      inlineFlags: MdInlineFlags.plain,
-      closed: closed,
-    ),
+  final span = _internHtmlSpan(
+    source,
+    lines,
+    startIndex,
+    closed ? i : lines.length - 1,
+    baseOffset: baseOffset,
+    caches: caches,
+    tag: '!--',
+    closed: closed,
+    asParagraph: false,
   );
-  return (
-    caches.internSpanBlock(start, end, content),
-    closed ? i + 1 : lines.length,
-  );
+  return (span, closed ? i + 1 : lines.length);
 }
 
 (MdSpanBlock, int) _parseDetailsSpan(

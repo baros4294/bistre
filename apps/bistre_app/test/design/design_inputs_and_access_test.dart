@@ -434,20 +434,13 @@ void main() {
             of: find.text('Trip notes'),
             matching: find.byType(ThreadListTile),
           );
-          expect(
-            find.descendant(
-              of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadRename)),
+          final overflowBtn = find.descendant(
+            of: selectedRow,
+            matching: find.bySemanticsLabel(
+              desk.t(L10nKey.shellHeaderChatActions),
             ),
-            findsOneWidget,
           );
-          expect(
-            find.descendant(
-              of: selectedRow,
-              matching: iconButtonByLabel(desk.t(L10nKey.threadDelete)),
-            ),
-            findsOneWidget,
-          );
+          expect(overflowBtn, findsOneWidget);
           expect(
             tester
                 .widget<RestAccessibleActions>(
@@ -459,6 +452,12 @@ void main() {
                 .visible,
             isTrue,
           );
+          await tester.tap(overflowBtn);
+          await tester.pumpAndSettle();
+          expect(find.text(desk.t(L10nKey.threadRename)), findsOneWidget);
+          expect(find.text(desk.t(L10nKey.threadDelete)), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
 
           desk.controller.addAttachment(
             const ComposerAttachment(
@@ -634,6 +633,65 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(BistreAnchoredPopover), findsNothing);
         expect(triggerFocus.hasFocus, isTrue);
+      },
+    );
+
+    testWidgets(
+      'BistreSegmentedControl selected tile renders borderControl outline and stronger weight across all presets and high contrast',
+      (tester) async {
+        const options = <BistreSegmentedOption<String>>[
+          BistreSegmentedOption(value: 'a', label: 'Ask'),
+          BistreSegmentedOption(value: 'b', label: 'Allow'),
+        ];
+        for (final preset in BistreThemePreset.presets) {
+          final theme = BistreThemeData.resolve(
+            isDark: preset.theme.isDark,
+            themeId: preset.id,
+            highContrast: true,
+          );
+          expect(theme.cardShadow, isEmpty);
+          for (final bg in <Color>[theme.bgSurface, theme.bgElevated]) {
+            expect(
+              BistreAccentOption.contrastRatio(theme.borderControl, bg),
+              greaterThanOrEqualTo(3.0),
+            );
+          }
+          await pumpThemed(
+            tester,
+            Center(
+              child: BistreSegmentedControl<String>(
+                selected: 'a',
+                onSelected: (_) {},
+                options: options,
+              ),
+            ),
+            theme: theme,
+            withOverlay: false,
+            settle: true,
+          );
+          BoxDecoration tileBox(String label) {
+            final ancestor = find.ancestor(
+              of: find.text(label),
+              matching: find.byType(DecoratedBox),
+            );
+            return tester.widget<DecoratedBox>(ancestor.first).decoration
+                as BoxDecoration;
+          }
+
+          final selBox = tileBox('Ask');
+          final unselBox = tileBox('Allow');
+          expect(selBox.color, theme.bgElevated);
+          expect((selBox.border! as Border).top.color, theme.borderControl);
+          expect((unselBox.border! as Border).top.color.a, 0.0);
+          expect(
+            tester.widget<Text>(find.text('Ask')).style!.fontWeight,
+            FontWeight.w600,
+          );
+          expect(
+            tester.widget<Text>(find.text('Allow')).style!.fontWeight,
+            FontWeight.w500,
+          );
+        }
       },
     );
   });

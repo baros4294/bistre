@@ -6,6 +6,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/mcp_import_dialog.dart';
 import 'package:bistre_app/features/settings/agent/mcp_json_import.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
@@ -14,6 +15,7 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
+import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -28,6 +30,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'mcp_server_row_permission_cases.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _quillWithLabel(String label) => find.byWidgetPredicate(
@@ -85,7 +88,7 @@ void main() {
             quiet: true,
           );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
-          await openSettingsTab(t, c, SettingsTab.agent);
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
             EngravedButton,
             s.t(L10nKey.settingsAgentMcpRegistryOpen),
@@ -217,35 +220,37 @@ void main() {
             url: 'https://docs.example/mcp',
           ),
         );
+        String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
+        const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
-        for (final label in <String>[
-          s.l10n.t(L10nKey.providerKeyRemove, <String, Object?>{
-            'label': s.t(L10nKey.providerKeyPrimaryBadge),
-          }),
-          s.t(L10nKey.settingsProviderRemoveModel),
+        for (final label in [
+          lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
+          lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
         ]) {
           final btn = iconButtonByLabel(label);
-          await scrollSettingsTo(t, btn.first);
+          await scrollSettingsTo(t, btn);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.agent);
-        for (final k in const [
-          L10nKey.settingsAgentRemoveFolder,
-          L10nKey.settingsAgentMcpRemove,
-          L10nKey.memoryPin,
-          L10nKey.memoryUnpin,
-          L10nKey.memoryDelete,
-          L10nKey.automationsDelete,
+        for (final (sec, k, p, v) in const [
+          ('agent', L10nKey.settingsAgentRemoveFolder, 'folder', '/work/notes'),
+          ('mcp', L10nKey.settingsAgentMcpRemove, 'name', 'Docs'),
+          ('memory', L10nKey.memoryPin, 'content', 'Unpinned note'),
+          ('memory', L10nKey.memoryUnpin, 'content', 'Pinned note'),
+          ('memory', L10nKey.memoryDelete, 'content', 'Unpinned note'),
+          ('memory', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
-          final btn = iconButtonByLabel(s.t(k));
+          await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
-          s.t(L10nKey.settingsStorageDeleteFile),
+          lbl(
+            L10nKey.settingsStorageDeleteFile,
+            'name',
+            'attachments/sample.txt',
+          ),
         );
         await scrollSettingsTo(t, delFile);
         expect(delFile, findsOneWidget);
@@ -470,7 +475,7 @@ void main() {
         final inputKey = find.byKey(
           const ValueKey<String>('mcp_import_json_input'),
         );
-        await openSettingsTab(t, c, SettingsTab.agent);
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final openBtn = find.widgetWithText(
           EngravedButton,
           s.t(L10nKey.settingsAgentImportMcpJson),
@@ -624,4 +629,74 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'Desktop SettingsErrorBanner renders, copies redacted details, dismisses, and preserves chat diagnostic',
+    (t) async {
+      final copied = mockClipboard(t);
+      final sem = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          final ctrl = s.controller;
+          ctrl.fail(StateError('diag.provider.rate_limited'));
+          expect(ComposerNotice.shows(ctrl), isTrue);
+
+          ctrl.openSettings(SettingsTab.providers);
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+
+          final pid = ctrl.providers.first.id;
+          s.gateway.on<EngineProvider>(
+            'setProviderApiKey',
+            (_) => throw StateError(
+              'diag.storage.io_error: token=sk-live1234567890abcdef123456;reason=Storage I/O error',
+            ),
+          );
+          expect(
+            await ctrl.saveProviderApiKey(pid, 'sk-live1234567890abcdef123456'),
+            isFalse,
+          );
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+
+          final banner = find.byType(SettingsErrorBanner);
+          final msgFinder = find.descendant(
+            of: banner,
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
+          );
+          expect(banner, findsOneWidget);
+          expect(msgFinder, findsOneWidget);
+          expect(
+            t
+                .getSemantics(msgFinder)
+                .getSemanticsData()
+                .flagsCollection
+                .isLiveRegion,
+            isTrue,
+          );
+
+          await t.tap(find.byKey(const Key('settings.error_banner.copy')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(copied, hasLength(1));
+          expect(copied.single, contains('diagnostic=diag.storage.io_error'));
+          expect(
+            copied.single,
+            isNot(contains('sk-live1234567890abcdef123456')),
+          );
+          expect(ctrl.toastKey, L10nKey.toastCopied);
+
+          await t.tap(find.byKey(const Key('settings.error_banner.dismiss')));
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(find.byType(SettingsErrorBanner), findsNothing);
+
+          ctrl.closeSettings();
+          await t.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(ctrl.lastDiagnosticKey, 'diag.provider.rate_limited');
+          expect(ComposerNotice.shows(ctrl), isTrue);
+        });
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+  registerMcpServerRowPermissionTests();
 }

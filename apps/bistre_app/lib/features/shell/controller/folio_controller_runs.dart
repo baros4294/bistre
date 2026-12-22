@@ -82,10 +82,8 @@ mixin FolioRunsMixin on FolioControllerBase {
     session.startingRuns.remove(threadId);
     session.liveRuns[threadId] = nodeId;
     session.unreadDone.remove(threadId);
-    if (isNewRun) {
-      // A new run starts with no rows from earlier runs (steps of one run keep theirs).
-      session.toolActivitiesByThread.remove(threadId);
-    }
+    // A new run starts with no rows from earlier runs (steps of one run keep theirs).
+    if (isNewRun) session.toolActivitiesByThread.remove(threadId);
     if (threadId == threadStore.activeThread?.id) {
       liveTurn.start(threadId, nodeId);
     } else {
@@ -113,57 +111,52 @@ mixin FolioRunsMixin on FolioControllerBase {
         runStartedAtMs: live.runStartedAtMs,
       );
     }
-    final background = session.backgroundTurns[node.threadId];
-    if (background != null) {
-      background.clearBuffers();
-    }
+    session.backgroundTurns[node.threadId]?.clearBuffers();
   }
 
-  void onTextDelta(String threadId, String delta, String nodeId) {
+  void _appendTurnDelta(
+    String threadId,
+    String delta,
+    String nodeId, {
+    required bool thinking,
+  }) {
     if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendText(threadId, delta, nodeId: nodeId);
+      thinking
+          ? liveTurn.appendThinking(threadId, delta, nodeId: nodeId)
+          : liveTurn.appendText(threadId, delta, nodeId: nodeId);
       return;
     }
     final turn = session.backgroundTurns[threadId];
     if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendText(delta);
+    thinking ? turn.appendThinking(delta) : turn.appendText(delta);
   }
 
-  void onThinkingDelta(String threadId, String delta, String nodeId) {
-    if (liveTurn.value?.threadId == threadId) {
-      liveTurn.appendThinking(threadId, delta, nodeId: nodeId);
-      return;
-    }
-    final turn = session.backgroundTurns[threadId];
-    if (turn == null || (nodeId.isNotEmpty && turn.nodeId != nodeId)) return;
-    turn.appendThinking(delta);
-  }
+  void onTextDelta(String threadId, String delta, String nodeId) =>
+      _appendTurnDelta(threadId, delta, nodeId, thinking: false);
+
+  void onThinkingDelta(String threadId, String delta, String nodeId) =>
+      _appendTurnDelta(threadId, delta, nodeId, thinking: true);
 
   static String _viewedKey(String threadId) =>
       'thread.last_viewed_rev:$threadId';
 
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
-  Future<void> markThreadViewed(String threadId) async {
-    try {
-      final rev = await gateway.threadHistoryRev(threadId);
-      await gateway.setKvMeta(_viewedKey(threadId), '$rev');
-    } catch (e) {
-      noteNonFatal('thread_viewed', e);
-    }
-  }
+  Future<void> markThreadViewed(String threadId) =>
+      nonFatalVoid('thread_viewed', () async {
+        final rev = await gateway.threadHistoryRev(threadId);
+        await gateway.setKvMeta(_viewedKey(threadId), '$rev');
+      });
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
   /// Uses one batched SQLite summary RPC instead of per-thread `getKvMeta` + `threadHistoryRev` loops.
   Future<void> restoreUnreadDone() async {
-    final List<EngineUnreadDoneEntry> entries;
-    try {
-      entries = await gateway.listUnreadDoneSummary();
-    } catch (e) {
-      noteNonFatal('unread_restore', e);
-      return;
-    }
-    if (session.disposed) return;
+    final entries = await runNonFatal(
+      'unread_restore',
+      gateway.listUnreadDoneSummary,
+      const <EngineUnreadDoneEntry>[],
+    );
+    if (session.disposed || entries.isEmpty) return;
     final activeId = threadStore.activeThread?.id;
     var added = false;
     for (final entry in entries) {
@@ -193,7 +186,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -212,13 +204,10 @@ mixin FolioRunsMixin on FolioControllerBase {
       refreshRunsAndPower(),
       if (activeTid != null) reloadActiveNodes(activeTid),
       if (activeTid != null)
-        gateway
-            .listPendingSteering(activeTid)
-            .then((list) {
-              if (!session.disposed)
-                session.setPendingSteeringFor(activeTid, list);
-            })
-            .catchError((Object e) => noteNonFatal('reconnect_steering', e)),
+        nonFatalVoid('reconnect_steering', () async {
+          final list = await gateway.listPendingSteering(activeTid);
+          if (!session.disposed) session.setPendingSteeringFor(activeTid, list);
+        }),
     ]);
     notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
@@ -233,24 +222,18 @@ mixin FolioRunsMixin on FolioControllerBase {
         if (!session.agentRuns.any((r) => r.threadId == threadId && r.isActive))
           threadId,
     ];
-    for (final threadId in stale) {
-      session.endLiveRun(threadId);
-    }
-    if (stale.isNotEmpty) {
-      notify(StoreMask.run);
-    }
+    stale.forEach(session.endLiveRun);
+    if (stale.isNotEmpty) notify(StoreMask.run);
   }
 
   /// Shows again every approval core still waits on: one asked while events lagged, or
   /// while no window was open and the daemon kept the run going.
   Future<void> restorePendingApprovals() async {
-    final List<BistreEvent> waiting;
-    try {
-      waiting = await gateway.pendingToolApprovals();
-    } catch (e) {
-      noteNonFatal('pending_approvals', e);
-      return;
-    }
+    final waiting = await runNonFatal(
+      'pending_approvals',
+      gateway.pendingToolApprovals,
+      const <BistreEvent>[],
+    );
     if (session.disposed) return;
     for (final ev in waiting) {
       if (ev is ToolApprovalRequestedEvent &&
@@ -266,12 +249,10 @@ mixin FolioRunsMixin on FolioControllerBase {
     if (session.bootState != BootState.ready) return;
     final isAndroid = BistrePowerGuardHost.isAndroid;
     await Future.wait<void>(<Future<void>>[
-      gateway
-          .notifyPowerEvent('app_resumed')
-          .then<void>(
-            (_) {},
-            onError: (Object e) => noteNonFatal('app_resumed', e),
-          ),
+      nonFatalVoid(
+        'app_resumed',
+        () => gateway.notifyPowerEvent('app_resumed'),
+      ),
       reconcileLiveRuns(),
       restorePendingApprovals(),
       if (isAndroid) refreshAndroidHostStates(),
@@ -354,47 +335,45 @@ mixin FolioRunsMixin on FolioControllerBase {
       if (threadStore.activeThread?.id != threadId) return;
     }
     if (!threadStore.nodes.any((n) => n.id == nodeId)) return;
-    focusBranchNode(nodeId);
+    if (!visibleBranchNodes.any((n) => n.id == nodeId)) {
+      focusBranchNode(nodeId);
+    }
     revealRequest
       ..value = null
       ..value = nodeId;
   }
 
-  Future<void> _jumpToNodeWindow(String threadId, String nodeId) async {
+  Future<void> _jumpToNodeWindow(
+    String threadId,
+    String nodeId,
+  ) => nonFatalVoid('reveal_node_window', () async {
     const int kJumpBefore = 30;
-    try {
-      final window = await gateway.listNodesWindowAround(
-        threadId: threadId,
-        anchorNodeId: nodeId,
-        before: kJumpBefore + 1,
-      );
-      if (session.disposed ||
-          threadStore.activeThread?.id != threadId ||
-          window.isEmpty) {
-        return;
-      }
-      final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
-      final trimmed = hasEarlier ? window.sublist(1) : window;
-      threadStore.nodes = ThreadStore.mergeNodeWindow(
-        threadStore.nodes,
-        trimmed,
-      );
-      threadStore.hasEarlierNodes = hasEarlier;
-      threadStore.selectedChildIndex.remove('__root__');
-      threadStore.branchSelectionVersion++;
-      if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
-      notify(StoreMask.thread);
-    } catch (e) {
-      noteNonFatal('reveal_node_window', e);
+    final window = await gateway.listNodesWindowAround(
+      threadId: threadId,
+      anchorNodeId: nodeId,
+      before: kJumpBefore + 1,
+    );
+    if (session.disposed ||
+        threadStore.activeThread?.id != threadId ||
+        window.isEmpty) {
+      return;
     }
-  }
+    final hasEarlier = window.indexWhere((n) => n.id == nodeId) > kJumpBefore;
+    final trimmed = hasEarlier ? window.sublist(1) : window;
+    threadStore.nodes = ThreadStore.mergeNodeWindow(threadStore.nodes, trimmed);
+    threadStore.hasEarlierNodes = hasEarlier;
+    threadStore.selectedChildIndex.remove('__root__');
+    threadStore.branchSelectionVersion++;
+    if (!hasEarlier) threadStore.partialThreadSpendMicros = null;
+    notify(StoreMask.thread);
+  });
 
   Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
     final tid = threadId ?? threadStore.activeThread?.id;
     final clean = text.trim();
     if (tid == null || clean.isEmpty) return false;
     final gen = threadStore.threadGeneration;
-    try {
+    return guardOr(false, () async {
       session.clearDiagnosticFor(tid);
       final committed = await gateway.steerActiveRunNow(
         threadId: tid,
@@ -408,10 +387,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       }
       notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
-    } catch (e) {
-      fail(e, threadId: tid);
-      return false;
-    }
+    }, threadId: tid);
   }
 
   Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
@@ -456,14 +432,12 @@ mixin FolioRunsMixin on FolioControllerBase {
         : await BistrePowerGuardHost.stopAndroidAgentService();
     if (session.disposed) return;
     session.chatState.androidPowerState = state;
-    try {
+    await nonFatalVoid('android_fgs_sync', () async {
       session.powerStatus = await gateway.setAndroidPowerState(
         fgsActive: state.fgsActive,
         batteryUnrestricted: state.batteryUnrestricted,
       );
       notify(StoreMask.session);
-    } catch (e) {
-      noteNonFatal('android_fgs_sync', e);
-    }
+    });
   }
 }

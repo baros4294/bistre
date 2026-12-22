@@ -49,6 +49,9 @@ fn resolve_project_folder(mut project: ProjectRecord, data_dir: Option<&Path>) -
     project
 }
 
+const WORKSPACE_SELECT: &str =
+    "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces";
+
 impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
@@ -56,8 +59,7 @@ impl StorageHandle {
         let data_dir = self.data_dir();
         crate::query_all(
             &conn,
-            "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces
-             WHERE id != ?1 ORDER BY created_at_ms ASC",
+            &format!("{WORKSPACE_SELECT} WHERE id != ?1 ORDER BY created_at_ms ASC"),
             params![DEFAULT_WORKSPACE_ID],
             |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
         )
@@ -72,7 +74,7 @@ impl StorageHandle {
         let data_dir = self.data_dir();
         crate::query_opt(
             &conn,
-            "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
+            &format!("{WORKSPACE_SELECT} WHERE id = ?1"),
             params![project_id],
             |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
         )
@@ -106,7 +108,7 @@ impl StorageHandle {
             )?;
             let saved = crate::query_one(
                 tx,
-                "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces WHERE id = ?1",
+                &format!("{WORKSPACE_SELECT} WHERE id = ?1"),
                 params![project.id],
                 read_project,
             )?;
