@@ -19,21 +19,25 @@ class BistreModalDialog extends StatelessWidget {
     this.headerTrailing,
     this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s16),
     this.reduceMotionOverride = false,
+    this.debugLabel = 'modal',
+    this.registerInPopoverRegistry = false,
   });
 
-  final String title, closeLabel;
+  final String title, closeLabel, debugLabel;
   final VoidCallback onClose;
   final Widget child;
   final double maxWidth;
   final double? maxHeight;
   final Widget? headerTrailing;
   final EdgeInsetsGeometry padding;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, registerInPopoverRegistry;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     return FolioModalBackdrop(
+      debugLabel: debugLabel,
+      registerInPopoverRegistry: registerInPopoverRegistry,
       onDismiss: onClose,
       reduceMotionOverride: reduceMotionOverride,
       child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
