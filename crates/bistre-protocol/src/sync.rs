@@ -145,3 +145,173 @@ pub struct SyncPullResult {
     pub manifest: RemoteSyncManifest,
     pub restore: RestoreDatabaseResult,
 }
+
+/// Persisted non-secret sync configuration stored under `kv_meta["sync.snapshot_config_v1"]`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoredSyncConfig {
+    pub backend: SyncBackendKind,
+    pub endpoint: String,
+    pub remote_prefix: String,
+    pub username: String,
+    pub bucket: String,
+    pub region: String,
+    pub include_providers: bool,
+    pub remember_passphrase: bool,
+    pub device_id: String,
+    pub last_synced_revision: u64,
+    pub last_synced_at_ms: i64,
+    pub last_synced_hash: String,
+}
+
+impl StoredSyncConfig {
+    /// Projects persisted sync settings and vault credential presence into a UI-safe view.
+    #[must_use]
+    pub fn to_view(&self, has_credentials: bool, has_cached_passphrase: bool) -> SyncConfigView {
+        SyncConfigView {
+            backend: self.backend,
+            endpoint: self.endpoint.clone(),
+            remote_prefix: self.remote_prefix.clone(),
+            username: self.username.clone(),
+            bucket: self.bucket.clone(),
+            region: self.region.clone(),
+            include_providers: self.include_providers,
+            remember_passphrase: self.remember_passphrase,
+            has_credentials,
+            has_cached_passphrase,
+            device_id: self.device_id.clone(),
+            last_synced_revision: self.last_synced_revision,
+            last_synced_at_ms: self.last_synced_at_ms,
+            last_synced_hash: self.last_synced_hash.clone(),
+        }
+    }
+
+    /// Returns true if a remote manifest is newer or diverges from our last synced revision.
+    #[must_use]
+    pub fn is_remote_conflict(&self, remote: &RemoteSyncManifest) -> bool {
+        remote.revision > self.last_synced_revision
+            || (remote.revision == self.last_synced_revision
+                && !self.last_synced_hash.is_empty()
+                && remote.content_hash != self.last_synced_hash)
+    }
+}
+
+/// Metadata header stored inside encrypted sync ZIP archives (`archive_meta.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncArchiveMeta {
+    pub format_version: u32,
+    pub schema_version: u32,
+    pub created_at_ms: i64,
+    pub includes_providers: bool,
+}
+
+/// Provider API key payload inside `providers.json` in a sync archive.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ProviderSecretEntry {
+    pub provider_id: String,
+    pub api_keys_text: String,
+}
+
+impl std::fmt::Debug for ProviderSecretEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderSecretEntry")
+            .field("provider_id", &self.provider_id)
+            .field("api_keys_text", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Named vault secret payload (e.g. MCP credentials) inside `providers.json` in a sync archive.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct VaultSecretEntry {
+    pub vault_key: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for VaultSecretEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VaultSecretEntry")
+            .field("vault_key", &self.vault_key)
+            .field("value", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Optional encrypted secret bundle (`providers.json`) packaged inside a sync archive.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SyncProviderBundle {
+    pub format_version: u32,
+    pub secrets: Vec<ProviderSecretEntry>,
+    #[serde(default)]
+    pub mcp_secrets: Vec<VaultSecretEntry>,
+}
+
+impl std::fmt::Debug for SyncProviderBundle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncProviderBundle")
+            .field("format_version", &self.format_version)
+            .field("secrets", &"[REDACTED]")
+            .field("mcp_secrets", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Validates that `raw` is a clean relative path strictly under `attachments/` with zero traversal.
+#[must_use]
+pub fn sanitize_attachment_rel_path(raw: &str) -> Option<String> {
+    let normalized = raw.trim().replace('\\', "/");
+    let stripped = normalized.strip_prefix("attachments/")?;
+    if stripped.is_empty() || stripped.contains(':') || stripped.chars().any(char::is_control) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for comp in std::path::Path::new(stripped).components() {
+        match comp {
+            std::path::Component::Normal(seg) => {
+                let s = seg.to_str()?;
+                if s.is_empty() {
+                    return None;
+                }
+                parts.push(s);
+            }
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| format!("attachments/{}", parts.join("/")))
+}
+
+/// Normalizes a relative remote prefix (e.g. `"/bistre/sync/"` -> `"bistre/sync"`), rejecting
+/// traversal segments (`..`) or control characters.
+pub fn normalize_remote_prefix(raw: &str) -> crate::BistreResult<String> {
+    let trimmed = raw.trim().replace('\\', "/");
+    let mut parts = Vec::new();
+    for seg in trimmed.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." || seg.chars().any(char::is_control) {
+            return Err(crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "sync_prefix_invalid",
+            ));
+        }
+        parts.push(seg);
+    }
+    Ok(parts.join("/"))
+}
+
+/// Joins an optional normalized prefix and a validated relative key (`manifest.json`, `snapshots/...`).
+pub fn join_remote_key(prefix: &str, rel_key: &str) -> crate::BistreResult<String> {
+    let clean_rel = normalize_remote_prefix(rel_key)?;
+    if clean_rel.is_empty() {
+        return Err(crate::BistreError::with_detail(
+            crate::DiagnosticKey::InvalidInput,
+            "sync_key_empty",
+        ));
+    }
+    if prefix.is_empty() {
+        Ok(clean_rel)
+    } else {
+        Ok(format!("{prefix}/{clean_rel}"))
+    }
+}

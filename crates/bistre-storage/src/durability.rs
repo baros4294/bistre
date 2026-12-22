@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, ThreadSummary, restrict_file_permissions,
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, restrict_file_permissions};
+pub use bistre_protocol::{
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
+    StorageErrorKind, classify_storage_error, format_exported_thread_json, sanitize_portable_meta,
 };
 use rusqlite::{Connection, Error as SqlErr, ErrorCode, OpenFlags, OptionalExtension};
 
@@ -23,54 +25,9 @@ pub enum ConnectionRole {
     ReadOnly,
 }
 
-/// Typed storage failure classification so callers and tests distinguish disk-full, read-only,
-/// corruption, and downgrade errors instead of collapsing them into generic migration/internal codes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StorageErrorKind {
-    StorageDowngradeUnsupported,
-    StorageDiskFull,
-    StorageReadOnly,
-    StorageCorrupt,
-    StorageSearchIndexCorrupt,
-    StorageIoError,
-    StorageBusy,
-    StorageMigrationFailed,
-    Other,
-}
-
-/// Canonical `detail_code` prefix emitted when `PRAGMA user_version > CURRENT_SCHEMA_VERSION`.
-pub const STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED: &str = "storage_downgrade_unsupported";
-/// Canonical `detail_code` emitted on `SQLITE_READONLY`.
-pub const STORAGE_DETAIL_READONLY: &str = "sqlite_readonly";
-/// Canonical `detail_code` prefix emitted on `SQLITE_CORRUPT` / `SQLITE_NOTADB` / integrity failures.
-pub const STORAGE_DETAIL_CORRUPT: &str = "sqlite_corrupt";
-
 /// Threshold above which post-migration/bootstrap verification falls back from full
 /// `PRAGMA integrity_check` to `PRAGMA quick_check` (`256 MiB`, `A-172`).
 pub const FULL_INTEGRITY_CHECK_MAX_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Classifies a [`BistreError`] into its typed [`StorageErrorKind`].
-#[must_use]
-pub fn classify_storage_error(err: &BistreError) -> StorageErrorKind {
-    let detail = err.detail_code.as_deref().unwrap_or("");
-    if detail.starts_with(STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED) {
-        return StorageErrorKind::StorageDowngradeUnsupported;
-    }
-    if detail == STORAGE_DETAIL_READONLY {
-        return StorageErrorKind::StorageReadOnly;
-    }
-    if detail.starts_with(STORAGE_DETAIL_CORRUPT) {
-        return StorageErrorKind::StorageCorrupt;
-    }
-    match err.key {
-        DiagnosticKey::StorageDiskFull => StorageErrorKind::StorageDiskFull,
-        DiagnosticKey::StorageSearchIndexCorrupt => StorageErrorKind::StorageSearchIndexCorrupt,
-        DiagnosticKey::StorageIoError => StorageErrorKind::StorageIoError,
-        DiagnosticKey::StorageBusy => StorageErrorKind::StorageBusy,
-        DiagnosticKey::StorageMigrationFailed => StorageErrorKind::StorageMigrationFailed,
-        _ => StorageErrorKind::Other,
-    }
-}
 
 /// Builds a fail-closed typed error when an on-disk database has a newer `user_version`.
 #[must_use]
@@ -384,101 +341,4 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
         ));
     }
     Ok(())
-}
-
-/// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).
-const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
-    "server_state",
-    "reasoning_blocks",
-    "reasoning_details",
-    "signature",
-    "encrypted_content",
-    "thought_signature",
-    "redacted_thinking",
-    "response_id",
-    "interaction_id",
-    "provider_response_id",
-];
-
-fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Value>, depth: u8) {
-    for volatile in VOLATILE_PORTABLE_META_KEYS {
-        obj.remove(volatile);
-    }
-    if let Some(serde_json::Value::Array(calls)) = obj.get_mut("tool_calls") {
-        for call in calls
-            .iter_mut()
-            .filter_map(serde_json::Value::as_object_mut)
-        {
-            call.remove("thought_signature");
-            call.remove("signature");
-            call.remove("encrypted_content");
-        }
-    }
-    if depth < 4
-        && let Some(serde_json::Value::Array(segments)) = obj.get_mut("continuation_segments")
-    {
-        segments.retain_mut(|seg| {
-            let Some(seg_obj) = seg.as_object_mut() else {
-                return false;
-            };
-            scrub_volatile_meta_object(seg_obj, depth.saturating_add(1));
-            !seg_obj.is_empty()
-        });
-        if segments.is_empty() {
-            obj.remove("continuation_segments");
-        }
-    }
-}
-
-/// Strips volatile/provider-opaque keys (signatures, server response IDs, encrypted blobs) from
-/// `provider_meta_json` while preserving portable thinking text, attachments, usage, and safe
-/// `continuation_segments` fields (`A-070`, `A-127`).
-#[must_use]
-pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
-    let text = raw?;
-    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(text) else {
-        return None;
-    };
-    if let Some(obj) = val.as_object_mut() {
-        scrub_volatile_meta_object(obj, 0);
-        if obj.is_empty() {
-            return None;
-        }
-    }
-    match serde_json::to_string(&val) {
-        Ok(s) => Some(s),
-        Err(err) => {
-            tracing::debug!(error = %err, "portable metadata serialization failed");
-            None
-        }
-    }
-}
-
-/// Formats a single thread and its nodes as the unified v2 portable JSON chat archive (`A-127`)
-/// so `export_thread(..., "json")` round-trips cleanly through `import_threads_json`.
-pub(crate) fn format_exported_thread_json(
-    thread: ThreadSummary,
-    nodes: Vec<NodeRecord>,
-    exported_at_ms: i64,
-) -> BistreResult<String> {
-    let exported_nodes: Vec<serde_json::Value> = nodes
-        .into_iter()
-        .map(|node| {
-            let mut obj = serde_json::json!({ "id": node.id, "parent_id": node.parent_id, "role": node.role, "content": node.content });
-            if let (Some(meta), Some(map)) = (
-                sanitize_portable_meta(node.provider_meta_json.as_deref()),
-                obj.as_object_mut(),
-            ) {
-                map.insert("provider_meta_json".into(), meta.into());
-            }
-            obj
-        })
-        .collect();
-    let mut thread_obj = serde_json::json!({ "title": thread.title, "mode": thread.mode, "topic": thread.topic, "is_pinned": thread.is_pinned, "nodes": exported_nodes });
-    if let (Some(head), Some(map)) = (thread.active_head_node_id, thread_obj.as_object_mut()) {
-        map.insert("active_head_node_id".into(), head.into());
-    }
-    let payload = serde_json::json!({ "format_version": 2_u32, "exported_at_ms": exported_at_ms, "threads": [thread_obj] });
-    serde_json::to_string_pretty(&payload)
-        .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
 }

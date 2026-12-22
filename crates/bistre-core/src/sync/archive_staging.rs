@@ -2,31 +2,18 @@
 //! for two-phase sync archive restores.
 
 use std::collections::HashMap;
-use std::io::{Cursor, Read as _};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, atomic_write_bytes_private, ensure_private_dir,
-    restrict_file_permissions, sync_parent_dir,
+    BistreResult, atomic_write_bytes_private, ensure_private_dir, restrict_file_permissions,
+    sanitize_attachment_rel_path, sync_parent_dir,
 };
 
 use super::archive::{
     MAX_SINGLE_ATTACHMENT_BYTES, MAX_TOTAL_UNPACK_BYTES, confined_attachment_path, io_err,
-    sanitize_attachment_rel_path, sync_err,
+    read_bounded_zip_entry, sync_err,
 };
-
-/// Removes the temporary sync staging directory recursively on drop.
-pub(super) struct TempDirGuard(pub(super) PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        if let Err(err) = std::fs::remove_dir_all(&self.0)
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::debug!(error = %err, "could not remove sync staging directory");
-        }
-    }
-}
 
 /// Tracks one committed live attachment and its optional pre-overwrite backup for rollback.
 pub(super) struct CommittedAttachment {
@@ -57,16 +44,8 @@ pub(super) fn stage_and_verify_attachments(
         let cap = MAX_TOTAL_UNPACK_BYTES
             .saturating_sub(*total_bytes)
             .min(MAX_SINGLE_ATTACHMENT_BYTES as u64);
-        let mut buf = Vec::new();
-        let read_n = entry
-            .take(cap.saturating_add(1))
-            .read_to_end(&mut buf)
-            .map_err(|_| sync_err("sync_att_read"))?;
-        let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
-        if read_u64 > cap {
-            return Err(sync_err("sync_archive_too_large"));
-        }
-        *total_bytes = total_bytes.saturating_add(read_u64);
+        let buf = read_bounded_zip_entry(entry, cap, "sync_att_read", "sync_archive_too_large")?;
+        *total_bytes = total_bytes.saturating_add(u64::try_from(buf.len()).unwrap_or(u64::MAX));
         let staged_file = stage_dir.join("new").join(&clean_rel);
         atomic_write_bytes_private(&staged_file, &buf).map_err(|_| io_err("sync_att_stage"))?;
         if let Some(expected) = expected_digests.get(&clean_rel) {
@@ -101,6 +80,13 @@ pub(super) fn commit_staged_attachments(
     Ok(committed)
 }
 
+fn ensure_parent_dir(path: &Path, detail: &'static str) -> BistreResult<()> {
+    if let Some(parent) = path.parent() {
+        ensure_private_dir(parent).map_err(|_| io_err(detail))?;
+    }
+    Ok(())
+}
+
 fn commit_one_attachment(
     data_dir: &Path,
     stage_dir: &Path,
@@ -110,18 +96,14 @@ fn commit_one_attachment(
     let dest = confined_attachment_path(data_dir, clean_rel)?;
     let backup = if std::fs::symlink_metadata(&dest).is_ok() {
         let bak_path = stage_dir.join("rollback").join(clean_rel);
-        if let Some(parent) = bak_path.parent() {
-            ensure_private_dir(parent).map_err(|_| io_err("sync_att_bak_dir"))?;
-        }
+        ensure_parent_dir(&bak_path, "sync_att_bak_dir")?;
         std::fs::copy(&dest, &bak_path).map_err(|_| io_err("sync_att_bak_copy"))?;
         restrict_file_permissions(&bak_path).map_err(|_| io_err("sync_att_bak_perms"))?;
         Some(bak_path)
     } else {
         None
     };
-    if let Some(parent) = dest.parent() {
-        ensure_private_dir(parent).map_err(|_| io_err("sync_att_dir"))?;
-    }
+    ensure_parent_dir(&dest, "sync_att_dir")?;
     std::fs::rename(staged_file, &dest).map_err(|_| io_err("sync_att_write"))?;
     sync_parent_dir(&dest).map_err(|_| io_err("sync_att_sync"))?;
     Ok(CommittedAttachment { dest, backup })
@@ -147,9 +129,4 @@ pub(super) fn rollback_attachments(committed: &[CommittedAttachment]) {
             }
         }
     }
-}
-
-/// Helper to construct a typed path-denial error for symlinked attachment targets.
-pub(super) fn symlink_denied_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolPathDenied, "sync_att_symlink")
 }

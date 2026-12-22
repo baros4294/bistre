@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TempFileGuard, ensure_private_dir,
-    restrict_file_permissions, sync_parent_dir, unique_sibling_tmp,
+    restrict_file_permissions, sync_file, sync_parent_dir, unique_sibling_tmp,
 };
 use rusqlite::{
     Connection, OpenFlags,
@@ -111,11 +111,7 @@ pub(crate) fn finalize_backup_temp_file(
     }
     restrict_file_permissions(tmp)
         .map_err(|err| map_io_backup_err(&err, err_key, "backup_perms"))?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(tmp)
-        .and_then(|f| f.sync_all())
-        .map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
+    sync_file(tmp).map_err(|err| map_io_backup_err(&err, err_key, "backup_sync"))?;
     std::fs::rename(tmp, dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_rename"))?;
     sync_parent_dir(dest).map_err(|err| map_io_backup_err(&err, err_key, "backup_dir_sync"))?;
     Ok(())

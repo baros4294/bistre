@@ -49,6 +49,40 @@ impl Drop for TempFileGuard {
     }
 }
 
+/// Removes a temporary directory recursively on drop.
+#[derive(Debug)]
+pub struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    pub const fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(error = %err, "could not remove temporary directory");
+        }
+    }
+}
+
+/// Creates a brand-new owner-only (`0o600` on Unix) file for writing (`create_new(true)`).
+pub fn open_private_new_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let file = opts.open(path)?;
+    restrict_file_permissions(path)?;
+    Ok(file)
+}
+
 /// Creates `dir` (and missing parents) and enforces owner-only `0o700` permissions on Unix (`A-049`).
 pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -87,6 +121,14 @@ pub fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
 #[cfg(not(unix))]
 pub fn sync_parent_dir(_path: &Path) -> std::io::Result<()> {
     Ok(())
+}
+
+/// Opens `path` for writing and flushes its data and metadata to stable storage (`sync_all`).
+pub fn sync_file(path: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .sync_all()
 }
 
 fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io::Result<()> {

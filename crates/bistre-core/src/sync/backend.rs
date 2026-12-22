@@ -3,6 +3,7 @@
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RemoteSyncManifest, is_loopback_url,
 };
+pub(crate) use bistre_protocol::{join_remote_key, normalize_remote_prefix};
 use reqwest::StatusCode;
 
 use crate::BoxFuture;
@@ -94,42 +95,6 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
         ));
     }
     Ok(parsed)
-}
-
-/// Normalizes a relative remote prefix (e.g. `"/bistre/sync/"` -> `"bistre/sync"`), rejecting
-/// traversal segments (`..`) or control characters.
-pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
-    let trimmed = raw.trim().replace('\\', "/");
-    let mut parts = Vec::new();
-    for seg in trimmed.split('/') {
-        if seg.is_empty() || seg == "." {
-            continue;
-        }
-        if seg == ".." || seg.chars().any(char::is_control) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "sync_prefix_invalid",
-            ));
-        }
-        parts.push(seg);
-    }
-    Ok(parts.join("/"))
-}
-
-/// Joins an optional normalized prefix and a validated relative key (`manifest.json`, `snapshots/...`).
-pub(crate) fn join_remote_key(prefix: &str, rel_key: &str) -> BistreResult<String> {
-    let clean_rel = normalize_remote_prefix(rel_key)?;
-    if clean_rel.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "sync_key_empty",
-        ));
-    }
-    if prefix.is_empty() {
-        Ok(clean_rel)
-    } else {
-        Ok(format!("{prefix}/{clean_rel}"))
-    }
 }
 
 /// Maps a non-success HTTP status code from a remote sync backend to a typed `BistreError`.

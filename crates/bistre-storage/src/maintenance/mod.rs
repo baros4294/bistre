@@ -1,7 +1,6 @@
 //! Online backups, live database restore, export, and forensic WAL/FTS5 maintenance.
 
 pub(crate) mod backup;
-pub(crate) mod export;
 pub(crate) mod forensic_scrub;
 pub(crate) mod post_boot;
 pub(crate) mod restore;
@@ -11,7 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, format_exported_thread_json,
+    format_thread_html, format_thread_markdown, lock_or_recover,
 };
 
 use crate::durability::{self, map_sqlite_err};
@@ -27,12 +27,19 @@ impl StorageHandle {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if format.eq_ignore_ascii_case("json") {
             let nodes = self.list_nodes(thread_id)?;
-            return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
+            return format_exported_thread_json(thread, nodes, now_unix_ms());
         }
+        let nodes = match thread.active_head_node_id.as_deref() {
+            Some(head) => match self.list_branch(&thread.id, head)? {
+                b if !b.is_empty() => b,
+                _ => self.list_nodes(&thread.id)?,
+            },
+            None => self.list_nodes(&thread.id)?,
+        };
         if format.eq_ignore_ascii_case("html") {
-            return export::export_thread_html(self, &thread);
+            return Ok(format_thread_html(&thread, nodes));
         }
-        export::export_thread_markdown(self, &thread)
+        Ok(format_thread_markdown(&thread, nodes))
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
@@ -72,7 +79,7 @@ impl StorageHandle {
         let scrub_deadline = Arc::clone(&self.forensic_scrub_deadline);
         let swapped = self.write_conn_slot(move |writer_conn| {
             *lock_or_recover(&scrub_deadline, "forensic_scrub_deadline") = None;
-            restore::swap_live_database(writer_conn, &db_path, staged.staged)
+            restore::swap_live_database(writer_conn, &db_path, staged)
         })?;
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
@@ -88,10 +95,6 @@ impl StorageHandle {
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
     /// atomically replaces the live SQLite database from `src_path`.
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
-        if self.writer_poisoned.load(Ordering::Acquire) {
-            return Err(crate::writer_poisoned_error());
-        }
-        self.post_boot.cancel_and_join();
         let staged = self.stage_restore_database(src_path, &[])?;
         self.commit_staged_restore(staged)
     }

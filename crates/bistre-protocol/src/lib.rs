@@ -10,13 +10,18 @@ use serde::{Deserialize, Serialize};
 
 pub mod atomic_io;
 pub use atomic_io::{
-    TempFileGuard, atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
-    restrict_file_permissions, sync_parent_dir, unique_sibling_tmp,
+    TempDirGuard, TempFileGuard, atomic_write_bytes, atomic_write_bytes_private,
+    ensure_private_dir, open_private_new_file, restrict_file_permissions, sync_file,
+    sync_parent_dir, unique_sibling_tmp,
 };
 pub mod dialect;
 pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
+};
+pub mod export_format;
+pub use export_format::{
+    format_exported_thread_json, format_thread_html, format_thread_markdown, sanitize_portable_meta,
 };
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
@@ -35,6 +40,11 @@ mod rpc_meta;
 mod search_filter;
 mod settings;
 pub mod spend;
+mod storage_errors;
+pub use storage_errors::{
+    STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
+    StorageErrorKind, classify_storage_error,
+};
 mod subagent;
 mod sync;
 mod text_utils;

@@ -709,6 +709,8 @@ class _FolioComposerState extends State<FolioComposer> {
                                           gaugeFraction >= 0.75 ||
                                           (limit != null &&
                                               breakdown.totalSent > limit);
+                                      final rowHeight =
+                                          36 * iconScaleOf(context);
                                       return Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.end,
@@ -734,7 +736,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                               width: BistreSpacing.s8,
                                             ),
                                             SizedBox(
-                                              height: 36 * iconScaleOf(context),
+                                              height: rowHeight,
                                               child: gaugeFor(true).centered,
                                             ),
                                           ],
@@ -746,10 +748,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                                 AlignmentDirectional
                                                     .centerStart,
                                               )
-                                              .constrain(
-                                                minHeight:
-                                                    36 * iconScaleOf(context),
-                                              )
+                                              .constrain(minHeight: rowHeight)
                                               .exp,
                                           const SizedBox(
                                             width: BistreSpacing.s4,

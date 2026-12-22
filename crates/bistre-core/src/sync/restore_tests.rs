@@ -184,7 +184,7 @@ fn unavailable_vault_fails_during_staging_and_preserves_db_and_sync_identity() -
 }
 
 #[test]
-fn sync_round_trip_preserves_provider_and_mcp_secrets_and_legacy_bundle() -> TestResult {
+fn sync_round_trip_preserves_provider_and_mcp_secrets() -> TestResult {
     let dir_a = tempfile::tempdir()?;
     let dir_b = tempfile::tempdir()?;
     let storage_a = StorageHandle::open(dir_a.path().join("bistre.sqlite"))?;
@@ -204,7 +204,6 @@ fn sync_round_trip_preserves_provider_and_mcp_secrets_and_legacy_bundle() -> Tes
     vault_a.put("mcp_oauth:srv3", br#"{"access_token":"oa-secret"}"#)?;
 
     let (archive, _) = package_sync_archive(dir_a.path(), &storage_a, &vault_a, true, 1_000)?;
-
     let storage_b = StorageHandle::open(dir_b.path().join("bistre.sqlite"))?;
     let vault_b = LocalSecretVault::open(dir_b.path(), Some(VaultKey::generate()?))?;
     let local_cfg = r#"{"device_id":"device-b-preserved","last_synced_revision":7}"#;
@@ -221,38 +220,56 @@ fn sync_round_trip_preserves_provider_and_mcp_secrets_and_legacy_bundle() -> Tes
         storage_b.get_kv_meta("sync.snapshot_config_v1")?.as_deref(),
         Some(local_cfg)
     );
-    assert_eq!(
-        vault_b
-            .get(&InProcessEngine::vault_key(&prov.id))?
-            .as_deref()
-            .map(Vec::as_slice),
-        Some(b"sk-prov-123".as_slice())
-    );
-    assert_eq!(
-        vault_b
-            .get("mcp_env:srv1:GITHUB_TOKEN")?
-            .as_deref()
-            .map(Vec::as_slice),
-        Some(b"ghp-secret".as_slice())
-    );
-    assert_eq!(
-        vault_b
-            .get("mcp_bearer:srv2")?
-            .as_deref()
-            .map(Vec::as_slice),
-        Some(b"bearer-secret".as_slice())
-    );
-    assert_eq!(
-        vault_b.get("mcp_oauth:srv3")?.as_deref().map(Vec::as_slice),
-        Some(br#"{"access_token":"oa-secret"}"#.as_slice())
-    );
+    for (key, expected) in [
+        (
+            InProcessEngine::vault_key(&prov.id),
+            b"sk-prov-123".as_slice(),
+        ),
+        (
+            "mcp_env:srv1:GITHUB_TOKEN".to_owned(),
+            b"ghp-secret".as_slice(),
+        ),
+        ("mcp_bearer:srv2".to_owned(), b"bearer-secret".as_slice()),
+        (
+            "mcp_oauth:srv3".to_owned(),
+            br#"{"access_token":"oa-secret"}"#.as_slice(),
+        ),
+    ] {
+        assert_eq!(
+            vault_b.get(&key)?.as_deref().map(Vec::as_slice),
+            Some(expected)
+        );
+    }
+    storage_a.shutdown()?;
+    storage_b.shutdown()?;
+    Ok(())
+}
 
-    // Backward compatibility: legacy providers.json without mcp_secrets still restores cleanly.
+#[test]
+fn sync_unpack_accepts_legacy_provider_bundle_without_mcp_secrets() -> TestResult {
+    let dir_a = tempfile::tempdir()?;
+    let dir_b = tempfile::tempdir()?;
+    let storage_a = StorageHandle::open(dir_a.path().join("bistre.sqlite"))?;
+    let vault_a = LocalSecretVault::open(dir_a.path(), Some(VaultKey::generate()?))?;
+    let prov = storage_a.create_provider(
+        "Legacy Prov",
+        ProviderDialect::CustomOpenAi,
+        "https://example.invalid/v1",
+        "test-chat-model",
+        "",
+        "",
+    )?;
+    vault_a.put(&InProcessEngine::vault_key(&prov.id), b"sk-prov-123")?;
+    let (archive, _) = package_sync_archive(dir_a.path(), &storage_a, &vault_a, true, 1_000)?;
     let legacy_json = format!(
         r#"{{"format_version":1,"secrets":[{{"provider_id":"{}","api_keys_text":"sk-legacy"}}]}}"#,
         prov.id
     );
     let legacy_archive = rewrite_zip_entry(&archive, "providers.json", legacy_json.as_bytes())?;
+
+    let storage_b = StorageHandle::open(dir_b.path().join("bistre.sqlite"))?;
+    let vault_b = LocalSecretVault::open(dir_b.path(), Some(VaultKey::generate()?))?;
+    let local_cfg = r#"{"device_id":"device-b-preserved","last_synced_revision":7}"#;
     let legacy_report = unpack_sync_archive(
         dir_b.path(),
         &storage_b,

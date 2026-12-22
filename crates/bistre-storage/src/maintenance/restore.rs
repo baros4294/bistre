@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    restrict_file_permissions, sync_parent_dir, unique_sibling_tmp,
+    open_private_new_file, sync_file, sync_parent_dir, unique_sibling_tmp,
 };
 use rusqlite::Connection;
 
@@ -54,22 +54,16 @@ pub(crate) fn check_restore_max_bytes(len: u64, max_bytes: u64) -> BistreResult<
     Ok(())
 }
 
-/// Validated, migrated staged SQLite file ready to be swapped over the live database.
-pub(crate) struct StagedRestore {
+/// Validated, migrated staged database handle for two-phase multi-store restores.
+pub struct StagedDatabaseRestore {
     pub(crate) tmp_path: PathBuf,
     pub(crate) guard: TempFileGuard,
-}
-
-/// Validated, migrated staged database handle for two-phase multi-store restores.
-#[derive(Debug)]
-pub struct StagedDatabaseRestore {
-    pub(crate) staged: StagedRestore,
     attachment_digests: Vec<(String, String)>,
 }
 
-impl std::fmt::Debug for StagedRestore {
+impl std::fmt::Debug for StagedDatabaseRestore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StagedRestore")
+        f.debug_struct("StagedDatabaseRestore")
             .field("tmp_path", &self.tmp_path)
             .finish_non_exhaustive()
     }
@@ -90,16 +84,6 @@ pub(crate) struct SwappedRestoreState {
     pub(crate) seed_cursor: u64,
     pub(crate) fts_stale: bool,
     pub(crate) fts_secure_delete: bool,
-}
-
-/// Copies `src_path` into a private sibling temp file, verifies SQLite format, Bistre schema,
-/// integrity, and runs additive migrations if the backup is from an older schema version.
-#[cfg(test)]
-pub(crate) fn stage_and_validate_backup(
-    src_path: &Path,
-    target_db_path: &Path,
-) -> BistreResult<StagedRestore> {
-    Ok(stage_and_validate_backup_with_kv(src_path, target_db_path, &[])?.staged)
 }
 
 /// Copies `src_path` into a private sibling temp file, validates and migrates it in staged mode,
@@ -123,7 +107,8 @@ pub(crate) fn stage_and_validate_backup_with_kv(
     copy_and_verify_magic(src_path, &tmp_path)?;
     let attachment_digests = validate_and_migrate_staged(&tmp_path, kv_overrides)?;
     Ok(StagedDatabaseRestore {
-        staged: StagedRestore { tmp_path, guard },
+        tmp_path,
+        guard,
         attachment_digests,
     })
 }
@@ -137,7 +122,7 @@ fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
         return Err(invalid_err("restore_invalid_sqlite_file"));
     }
 
-    let mut dst = open_private_new_file(tmp_path, "restore_create_stage", "restore_perms")?;
+    let mut dst = open_private_new_file(tmp_path).map_err(|_| io_err("restore_create_stage"))?;
     dst.write_all(&magic)
         .map_err(|_| io_err("restore_copy_failed"))?;
     let remaining_cap = MAX_RESTORE_DB_BYTES.saturating_sub(16);
@@ -147,23 +132,6 @@ fn copy_and_verify_magic(src_path: &Path, tmp_path: &Path) -> BistreResult<()> {
     check_restore_max_bytes(copied, remaining_cap)?;
     dst.sync_all().map_err(|_| io_err("restore_stage_sync"))?;
     Ok(())
-}
-
-fn open_private_new_file(
-    path: &Path,
-    open_detail: &'static str,
-    perm_detail: &'static str,
-) -> BistreResult<std::fs::File> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-    }
-    let file = opts.open(path).map_err(|_| io_err(open_detail))?;
-    restrict_file_permissions(path).map_err(|_| io_err(perm_detail))?;
-    Ok(file)
 }
 
 fn validate_and_migrate_staged(
@@ -193,18 +161,11 @@ fn validate_and_migrate_staged(
     let attachment_digests = read_attachment_digests(&conn)?;
     let _stats = run_reclaim_storage(&conn)?;
     // Flush WAL back into the main file so replacing `bistre.sqlite` is a single atomic rename.
-    let _mode: String = conn
-        .pragma_query_value(None, "journal_mode", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
     conn.execute_batch("PRAGMA journal_mode = DELETE;")
         .map_err(map_sqlite_err)?;
     drop(conn);
     remove_sqlite_sidecars(staged_path);
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(staged_path)
-        .and_then(|f| f.sync_all())
-        .map_err(|_| io_err("restore_stage_sync"))?;
+    sync_file(staged_path).map_err(|_| io_err("restore_stage_sync"))?;
     Ok(attachment_digests)
 }
 
@@ -234,7 +195,7 @@ fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
 pub(crate) fn swap_live_database(
     writer_conn: &mut Option<Connection>,
     db_path: &Path,
-    staged: StagedRestore,
+    staged: StagedDatabaseRestore,
 ) -> BistreResult<SwappedRestoreState> {
     swap_live_database_with_rename(writer_conn, db_path, staged, |src, dst, _| {
         std::fs::rename(src, dst)
@@ -244,7 +205,7 @@ pub(crate) fn swap_live_database(
 pub(crate) fn swap_live_database_with_rename(
     writer_conn: &mut Option<Connection>,
     db_path: &Path,
-    mut staged: StagedRestore,
+    mut staged: StagedDatabaseRestore,
     rename_fn: impl FnOnce(&Path, &Path, &Path) -> std::io::Result<()>,
 ) -> BistreResult<SwappedRestoreState> {
     let safety_path = append_os_suffix(db_path, &format!(".pre-restore-{}.bak", now_unix_ms()));
@@ -334,31 +295,22 @@ fn reopen_restored_writer(
 }
 
 fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Connection> {
-    let mut src = std::fs::File::open(safety_path).map_err(|err| {
-        tracing::error!(error = %err, "failed to open pre-restore safety snapshot during rollback");
-        io_err("restore_rollback_copy")
-    })?;
+    let map_rb = |stage: &'static str| {
+        move |err: std::io::Error| {
+            tracing::error!(error = %err, stage, "database restore rollback step failed");
+            io_err("restore_rollback_copy")
+        }
+    };
+    let mut src = std::fs::File::open(safety_path).map_err(map_rb("open_safety"))?;
     let tmp = unique_sibling_tmp(db_path);
     let mut guard = TempFileGuard::new(tmp.clone());
-    let mut dst = open_private_new_file(&tmp, "restore_rollback_copy", "restore_rollback_copy")?;
-    std::io::copy(&mut src, &mut dst).map_err(|err| {
-        tracing::error!(error = %err, "failed to copy pre-restore safety snapshot during rollback");
-        io_err("restore_rollback_copy")
-    })?;
-    dst.sync_all().map_err(|err| {
-        tracing::error!(error = %err, "failed to sync rollback temp file");
-        io_err("restore_rollback_copy")
-    })?;
+    let mut dst = open_private_new_file(&tmp).map_err(map_rb("create_tmp"))?;
+    std::io::copy(&mut src, &mut dst).map_err(map_rb("copy_safety"))?;
+    dst.sync_all().map_err(map_rb("sync_tmp"))?;
     drop(dst);
-    std::fs::rename(&tmp, db_path).map_err(|err| {
-        tracing::error!(error = %err, "failed to rename rollback temp file onto live database");
-        io_err("restore_rollback_copy")
-    })?;
+    std::fs::rename(&tmp, db_path).map_err(map_rb("rename_live"))?;
     guard.disarm();
-    sync_parent_dir(db_path).map_err(|err| {
-        tracing::error!(error = %err, "failed to fsync parent dir after rollback rename");
-        io_err("restore_rollback_copy")
-    })?;
+    sync_parent_dir(db_path).map_err(map_rb("sync_parent_dir"))?;
     remove_sqlite_sidecars(db_path);
     harden_sqlite_sidecars(db_path);
     open_configured_writer(db_path, false)

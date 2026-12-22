@@ -8,20 +8,19 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Cursor, Read as _, Write as _};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    ensure_private_dir, restrict_file_permissions, unique_sibling_tmp,
+    BistreError, BistreResult, DiagnosticKey, ProviderSecretEntry, RestoreDatabaseResult,
+    SyncArchiveMeta, SyncProviderBundle, TempDirGuard, TempFileGuard, VaultSecretEntry,
+    ensure_private_dir, open_private_new_file, sanitize_attachment_rel_path, unique_sibling_tmp,
 };
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::archive_staging::{
-    TempDirGuard, commit_staged_attachments, rollback_attachments, stage_and_verify_attachments,
-    symlink_denied_err,
+    commit_staged_attachments, rollback_attachments, stage_and_verify_attachments,
 };
 use crate::InProcessEngine;
 use crate::attachments::parse_node_attachments;
@@ -35,34 +34,6 @@ const MAX_ARCHIVE_ENTRIES: usize = 2_048;
 pub(super) const MAX_SINGLE_ATTACHMENT_BYTES: usize = 50 * 1024 * 1024;
 pub(super) const MAX_TOTAL_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PROVIDER_BUNDLE_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct SyncArchiveMeta {
-    format_version: u32,
-    schema_version: u32,
-    created_at_ms: i64,
-    includes_providers: bool,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct ProviderSecretEntry {
-    provider_id: String,
-    api_keys_text: String,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct VaultSecretEntry {
-    vault_key: String,
-    value: String,
-}
-
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct SyncProviderBundle {
-    format_version: u32,
-    secrets: Vec<ProviderSecretEntry>,
-    #[serde(default)]
-    mcp_secrets: Vec<VaultSecretEntry>,
-}
 
 pub(super) fn sync_err(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
@@ -149,7 +120,7 @@ pub(crate) fn unpack_sync_archive(
 
     let stage_dir = unique_sibling_tmp(&data_dir.join("sync-att-stage"));
     ensure_private_dir(&stage_dir).map_err(|_| io_err("sync_stage_dir"))?;
-    let _stage_dir_guard = TempDirGuard(stage_dir.clone());
+    let _stage_dir_guard = TempDirGuard::new(stage_dir.clone());
     let staged_attachments = stage_and_verify_attachments(
         &mut zip,
         data_dir,
@@ -301,14 +272,28 @@ fn collect_provider_secrets_json(
     serde_json::to_vec(&bundle).map_err(|_| sync_err("sync_providers_encode"))
 }
 
+pub(super) fn read_bounded_zip_entry(
+    entry: impl std::io::Read,
+    cap: u64,
+    read_detail: &'static str,
+    large_detail: &'static str,
+) -> BistreResult<Vec<u8>> {
+    let mut buf = Vec::new();
+    let read_n = entry
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| sync_err(read_detail))?;
+    if u64::try_from(read_n).unwrap_or(u64::MAX) > cap {
+        return Err(sync_err(large_detail));
+    }
+    Ok(buf)
+}
+
 fn read_archive_meta(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> BistreResult<SyncArchiveMeta> {
     let file = zip
         .by_name(ARCHIVE_META_NAME)
         .map_err(|_| sync_err("sync_meta_missing"))?;
-    let mut buf = Vec::new();
-    file.take(64 * 1024)
-        .read_to_end(&mut buf)
-        .map_err(|_| sync_err("sync_meta_read"))?;
+    let buf = read_bounded_zip_entry(file, 64 * 1024, "sync_meta_read", "sync_meta_read")?;
     serde_json::from_slice(&buf).map_err(|_| sync_err("sync_meta_invalid"))
 }
 
@@ -321,12 +306,7 @@ fn extract_entry_to_file(
     let entry = zip
         .by_name(entry_name)
         .map_err(|_| sync_err("sync_db_missing"))?;
-    let mut dst = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(dest_path)
-        .map_err(|_| io_err("sync_stage_open"))?;
-    restrict_file_permissions(dest_path).map_err(|_| io_err("sync_stage_perms"))?;
+    let mut dst = open_private_new_file(dest_path).map_err(|_| io_err("sync_stage_open"))?;
 
     let remaining = MAX_TOTAL_UNPACK_BYTES.saturating_sub(*total_bytes);
     let mut bounded = entry.take(remaining.saturating_add(1));
@@ -357,17 +337,13 @@ fn parse_staged_secrets(
     let Ok(entry) = zip.by_name(ARCHIVE_PROVIDERS_NAME) else {
         return Ok((Vec::new(), 0));
     };
-    let cap = MAX_PROVIDER_BUNDLE_BYTES as u64;
-    let mut buf = Zeroizing::new(Vec::new());
-    let read_n = entry
-        .take(cap.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|_| sync_err("sync_providers_read"))?;
-    let read_u64 = u64::try_from(read_n).unwrap_or(u64::MAX);
-    if read_u64 > cap {
-        return Err(sync_err("sync_providers_too_large"));
-    }
-    *total_bytes = total_bytes.saturating_add(read_u64);
+    let buf = Zeroizing::new(read_bounded_zip_entry(
+        entry,
+        MAX_PROVIDER_BUNDLE_BYTES as u64,
+        "sync_providers_read",
+        "sync_providers_too_large",
+    )?);
+    *total_bytes = total_bytes.saturating_add(u64::try_from(buf.len()).unwrap_or(u64::MAX));
     let bundle: SyncProviderBundle =
         serde_json::from_slice(&buf).map_err(|_| sync_err("sync_providers_invalid"))?;
     let mut entries = Vec::new();
@@ -395,36 +371,13 @@ fn parse_staged_secrets(
     Ok((entries, provider_count))
 }
 
-/// Validates that `raw` is a clean relative path strictly under `attachments/` with zero traversal.
-pub(crate) fn sanitize_attachment_rel_path(raw: &str) -> Option<String> {
-    let normalized = raw.trim().replace('\\', "/");
-    let stripped = normalized.strip_prefix("attachments/")?;
-    if stripped.is_empty() || stripped.contains(':') || stripped.chars().any(char::is_control) {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for comp in Path::new(stripped).components() {
-        match comp {
-            Component::Normal(seg) => {
-                let s = seg.to_str()?;
-                if s.is_empty() {
-                    return None;
-                }
-                parts.push(s);
-            }
-            _ => return None,
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    Some(format!("attachments/{}", parts.join("/")))
-}
-
 pub(super) fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<PathBuf> {
     let dest = data_dir.join(clean_rel);
     if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&dest).unwrap_or(false) {
-        return Err(symlink_denied_err());
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "sync_att_symlink",
+        ));
     }
     Ok(dest)
 }
