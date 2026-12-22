@@ -1,5 +1,8 @@
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -73,6 +76,68 @@ void registerComposerNoticeFixTests() {
       await t.tap(noticeBtn(L10nKey.chatActionContinue));
       await t.pump();
       expect(ctrl.lastDiagnosticKey, isNull);
+    },
+  );
+
+  testWidgets(
+    'FolioComposer omits horizontal divider between text input and toolbar on desktop focus and phone tray',
+    (t) async {
+      await withShell(t, (s) async {
+        final input = find.byKey(const Key('composer_input'));
+        final editable = t.widget<EditableText>(
+          find.descendant(of: input, matching: find.byType(EditableText)),
+        );
+        editable.focusNode.requestFocus();
+        await t.pumpAndSettle();
+        expect(editable.focusNode.hasFocus, isTrue);
+
+        final theme = BistreTheme.of(t.element(find.byType(FolioComposer)));
+        final foregroundBottomStroke = find.descendant(
+          of: input,
+          matching: find.byWidgetPredicate((w) {
+            if (w is! DecoratedBox ||
+                w.position != DecorationPosition.foreground) {
+              return false;
+            }
+            final dec = w.decoration;
+            return dec is BoxDecoration &&
+                dec.border is Border &&
+                (dec.border! as Border).bottom.width > 0;
+          }),
+        );
+        expect(foregroundBottomStroke, findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(FolioComposer),
+            matching: find.byType(FolioDivider),
+          ),
+          findsNothing,
+        );
+        final outerFocusBorder = find.descendant(
+          of: find.byType(FolioComposer),
+          matching: find.byWidgetPredicate((w) {
+            if (w is! DecoratedBox) return false;
+            final dec = w.decoration;
+            if (dec is! BoxDecoration || dec.border is! Border) return false;
+            final b = dec.border! as Border;
+            return b.top.color == theme.accentBrass && b.top.width == 1.5;
+          }),
+        );
+        expect(outerFocusBorder, findsOneWidget);
+      });
+
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        await t.tap(iconButtonByLabel(s.t(L10nKey.composerToolsShow)));
+        await t.pumpAndSettle();
+        expect(find.byType(ComposerToolsControl).hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(FolioComposer),
+            matching: find.byType(FolioDivider),
+          ),
+          findsNothing,
+        );
+      });
     },
   );
 }
