@@ -1,16 +1,17 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/layout/bistre_safe_area.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
+import 'package:bistre_app/features/subagents/subagent_models.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -312,76 +313,99 @@ void registerSubagentLiveDrawerTests() {
   );
 
   testWidgets(
-    'Subagent approval card renders shell/diff previews and forwards feedback + saveAllowlist',
+    'SubagentLiveDrawer composer semantics, focus border, and step status under RTL 200%',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'SubagentPreview', updatedAtMs: 2000);
       final run = _drawerSubRun(
-        id: 'sub-shell',
-        threadId: thread.id,
-        status: 'awaiting_approval',
-        heldBy: 'user',
+        id: 'sub-a11y',
+        threadId: gw.seedThread(title: 'A11y', updatedAtMs: 2000).id,
+      );
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => const EngineSubagentTranscriptSlice(
+          subRunId: 'sub-a11y',
+          mode: 'index',
+          totalEntries: 2,
+          indexRows: [
+            EngineSubagentTranscriptIndexRow(
+              step: 1,
+              eventType: 'tool_result',
+              toolName: 'read_file',
+              status: 'ok',
+              charLen: 120,
+              errorFlag: false,
+            ),
+            EngineSubagentTranscriptIndexRow(
+              step: 2,
+              eventType: 'tool_result',
+              toolName: 'run_tests',
+              status: 'error',
+              charLen: 120,
+              errorFlag: true,
+            ),
+          ],
+        ),
       );
       final ctrl = await _bootDrawerController(gw, [run]);
       addTearDown(ctrl.dispose);
-      gw
-        ..emit(
-          ToolApprovalRequestedEvent(
-            threadId: thread.id,
-            runId: 'sub-shell',
-            callId: 'call-shell-sub',
-            toolName: 'shell',
-            argumentsJson: '{"command":"cargo test -p bistre-core tool_batch"}',
-            riskTier: 'tier2_destructive',
-            allowlistPrefix: 'cargo test',
-          ),
-        )
-        ..emit(
-          ToolApprovalRequestedEvent(
-            threadId: thread.id,
-            runId: 'sub-shell',
-            callId: 'call-edit-sub',
-            toolName: 'edit',
-            argumentsJson: '{"path":"lib/main.dart","old_text":"oldLine","new_text":"newLine"}',
-            riskTier: 'tier1_workspace_write',
-          ),
+
+      final semantics = t.ensureSemantics();
+      try {
+        final l10n = await pumpThemed(
+          t,
+          SubagentLiveDrawer(controller: ctrl, run: run, onClose: () {}),
+          locale: 'ar',
+          textScale: 2.0,
+          size: const Size(390, 844),
         );
-      await pumpFrames(t, 4);
+        await pumpFrames(t, 6);
+        expect(t.takeException(), isNull);
 
-      final l10n = await pumpThemed(
-        t,
-        SingleChildScrollView(
-          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
-        ),
-        size: const Size(520, 900),
-      );
-      await pumpFrames(t, 4);
+        final placeholder = l10n.t(L10nKey.subagentComposerPlaceholderRunning);
+        final quill = find.byType(QuillInput);
+        final editable = find.byType(EditableText);
+        expect(t.widget<QuillInput>(quill).semanticsLabel, placeholder);
+        final foci = t.widgetList<Focus>(
+          find.descendant(of: quill, matching: find.byType(Focus)),
+        );
+        expect(
+          foci.where((f) => f.canRequestFocus != false && !f.skipTraversal),
+          hasLength(1),
+        );
+        expect(t.getSemantics(editable).label, contains(placeholder));
 
-      expect(find.text('cargo test -p bistre-core tool_batch'), findsOneWidget);
-      expect(find.byType(ToolDiffViewer), findsOneWidget);
-      final allowLbl = l10n.t(L10nKey.toolAlwaysAllowPrefix, {
-        'prefix': 'cargo test',
-      });
-      expect(find.text(allowLbl), findsOneWidget);
+        final theme = BistreTheme.of(t.element(quill));
+        expect(
+          subagentStepStatusKey(false, 'tool_use'),
+          L10nKey.subagentStatusRunning,
+        );
+        expect(
+          subagentStepStatusColor(theme, false, 'tool_use'),
+          theme.accentBrass,
+        );
+        expect(subagentStepStatusColor(theme, true, 'ok'), theme.statusErr);
 
-      await t.tap(find.text(l10n.t(L10nKey.toolComment)).first);
-      await pumpFrames(t, 4);
-      final input = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.placeholder == l10n.t(L10nKey.toolFeedbackPlaceholder),
-      );
-      await t.enterText(input, '  Run unit tests only  ');
-      await pumpFrames(t, 4);
-      await t.tap(find.text(allowLbl));
-      await pumpFrames(t, 4);
+        final panel = find
+            .descendant(of: quill, matching: find.byType(DecoratedBox))
+            .first;
+        Border panelBorder() =>
+            (t.widget<DecoratedBox>(panel).decoration as BoxDecoration).border!
+                as Border;
+        expect(panelBorder().top.color, theme.borderControl);
+        t.widget<EditableText>(editable).focusNode.requestFocus();
+        await pumpFrames(t, 4);
+        expect(panelBorder().top.color, theme.accentBrass);
 
-      final calls = gw.callsTo('respondToolApprovalScoped');
-      expect(calls.length, 1);
-      expect(calls.single.named['callId'], 'call-shell-sub');
-      expect(calls.single.named['decision'], 'approve_once');
-      expect(calls.single.named['feedback'], 'Run unit tests only');
-      expect(calls.single.named['saveAllowlist'], true);
+        final okText = l10n.t(L10nKey.subagentStatusCompleted);
+        final failText = l10n.t(L10nKey.subagentStatusFailed);
+        expect(find.text(okText), findsOneWidget);
+        expect(find.text(failText), findsOneWidget);
+        final areas = t.widgetList<PressableArea>(find.byType(PressableArea));
+        expect(areas.first.label, contains(okText));
+        expect(areas.last.label, contains(failText));
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 

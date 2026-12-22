@@ -164,17 +164,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     }
   }
 
-  List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
+  Iterable<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
     final subId = resolveSubRunId(run);
-    final rows = widget.controller.session.toolActivitiesByThread[run.threadId];
-    if (rows == null) return const [];
-    return rows
+    return (widget.controller.session.toolActivitiesByThread[run.threadId] ??
+            const [])
         .where(
           (e) =>
               e.status == 'awaiting_approval' &&
               (e.runId == run.id || e.runId == subId),
-        )
-        .toList(growable: false);
+        );
   }
 
   @override
@@ -379,35 +377,29 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     );
   }
 
-  Widget _buildRowActions(EngineAgentRun run, bool busy) {
-    Widget btn(L10nKey k, VoidCallback? tap, [int st = 0]) => EngravedButton(
-      label: _l.t(k),
-      compact: true,
-      primary: st == 1,
-      destructive: st == 2,
-      onPressed: tap,
-    );
-    final active = run.isActive;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        btn(L10nKey.subagentActionInspect, () => _openDrawer(run)),
-        btn(
-          active ? L10nKey.subagentActionStop : L10nKey.subagentActionContinue,
-          busy
-              ? null
-              : () =>
-                    unawaited(_quickControl(run, active ? 'stop' : 'continue')),
-          active ? 2 : 0,
+  Widget _buildRowActions(EngineAgentRun run, bool busy) => Wrap(
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      EngravedButton(
+        label: _l.t(L10nKey.subagentActionInspect),
+        compact: true,
+        onPressed: () => _openDrawer(run),
+      ),
+      subagentToggleRunButton(
+        _l,
+        run,
+        busy: busy,
+        onPressed: () =>
+            unawaited(_quickControl(run, run.isActive ? 'stop' : 'continue')),
+      ),
+      if (run.isConflictPreserved)
+        EngravedButton(
+          label: _l.t(L10nKey.subagentConflictOpen),
+          compact: true,
+          primary: true,
+          onPressed: () => unawaited(_openConflictSheet(run)),
         ),
-        if (run.isConflictPreserved)
-          btn(
-            L10nKey.subagentConflictOpen,
-            () => unawaited(_openConflictSheet(run)),
-            1,
-          ),
-      ],
-    );
-  }
+    ],
+  );
 }
