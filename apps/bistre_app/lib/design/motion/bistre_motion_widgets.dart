@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
+import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 
@@ -143,6 +144,19 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     begin: 0.96,
     end: 1.0,
   ).animate(_fade);
+  late final int _overlayDepth;
+
+  @override
+  void initState() {
+    super.initState();
+    _overlayDepth = HoverHint.beginOverlay();
+  }
+
+  @override
+  void dispose() {
+    HoverHint.endOverlay();
+    super.dispose();
+  }
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
@@ -169,11 +183,14 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
                 ),
               ),
             ),
-            BistreSafeArea(
-              includeKeyboard: true,
-              child: RepaintBoundary(
-                child: ScaleTransition(scale: _scale, child: widget.child),
-              ).align(widget.alignment),
+            HoverHint.overlayScope(
+              depth: _overlayDepth,
+              child: BistreSafeArea(
+                includeKeyboard: true,
+                child: RepaintBoundary(
+                  child: ScaleTransition(scale: _scale, child: widget.child),
+                ).align(widget.alignment),
+              ),
             ),
           ],
         ),
