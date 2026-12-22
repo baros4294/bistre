@@ -35,41 +35,43 @@ class SubagentConflictDetails {
     this.worktreePath,
   });
 
-  final String subRunId;
-  final String unifiedDiff;
+  final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
-  final String testStatus;
   final String? worktreePath;
 }
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
 List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
-  if (subagents.isEmpty) return const <SubagentTreeNode>[];
-  final sorted = List<EngineAgentRun>.of(subagents)
+  if (subagents.isEmpty) return const [];
+  final sorted = List.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
   final byId = {for (final r in sorted) r.id: r};
-  final children = <String, List<EngineAgentRun>>{};
+  final childrenMap = <String, List<EngineAgentRun>>{};
   final roots = <EngineAgentRun>[];
   for (final r in sorted) {
-    final p = r.parentRunId;
-    (p != null && byId.containsKey(p) ? children[p] ??= [] : roots).add(r);
+    final parent = r.parentRunId;
+    if (parent != null && byId.containsKey(parent)) {
+      childrenMap.putIfAbsent(parent, () => []).add(r);
+    } else {
+      roots.add(r);
+    }
   }
-  final seen = <String>{};
-  SubagentTreeNode build(EngineAgentRun r, int d) {
-    seen.add(r.id);
+  final visited = <String>{};
+  SubagentTreeNode buildNode(EngineAgentRun run, int depth) {
+    visited.add(run.id);
     return SubagentTreeNode(
-      run: r,
-      depth: d,
+      run: run,
+      depth: depth,
       children: [
-        for (final k in children[r.id] ?? const <EngineAgentRun>[])
-          if (!seen.contains(k.id)) build(k, d + 1),
+        for (final k in childrenMap[run.id] ?? const <EngineAgentRun>[])
+          if (!visited.contains(k.id)) buildNode(k, depth + 1),
       ],
     );
   }
 
   return [
-    for (final r in roots)
-      if (!seen.contains(r.id)) build(r, 0),
+    for (final root in roots)
+      if (!visited.contains(root.id)) buildNode(root, 0),
   ];
 }
 
@@ -144,7 +146,7 @@ Color subagentStepStatusColor(
 }
 
 L10nKey? subagentHeldByKey(String? heldBy) =>
-    switch (heldBy?.trim().toLowerCase() ?? '') {
+    switch (heldBy?.trim().toLowerCase()) {
       'user' || 'you' => L10nKey.subagentHeldByUser,
       'orchestrator' || 'parent' => L10nKey.subagentHeldByOrchestrator,
       _ => null,
