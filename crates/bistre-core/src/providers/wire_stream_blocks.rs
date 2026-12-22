@@ -42,6 +42,13 @@ pub(super) fn first_non_empty_str<'a>(val: &'a Value, keys: &[&str]) -> Option<&
 const MAX_TOOL_JSON_REPAIR_BYTES: usize = 256 * 1024;
 const MAX_TOOL_JSON_REPAIR_DEPTH: usize = 64;
 
+fn trim_trailing_comma(out: &mut String) {
+    let trim_len = out.trim_end().len();
+    if out.as_bytes().get(trim_len.saturating_sub(1)) == Some(&b',') {
+        out.truncate(trim_len - 1);
+    }
+}
+
 /// Deterministic, bounded syntactic repair for common gateway tool-argument glitches
 /// (trailing commas before `}`/`]` and unclosed `{`/`[` delimiters outside strings).
 pub(super) fn repair_tool_json_object(trimmed: &str) -> Option<String> {
@@ -50,8 +57,7 @@ pub(super) fn repair_tool_json_object(trimmed: &str) -> Option<String> {
     }
     let mut out = String::with_capacity(trimmed.len() + 8);
     let mut stack: Vec<char> = Vec::new();
-    let mut in_string = false;
-    let mut escaped = false;
+    let (mut in_string, mut escaped) = (false, false);
     for ch in trimmed.chars() {
         if in_string {
             out.push(ch);
@@ -65,68 +71,44 @@ pub(super) fn repair_tool_json_object(trimmed: &str) -> Option<String> {
             continue;
         }
         match ch {
-            '"' => {
-                in_string = true;
-                out.push(ch);
-            }
-            '{' => {
+            '"' => in_string = true,
+            '{' | '[' => {
                 if stack.len() >= MAX_TOOL_JSON_REPAIR_DEPTH {
                     return None;
                 }
-                stack.push('}');
-                out.push(ch);
-            }
-            '[' => {
-                if stack.len() >= MAX_TOOL_JSON_REPAIR_DEPTH {
-                    return None;
-                }
-                stack.push(']');
-                out.push(ch);
+                stack.push(if ch == '{' { '}' } else { ']' });
             }
             '}' | ']' => {
-                let trim_len = out.trim_end().len();
-                if out.as_bytes().get(trim_len.saturating_sub(1)) == Some(&b',') {
-                    out.truncate(trim_len - 1);
-                }
+                trim_trailing_comma(&mut out);
                 if stack.pop() != Some(ch) {
                     return None;
                 }
-                out.push(ch);
             }
-            _ => out.push(ch),
+            _ => {}
         }
+        out.push(ch);
     }
     if in_string {
         return None;
     }
-    let trim_len = out.trim_end().len();
-    if out.as_bytes().get(trim_len.saturating_sub(1)) == Some(&b',') {
-        out.truncate(trim_len - 1);
-    }
+    trim_trailing_comma(&mut out);
     while let Some(close) = stack.pop() {
         out.push(close);
     }
-    match serde_json::from_str::<Value>(&out) {
-        Ok(v) if v.is_object() => Some(out),
-        _ => None,
-    }
+    crate::ok_opt(serde_json::from_str::<Value>(&out))
+        .filter(Value::is_object)
+        .map(|_| out)
 }
 
 fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value>, entry: &Value) {
-    let raw_path = first_non_empty_str(entry, &["jsonPath", "json_path"]).unwrap_or("");
-    let key = raw_path
-        .trim_start_matches("$.")
-        .trim_start_matches('$')
-        .trim();
+    let raw = first_non_empty_str(entry, &["jsonPath", "json_path"]).unwrap_or("");
+    let key = raw.trim_start_matches("$.").trim_start_matches('$').trim();
     let segments: Vec<&str> = key
         .split('.')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    if segments.is_empty() || segments.len() > 32 {
-        return;
-    }
-    let Some((&leaf, parents)) = segments.split_last() else {
+    let (Some((&leaf, parents)), true) = (segments.split_last(), segments.len() <= 32) else {
         return;
     };
     let mut cur = obj;
@@ -142,38 +124,24 @@ fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value>, entry: &
         };
         cur = map;
     }
-    if let Some(s) = entry
-        .get("stringValue")
-        .or_else(|| entry.get("string_value"))
-        .and_then(Value::as_str)
-    {
-        let prev = cur
-            .get(leaf)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+    let field = |a, b| entry.get(a).or_else(|| entry.get(b));
+    if let Some(s) = field("stringValue", "string_value").and_then(Value::as_str) {
+        let prev = cur.get(leaf).and_then(Value::as_str).unwrap_or("");
         cur.insert(leaf.to_owned(), Value::String(format!("{prev}{s}")));
-    } else if let Some(n) = entry
-        .get("numberValue")
-        .or_else(|| entry.get("number_value"))
+    } else if let Some(v) =
+        field("numberValue", "number_value").or_else(|| field("boolValue", "bool_value"))
     {
-        cur.insert(leaf.to_owned(), n.clone());
-    } else if let Some(b) = entry.get("boolValue").or_else(|| entry.get("bool_value")) {
-        cur.insert(leaf.to_owned(), b.clone());
-    } else if entry
-        .get("nullValue")
-        .or_else(|| entry.get("null_value"))
-        .is_some()
-    {
+        cur.insert(leaf.to_owned(), v.clone());
+    } else if field("nullValue", "null_value").is_some() {
         cur.insert(leaf.to_owned(), Value::Null);
     }
 }
 
 fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
-    let mut obj = match serde_json::from_str::<serde_json::Map<String, Value>>(target) {
-        Ok(m) => m,
-        Err(_) => serde_json::Map::new(),
-    };
+    let mut obj = crate::ok_opt(serde_json::from_str::<serde_json::Map<String, Value>>(
+        target,
+    ))
+    .unwrap_or_default();
     if let Some(items) = partial_args.as_array() {
         for entry in items {
             apply_gemini_partial_entry(&mut obj, entry);
@@ -189,7 +157,7 @@ fn merge_gemini_partial_args(target: &mut String, partial_args: &Value) {
 impl StreamState {
     pub(super) fn push_validated_tool_call(
         &mut self,
-        call_id: String,
+        call_id: &str,
         name: String,
         raw_args: &str,
         thought_signature: Option<String>,
@@ -224,15 +192,19 @@ impl StreamState {
             "content_block_stop" => {
                 let idx = json_index(val, 0);
                 if let Some(blk) = self.anthropic_blocks.remove(&idx) {
-                    if blk.kind == "server_tool_use" {
-                        self.resume_server_tool();
-                    }
-                    self.commit_anthropic_block(blk);
+                    self.finish_anthropic_block(blk);
                 }
             }
             "message" => self.capture_anthropic_plain_message(val),
             _ => {}
         }
+    }
+
+    pub(super) fn finish_anthropic_block(&mut self, blk: AnthropicBlockAcc) {
+        if blk.kind == "server_tool_use" {
+            self.resume_server_tool();
+        }
+        self.commit_anthropic_block(blk);
     }
 
     fn capture_anthropic_block_start(&mut self, val: &Value) {
@@ -241,10 +213,7 @@ impl StreamState {
             return;
         };
         if let Some(prev) = self.anthropic_blocks.remove(&idx) {
-            if prev.kind == "server_tool_use" {
-                self.resume_server_tool();
-            }
-            self.commit_anthropic_block(prev);
+            self.finish_anthropic_block(prev);
         }
         let cb_type = cb.get("type").and_then(Value::as_str).unwrap_or("");
         let mut acc = AnthropicBlockAcc {
@@ -378,7 +347,7 @@ impl StreamState {
                     let args = b
                         .get("input")
                         .map_or_else(|| "{}".to_owned(), Value::to_string);
-                    self.push_validated_tool_call(cid, name, &args, None, false);
+                    self.push_validated_tool_call(&cid, name, &args, None, false);
                 }
                 _ => {}
             }
@@ -409,7 +378,7 @@ impl StreamState {
             }
             "tool_use" if !blk.tool_name.is_empty() => {
                 self.push_validated_tool_call(
-                    blk.tool_id,
+                    &blk.tool_id,
                     blk.tool_name,
                     &blk.tool_json,
                     None,
@@ -484,11 +453,11 @@ impl StreamState {
             if !delta_preview.is_empty() {
                 self.mark_visible_token(&delta_preview);
             }
-            if !will_continue && let Some(done) = self.gemini_classic_partial_call.take() {
-                let sig = done
+            if !will_continue && let Some(d) = self.gemini_classic_partial_call.take() {
+                let sig = d
                     .thought_signature
                     .or_else(|| self.gemini_latest_thought_sig.clone());
-                self.push_validated_tool_call(done.call_id, done.name, &done.arguments, sig, false);
+                self.push_validated_tool_call(&d.call_id, d.name, &d.arguments, sig, false);
             }
             return;
         }
@@ -499,6 +468,6 @@ impl StreamState {
         let name = first_non_empty_str(fc, &["name"]).unwrap_or("").to_owned();
         let cid = first_non_empty_str(fc, &["id"]).unwrap_or("").to_owned();
         let sig = part_sig.or_else(|| self.gemini_latest_thought_sig.clone());
-        self.push_validated_tool_call(cid, name, &args, sig, false);
+        self.push_validated_tool_call(&cid, name, &args, sig, false);
     }
 }

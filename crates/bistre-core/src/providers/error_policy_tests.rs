@@ -5,6 +5,40 @@ use reqwest::header::HeaderValue;
 use serde_json::json;
 use std::time::UNIX_EPOCH;
 
+pub(crate) fn apply_next_heal_for_dialect(
+    dialect: ProviderDialect,
+    body: &mut Value,
+    cursor: &mut usize,
+    error_body: &str,
+) -> Option<Http400Heal> {
+    let empty: HashMap<String, String> = HashMap::new();
+    apply_next_heal_with_extracted(dialect, body, cursor, error_body, &empty)
+}
+
+pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
+    wire: &mut WireRequest,
+    heal_cursor: &mut usize,
+    body_text: &str,
+    extracted_files: &HashMap<String, String, S>,
+    applied_heals: &mut Vec<String>,
+    notices: &mut Vec<(DiagnosticKey, String)>,
+) -> bool {
+    let mut speculative = None;
+    let applied = try_apply_wire_heal_step(
+        wire,
+        heal_cursor,
+        body_text,
+        extracted_files,
+        applied_heals,
+        &mut speculative,
+        notices,
+    );
+    if let Some(code) = speculative {
+        applied_heals.push(code);
+    }
+    applied
+}
+
 /// Only a 400 that says reasoning is unsupported marks the model as "no reasoning";
 /// a signature, adaptive/disabled syntax rejection, or unrelated 400 does not.
 #[test]

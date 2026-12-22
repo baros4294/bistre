@@ -1,10 +1,33 @@
 //! Google Gemini Interactions and classic `generateContent` SSE frame capture.
 
+use bistre_protocol::ProviderDialect;
 use serde_json::Value;
 
 use super::wire_stream_blocks::first_non_empty_str;
 use crate::replay_policy::ReasoningBlock;
 use crate::wire_stream::{CallSlotKey, OpenAiToolAcc, StreamState};
+
+pub(super) fn dedup_dialect_delta(
+    dialect: ProviderDialect,
+    streamed: &mut String,
+    incoming: String,
+    is_summary: bool,
+) -> Option<String> {
+    if dialect != ProviderDialect::GoogleGemini {
+        return Some(incoming);
+    }
+    if !is_summary || streamed.is_empty() {
+        streamed.push_str(&incoming);
+        return Some(incoming);
+    }
+    incoming
+        .strip_prefix(streamed.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            streamed.push_str(s);
+            s.to_owned()
+        })
+}
 
 /// Extracts readable text from a Gemini Interactions `thought.summary`, which may be an array
 /// of `{"type": "text", "text": "..."}` content blocks (live schema) or a plain string.
@@ -50,6 +73,37 @@ fn is_empty_args_json(raw: &str) -> bool {
 }
 
 impl StreamState {
+    pub(super) fn record_gemini_event_id(&mut self, ev_id: &str) -> bool {
+        if self.seen_gemini_event_ids.contains(ev_id) {
+            return true;
+        }
+        if self.seen_gemini_event_ids.len() < 8_192 {
+            self.seen_gemini_event_ids.insert(ev_id.to_owned());
+        }
+        self.out.last_event_id = Some(ev_id.to_owned());
+        false
+    }
+
+    pub(super) fn finalize_gemini_state(&mut self) {
+        self.flush_gemini_thought_block();
+        if let Some(signature) = self.gemini_text_sig.take() {
+            self.out
+                .reasoning_blocks
+                .push(ReasoningBlock::GeminiTextSignature { signature });
+        }
+        let signatures = core::mem::take(&mut self.gemini_picture_sigs);
+        if !signatures.is_empty() {
+            self.out
+                .reasoning_blocks
+                .push(ReasoningBlock::GeminiPictureSignatures { signatures });
+        }
+        if !self.gemini_calls_by_slot.is_empty() || self.gemini_classic_partial_call.is_some() {
+            self.gemini_calls_by_slot.clear();
+            self.gemini_classic_partial_call = None;
+            self.out.dropped_incomplete_tool_calls = true;
+        }
+    }
+
     /// Flushes any buffered Gemini thought text/signature into `reasoning_blocks` in arrival order,
     /// preserving `gemini_latest_thought_sig` for subsequent function calls in the same turn.
     pub(crate) fn flush_gemini_thought_block(&mut self) {
@@ -168,7 +222,7 @@ impl StreamState {
         let sig = acc
             .thought_signature
             .or_else(|| self.gemini_latest_thought_sig.clone());
-        self.push_validated_tool_call(acc.call_id, acc.name, &acc.arguments, sig, false);
+        self.push_validated_tool_call(&acc.call_id, acc.name, &acc.arguments, sig, false);
     }
 
     fn capture_gemini_step_stop(&mut self, val: &Value) {
@@ -298,7 +352,7 @@ impl StreamState {
                 } else {
                     args
                 };
-                self.push_validated_tool_call(cid, name, &final_args, sig, false);
+                self.push_validated_tool_call(&cid, name, &final_args, sig, false);
             }
             _ => {}
         }
@@ -365,7 +419,7 @@ impl StreamState {
                 let sig = sig
                     .or_else(|| self.gemini_thought_sig.clone())
                     .or_else(|| self.gemini_latest_thought_sig.clone());
-                self.push_validated_tool_call(cid, name, &args, sig, true);
+                self.push_validated_tool_call(&cid, name, &args, sig, true);
             }
         }
     }

@@ -88,72 +88,71 @@ pub(crate) fn provider_reason(body: &str) -> Option<String> {
 }
 
 fn value_as_code(v: &Value) -> Option<String> {
-    if let Some(s) = v.as_str() {
-        let t = s.trim();
-        return (!t.is_empty()).then(|| t.to_owned());
-    }
-    v.as_u64()
-        .map(|n| n.to_string())
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
         .or_else(|| v.as_i64().map(|n| n.to_string()))
 }
 
+const RETRYABLE_CODES: &[&str] = &[
+    "overloaded_error",
+    "api_error",
+    "timeout_error",
+    "server_error",
+    "rate_limit_exceeded",
+    "rate_limit_error",
+    "unavailable",
+    "internal",
+    "resource_exhausted",
+    "deadline_exceeded",
+    "upstream_error",
+    "service_unavailable",
+    "bad_gateway",
+    "gateway_timeout",
+    "too_many_requests",
+];
+
+const RETRYABLE_TEXT_MARKERS: &[&str] = &[
+    "429",
+    "500",
+    "502",
+    "503",
+    "504",
+    "529",
+    "rate limit",
+    "rate_limit",
+    "overloaded",
+    "temporarily",
+    "timeout",
+    "bad gateway",
+    "service unavailable",
+    "try again",
+];
+
 fn is_retryable_error_code(code: &str) -> bool {
-    if let Ok(status) = code.trim().parse::<u16>() {
+    let trimmed = code.trim();
+    if let Ok(status) = trimmed.parse::<u16>() {
         return matches!(status, 408 | 409 | 425 | 429 | 500..=599);
     }
-    matches!(
-        code.trim().to_ascii_lowercase().as_str(),
-        "overloaded_error"
-            | "api_error"
-            | "timeout_error"
-            | "server_error"
-            | "rate_limit_exceeded"
-            | "rate_limit_error"
-            | "unavailable"
-            | "internal"
-            | "resource_exhausted"
-            | "deadline_exceeded"
-            | "upstream_error"
-            | "service_unavailable"
-            | "bad_gateway"
-            | "gateway_timeout"
-            | "too_many_requests"
-    )
-}
-
-fn is_retryable_error_text(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    is_retryable_error_code(&lower)
-        || [
-            "429",
-            "500",
-            "502",
-            "503",
-            "504",
-            "529",
-            "rate limit",
-            "rate_limit",
-            "overloaded",
-            "temporarily",
-            "timeout",
-            "bad gateway",
-            "service unavailable",
-            "try again",
-        ]
+    RETRYABLE_CODES
         .iter()
-        .any(|needle| lower.contains(needle))
+        .any(|c| trimmed.eq_ignore_ascii_case(c))
 }
 
 pub(crate) fn error_from_raw_text(raw: &str) -> FinishKind {
     let clean = sanitize_reason(raw);
-    let code = if clean.is_empty() {
-        "error".to_owned()
-    } else {
-        clean
-    };
+    let lower = raw.to_ascii_lowercase();
+    let retryable =
+        is_retryable_error_code(&lower) || RETRYABLE_TEXT_MARKERS.iter().any(|m| lower.contains(m));
     FinishKind::Error {
-        retryable: is_retryable_error_text(raw),
-        code,
+        retryable,
+        code: if clean.is_empty() {
+            "error".to_owned()
+        } else {
+            clean
+        },
     }
 }
 
@@ -161,20 +160,19 @@ fn error_kind(err: &Value) -> FinishKind {
     if let Some(s) = err.as_str() {
         return error_from_raw_text(s);
     }
-    let type_field = err.get("type").and_then(value_as_code);
-    let code_field = err.get("code").and_then(value_as_code);
-    let status_field = err.get("status").and_then(value_as_code);
-    let code = type_field
-        .clone()
-        .filter(|t| t != "error")
-        .or_else(|| code_field.clone())
-        .or_else(|| status_field.clone())
-        .or_else(|| type_field.clone())
-        .unwrap_or_else(|| "error".to_owned());
-    let retryable = [type_field, code_field, status_field]
+    let fields = [
+        err.get("type").and_then(value_as_code),
+        err.get("code").and_then(value_as_code),
+        err.get("status").and_then(value_as_code),
+    ];
+    let retryable = fields.iter().flatten().any(|c| is_retryable_error_code(c));
+    let code = fields
         .iter()
         .flatten()
-        .any(|c| is_retryable_error_code(c));
+        .find(|c| c.as_str() != "error")
+        .or_else(|| fields.iter().flatten().next())
+        .cloned()
+        .unwrap_or_else(|| "error".to_owned());
     FinishKind::Error { retryable, code }
 }
 
@@ -324,17 +322,17 @@ pub(crate) fn finish_of_frame_with_event(
     sse_event: Option<&str>,
     val: &Value,
 ) -> Option<FinishKind> {
-    if let Some(finish) = finish_of_frame(dialect, val) {
-        return Some(finish);
-    }
-    if sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error")) {
-        let err = val
-            .get("error")
-            .or_else(|| val.pointer("/response/error"))
-            .unwrap_or(val);
-        return Some(error_kind(err));
-    }
-    None
+    finish_of_frame(dialect, val).or_else(|| {
+        sse_event
+            .is_some_and(|e| e.eq_ignore_ascii_case("error"))
+            .then(|| {
+                error_kind(
+                    val.get("error")
+                        .or_else(|| val.pointer("/response/error"))
+                        .unwrap_or(val),
+                )
+            })
+    })
 }
 
 /// The finish this frame reports, if it is a terminal (or error) frame.

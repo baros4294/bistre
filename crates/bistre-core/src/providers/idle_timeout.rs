@@ -67,30 +67,39 @@ impl StreamIdleTracker {
         }
     }
 
-    /// Pauses idle expiration while a provider server-side tool executes.
-    pub(crate) fn pause(&mut self, now: Instant) {
-        if self.paused_at.is_none() {
-            self.paused_at = Some(now);
+    /// Updates phase and server-tool pause state after processing one SSE frame.
+    pub(crate) fn observe_frame(&mut self, state: &crate::wire_stream::StreamState, before: u64) {
+        let now = Instant::now();
+        if state.semantic_delta_count > before
+            && let Some(phase) = state.last_semantic_phase
+        {
+            self.on_semantic_phase(phase, now);
         }
-    }
-
-    /// Resumes idle counting after server-side tool completion, shifting the deadline by the pause.
-    pub(crate) fn resume(&mut self, now: Instant) {
-        if let Some(started) = self.paused_at.take() {
-            self.last_semantic_at += now.saturating_duration_since(started);
-        }
+        self.sync_server_tool_pause(state.server_tool_active, now);
     }
 
     /// Synchronizes pause state with `StreamState::server_tool_active`.
     pub(crate) fn sync_server_tool_pause(&mut self, active: bool, now: Instant) {
         if active {
-            self.pause(now);
-        } else {
-            self.resume(now);
+            self.paused_at.get_or_insert(now);
+        } else if let Some(started) = self.paused_at.take() {
+            self.last_semantic_at += now.saturating_duration_since(started);
         }
     }
 
-    /// Returns `true` while idle counting is paused for an in-flight server-side tool.
+    /// Awaits a chunk future, suspending idle timeout while paused for a server-side tool.
+    pub(crate) async fn next_chunk<T>(
+        &self,
+        fut: impl Future<Output = T>,
+    ) -> Result<T, tokio::time::error::Elapsed> {
+        if self.paused_at.is_some() {
+            Ok(fut.await)
+        } else {
+            tokio::time::timeout_at(self.deadline(), fut).await
+        }
+    }
+
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn is_paused(&self) -> bool {
         self.paused_at.is_some()

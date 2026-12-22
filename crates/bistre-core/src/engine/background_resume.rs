@@ -229,36 +229,34 @@ fn apply_snapshot_body<F, T>(
 }
 
 fn reasoning_block_matches(
-    existing: &crate::replay_policy::ReasoningBlock,
-    incoming: &crate::replay_policy::ReasoningBlock,
+    a: &crate::replay_policy::ReasoningBlock,
+    b: &crate::replay_policy::ReasoningBlock,
 ) -> bool {
-    use crate::replay_policy::ReasoningBlock;
-    if existing == incoming {
-        return true;
-    }
-    match (existing, incoming) {
-        (
-            ReasoningBlock::OpenAiReasoning {
-                id: a_id,
-                encrypted_content: a_enc,
-                ..
-            },
-            ReasoningBlock::OpenAiReasoning {
-                id: b_id,
-                encrypted_content: b_enc,
-                ..
-            },
-        ) => (!a_id.is_empty() && a_id == b_id) || (!a_enc.is_empty() && a_enc == b_enc),
-        (
-            ReasoningBlock::AnthropicThinking {
-                signature: a_sig, ..
-            },
-            ReasoningBlock::AnthropicThinking {
-                signature: b_sig, ..
-            },
-        ) => !a_sig.is_empty() && a_sig == b_sig,
-        _ => false,
-    }
+    use crate::replay_policy::ReasoningBlock::{AnthropicThinking, OpenAiReasoning};
+    a == b
+        || match (a, b) {
+            (
+                OpenAiReasoning {
+                    id: a_id,
+                    encrypted_content: a_enc,
+                    ..
+                },
+                OpenAiReasoning {
+                    id: b_id,
+                    encrypted_content: b_enc,
+                    ..
+                },
+            ) => (!a_id.is_empty() && a_id == b_id) || (!a_enc.is_empty() && a_enc == b_enc),
+            (
+                AnthropicThinking {
+                    signature: a_sig, ..
+                },
+                AnthropicThinking {
+                    signature: b_sig, ..
+                },
+            ) => !a_sig.is_empty() && a_sig == b_sig,
+            _ => false,
+        }
 }
 
 fn merge_snapshot_diff<F, T>(
@@ -455,68 +453,5 @@ pub(crate) async fn try_resume_background_stream<F, T>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn background_resume_urls_encode_cursor_and_preserve_api_revision() {
-        let oai = build_background_resume_request(
-            ProviderDialect::OpenAi,
-            "https://api.openai.com/v1",
-            AuthMode::Native,
-            "resp_123",
-            None,
-            Some(42),
-            false,
-            false,
-        );
-        let want_oai = "https://api.openai.com/v1/responses/resp_123?stream=true&starting_after=42";
-        assert_eq!(oai.map(|r| r.url).as_deref(), Some(want_oai));
-        let gem = build_background_resume_request(
-            ProviderDialect::GoogleGemini,
-            "https://generativelanguage.googleapis.com",
-            AuthMode::Native,
-            "int_456",
-            Some("ev_77+a/b"),
-            None,
-            false,
-            true,
-        );
-        assert!(gem.is_some());
-        if let Some(gem) = gem {
-            assert_eq!(
-                gem.url,
-                "https://generativelanguage.googleapis.com/v1beta/interactions/int_456?stream=true&last_event_id=ev_77%2Ba%2Fb"
-            );
-            let rev = gem
-                .headers
-                .get("Api-Revision")
-                .and_then(|v| match v.to_str() {
-                    Ok(s) => Some(s),
-                    Err(_) => None,
-                });
-            assert_eq!(rev, crate::request_body::resolved_gemini_api_revision());
-        }
-    }
-
-    #[test]
-    fn merge_snapshot_diff_retains_and_deduplicates_reasoning_blocks() {
-        use crate::replay_policy::ReasoningBlock;
-        let b1 = ReasoningBlock::OpenAiReasoning {
-            id: "rs_1".to_owned(),
-            summary: vec![],
-            encrypted_content: "enc_1".to_owned(),
-        };
-        let b2 = ReasoningBlock::OpenAiReasoning {
-            id: "rs_2".to_owned(),
-            summary: vec![],
-            encrypted_content: "enc_2".to_owned(),
-        };
-        let mut state = StreamState::default();
-        state.out.reasoning_blocks.push(b1.clone());
-        let mut snap = StreamState::default();
-        snap.out.reasoning_blocks = vec![b1.clone(), b2.clone()];
-        merge_snapshot_diff(&mut state, snap, &mut |_| {}, &mut |_| {});
-        assert_eq!(state.out.reasoning_blocks, vec![b1, b2]);
-    }
-}
+#[path = "../tests/background_resume_tests.rs"]
+mod tests;

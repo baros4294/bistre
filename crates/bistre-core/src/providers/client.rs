@@ -205,20 +205,16 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
         let body_text = read_error_body(resp).await;
         let kind = classify_http_failure(status, &body_text);
         log_http_status_error(&wire, status, kind, &body_text);
-        if allow_heal_and_fallback
+        let can_heal = allow_heal_and_fallback
             && matches!(status, 400 | 422)
             && kind == FailureKind::BadRequest
-            && heals < MAX_HTTP_400_HEALS
-            && try_heal_header_error(&mut wire, &body_text, applied_heals)
-        {
+            && heals < MAX_HTTP_400_HEALS;
+        if can_heal && try_heal_header_error(&mut wire, &body_text, applied_heals) {
             pending_speculative_heal = None;
             heals += 1;
             continue;
         }
-        if allow_heal_and_fallback
-            && matches!(status, 400 | 422)
-            && kind == FailureKind::BadRequest
-            && heals < MAX_HTTP_400_HEALS
+        if can_heal
             && try_apply_wire_heal_step(
                 &mut wire,
                 &mut heal_cursor,
@@ -720,13 +716,7 @@ where
                 biased;
                 () = until_cancelled(cancel_flag) => None,
                 () = stalled_across_resume(epoch, last_byte) => Some(Ok(Err(None))),
-                r = async {
-                    if idle_tracker.is_paused() {
-                        Ok(resp.chunk().await)
-                    } else {
-                        tokio::time::timeout_at(idle_tracker.deadline(), resp.chunk()).await
-                    }
-                } => Some(r.map(|c| c.map_err(Some))),
+                r = idle_tracker.next_chunk(resp.chunk()) => Some(r.map(|c| c.map_err(Some))),
             };
             let Some(waited) = waited else {
                 state.out.cancelled = true;
@@ -798,13 +788,7 @@ where
             for frame in frames {
                 let before = state.semantic_delta_count;
                 state.handle_frame(wire_dialect, &frame, &mut on_delta, &mut on_thinking);
-                let now = tokio::time::Instant::now();
-                if state.semantic_delta_count > before
-                    && let Some(phase) = state.last_semantic_phase
-                {
-                    idle_tracker.on_semantic_phase(phase, now);
-                }
-                idle_tracker.sync_server_tool_pause(state.server_tool_active, now);
+                idle_tracker.observe_frame(&state, before);
             }
             if state.terminal.is_hard() {
                 break;

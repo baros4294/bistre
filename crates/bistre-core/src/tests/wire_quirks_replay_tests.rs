@@ -5,13 +5,23 @@
 
 use std::path::PathBuf;
 
-use bistre_core::replay_policy::ReasoningBlock;
-use bistre_core::{SseFrame, SseFramer, StreamState};
 use bistre_protocol::ProviderDialect;
 use serde_json::{Value, json};
 
+use crate::finish::FinishKind;
+use crate::replay_policy::ReasoningBlock;
+use crate::sse::{SseFrame, SseFramer};
+use crate::wire_stream::StreamState;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type ReplayOutcome = (StreamState, Vec<SseFrame>, String, String);
+
+fn finish_error(state: &StreamState) -> Option<(bool, &str)> {
+    match &state.out.finish {
+        Some(FinishKind::Error { retryable, code }) => Some((*retryable, code.as_str())),
+        _ => None,
+    }
+}
 
 fn read_fixture(
     dialect: ProviderDialect,
@@ -73,8 +83,8 @@ fn replays_sse_event_error_and_numeric_502_with_headers() -> TestResult {
         let first = emitted.first().ok_or("expected one SSE frame")?;
         assert_eq!(first.event.as_deref(), Some("error"));
         assert_eq!(first.id.as_deref(), Some("err_502"));
-        assert_eq!(state.finish_error(), Some((true, "502")));
-        assert!(state.is_terminal());
+        assert_eq!(finish_error(&state), Some((true, "502")));
+        assert!(state.terminal.is_seen());
     }
     Ok(())
 }
@@ -89,10 +99,10 @@ fn replays_openrouter_redacted_placeholder_and_finish_reason_error() -> TestResu
         let (state, _, text, thinking) =
             replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
         assert_eq!(text, "Partial answer");
-        assert_eq!(state.full_text(), "Partial answer");
+        assert_eq!(state.out.full_text, "Partial answer");
         assert_eq!(thinking, "");
-        assert_eq!(state.thinking_text(), "");
-        assert_eq!(state.finish_error(), Some((true, "error")));
+        assert_eq!(state.out.thinking_text, "");
+        assert_eq!(finish_error(&state), Some((true, "error")));
     }
     Ok(())
 }
@@ -101,8 +111,8 @@ fn replays_openrouter_redacted_placeholder_and_finish_reason_error() -> TestResu
 fn replays_string_error_envelope_and_openai_response_error_429() -> TestResult {
     let raw_str = read_fixture(ProviderDialect::CustomOpenAi, "quirk_string_error_429")?;
     let (st_str, _, _, _) = replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw_str, 9)?;
-    assert!(matches!(st_str.finish_error(), Some((true, _))));
-    assert!(st_str.is_terminal());
+    assert!(matches!(finish_error(&st_str), Some((true, _))));
+    assert!(st_str.terminal.is_seen());
 
     let raw_oai = read_fixture(ProviderDialect::OpenAi, "quirk_response_error_429")?;
     let (st_oai, emitted, _, _) = replay_raw_bytes(ProviderDialect::OpenAi, &raw_oai, 9)?;
@@ -114,8 +124,8 @@ fn replays_string_error_envelope_and_openai_response_error_429() -> TestResult {
         emitted.first().and_then(|f| f.id.as_deref()),
         Some("resp_err_429")
     );
-    assert_eq!(st_oai.finish_error(), Some((true, "429")));
-    assert!(st_oai.is_terminal());
+    assert_eq!(finish_error(&st_oai), Some((true, "429")));
+    assert!(st_oai.terminal.is_seen());
     Ok(())
 }
 
@@ -127,9 +137,9 @@ fn replays_chat_tool_index_reset_repeated_prefix_and_json_repair_without_done() 
     )?;
     for chunk_size in [13, raw.len()] {
         let (state, _, _, _) = replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
-        assert!(state.is_terminal());
-        assert!(state.dropped_incomplete_tool_calls());
-        let calls = state.tool_calls();
+        assert!(state.terminal.is_seen());
+        assert!(state.out.dropped_incomplete_tool_calls);
+        let calls = &state.out.tool_calls;
         assert_eq!(calls.len(), 2);
         let c0 = calls.first().ok_or("expected first tool call")?;
         assert_eq!(c0.call_id, "call_a");
@@ -149,9 +159,9 @@ fn replays_chat_tool_index_reset_repeated_prefix_and_json_repair_without_done() 
 fn replays_openai_completed_pending_slots_with_validation_and_repair() -> TestResult {
     let raw = read_fixture(ProviderDialect::OpenAi, "quirk_completed_pending_slots")?;
     let (state, _, _, _) = replay_raw_bytes(ProviderDialect::OpenAi, &raw, 17)?;
-    assert!(state.is_terminal());
-    assert!(state.dropped_incomplete_tool_calls());
-    let calls = state.tool_calls();
+    assert!(state.terminal.is_seen());
+    assert!(state.out.dropped_incomplete_tool_calls);
+    let calls = &state.out.tool_calls;
     assert_eq!(calls.len(), 1);
     let c0 = calls.first().ok_or("expected repaired tool call")?;
     assert_eq!(c0.call_id, "call_repair");
@@ -167,16 +177,16 @@ fn replays_anthropic_duplicate_index_flush_and_eof_tool_finalization() -> TestRe
     for chunk_size in [19, raw.len()] {
         let (state, _, _, thinking) =
             replay_raw_bytes(ProviderDialect::Anthropic, &raw, chunk_size)?;
-        assert!(state.is_terminal());
+        assert!(state.terminal.is_seen());
         assert_eq!(thinking, "Checking files");
         assert_eq!(
-            state.reasoning_blocks(),
+            state.out.reasoning_blocks.as_slice(),
             &[ReasoningBlock::AnthropicThinking {
                 thinking: "Checking files".to_owned(),
                 signature: "sig_anth_q1".to_owned(),
             }]
         );
-        let calls = state.tool_calls();
+        let calls = &state.out.tool_calls;
         assert_eq!(calls.len(), 1);
         let c0 = calls
             .first()
@@ -194,8 +204,8 @@ fn replays_gemini_nested_partial_args_json_paths() -> TestResult {
     let raw = read_fixture(ProviderDialect::GoogleGemini, "quirk_nested_partial_args")?;
     for chunk_size in [15, raw.len()] {
         let (state, _, _, _) = replay_raw_bytes(ProviderDialect::GoogleGemini, &raw, chunk_size)?;
-        assert!(state.is_terminal());
-        let calls = state.tool_calls();
+        assert!(state.terminal.is_seen());
+        let calls = &state.out.tool_calls;
         assert_eq!(calls.len(), 1);
         let c0 = calls.first().ok_or("expected gemini tool call")?;
         assert_eq!(c0.call_id, "gem_fc_1");

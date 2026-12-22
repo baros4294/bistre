@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::agent::subagent::{profiles, scheduler, worktree};
 use crate::agent_tools::ActiveToolCatalog;
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine_runs::StreamServices;
@@ -123,10 +124,7 @@ pub(crate) async fn run_helpers(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("explore");
-    let profile = crate::agent::subagent::profiles::load_subagent_profile(
-        profile_slug,
-        catalog.workspace_root.as_deref(),
-    )?;
+    let profile = profiles::load_subagent_profile(profile_slug, catalog.workspace_root.as_deref())?;
     let parent_tool_names: Vec<String> = catalog
         .canonical_schemas
         .iter()
@@ -136,7 +134,7 @@ pub(crate) async fn run_helpers(
         .get_thread(thread_id)?
         .map_or(ThreadMode::Act, |t| t.mode);
     let parent_depth = storage.get_agent_run(run_id)?.map_or(0, |r| r.spawn_depth);
-    let caps = crate::agent::subagent::profiles::attenuate_capabilities(
+    let caps = profiles::attenuate_capabilities(
         catalog.read_only,
         parent_mode,
         catalog.trust_preset,
@@ -147,12 +145,12 @@ pub(crate) async fn run_helpers(
     let tasks: Vec<String> = if profile.blind_verifier {
         tasks
             .into_iter()
-            .map(|t| crate::agent::subagent::profiles::sanitize_blind_verifier_prompt(&t, &[]))
+            .map(|t| profiles::sanitize_blind_verifier_prompt(&t, &[]))
             .collect()
     } else {
         tasks
     };
-    let host_resources = crate::agent::subagent::scheduler::HostResources::probe_live();
+    let host_resources = scheduler::HostResources::probe_live();
     let _writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
     let env_note = services.workspace_env.unavailable_summary(run_id);
@@ -186,8 +184,8 @@ pub(crate) async fn run_helpers(
         .iter()
         .map(|t| start_helper_run_record(storage, events_tx, thread_id, run_id, t))
         .collect();
-    let use_worktree = !caps.read_only
-        && profile.isolation == crate::agent::subagent::profiles::SubagentIsolation::Worktree;
+    let use_worktree =
+        !caps.read_only && profile.isolation == profiles::SubagentIsolation::Worktree;
     if use_worktree
         && let Some(repo_root) = tools.workspace_root.as_deref()
         && services.workspace_env.lookup(run_id, "git").is_none()
@@ -197,9 +195,9 @@ pub(crate) async fn run_helpers(
             .await
             .is_ok_and(|res| res.is_ok());
         let status = if has_git {
-            crate::agent::subagent::scheduler::EnvProbeStatus::Available
+            scheduler::EnvProbeStatus::Available
         } else {
-            crate::agent::subagent::scheduler::EnvProbeStatus::Unavailable("not_a_git_repo".into())
+            scheduler::EnvProbeStatus::Unavailable("not_a_git_repo".into())
         };
         services.workspace_env.record(run_id, "git", status);
     }
@@ -215,12 +213,9 @@ pub(crate) async fn run_helpers(
                 if use_worktree
                     && let Some(repo_root) = child_tools.workspace_root.as_deref()
                     && let Some(srid) = sub_rid.as_deref()
-                    && let Ok(state) = crate::agent::subagent::worktree::prepare_overlay_worktree(
-                        repo_root,
-                        &services.data_dir,
-                        srid,
-                    )
-                    .await
+                    && let Ok(state) =
+                        worktree::prepare_overlay_worktree(repo_root, &services.data_dir, srid)
+                            .await
                 {
                     let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                     child_tools.workspace_root = Some(wt_pb.clone());
@@ -241,46 +236,33 @@ pub(crate) async fn run_helpers(
                 };
                 let res = helper.run(task).await;
                 if let Some(state) = wt_state {
-                    let src_root = std::path::Path::new(&state.source_root);
-                    let wt_path = std::path::Path::new(&state.worktree_path);
+                    let mut should_cleanup = res.is_err();
                     if res.is_ok() {
-                        match crate::agent::subagent::worktree::apply_worktree_diff(&state).await {
-                            Ok(
-                                crate::agent::subagent::worktree::WorktreeApplyOutcome::ConflictPreserved { .. },
-                            ) => {
-                                if let Some(srid) = sub_rid.as_deref()
-                                    && let Err(err) = storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            status: Some(RunStatus::ConflictPreserved),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    )
-                                {
-                                    tracing::warn!(
-                                        key = err.key.as_key(),
-                                        sub_run_id = srid,
-                                        "failed to mark conflict_preserved"
+                        match worktree::apply_worktree_diff(&state).await {
+                            Ok(worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => {
+                                if let Some(srid) = sub_rid.as_deref() {
+                                    note_write(
+                                        "subagent_conflict_preserved",
+                                        storage.update_agent_run(
+                                            srid.to_owned(),
+                                            AgentRunUpdate {
+                                                status: Some(RunStatus::ConflictPreserved),
+                                                ..AgentRunUpdate::default()
+                                            },
+                                        ),
                                     );
                                 }
                             }
-                            Ok(_) => {
-                                if let Err(err) =
-                                    crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                                        src_root, wt_path,
-                                    )
-                                    .await
-                                {
-                                    tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-                                }
-                            }
+                            Ok(_) => should_cleanup = true,
                             Err(err) => {
                                 tracing::warn!(key = err.key.as_key(), "worktree apply failed");
                             }
                         }
-                    } else if let Err(err) =
-                        crate::agent::subagent::worktree::cleanup_subagent_worktree(
-                            src_root, wt_path,
+                    }
+                    if should_cleanup
+                        && let Err(err) = worktree::cleanup_subagent_worktree(
+                            std::path::Path::new(&state.source_root),
+                            std::path::Path::new(&state.worktree_path),
                         )
                         .await
                     {
@@ -303,17 +285,31 @@ pub(crate) async fn run_helpers(
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
-    Ok(ToolExecutionOutput {
+    Ok(delegate_output(
+        any_ok,
+        format!("{} helpers reported", tasks.len()),
+        text,
+        started,
+    ))
+}
+
+fn delegate_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput {
         tool_name: "agent_delegate".to_owned(),
         risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: any_ok,
-        summary: format!("{} helpers reported", tasks.len()),
-        output_text: text,
+        ok,
+        summary,
+        output_text,
         diff_text: None,
         checkpoint_id: None,
         duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         media_attachments: Vec::new(),
-    })
+    }
 }
 
 #[expect(
@@ -395,20 +391,15 @@ fn launch_background_helpers(
             sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
         ));
     }
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: format!("{} background helpers started", lines.len()),
-        output_text: format!(
+    delegate_output(
+        true,
+        format!("{} background helpers started", lines.len()),
+        format!(
             "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
             lines.join("\n")
         ),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+        started,
+    )
 }
 
 fn start_helper_run_record(
@@ -560,18 +551,17 @@ impl Helper<'_> {
         let Some(id) = self.sub_run_id else {
             return MoneyMicros::ZERO;
         };
-        match self.storage.get_agent_run(id) {
-            Ok(Some(r)) => r.cost_micros,
-            Ok(None) => MoneyMicros::ZERO,
-            Err(err) => {
+        self.storage.get_agent_run(id).map_or_else(
+            |err| {
                 tracing::warn!(
                     key = err.key.as_key(),
                     sub_run_id = id,
                     "read subagent cost failed"
                 );
                 MoneyMicros::ZERO
-            }
-        }
+            },
+            |opt| opt.map_or(MoneyMicros::ZERO, |r| r.cost_micros),
+        )
     }
 
     fn persist_transcript_node(&self, node: &NodeRecord, step_index: u32) {
@@ -644,11 +634,24 @@ impl Helper<'_> {
         Ok(cost)
     }
 
+    async fn run(&self, task: &str) -> BistreResult<String> {
+        let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
+        let child_stop = self.services.subagent_registry.register(&child_scope);
+        let result = self.run_steps(task, &child_scope, &child_stop).await;
+        self.services.subagent_registry.unregister(&child_scope);
+        result
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "Linear helper step loop with explicit Wallet Shield, cache-isolated replay, and tool execution."
     )]
-    async fn run(&self, task: &str) -> BistreResult<String> {
+    async fn run_steps(
+        &self,
+        task: &str,
+        child_scope: &str,
+        child_stop: &AtomicBool,
+    ) -> BistreResult<String> {
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         let adv = crate::provider_prefs::load_provider_advanced(self.storage, &provider.id);
         let overrides = crate::provider_prefs::load_provider_overrides(self.storage, &provider.id)?;
@@ -659,13 +662,10 @@ impl Helper<'_> {
         if let Some(first) = history.first() {
             self.persist_transcript_node(first, 0);
         }
-        let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
-        let child_stop = self.services.subagent_registry.register(&child_scope);
         let mut total_cost = MoneyMicros::ZERO;
         for step in 0..MAX_HELPER_STEPS {
             if self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst) {
                 crate::agent::subagent::reconcile_stopped_transcript(&mut history, None);
-                self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
             }
             if let Some(sub_id) = self.sub_run_id
@@ -779,13 +779,11 @@ impl Helper<'_> {
                     total_cost.saturating_add(self.settle(r, &adv, &res, estimated_input, step)?);
             }
             if res.cancelled || child_stop.load(Ordering::SeqCst) {
-                self.services.subagent_registry.unregister(&child_scope);
                 return Err(cancelled());
             }
             if res.tool_calls.is_empty() {
                 let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
                 self.persist_transcript_node(&final_node, step.saturating_add(1));
-                self.services.subagent_registry.unregister(&child_scope);
                 return Ok(res.full_text);
             }
             let calls = res.tool_calls.clone();
@@ -802,7 +800,6 @@ impl Helper<'_> {
             self.append_tool_results(&mut history, calls, step.saturating_add(1))
                 .await;
         }
-        self.services.subagent_registry.unregister(&child_scope);
         Err(BistreError::with_detail(
             DiagnosticKey::RunStepLimitReached,
             "helper",
