@@ -202,18 +202,16 @@ fn latest_summary_split(nodes: &[NodeRecord]) -> Option<(usize, usize, usize)> {
         .and_then(|v| v.get("first_kept_node_id").and_then(Value::as_str))
         .and_then(|kept_id| nodes.iter().position(|n| n.id == kept_id))
         .unwrap_or(summary_pos + 1);
-    let has_pin_marker = meta
+    let cover_start = meta
         .as_ref()
-        .and_then(|v| v.get("pinned_start_node_id").and_then(Value::as_str))
-        .is_some();
-    let cover_start = if has_pin_marker {
-        meta.as_ref()
-            .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
-            .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
-            .unwrap_or(0)
-    } else {
-        0
-    };
+        .filter(|v| {
+            v.get("pinned_start_node_id")
+                .and_then(Value::as_str)
+                .is_some()
+        })
+        .and_then(|v| v.get("covered_span")?.as_array()?.first()?.as_str())
+        .and_then(|first_id| nodes.get(..kept_pos)?.iter().position(|n| n.id == first_id))
+        .unwrap_or(0);
     Some((summary_pos, kept_pos, cover_start))
 }
 
