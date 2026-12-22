@@ -171,8 +171,9 @@ async fn bench_ipc_mux_rpc_and_boot_snapshot_300() -> TestResult {
     let srv_eng = Arc::clone(&engine);
     let srv_ep = endpoint.clone();
     let srv_apps = Arc::clone(&apps);
-    let server_task = spawn_local_ipc_once(srv_eng, srv_ep, srv_apps, stop_rx);
-    tokio::time::sleep(Duration::from_millis(25)).await;
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let server_task = spawn_local_ipc_once(srv_eng, srv_ep, srv_apps, stop_rx, ready_tx);
+    tokio::time::timeout(Duration::from_secs(5), ready_rx).await??;
 
     let pool = IpcMuxPool::new(endpoint);
     let coord = RelaunchCoordinator::default();
@@ -210,6 +211,7 @@ fn spawn_local_ipc_once(
     endpoint: String,
     apps: Arc<AttachedApps>,
     stop_rx: watch::Receiver<bool>,
+    ready_tx: tokio::sync::oneshot::Sender<()>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         #[cfg(windows)]
@@ -217,33 +219,40 @@ fn spawn_local_ipc_once(
             use tokio::net::windows::named_pipe::ServerOptions;
             let mut opts = ServerOptions::new();
             opts.first_pipe_instance(true);
-            if let Ok(server) = opts.create(&endpoint)
-                && server.connect().await.is_ok()
-            {
-                serve_ipc_connection_with_shutdown(
-                    engine.as_ref(),
-                    server,
-                    &apps,
-                    None,
-                    Some(stop_rx),
-                )
-                .await;
+            if let Ok(server) = opts.create(&endpoint) {
+                if ready_tx.send(()).is_err() {
+                    return;
+                }
+                if server.connect().await.is_ok() {
+                    serve_ipc_connection_with_shutdown(
+                        engine.as_ref(),
+                        server,
+                        &apps,
+                        None,
+                        Some(stop_rx),
+                    )
+                    .await;
+                }
             }
         }
         #[cfg(unix)]
         {
             if bistre_core::ipc_client::prepare_unix_socket_dir(&endpoint).is_ok()
                 && let Ok(listener) = tokio::net::UnixListener::bind(&endpoint)
-                && let Ok((stream, _)) = listener.accept().await
             {
-                serve_ipc_connection_with_shutdown(
-                    engine.as_ref(),
-                    stream,
-                    &apps,
-                    None,
-                    Some(stop_rx),
-                )
-                .await;
+                if ready_tx.send(()).is_err() {
+                    return;
+                }
+                if let Ok((stream, _)) = listener.accept().await {
+                    serve_ipc_connection_with_shutdown(
+                        engine.as_ref(),
+                        stream,
+                        &apps,
+                        None,
+                        Some(stop_rx),
+                    )
+                    .await;
+                }
             }
         }
     })

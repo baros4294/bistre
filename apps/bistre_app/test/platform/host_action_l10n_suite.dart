@@ -3,6 +3,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:bistre_app/platform/power_guard_host.dart';
+import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -181,4 +182,268 @@ void main() {
       );
     },
   );
+
+  test('BistrePowerGuardHost power_guard channel dispatches methods, decodes state, handles events and fallbacks', () async {
+    const powerChannel = MethodChannel('dev.bistre.app/power_guard');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+
+    BistrePowerGuardHost.isAndroidOverride = true;
+    addTearDown(() {
+      BistrePowerGuardHost.detachPowerEventListener();
+      BistrePowerGuardHost.isAndroidOverride = null;
+      messenger.setMockMethodCallHandler(powerChannel, null);
+    });
+
+    messenger.setMockMethodCallHandler(powerChannel, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'startAgentService' => <String, Object?>{
+          'fgsActive': true,
+          'batteryUnrestricted': true,
+          'backgroundRestricted': false,
+          'notificationsEnabled': true,
+          'standbyBucket': 10,
+        },
+        'stopAgentService' => <String, Object?>{
+          'fgsActive': false,
+          'batteryUnrestricted': true,
+          'backgroundRestricted': false,
+          'notificationsEnabled': true,
+          'standbyBucket': 40,
+        },
+        'getPowerState' ||
+        'requestIgnoreBatteryOptimizations' ||
+        'requestNotificationPermission' => <String, Object?>{
+          'fgsActive': false,
+          'batteryUnrestricted': false,
+          'backgroundRestricted': true,
+          'notificationsEnabled': false,
+          'standbyBucket': 45,
+        },
+        'openAppSettings' => true,
+        _ => null,
+      };
+    });
+
+    final started = await BistrePowerGuardHost.startAndroidAgentService(
+      activeCount: 2,
+      summary: 'Running 2 tools',
+      holdLocks: false,
+      keepReady: true,
+    );
+    expect(started.fgsActive, isTrue);
+    expect(started.batteryUnrestricted, isTrue);
+    expect(started.isStandbyRestricted, isFalse);
+    expect(calls.last.method, 'startAgentService');
+    expect(calls.last.arguments, <String, Object?>{
+      'activeCount': 2,
+      'summary': 'Running 2 tools',
+      'holdLocks': false,
+      'keepReady': true,
+    });
+
+    final stopped = await BistrePowerGuardHost.stopAndroidAgentService();
+    expect(stopped.fgsActive, isFalse);
+    expect(stopped.standbyBucket, 40);
+    expect(stopped.isStandbyRestricted, isTrue);
+
+    final state = await BistrePowerGuardHost.getAndroidPowerState();
+    expect(state.backgroundRestricted, isTrue);
+    expect(state.notificationsEnabled, isFalse);
+    expect(state.standbyBucket, 45);
+    expect(state.isStandbyRestricted, isTrue);
+
+    final battery =
+        await BistrePowerGuardHost.requestIgnoreBatteryOptimizations();
+    expect(battery.standbyBucket, 45);
+    final notif = await BistrePowerGuardHost.requestNotificationPermission();
+    expect(notif.notificationsEnabled, isFalse);
+    expect(await BistrePowerGuardHost.openAndroidAppSettings(), isTrue);
+
+    // Incoming native -> Dart power events.
+    final events = <String>[];
+    BistrePowerGuardHost.attachPowerEventListener(events.add);
+    const codec = StandardMethodCodec();
+    await messenger.handlePlatformMessage(
+      powerChannel.name,
+      codec.encodeMethodCall(
+        const MethodCall('onPowerEvent', <String, Object?>{'event': 'resume'}),
+      ),
+      (_) {},
+    );
+    await messenger.handlePlatformMessage(
+      powerChannel.name,
+      codec.encodeMethodCall(
+        const MethodCall('onPowerEvent', <String, Object?>{'event': ''}),
+      ),
+      (_) {},
+    );
+    expect(events, <String>['resume']);
+
+    BistrePowerGuardHost.detachPowerEventListener();
+    await messenger.handlePlatformMessage(
+      powerChannel.name,
+      codec.encodeMethodCall(
+        const MethodCall('onPowerEvent', <String, Object?>{'event': 'after'}),
+      ),
+      (_) {},
+    );
+    expect(events, <String>['resume']);
+
+    // PlatformException and MissingPluginException fall back safely.
+    messenger.setMockMethodCallHandler(
+      powerChannel,
+      (_) async => throw PlatformException(code: 'ERR'),
+    );
+    final errState = await BistrePowerGuardHost.getAndroidPowerState();
+    expect(errState.fgsActive, isFalse);
+    expect(errState.notificationsEnabled, isTrue);
+    expect(await BistrePowerGuardHost.openAndroidAppSettings(), isFalse);
+
+    messenger.setMockMethodCallHandler(powerChannel, null);
+    final missingState = await BistrePowerGuardHost.getAndroidPowerState();
+    expect(missingState.fgsActive, isFalse);
+    expect(await BistrePowerGuardHost.openAndroidAppSettings(), isFalse);
+
+    // Non-Android returns defaults without hitting channel.
+    final callCountBefore = calls.length;
+    BistrePowerGuardHost.isAndroidOverride = false;
+    expect(
+      (await BistrePowerGuardHost.getAndroidPowerState()).fgsActive,
+      isFalse,
+    );
+    expect(await BistrePowerGuardHost.openAndroidAppSettings(), isFalse);
+    expect(calls.length, callCountBefore);
+  });
+
+  test('BistrePowerGuardHost termux and phone_use channels decode statuses and runShell', () async {
+    const termuxChannel = MethodChannel('dev.bistre.app/termux');
+    const phoneUseChannel = MethodChannel('bistre/phone_use');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    MethodCall? lastRunShell;
+
+    BistrePowerGuardHost.isAndroidOverride = true;
+    addTearDown(() {
+      BistrePowerGuardHost.isAndroidOverride = null;
+      messenger.setMockMethodCallHandler(termuxChannel, null);
+      messenger.setMockMethodCallHandler(phoneUseChannel, null);
+    });
+
+    messenger.setMockMethodCallHandler(termuxChannel, (call) async {
+      return switch (call.method) {
+        'getStatus' => <String, Object?>{
+          'installed': true,
+          'permissionDeclared': true,
+          'permissionGranted': false,
+          'setupCommand': 'custom-setup',
+        },
+        'requestPermission' => <String, Object?>{
+          'granted': true,
+          'status': 'granted',
+          'installed': true,
+          'permissionDeclared': true,
+          'permissionGranted': true,
+          'setupCommand': 'custom-setup',
+        },
+        'openTermuxApp' => true,
+        'runShell' => () {
+          lastRunShell = call;
+          return <String, Object?>{'ok': true, 'outputText': 'hello\n'};
+        }(),
+        _ => null,
+      };
+    });
+    messenger.setMockMethodCallHandler(phoneUseChannel, (call) async {
+      return switch (call.method) {
+        'getAccessibilityStatus' => <String, Object?>{
+          'enabled': true,
+          'connected': false,
+          'sdkInt': 34,
+        },
+        'openAccessibilitySettings' => true,
+        _ => null,
+      };
+    });
+
+    final status = await BistrePowerGuardHost.getTermuxStatus();
+    expect(status.installed, isTrue);
+    expect(status.permissionDeclared, isTrue);
+    expect(status.permissionGranted, isFalse);
+    expect(status.setupCommand, 'custom-setup');
+
+    final perm = await BistrePowerGuardHost.requestTermuxPermission();
+    expect(perm.granted, isTrue);
+    expect(perm.status, 'granted');
+    expect(perm.termuxStatus.permissionGranted, isTrue);
+
+    expect(await BistrePowerGuardHost.openTermuxApp(), isTrue);
+
+    final shellRes = await BistrePowerGuardHost.runTermuxShell(
+      command: 'echo hello',
+      workDir: '/tmp',
+      timeoutMs: 1234,
+    );
+    expect(shellRes.ok, isTrue);
+    expect(shellRes.outputText, 'hello\n');
+    expect(lastRunShell?.arguments, <String, Object?>{
+      'command': 'echo hello',
+      'workDir': '/tmp',
+      'timeoutMs': 1234,
+    });
+
+    final a11y = await BistrePowerGuardHost.getAccessibilityStatus();
+    expect(a11y.enabled, isTrue);
+    expect(a11y.connected, isFalse);
+    expect(a11y.sdkInt, 34);
+    expect(a11y.hasRestrictedSettingsGate, isTrue);
+    expect(await BistrePowerGuardHost.openAccessibilitySettings(), isTrue);
+  });
+
+  test('obtainAndroidVaultKey and wipeVaultKeyBytes handle Android channel, errors, and read-only views', () async {
+    const vaultChannel = MethodChannel('dev.bistre.app/vault_key');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var invoked = 0;
+
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(vaultChannel, null);
+    });
+
+    // Non-Android never invokes the channel.
+    expect(await obtainAndroidVaultKey(isAndroidOverride: false), isNull);
+
+    // Success returns key bytes from obtainDataKey.
+    messenger.setMockMethodCallHandler(vaultChannel, (call) async {
+      invoked++;
+      expect(call.method, 'obtainDataKey');
+      return Uint8List.fromList(<int>[1, 2, 3, 4]);
+    });
+    final key = await obtainAndroidVaultKey(isAndroidOverride: true);
+    expect(invoked, 1);
+    expect(key, Uint8List.fromList(<int>[1, 2, 3, 4]));
+
+    // PlatformException and MissingPluginException return null.
+    messenger.setMockMethodCallHandler(
+      vaultChannel,
+      (_) async => throw PlatformException(code: 'vault_key', message: 'bad'),
+    );
+    expect(await obtainAndroidVaultKey(isAndroidOverride: true), isNull);
+
+    messenger.setMockMethodCallHandler(vaultChannel, null);
+    expect(await obtainAndroidVaultKey(isAndroidOverride: true), isNull);
+
+    // wipeVaultKeyBytes zeroes mutable buffers and tolerates null, empty, and unmodifiable views.
+    wipeVaultKeyBytes(null);
+    wipeVaultKeyBytes(Uint8List(0));
+    final mutable = Uint8List.fromList(<int>[9, 8, 7, 6]);
+    wipeVaultKeyBytes(mutable);
+    expect(mutable, Uint8List.fromList(<int>[0, 0, 0, 0]));
+
+    final readOnly = Uint8List.fromList(<int>[5, 4, 3]).asUnmodifiableView();
+    expect(() => wipeVaultKeyBytes(readOnly), returnsNormally);
+    expect(readOnly, <int>[5, 4, 3]);
+  });
 }

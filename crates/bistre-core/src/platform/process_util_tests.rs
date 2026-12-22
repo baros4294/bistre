@@ -181,18 +181,25 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
 -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;
     let marker = scratch.path().join("leaked.txt");
+    let pid_file = scratch.path().join("grandchild.pid");
     let shell = preferred_shell();
-    // The shell starts a grandchild that writes the marker ~3 s later unless the tree dies.
+    // The shell starts a grandchild that records its PID, then sleeps before writing `marker`.
     let script = match shell {
         ShellKind::Pwsh | ShellKind::PowerShell => format!(
-            "cmd /C \"ping -n 4 127.0.0.1 >NUL & echo leaked> {}\"",
-            marker.display()
+            "powershell -NoProfile -Command \"`$PID | Set-Content -Path '{}'; Start-Sleep -Seconds 30; 'leaked' | Set-Content -Path '{}'\"",
+            pid_file.display(),
+            marker.display(),
         ),
         ShellKind::Cmd => format!(
-            "cmd /C ping -n 4 127.0.0.1 ^>NUL ^& echo leaked^> {}",
-            marker.display()
+            "powershell -NoProfile -Command \"$PID | Set-Content -Path '{}'; Start-Sleep -Seconds 30; 'leaked' | Set-Content -Path '{}'\"",
+            pid_file.display(),
+            marker.display(),
         ),
-        ShellKind::Sh => format!("sh -c 'sleep 3; echo leaked > {}'", marker.display()),
+        ShellKind::Sh => format!(
+            "sh -c 'echo $$ > \"{}\"; sleep 30; echo leaked > \"{}\"'",
+            pid_file.display(),
+            marker.display(),
+        ),
     };
     let timed_out = run_bounded(
         shell_command(shell, &script, scratch.path()),
@@ -200,12 +207,60 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
     )
     .await;
     assert!(timed_out.is_err());
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let grandchild_pid: u32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
+    assert!(
+        wait_for_process_exit(grandchild_pid, Duration::from_secs(2)).await,
+        "grandchild process {grandchild_pid} outlived the timed-out shell"
+    );
     assert!(
         std::fs::symlink_metadata(&marker).is_err(),
         "a grandchild outlived the timed-out shell"
     );
     Ok(())
+}
+
+async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if !process_is_alive(pid) {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn process_is_alive(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .is_some_and(|state| state != "Z" && state != "X")
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        no_window_command("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+    #[cfg(windows)]
+    {
+        no_window_command("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .is_ok_and(|out| {
+                let text = String::from_utf8_lossy(&out.stdout);
+                text.contains(&format!("\"{pid}\""))
+            })
+    }
 }
 
 #[cfg(windows)]

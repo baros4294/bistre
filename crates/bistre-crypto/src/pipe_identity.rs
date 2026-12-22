@@ -13,9 +13,12 @@
 #[cfg(windows)]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
-#[cfg(windows)]
-fn denied(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::DaemonUnavailable, detail)
+#[cfg(any(windows, test))]
+fn denied(detail: &'static str) -> bistre_protocol::BistreError {
+    bistre_protocol::BistreError::with_detail(
+        bistre_protocol::DiagnosticKey::DaemonUnavailable,
+        detail,
+    )
 }
 
 /// A self-relative security descriptor granting the pipe to the current user and `SYSTEM`.
@@ -351,11 +354,7 @@ pub fn pipe_server_is_current_user(
     Ok(server_il == client_il && server_il >= min_il)
 }
 
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "Audited Win32 handle-based owner-only DACL hardening (SetSecurityInfo, CreateFileW, GetFileInformationByHandle) (R2-E2)."
-)]
+#[cfg(any(windows, test))]
 #[path = "pipe_identity_win32.rs"]
 mod win32;
 

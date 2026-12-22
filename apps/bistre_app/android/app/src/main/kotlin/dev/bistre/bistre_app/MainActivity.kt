@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
@@ -378,7 +379,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val powerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, POWER_CHANNEL)
+        registerMethodChannels(flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    internal fun registerMethodChannels(messenger: BinaryMessenger) {
+        val powerChannel = MethodChannel(messenger, POWER_CHANNEL)
         activePowerChannel = powerChannel
 
         powerChannel.setMethodCallHandler { call, result ->
@@ -462,7 +467,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        val vaultChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL)
+        val vaultChannel = MethodChannel(messenger, VAULT_CHANNEL)
         vaultChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
@@ -487,7 +492,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        val termuxChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TERMUX_CHANNEL)
+        val termuxChannel = MethodChannel(messenger, TERMUX_CHANNEL)
         termuxChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getStatus" -> result.success(TermuxBridge.statusMap(this))
@@ -530,7 +535,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        val hostChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOST_CHANNEL)
+        val hostChannel = MethodChannel(messenger, HOST_CHANNEL)
         this.hostChannel = hostChannel
         listenForDrops(hostChannel)
         hostChannel.setMethodCallHandler { call, result ->
@@ -724,7 +729,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_USE_CHANNEL)
+        MethodChannel(messenger, PHONE_USE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAccessibilityStatus" -> {

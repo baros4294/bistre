@@ -70,19 +70,17 @@ class AndroidAccessibilityStatus {
 
 /// Thin platform-channel shim coordinating Android `specialUse` FGS, universal AOSP power checks,
 /// Accessibility Phone use setup, and optional Termux command execution. Safe no-op on desktop/tests.
-class BistrePowerGuardHost {
-  const BistrePowerGuardHost._();
-
+abstract final class BistrePowerGuardHost {
   static const _powerChannel = MethodChannel('dev.bistre.app/power_guard');
   static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
   static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
-  static bool get isAndroid => Platform.isAndroid;
+  @visibleForTesting
+  static bool? isAndroidOverride;
+  static bool get isAndroid => isAndroidOverride ?? Platform.isAndroid;
 
-  static void attachPowerEventListener(
-    void Function(String eventKind) onEvent,
-  ) {
-    if (!Platform.isAndroid) return;
+  static void attachPowerEventListener(void Function(String) onEvent) {
+    if (!isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
       if (call.arguments case {'event': final String kind}
           when call.method == 'onPowerEvent' && kind.isNotEmpty) {
@@ -92,7 +90,7 @@ class BistrePowerGuardHost {
   }
 
   static void detachPowerEventListener() {
-    if (!Platform.isAndroid) return;
+    if (!isAndroid) return;
     _powerChannel.setMethodCallHandler(null);
   }
 
@@ -102,7 +100,7 @@ class BistrePowerGuardHost {
     T fallback, [
     Map<String, Object?>? args,
   ]) async {
-    if (!Platform.isAndroid) return fallback;
+    if (!isAndroid) return fallback;
     try {
       return await channel.invokeMethod<T>(method, args) ?? fallback;
     } on PlatformException {
@@ -113,21 +111,21 @@ class BistrePowerGuardHost {
   }
 
   static Future<Map<Object?, Object?>?> _invokeMap(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-  ]) => _invoke<Map<Object?, Object?>?>(channel, method, null, args);
+    MethodChannel c,
+    String m, [
+    Map<String, Object?>? a,
+  ]) => _invoke<Map<Object?, Object?>?>(c, m, null, a);
 
   static Future<bool> _invokeBool(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-  ]) => _invoke<bool>(channel, method, false, args);
+    MethodChannel c,
+    String m, [
+    Map<String, Object?>? a,
+  ]) => _invoke<bool>(c, m, false, a);
 
   static Future<AndroidPowerState> _invokePowerState(
-    String method, [
-    Map<String, Object?>? args,
-  ]) async => _decodePowerState(await _invokeMap(_powerChannel, method, args));
+    String m, [
+    Map<String, Object?>? a,
+  ]) async => _decodePowerState(await _invokeMap(_powerChannel, m, a));
 
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
@@ -143,19 +141,14 @@ class BistrePowerGuardHost {
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');
-
   static Future<AndroidPowerState> getAndroidPowerState() =>
       _invokePowerState('getPowerState');
-
   static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() =>
       _invokePowerState('requestIgnoreBatteryOptimizations');
-
   static Future<AndroidPowerState> requestNotificationPermission() =>
       _invokePowerState('requestNotificationPermission');
-
   static Future<bool> openAndroidAppSettings() =>
       _invokeBool(_powerChannel, 'openAppSettings');
-
   static Future<AndroidTermuxStatus> getTermuxStatus() async =>
       _decodeTermuxStatus(await _invokeMap(_termuxChannel, 'getStatus'));
 
@@ -192,10 +185,9 @@ class BistrePowerGuardHost {
     String Function(L10nKey key)? translateKey,
     @visibleForTesting bool? isAndroidOverride,
   }) async {
-    String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
-    ({bool ok, String outputText}) fail(String msg) =>
-        (ok: false, outputText: msg);
-    if (!(isAndroidOverride ?? Platform.isAndroid)) {
+    String tr(L10nKey k) => translateKey?.call(k) ?? k.key;
+    ({bool ok, String outputText}) fail(String m) => (ok: false, outputText: m);
+    if (!(isAndroidOverride ?? isAndroid)) {
       return fail(tr(L10nKey.hostTermuxAndroidOnly));
     }
     try {

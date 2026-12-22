@@ -10,18 +10,19 @@ import 'package:flutter/services.dart';
 /// Returns `null` on other platforms (Windows uses DPAPI, Linux resolves its key in Rust) and
 /// when the Keystore fails, in which case the core opens the vault read-only and refuses to store
 /// new keys unencrypted.
-Future<Uint8List?> obtainAndroidVaultKey() async {
-  if (!Platform.isAndroid) return null;
-  const channel = MethodChannel('dev.bistre.app/vault_key');
+Future<Uint8List?> obtainAndroidVaultKey({
+  @visibleForTesting bool? isAndroidOverride,
+}) async {
+  if (!(isAndroidOverride ?? Platform.isAndroid)) return null;
   try {
-    return await channel.invokeMethod<Uint8List>('obtainDataKey');
+    return await const MethodChannel('dev.bistre.app/vault_key')
+        .invokeMethod<Uint8List>('obtainDataKey');
   } on PlatformException catch (e) {
     debugPrint('[bistre] vault key unavailable: ${e.code} ${e.message}');
-    return null;
   } on MissingPluginException catch (e) {
     debugPrint('[bistre] vault key channel missing: ${e.message}');
-    return null;
   }
+  return null;
 }
 
 /// Best-effort in-place zeroing of a Dart vault-key buffer.
@@ -36,6 +37,5 @@ void wipeVaultKeyBytes(Uint8List? bytes) {
     bytes.fillRange(0, bytes.length, 0);
   } on UnsupportedError {
     // Platform-channel reply views are read-only by Flutter engine design.
-    return;
   }
 }

@@ -63,6 +63,11 @@ pub(crate) enum ScriptedBody {
     Hang,
     /// The headers and these bytes are sent, then the connection stays open (a stalled stream).
     PartialThenHang(Vec<u8>),
+    /// Sends headers and `sent`, notifies `on_sent`, then stalls with the connection open.
+    PartialNotifyThenHang {
+        sent: Vec<u8>,
+        on_sent: std::sync::Arc<tokio::sync::Notify>,
+    },
 }
 
 /// One scripted HTTP response.
@@ -125,6 +130,22 @@ impl Scripted {
     /// Adds one response header.
     pub(crate) fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Signals `ready` immediately after writing and flushing the scripted prefix.
+    pub(crate) fn notify_on_sent(mut self, ready: std::sync::Arc<tokio::sync::Notify>) -> Self {
+        match self.body {
+            ScriptedBody::PartialThenHang(sent)
+            | ScriptedBody::Full(sent)
+            | ScriptedBody::PartialNotifyThenHang { sent, .. } => {
+                self.body = ScriptedBody::PartialNotifyThenHang {
+                    sent,
+                    on_sent: ready,
+                };
+            }
+            ScriptedBody::Truncated { .. } | ScriptedBody::Hang => {}
+        }
         self
     }
 
@@ -251,6 +272,14 @@ async fn serve_one(
             sock.write_all(head.as_bytes()).await?;
             sock.write_all(&sent).await?;
             sock.flush().await?;
+            std::future::pending::<()>().await;
+        }
+        ScriptedBody::PartialNotifyThenHang { sent, on_sent } => {
+            head.push_str("Connection: close\r\n\r\n");
+            sock.write_all(head.as_bytes()).await?;
+            sock.write_all(&sent).await?;
+            sock.flush().await?;
+            on_sent.notify_one();
             std::future::pending::<()>().await;
         }
     }
@@ -392,6 +421,39 @@ pub(crate) fn prompt_rule_breaks(prompt: &str) -> Vec<String> {
             .map(|v| format!("vague: {v}")),
     );
     breaks
+}
+
+pub(crate) async fn stream_once_with_delta(
+    script: Vec<Scripted>,
+    on_delta: impl FnMut(&str) + Send,
+) -> Result<
+    (
+        bistre_protocol::BistreResult<crate::providers::StreamOutcome>,
+        usize,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let server = MockServer::start(script).await?;
+    let http = crate::providers::build_http_client()?;
+    let profile = provider(
+        ProviderDialect::CustomOpenAi,
+        &format!("{}/v1", server.base()),
+    );
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let res = crate::providers::stream_completion(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        "m",
+        "",
+        &user_turn("hello"),
+        bistre_protocol::GenerationParams::default(),
+        true,
+        &cancel,
+        on_delta,
+    )
+    .await;
+    Ok((res, server.finish().await.len()))
 }
 
 #[cfg(test)]

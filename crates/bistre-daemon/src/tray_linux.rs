@@ -20,23 +20,17 @@ use crate::tray_config::{
 };
 
 struct BistreTray {
-    tray_id: String,
+    runtime: Arc<TrayRuntime>,
     labels: TrayLabels,
-    engine: Arc<InProcessEngine>,
-    apps: Arc<AttachedApps>,
-    shutdown: Arc<watch::Sender<bool>>,
     icon_pixmap: Vec<ksni::Icon>,
 }
 
 impl BistreTray {
-    fn from_runtime(runtime: &TrayRuntime, labels: TrayLabels) -> Self {
+    fn from_runtime(runtime: &Arc<TrayRuntime>, labels: TrayLabels) -> Self {
         let (width, height, data) = fallback_argb32_icon_24();
         Self {
-            tray_id: runtime.tray_id.clone(),
+            runtime: Arc::clone(runtime),
             labels,
-            engine: Arc::clone(&runtime.engine),
-            apps: Arc::clone(&runtime.apps),
-            shutdown: Arc::clone(&runtime.shutdown),
             icon_pixmap: vec![ksni::Icon {
                 width,
                 height,
@@ -46,23 +40,25 @@ impl BistreTray {
     }
 
     fn trigger_action(&self, action: &'static str, args: &'static [&'static str]) {
-        if let Some(token) = ksni::current_xdg_activation_token() {
-            dispatch_window_action(&self.engine, &self.apps, action, args, Some(token));
-            return;
+        let rt = &self.runtime;
+        if let Some(tok) = ksni::current_xdg_activation_token() {
+            return dispatch_window_action(&rt.engine, &rt.apps, action, args, Some(tok));
         }
         // KDE Plasma may deliver the Wayland activation token right after the D-Bus callback;
         // wait 1 ms asynchronously without blocking a runtime worker thread.
-        let (engine, apps) = (Arc::clone(&self.engine), Arc::clone(&self.apps));
+        let rt = Arc::clone(rt);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1)).await;
-            let token = ksni::current_xdg_activation_token();
-            dispatch_window_action(&engine, &apps, action, args, token);
+            let tok = ksni::current_xdg_activation_token();
+            dispatch_window_action(&rt.engine, &rt.apps, action, args, tok);
         });
     }
 
     fn trigger_quit(&self) {
-        self.engine.emit_window_action("quit".to_owned(), None);
-        if self.shutdown.send(true).is_err() {
+        self.runtime
+            .engine
+            .emit_window_action("quit".to_owned(), None);
+        if self.runtime.shutdown.send(true).is_err() {
             tracing::debug!("shutdown receiver already dropped");
         }
     }
@@ -78,7 +74,7 @@ fn standard_menu_item(label: &str, activate: fn(&mut BistreTray)) -> ksni::MenuI
 
 impl ksni::Tray for BistreTray {
     fn id(&self) -> String {
-        self.tray_id.clone()
+        self.runtime.tray_id.clone()
     }
 
     fn category(&self) -> ksni::Category {
@@ -153,10 +149,10 @@ fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
     let Some(candidate) = exe.parent().map(|dir| dir.join("bistre_app")) else {
         return;
     };
-    let is_regular_file = std::fs::File::open(&candidate)
+    if !std::fs::File::open(&candidate)
         .and_then(|f| f.metadata())
-        .is_ok_and(|m| m.is_file());
-    if !is_regular_file {
+        .is_ok_and(|m| m.is_file())
+    {
         tracing::warn!(path = %candidate.display(), "sibling bistre_app binary not found");
         return;
     }
@@ -165,7 +161,7 @@ fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
         .map(|t| ("XDG_ACTIVATION_TOKEN", t))
         .into_iter()
         .collect();
-    let os_args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+    let os_args: Vec<_> = args.iter().map(std::ffi::OsStr::new).collect();
     if let Err(err) =
         bistre_core::process_util::spawn_detached_with_env(&candidate, &os_args, &extra_env)
     {
@@ -198,16 +194,17 @@ pub(crate) fn spawn_linux_tray_task(
     tray_stop: Arc<Notify>,
     tray_active: Arc<AtomicBool>,
 ) -> tokio::task::JoinHandle<()> {
-    let runtime = TrayRuntime {
+    let runtime = Arc::new(TrayRuntime {
         tray_id,
         engine,
         apps,
         shutdown,
         tray_active,
-    };
+    });
     tokio::spawn(async move {
         let config_changed = runtime.engine.tray_config_changed();
-        let mut handle: Option<ksni::Handle<BistreTray>> = None;
+        let backend = KsniBackend(Arc::clone(&runtime));
+        let mut handle = None;
 
         loop {
             let eng = Arc::clone(&runtime.engine);
@@ -219,43 +216,80 @@ pub(crate) fn spawn_linux_tray_task(
                 tracing::warn!(error = %err, "tray config blocking read failed");
                 (false, TrayLabels::default())
             });
-            reconcile_tray(&runtime, want, labels, &mut handle).await;
+            reconcile_tray_with(&backend, &runtime.tray_active, want, labels, &mut handle).await;
             tokio::select! {
                 () = config_changed.notified() => {}
                 () = tray_stop.notified() => break,
             }
         }
-        shutdown_tray(&runtime, &mut handle).await;
+        reconcile_tray_with(
+            &backend,
+            &runtime.tray_active,
+            false,
+            TrayLabels::default(),
+            &mut handle,
+        )
+        .await;
     })
 }
 
-async fn shutdown_tray(runtime: &TrayRuntime, handle: &mut Option<ksni::Handle<BistreTray>>) {
-    if let Some(h) = handle.take() {
-        h.shutdown().await;
-    }
-    runtime.tray_active.store(false, Ordering::Relaxed);
+trait TrayBackend: Send + Sync {
+    type Handle: Send;
+    fn spawn_tray(
+        &self,
+        labels: TrayLabels,
+    ) -> impl Future<Output = Result<Self::Handle, String>> + Send;
+    fn update_if_open(
+        &self,
+        h: &Self::Handle,
+        labels: TrayLabels,
+    ) -> impl Future<Output = bool> + Send;
+    fn shutdown_handle(&self, h: Self::Handle) -> impl Future<Output = ()> + Send;
 }
 
-async fn reconcile_tray(
-    runtime: &TrayRuntime,
+struct KsniBackend(Arc<TrayRuntime>);
+
+impl TrayBackend for KsniBackend {
+    type Handle = ksni::Handle<BistreTray>;
+    async fn spawn_tray(&self, labels: TrayLabels) -> Result<Self::Handle, String> {
+        BistreTray::from_runtime(&self.0, labels)
+            .disable_dbus_name(is_sandboxed())
+            .spawn()
+            .await
+            .map_err(|err| err.to_string())
+    }
+    async fn update_if_open(&self, h: &Self::Handle, labels: TrayLabels) -> bool {
+        if h.is_closed() {
+            return false;
+        }
+        let _updated = h.update(|tray| tray.labels = labels).await;
+        true
+    }
+    async fn shutdown_handle(&self, h: Self::Handle) {
+        h.shutdown().await;
+    }
+}
+
+async fn reconcile_tray_with<B: TrayBackend>(
+    backend: &B,
+    tray_active: &AtomicBool,
     want: bool,
     labels: TrayLabels,
-    handle: &mut Option<ksni::Handle<BistreTray>>,
+    handle: &mut Option<B::Handle>,
 ) {
     if !want {
-        shutdown_tray(runtime, handle).await;
-        return;
+        if let Some(h) = handle.take() {
+            backend.shutdown_handle(h).await;
+        }
+        return tray_active.store(false, Ordering::Relaxed);
     }
     if let Some(existing) = handle.as_ref() {
-        if !existing.is_closed() {
-            let _updated = existing.update(|tray| tray.labels = labels).await;
-            runtime.tray_active.store(true, Ordering::Relaxed);
-            return;
+        if backend.update_if_open(existing, labels.clone()).await {
+            return tray_active.store(true, Ordering::Relaxed);
         }
         *handle = None;
     }
-    let tray = BistreTray::from_runtime(runtime, labels);
-    let active = match tray.disable_dbus_name(is_sandboxed()).spawn().await {
+    let active = match backend.spawn_tray(labels).await {
         Ok(h) => {
             *handle = Some(h);
             tracing::info!("Linux StatusNotifierItem tray active");
@@ -266,5 +300,9 @@ async fn reconcile_tray(
             false
         }
     };
-    runtime.tray_active.store(active, Ordering::Relaxed);
+    tray_active.store(active, Ordering::Relaxed);
 }
+
+#[cfg(test)]
+#[path = "tray_linux_tests.rs"]
+mod tests;
