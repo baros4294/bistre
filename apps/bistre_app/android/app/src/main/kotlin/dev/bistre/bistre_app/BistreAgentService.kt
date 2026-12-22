@@ -53,8 +53,11 @@ class BistreAgentService : Service() {
     private var lastActiveCount = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeoutHandled = AtomicBoolean(false)
+    private val stopHandled = AtomicBoolean(false)
     @Volatile
     internal var lastTimeoutFinishThread: Thread? = null
+    @Volatile
+    internal var lastStopFinishThread: Thread? = null
     private val wakeLockRenewal = object : Runnable {
         override fun run() {
             val wl = wakeLock
@@ -69,17 +72,12 @@ class BistreAgentService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START
         if (action == ACTION_STOP) {
-            isRunning = false
-            lastActiveCount = 0
-            triggerDirectRunCancellation()
-            MainActivity.emitPowerEvent("stop_requested")
-            releaseLocks()
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelf(startId)
+            handleActionStop(startId)
             return START_NOT_STICKY
         }
 
         timeoutHandled.set(false)
+        stopHandled.set(false)
         val activeCount = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
         val holdLocks = intent?.getBooleanExtra(EXTRA_HOLD_LOCKS, true) ?: true
         val keepReady = intent?.getBooleanExtra(EXTRA_KEEP_READY, false) ?: false
@@ -181,15 +179,34 @@ class BistreAgentService : Service() {
         super.onDestroy()
     }
 
-    private fun triggerDirectRunCancellation() {
-        val thread = Thread({
+    internal fun handleActionStop(startId: Int) {
+        if (!stopHandled.compareAndSet(false, true)) return
+        isRunning = false
+        lastActiveCount = 0
+        MainActivity.emitPowerEvent("stop_requested")
+
+        val cancelDone = CountDownLatch(1)
+        val cancelThread = Thread({
             try {
                 cancelRunsHook(RUN_CANCEL_TIMEOUT_MS)
             } catch (err: Throwable) {
                 Log.w("Bistre", "FGS stop run cancel failed: ${err.javaClass.simpleName}")
+            } finally {
+                cancelDone.countDown()
             }
         }, "bistre-fgs-stop-cancel").apply { isDaemon = true }
-        thread.start()
+        cancelThread.start()
+
+        val finishThread = Thread({
+            runCatching { cancelDone.await(RUN_CANCEL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+            mainHandler.post {
+                releaseLocks()
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelf(startId)
+            }
+        }, "bistre-fgs-stop-finish").apply { isDaemon = true }
+        lastStopFinishThread = finishThread
+        finishThread.start()
     }
 
     private fun resolveNotificationSummary(

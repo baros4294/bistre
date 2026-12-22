@@ -239,6 +239,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "bistre-core"
 version = "2.7.0"
 dependencies = [
+ "aho-corasick",
  "base64",
  "bistre-crypto",
  "bistre-ipc-client",
