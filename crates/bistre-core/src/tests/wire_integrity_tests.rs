@@ -486,3 +486,94 @@ fn replay_policy_preserves_anthropic_compaction_and_plain_json_extracts_thinking
         Some("compat plan")
     );
 }
+
+#[tokio::test]
+async fn openai_responses_fallback_to_chat_completions_propagates_dialect_without_done()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::providers::stream_completion;
+    use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
+    use bistre_protocol::GenerationParams;
+    use std::sync::atomic::AtomicBool;
+
+    let server = MockServer::start(vec![
+        Scripted::json(404, &json!({"error": "responses endpoint not supported"})),
+        Scripted::sse(concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Checking <tool_call>{\\\"name\\\":\\\"read\\\",\\\"arguments\\\":{\\\"path\\\":\\\"a.rs\\\"}}</tool_call>\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        )),
+    ])
+    .await?;
+    let http = crate::providers::build_http_client()?;
+    let profile = provider(ProviderDialect::OpenAi, &format!("{}/v1", server.base()));
+    let ring = keys(&["test-key"]);
+    let cancel = AtomicBool::new(false);
+    let outcome = stream_completion(
+        &http,
+        &profile,
+        &ring,
+        "test-chat-model",
+        "",
+        &user_turn("read a.rs"),
+        GenerationParams::default(),
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await?;
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 2);
+    assert!(!outcome.interrupted);
+    assert_eq!(outcome.tool_calls.len(), 1);
+    assert_eq!(
+        outcome.tool_calls.first().map(|c| c.name.as_str()),
+        Some("read")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::providers::stream_completion;
+    use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
+    use bistre_protocol::GenerationParams;
+    use std::sync::atomic::AtomicBool;
+
+    let server = MockServer::start(vec![
+        Scripted::json(400, &json!({"error": {"message": "bad request"}})),
+        Scripted::json(400, &json!({"error": {"message": "still bad"}})),
+        Scripted::sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+        ),
+    ])
+    .await?;
+    let http = crate::providers::build_http_client()?;
+    let profile = provider(
+        ProviderDialect::CustomOpenAi,
+        &format!("{}/v1", server.base()),
+    );
+    let ring = keys(&["test-key"]);
+    let cancel = AtomicBool::new(false);
+    let params = GenerationParams {
+        max_output_tokens: Some(256),
+        ..GenerationParams::default()
+    };
+    let outcome = stream_completion(
+        &http,
+        &profile,
+        &ring,
+        "test-chat-model",
+        "",
+        &user_turn("hi"),
+        params,
+        true,
+        &cancel,
+        |_| {},
+    )
+    .await?;
+    let _seen = server.finish().await;
+    assert_eq!(outcome.full_text, "ok");
+    // Step 1 (StripStreamOptions) failed with 400; step 2 (ToggleMaxTokensField -> max_completion_tokens) won.
+    assert_eq!(outcome.applied_heals, ["heal_use_max_completion_tokens"]);
+    Ok(())
+}
