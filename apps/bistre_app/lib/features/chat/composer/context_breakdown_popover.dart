@@ -105,14 +105,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
     'messages' => theme.inkSecondary,
     'built_in_tools' => theme.statusWarn,
-    'mcp_tools' || 'attachments' => theme.accentWax,
-    'system_prompt' => theme.accentBrass,
+    'mcp_tools' || 'attachments' || 'saved_memory' => theme.accentWax,
+    'system_prompt' || 'skills_index' => theme.accentBrass,
     'project_instructions' => theme.inkPrimary,
-    'workspace_instructions' || 'workspace_rules' => theme.inkMuted,
-    'skills_index' => theme.accentBrass,
-    'loaded_skills' => theme.statusOk,
-    'saved_memory' => theme.accentWax,
-    'draft' => theme.statusOk,
+    'loaded_skills' || 'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };
 
@@ -232,6 +228,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                 'percent': contextPercent(used, limit),
               }),
               color: theme.accentBrass,
+              tabularFigures: true,
             ),
           )
         else
@@ -271,6 +268,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             if (b.promptCacheHitPct case final hitPct?)
               l10n.t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
           ]),
+          tabularFigures: true,
         ),
         const SizedBox(height: BistreSpacing.s8),
         LayoutBuilder(
@@ -332,6 +330,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final metaSt = BistreTypography.captionMeta(
       theme.inkSecondary,
       config: theme.typography,
+      tabularFigures: true,
     );
     double w(String s, TextStyle st) =>
         measureSingleLineWidth(s, st, textDirection: dir, textScaler: scaler);
@@ -371,8 +370,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         text,
         color: color,
         textAlign: lo.stack ? TextAlign.start : TextAlign.end,
-        maxLines: lo.stack ? null : 1,
-        overflow: lo.stack ? null : TextOverflow.ellipsis,
+        singleLine: !lo.stack,
+        tabularFigures: true,
       );
       return lo.stack ? t : t.constrain(minWidth: minW);
     }
@@ -460,6 +459,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           }),
         l10n.t(L10nKey.chatContextEstimateHint),
       ]),
+      tabularFigures: true,
     );
     final actions = [
       if (showShorten) button(L10nKey.chatCompactAction, widget.onShorten!),

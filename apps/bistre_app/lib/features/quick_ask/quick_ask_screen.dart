@@ -251,12 +251,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
+                InkText.caption(
                   modelLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: BistreTypography.captionMeta(theme.inkPrimary)
-                      .copyWith(fontWeight: FontWeight.w500),
+                  color: theme.inkPrimary,
+                  singleLine: true,
                 ).flexible,
                 const SizedBox(width: 4),
                 BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
@@ -333,15 +331,16 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
+                InkText(
                   l10n.t(L10nKey.quickAskTitle),
-                  style: BistreTypography.titleMedium(theme.inkPrimary),
+                  role: InkTextRole.titleMedium,
+                  color: theme.inkPrimary,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 6),
-                Text(
+                InkText.caption(
                   l10n.t(L10nKey.quickAskEmptyHint),
-                  style: BistreTypography.captionMeta(theme.inkMuted),
+                  color: theme.inkMuted,
                   textAlign: TextAlign.center,
                 ),
               ],
@@ -365,10 +364,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           color: theme.bgSurface,
-          child: Text(
-            l10n.t(toast.key),
-            style: BistreTypography.captionMeta(theme.inkSecondary),
-          ),
+          child: InkText.caption(l10n.t(toast.key), color: theme.inkSecondary),
         );
       },
     );

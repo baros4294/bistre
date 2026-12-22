@@ -23,34 +23,25 @@ typedef MermaidLayoutMetrics = ({
 /// Builds a direction-aware `TextPainter` with generous leading for Arabic/Vietnamese glyphs.
 TextPainter buildMermaidTextPainter(
   String text,
-  double fontSize,
-  String? fontFamily, [
-  Color? color,
-]) => TextPainter(
-  text: TextSpan(
-    text: text,
-    style: TextStyle(
-      fontFamily: fontFamily,
-      fontSize: fontSize,
-      height: 1.35,
-      fontWeight: FontWeight.w500,
-      color: color,
-    ),
-  ),
+  TextStyle style, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) => TextPainter(
+  text: TextSpan(text: text, style: style),
   textAlign: TextAlign.center,
   maxLines: 3,
   ellipsis: '…',
   textDirection: contentDirection(text) ?? TextDirection.ltr,
+  textScaler: textScaler,
 );
 
 /// Measures rendered text height for a Mermaid node or edge label and disposes immediately.
 double measureMermaidTextHeight(
   String text,
   double width,
-  double fontSize,
-  String? fontFamily,
-) {
-  final tp = buildMermaidTextPainter(text, fontSize, fontFamily);
+  TextStyle style, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final tp = buildMermaidTextPainter(text, style, textScaler: textScaler);
   debugMermaidTextPainters++;
   try {
     tp.layout(maxWidth: width);

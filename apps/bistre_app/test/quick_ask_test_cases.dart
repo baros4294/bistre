@@ -1,3 +1,4 @@
+import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/quick_ask/quick_ask_app.dart';
@@ -281,6 +282,93 @@ void registerQuickAskTests() {
       final highContrastTheme = BistreTheme.of(screenContext());
       expect(identical(highContrastTheme, beforeHighContrast), isFalse);
       expect(highContrastTheme.borderHairline.a, greaterThanOrEqualTo(0.65));
+    },
+  );
+
+  testWidgets(
+    'QuickAskScreen and QuickAskAttachmentChip honor custom theme.typography and boldText',
+    (tester) async {
+      tester.view.physicalSize = const Size(520, 480);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(boldText: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+        translateKey: l10n.t,
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.bootstrap('memory');
+      ctrl.toast.value = const ToastMessage(L10nKey.toastCopied);
+
+      const customTypo = BistreTypographyConfig(
+        proseFontFamily: 'CustomBookSerif',
+        baseFontSizePx: 19.0,
+      );
+      final customTheme = BistreThemeData.resolve(
+        isDark: false,
+        typography: customTypo,
+      );
+      final expectedCaptionSize = BistreTypography.captionMeta(
+        customTheme.inkPrimary,
+        config: customTypo,
+      ).fontSize!;
+      final expectedTitleSize = BistreTypography.titleMedium(
+        customTheme.inkPrimary,
+        config: customTypo,
+      ).fontSize!;
+
+      await tester.pumpWidget(
+        BistreLocalizations(
+          controller: l10n,
+          child: BistreTheme(
+            data: customTheme,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: WidgetsApp(
+                color: customTheme.accentWax,
+                debugShowCheckedModeBanner: false,
+                pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
+                    PageRouteBuilder<T>(
+                      settings: s,
+                      pageBuilder: (ctx, _, _) => b(ctx),
+                    ),
+                home: Column(
+                  children: [
+                    Expanded(child: QuickAskScreen(controller: ctrl)),
+                    QuickAskAttachmentChip(name: 'notes.md', onRemove: () {}),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      void expectPropagated(String text, double expectedSize) {
+        final widget = tester.widget<Text>(find.text(text).first);
+        expect(widget.style?.fontFamily, 'CustomBookSerif');
+        expect(widget.style?.fontSize, expectedSize);
+        expect(widget.style?.fontWeight, FontWeight.w700);
+      }
+
+      // All 5 sites: model pill, empty title, empty hint, toast banner, attachment chip.
+      expectPropagated(ctrl.activeProviderModelDisplay, expectedCaptionSize);
+      expectPropagated(l10n.t(L10nKey.quickAskTitle), expectedTitleSize);
+      expectPropagated(l10n.t(L10nKey.quickAskEmptyHint), expectedCaptionSize);
+      expectPropagated(l10n.t(L10nKey.toastCopied), expectedCaptionSize);
+      expectPropagated('notes.md', expectedCaptionSize);
     },
   );
 }

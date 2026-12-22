@@ -13,6 +13,7 @@ import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
 import 'package:bistre_lints/src/forbid_record_matcher.dart';
 import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
+import 'package:bistre_lints/src/forbid_unconfigured_typography.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
@@ -42,5 +43,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidComplexFunctionsRule());
     registry.registerLintRule(ForbidRecordMatcherRule());
     registry.registerLintRule(ForbidPerfSlopWidgetsRule());
+    registry.registerLintRule(ForbidUnconfiguredTypographyRule());
   }
 }

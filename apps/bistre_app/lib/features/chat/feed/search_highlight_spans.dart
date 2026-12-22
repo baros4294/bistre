@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import 'content_direction.dart';
 
@@ -218,7 +219,7 @@ Widget buildHighlightedPlainText(BuildContext context, String text) {
   final dir = contentDirection(text) ?? Directionality.of(context);
   final spec = SearchHighlightScope.maybeOf(context)?.spec;
   return spec == null
-      ? Text(text, style: style, textDirection: dir)
+      ? InkText(text, textDirection: dir)
       : Text.rich(
           TextSpan(
             children: splitHighlightedTextSpans(text, style, theme, spec).spans,

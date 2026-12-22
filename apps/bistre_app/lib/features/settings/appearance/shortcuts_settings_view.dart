@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -226,7 +227,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       builder: (context, constraints) {
         final textDirection = Directionality.of(context);
         final scaler = MediaQuery.textScalerOf(context);
-        final textScale = scaler.scale(14) / 14;
+        final textScale = textScaleOf(context);
         final combos = <String>[
           for (final spec in ShortcutActionSpec.defaults)
             ctrl.shortcutFor(spec.id),
@@ -243,10 +244,10 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           Object.hashAll(combos),
         );
         if (_keycapMeasureKey != measureKey) {
-          final keyStyle = BistreTypography.codeBlock(
+          final keyStyle = BistreTypography.kbdKey(
             theme.inkPrimary,
             config: theme.typography,
-          ).copyWith(fontSize: 12);
+          );
           double measure(String c) =>
               _measureKeycapStripWidth(c, keyStyle, textDirection, scaler);
           _cachedWidestKeycap = combos
@@ -428,26 +429,22 @@ Widget _shortcutRow(
   ),
 );
 
-Widget _keycapStrip(BistreThemeData theme, String combo) {
-  final style = BistreTypography.codeBlock(
-    theme.inkPrimary,
-    config: theme.typography,
-  ).copyWith(fontSize: 11.5, height: 15 / 11.5);
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: Wrap(
-      spacing: 4,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final key in combo.split('+'))
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            child: BistreSpacing.xy(8, 3).pad(Text(key, style: style)),
+Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: Wrap(
+    spacing: 4,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      for (final key in combo.split('+'))
+        bistrePanel(
+          theme.bgSurface,
+          radius: BistreRadius.chip,
+          border: theme.borderHairline,
+          child: BistreSpacing.xy(8, 3).pad(
+            InkText(key, role: InkTextRole.kbdKey, color: theme.inkPrimary),
           ),
-      ],
-    ),
-  );
-}
+        ),
+    ],
+  ),
+);

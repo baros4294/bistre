@@ -120,6 +120,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   });
 
   const InkText.caption(
@@ -134,6 +135,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.captionMeta;
 
   const InkText.label(
@@ -146,6 +148,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.labelStrong,
        fontWeight = null,
        textAlign = null;
@@ -162,6 +165,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.bodyCompact;
 
   const InkText.title(
@@ -171,6 +175,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.titleMedium,
        fontWeight = null,
        maxLines = null,
@@ -184,7 +189,7 @@ class InkText extends StatelessWidget {
   final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
-  final bool singleLine, isHeader;
+  final bool singleLine, isHeader, tabularFigures;
   final bool? softWrap;
   final TextAlign? textAlign;
   final TextDirection? textDirection;
@@ -199,6 +204,7 @@ class InkText extends StatelessWidget {
         color: color,
         boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
         fontWeight: fontWeight,
+        tabularFigures: tabularFigures,
       ),
       maxLines: maxLines ?? (singleLine ? 1 : null),
       overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
@@ -206,7 +212,9 @@ class InkText extends StatelessWidget {
       textAlign: textAlign,
       textDirection:
           textDirection ??
-          (role == InkTextRole.codeBlock ? TextDirection.ltr : null),
+          (role == InkTextRole.codeBlock || role == InkTextRole.kbdKey
+              ? TextDirection.ltr
+              : null),
     );
     return isHeader ? Semantics(header: true, child: text) : text;
   }
@@ -339,7 +347,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                 child:
                     BistreSpacing.xy(
                       widget.compact ? 12 : 14,
-                      widget.compact ? 6 : 8,
+                      widget.compact
+                          ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
+                          : 8.0,
                     ).pad(
                       Center(
                         widthFactor: 1,
@@ -384,10 +394,12 @@ class WaxSealBadge extends StatelessWidget {
     super.key,
     required this.label,
     this.status = WaxSealStatus.ok,
+    this.tabularFigures = false,
   });
 
   final String label;
   final WaxSealStatus status;
+  final bool tabularFigures;
 
   @override
   Widget build(BuildContext context) {
@@ -415,7 +427,12 @@ class WaxSealBadge extends StatelessWidget {
               ),
               const SizedBox(width: BistreSpacing.s8),
               Flexible(
-                child: InkText.caption(label, color: accent, singleLine: true),
+                child: InkText.caption(
+                  label,
+                  color: accent,
+                  singleLine: true,
+                  tabularFigures: tabularFigures,
+                ),
               ),
             ],
           ),
@@ -800,32 +817,12 @@ class FolioOverlay extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: controller,
-      overlayChildBuilder: (ctx) => Focus(
-        autofocus: true,
-        onKeyEvent: (_, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape &&
-              !isPrimaryFocusImeComposing()) {
-            if (HoverHint.dismissActive()) return KeyEventResult.handled;
-            controller.hide();
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: switch (controller) {
-          final FolioOverlayController c => FolioOverlayFade(
-            controller: c,
-            child: overlayBuilder(ctx),
-          ),
-          _ => overlayBuilder(ctx),
-        },
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: controller,
+    overlayChildBuilder: (ctx) =>
+        buildFolioOverlayChild(ctx, controller, overlayBuilder),
+    child: child,
+  );
 }
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled

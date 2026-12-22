@@ -203,13 +203,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     ];
   }
 
-  List<EngineNodeAttachment> _toolImages(List<TurnTimelineStep> all) =>
-      <EngineNodeAttachment>[
-        for (final s in all)
-          if (s is ToolTimelineStep)
-            for (final att in s.entry.attachments)
-              if (att.mimeType.startsWith('image/')) att,
-      ];
+  void _setExpanded(bool open) => setState(() {
+    _userToggled = true;
+    _expanded = open;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -220,8 +217,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final effectiveOpen = _expanded || _hasPendingApproval;
-    final toolCount = widget.steps.whereType<ToolTimelineStep>().length;
-    final hasTools = toolCount > 0, images = _toolImages(widget.steps);
+    final toolSteps = widget.steps.whereType<ToolTimelineStep>();
+    final toolCount = toolSteps.length, hasTools = toolCount > 0;
+    final images = [
+      for (final s in toolSteps)
+        for (final att in s.entry.attachments)
+          if (att.mimeType.startsWith('image/')) att,
+    ];
     final durMs = _effectiveDurationMs;
     final headerLabel = _resolveHeaderLabel(l10n, toolCount, durMs);
     final durLabel = l10n.joinMeta([
@@ -276,16 +278,17 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
       flex: flex,
-      child: InkText.caption(text, color: color, singleLine: true),
+      child: InkText.caption(
+        text,
+        color: color,
+        singleLine: true,
+        tabularFigures: true,
+      ),
     );
-    void toggle() => setState(() {
-      _userToggled = true;
-      _expanded = !open;
-    });
     final row = ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
-      onPressed: _hasPendingApproval ? null : toggle,
+      onPressed: _hasPendingApproval ? null : () => _setExpanded(!open),
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
@@ -424,10 +427,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   Widget _collapseBtn(BistreLocalizationController l10n) => EngravedButton(
     label: l10n.t(L10nKey.chatCollapse),
     compact: true,
-    onPressed: () => setState(() {
-      _userToggled = true;
-      _expanded = false;
-    }),
+    onPressed: () => _setExpanded(false),
   );
 
   Widget _buildDirectThoughtBody(
@@ -573,7 +573,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               isReads
                   ? L10nKey.chatPeekQuietReadCount
                   : L10nKey.toolNameLoadedSkillsCount,
-              <String, Object?>{'count': groupEntries.length},
+              {'count': groupEntries.length},
             ),
             entries: groupEntries,
             onOpenLink: widget.onOpenLink,

@@ -6,6 +6,7 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -41,19 +42,24 @@ class MermaidCanvasView extends StatefulWidget {
   static MermaidLayoutMetrics debugMeasureLayout(
     String source, {
     double textScale = 1.0,
-    String? fontFamily,
+    BistreTypographyConfig typography = BistreTypographyConfig.defaults,
   }) => _measureLayout(
     parseMermaidDiagram(source),
     textScale: textScale,
-    fontFamily: fontFamily,
+    typography: typography,
   );
 
   static MermaidLayoutMetrics _measureLayout(
     ParsedMermaidDiagram diagram, {
     required double textScale,
-    String? fontFamily,
+    required BistreTypographyConfig typography,
   }) {
     final scale = textScale.isFinite ? textScale.clamp(1.0, 2.0) : 1.0;
+    final scaler = TextScaler.linear(scale);
+    final labelStyle = BistreTypography.captionMeta(
+      BistreThemeData.warmSepia.inkPrimary,
+      config: typography,
+    );
     final maxW = diagram.kind == 'sequence'
         ? 112.0
         : (diagram.horizontal ? 118.0 : 138.0);
@@ -61,7 +67,12 @@ class MermaidCanvasView extends StatefulWidget {
     for (final node in diagram.nodes.take(64)) {
       maxNodeH = math.max(
         maxNodeH,
-        measureMermaidTextHeight(node.label, maxW, 12.5 * scale, fontFamily) +
+        measureMermaidTextHeight(
+              node.label,
+              maxW,
+              labelStyle,
+              textScaler: scaler,
+            ) +
             16.0,
       );
     }
@@ -70,7 +81,12 @@ class MermaidCanvasView extends StatefulWidget {
       if (edge.label.isNotEmpty) {
         maxEdgeH = math.max(
           maxEdgeH,
-          measureMermaidTextHeight(edge.label, 140.0, 11.5 * scale, fontFamily),
+          measureMermaidTextHeight(
+            edge.label,
+            140.0,
+            labelStyle,
+            textScaler: scaler,
+          ),
         );
       }
     }
@@ -132,15 +148,14 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final diagram = _diagram;
-    final scale = (MediaQuery.maybeTextScalerOf(context)?.scale(1.0) ?? 1.0)
-        .clamp(1.0, 2.0);
-    final lKey = (widget.source, theme.typography.proseFontFamily, scale);
+    final scale = textScaleOf(context).clamp(1.0, 2.0);
+    final lKey = (widget.source, theme.typography, scale);
     if (_layout == null || _layoutKey != lKey) {
       _layoutKey = lKey;
       _layout = MermaidCanvasView._measureLayout(
         diagram,
         textScale: scale,
-        fontFamily: theme.typography.proseFontFamily,
+        typography: theme.typography,
       );
     }
     final layout = _layout!;
@@ -287,7 +302,6 @@ class _MermaidPainter extends CustomPainter {
         Offset(cx, boxCy),
         112,
         theme.inkPrimary,
-        fontSize: 12.5 * layout.textScale,
       );
     }
 
@@ -310,7 +324,6 @@ class _MermaidPainter extends CustomPainter {
           Offset((x1 + x2) / 2, y - layout.edgeLabelHeight / 2 - 4),
           (x2 - x1).abs().clamp(90.0, 220.0),
           theme.inkSecondary,
-          fontSize: 11.5 * layout.textScale,
         );
       }
     }
@@ -367,7 +380,6 @@ class _MermaidPainter extends CustomPainter {
           ),
           120,
           theme.accentBrass,
-          fontSize: 11.5 * layout.textScale,
         );
       }
     }
@@ -385,7 +397,6 @@ class _MermaidPainter extends CustomPainter {
         rect.center,
         rect.width - 14,
         theme.inkPrimary,
-        fontSize: 12.5 * layout.textScale,
       );
     }
   }
@@ -421,15 +432,13 @@ class _MermaidPainter extends CustomPainter {
     String text,
     Offset center,
     double maxWidth,
-    Color color, {
-    double fontSize = 12.5,
-  }) {
+    Color color,
+  ) {
     final safeWidth = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 120.0;
     final tp = buildMermaidTextPainter(
       text,
-      fontSize,
-      theme.typography.proseFontFamily,
-      color,
+      BistreTypography.captionMeta(color, config: theme.typography),
+      textScaler: TextScaler.linear(layout.textScale),
     );
     debugMermaidTextPainters++;
     try {

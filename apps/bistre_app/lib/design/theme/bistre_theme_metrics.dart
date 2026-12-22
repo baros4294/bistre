@@ -58,6 +58,10 @@ class BistreTypography {
               'Liberation Mono,Noto Sans Mono,Inter,BistreArabicFallback'
           .split(',');
 
+  static const List<FontFeature> _tabular = <FontFeature>[
+    FontFeature.tabularFigures(),
+  ];
+
   static TextStyle _style(
     Color color,
     BistreTypographyConfig c,
@@ -66,6 +70,7 @@ class BistreTypography {
     FontWeight weight = FontWeight.w400,
     bool mono = false,
     double? letterSpacing,
+    bool tabularFigures = false,
   }) => TextStyle(
     fontFamily: (mono ? c.monoFontFamily : c.proseFontFamily).trim().isEmpty
         ? (mono ? fontMono : fontProse)
@@ -77,6 +82,7 @@ class BistreTypography {
     fontWeight: weight,
     color: color,
     letterSpacing: letterSpacing,
+    fontFeatures: tabularFigures ? _tabular : null,
   );
 
   static const _d = BistreTypographyConfig.defaults;
@@ -84,6 +90,7 @@ class BistreTypography {
   static TextStyle titleLarge(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
@@ -91,11 +98,13 @@ class BistreTypography {
     1.32,
     weight: FontWeight.w600,
     letterSpacing: -0.35,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle titleMedium(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
@@ -103,65 +112,85 @@ class BistreTypography {
     1.36,
     weight: FontWeight.w600,
     letterSpacing: -0.15,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle bodyProse(
     Color color, {
     BistreTypographyConfig config = _d,
-  }) => _style(color, config, config.baseFontSizePx, config.lineHeightFactor);
+    bool tabularFigures = false,
+  }) => _style(
+    color,
+    config,
+    config.baseFontSizePx,
+    config.lineHeightFactor,
+    tabularFigures: tabularFigures,
+  );
 
   static TextStyle bodyCompact(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
     1.44,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle labelStrong(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
     1.38,
     weight: FontWeight.w600,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle captionMeta(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
     1.34,
     weight: FontWeight.w500,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle codeBlock(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.5).clamp(10.0, 32.0),
     1.52,
     mono: true,
+    tabularFigures: tabularFigures,
   );
 
-  static TextStyle kbdKey(Color color, {BistreTypographyConfig config = _d}) =>
-      _style(
-        color,
-        config,
-        (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
-        1.25,
-        weight: FontWeight.w600,
-        mono: true,
-      );
+  static TextStyle kbdKey(
+    Color color, {
+    BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
+  }) => _style(
+    color,
+    config,
+    (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
+    1.25,
+    weight: FontWeight.w600,
+    mono: true,
+    tabularFigures: tabularFigures,
+  );
 }
 
 /// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).

@@ -15,6 +15,7 @@ import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
 import 'package:bistre_lints/src/forbid_record_matcher.dart';
 import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
+import 'package:bistre_lints/src/forbid_unconfigured_typography.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
@@ -38,9 +39,17 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> complexFunctions = <AstNode>[];
   final List<AstNode> recordMatchers = <AstNode>[];
   final List<AstNode> perfSlopWidgets = <AstNode>[];
+  final List<AstNode> unconfiguredTypography = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
+    if (ForbidUnconfiguredTypographyRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      unconfiguredTypography.add(node);
+    }
     final target = extractCallTarget(node, prefixes);
     if (target == null) return;
 
@@ -629,5 +638,41 @@ Widget buildBidi(String url) {
 }
 ''');
     expect(collector.hardcodedStrings, hasLength(3));
+  });
+
+  test('forbids raw fontSize literals, unconfigured BistreTypography calls, and raw Text in features while allowing InkText and proportional sizing', () {
+    final collector = _analyze('''
+import 'package:flutter/widgets.dart' as w;
+
+Widget bad(dynamic theme, double scale) {
+  final s1 = TextStyle(fontSize: 12);
+  final s2 = theme.style.copyWith(fontSize: 11.5);
+  final s3 = draw(fontSize: 12.5 * scale);
+  final s4 = BistreTypography.captionMeta(theme.inkMuted);
+  final s5 = BistreTypography.titleMedium(theme.inkPrimary);
+  return Column(
+    children: [
+      Text('a', style: s1),
+      w.Text('b', style: s2),
+    ],
+  );
+}
+
+Widget good(dynamic theme, double baseSize) {
+  final s1 = BistreTypography.captionMeta(theme.inkMuted, config: theme.typography);
+  final s2 = s1.copyWith(fontSize: baseSize * 1.18);
+  final s3 = TextStyle(fontSize: (theme.typography.baseFontSizePx * 1.2).clamp(12.0, 24.0));
+  final fam = BistreTypography.fontProse;
+  return Column(
+    children: [
+      InkText.caption(fam),
+      Text.rich(TextSpan(text: fam, style: s2)),
+      Text.rich(TextSpan(text: fam, style: s3)),
+    ],
+  );
+}
+''');
+    // s1, s2, s3 (raw fontSize) + s4, s5 (missing config:) + Text, w.Text (raw Text) = 7
+    expect(collector.unconfiguredTypography, hasLength(7));
   });
 }

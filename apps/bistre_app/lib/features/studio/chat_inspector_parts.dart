@@ -48,7 +48,11 @@ class InspectorSliderRow extends StatelessWidget {
         Row(
           children: [
             InkText.caption(label, color: theme.inkSecondary).exp,
-            InkText.caption(displayValue, color: theme.accentBrass),
+            InkText.caption(
+              displayValue,
+              color: theme.accentBrass,
+              tabularFigures: true,
+            ),
           ],
         ),
         BistreSlider(
@@ -114,6 +118,7 @@ class InspectorDisclosureSection extends StatelessWidget {
                       badge!,
                       color: theme.accentBrass,
                       maxLines: 1,
+                      tabularFigures: true,
                     ),
                   ],
                   const SizedBox(width: 6),
@@ -201,11 +206,13 @@ class InspectorUsageSpendSection extends StatelessWidget {
             'output': totalOutputTokens,
           }),
           color: theme.inkSecondary,
+          tabularFigures: true,
         ),
         if (totalCostMicros > 0)
           InkText.label(
             formatLocalizedUsd(l10n, totalCostMicros),
             color: theme.accentBrass,
+            tabularFigures: true,
           ),
       ],
     ),

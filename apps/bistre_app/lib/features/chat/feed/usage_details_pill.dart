@@ -171,6 +171,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   // Wraps rather than hiding the cost at large text.
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  tabularFigures: true,
                 ),
               ),
             ),
@@ -298,6 +299,7 @@ Widget _detailRow(
       color: accent ? theme.accentBrass : theme.inkPrimary,
       textAlign: TextAlign.end,
       singleLine: true,
+      tabularFigures: true,
     ).align(AlignmentDirectional.centerEnd).flexible,
   ],
 );

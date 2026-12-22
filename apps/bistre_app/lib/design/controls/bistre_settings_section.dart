@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/label_control_layout.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_settings_anchor.dart';
 
@@ -284,7 +285,7 @@ class BistreActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final scale = textScaleOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= breakpoint && scale < 1.35) {
