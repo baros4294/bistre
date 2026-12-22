@@ -43,8 +43,10 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final WidgetBuilder emptyBuilder;
   final WidgetBuilder? loadingBuilder;
   final VoidCallback? onRetry;
-  final String? errorMessage, loadingAnnouncement, emptyAnnouncement;
-  final String? errorAnnouncement;
+  final String? errorMessage,
+      loadingAnnouncement,
+      emptyAnnouncement,
+      errorAnnouncement;
   final int skeletonRows;
   final FolioSkeletonStyle skeletonStyle;
   final bool reduceMotionOverride, wrapErrorInSurface;

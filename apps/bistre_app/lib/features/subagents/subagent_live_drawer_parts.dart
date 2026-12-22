@@ -12,6 +12,55 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
+/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
+Widget subagentOverlayScrim(
+  BistreThemeData theme, {
+  required String closeLabel,
+  required VoidCallback onClose,
+}) => Positioned.fill(
+  child: Semantics(
+    button: true,
+    label: closeLabel,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onClose,
+      child: ColoredBox(color: theme.scrim),
+    ),
+  ),
+);
+
+/// Bordered surface card shared across subagent inspector, drawer, and conflict views.
+Widget subagentSurfaceBox(
+  BistreThemeData theme, {
+  required Widget child,
+  EdgeInsetsGeometry padding = const EdgeInsetsDirectional.all(8),
+  BorderRadiusGeometry radius = BistreRadius.control,
+  Color? color,
+  Color? borderColor,
+}) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: color ?? theme.bgSurface,
+    borderRadius: radius,
+    border: Border.all(color: borderColor ?? theme.borderHairline),
+  ),
+  child: Padding(padding: padding, child: child),
+);
+
+/// Compact action button shared across subagent inspector, drawer, and conflict views.
+Widget subagentActionBtn(
+  BistreLocalizationController l10n,
+  L10nKey key,
+  VoidCallback? onPressed, {
+  bool primary = false,
+  bool destructive = false,
+}) => EngravedButton(
+  label: l10n.t(key),
+  compact: true,
+  primary: primary,
+  destructive: destructive,
+  onPressed: onPressed,
+);
+
 /// Header bar for [SubagentLiveDrawer] with profile, status, held-by badge,
 /// Stop/Continue button, Conflict launcher, and Close button.
 class SubagentDrawerHeader extends StatelessWidget {
@@ -36,34 +85,29 @@ class SubagentDrawerHeader extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final statusColor = subagentStatusColor(theme, run.status);
     final heldByKey = subagentHeldByKey(run.heldBy);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 10),
-      child: Column(
+    return BistreSpacing.steb(14, 12, 10, 10).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
         children: [
           Row(
+            spacing: 6,
             children: [
               Expanded(
                 child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
               ),
-              if (run.isActive)
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionStop),
-                  compact: true,
-                  destructive: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('stop')),
-                )
-              else
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentActionContinue),
-                  compact: true,
-                  onPressed: sendingControl
-                      ? null
-                      : () => unawaited(onControl('continue')),
-                ),
-              const SizedBox(width: 6),
+              subagentActionBtn(
+                l10n,
+                run.isActive
+                    ? L10nKey.subagentActionStop
+                    : L10nKey.subagentActionContinue,
+                sendingControl
+                    ? null
+                    : () => unawaited(
+                        onControl(run.isActive ? 'stop' : 'continue'),
+                      ),
+                destructive: run.isActive,
+              ),
               BistreIconButton(
                 icon: BistreUiIcon.close,
                 size: 14,
@@ -73,7 +117,6 @@ class SubagentDrawerHeader extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -90,10 +133,10 @@ class SubagentDrawerHeader extends StatelessWidget {
               if (heldByKey != null)
                 InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
               if (run.isConflictPreserved && onOpenConflict != null)
-                EngravedButton(
-                  label: l10n.t(L10nKey.subagentConflictOpen),
-                  compact: true,
-                  onPressed: onOpenConflict,
+                subagentActionBtn(
+                  l10n,
+                  L10nKey.subagentConflictOpen,
+                  onOpenConflict,
                 ),
             ],
           ),
@@ -128,9 +171,8 @@ class SubagentStepRow extends StatelessWidget {
     final subtitle = row.toolName != null && row.toolName!.isNotEmpty
         ? bidiIsolateLtr(row.toolName!)
         : row.eventType;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(bottom: 8),
-      child: Column(
+    return BistreSpacing.only(b: 8).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PressFeedback(
@@ -143,6 +185,7 @@ class SubagentStepRow extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 36),
                 child: Row(
+                  spacing: 8,
                   children: [
                     Container(
                       width: 7,
@@ -154,7 +197,6 @@ class SubagentStepRow extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: InkText.compact(
                         l10n.joinMeta(<String>[stepTitle, subtitle]),
@@ -173,10 +215,10 @@ class SubagentStepRow extends StatelessWidget {
           ),
           DisclosureReveal(
             open: open,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 15, top: 4),
-              child: Column(
+            child: BistreSpacing.steb(15, 4, 0, 0).pad(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
                 children: [
                   if (entries == null)
                     InkText.caption(
@@ -184,10 +226,8 @@ class SubagentStepRow extends StatelessWidget {
                       color: theme.inkMuted,
                     )
                   else
-                    for (final entry in entries!) ...[
+                    for (final entry in entries!)
                       _SubagentEntrySlice(entry: entry),
-                      const SizedBox(height: 6),
-                    ],
                 ],
               ),
             ),
@@ -213,37 +253,27 @@ class _SubagentEntrySlice extends StatelessWidget {
         : roleLower == 'orchestrator'
         ? l10n.t(L10nKey.subagentHeldByOrchestrator)
         : null;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (actorBadge != null) ...[
-              InkText.caption(actorBadge, color: theme.accentBrass),
-              const SizedBox(height: 3),
-            ],
-            InkText(
-              entry.content,
-              role: entry.toolName != null
-                  ? InkTextRole.codeBlock
-                  : InkTextRole.bodyCompact,
-              color: theme.inkPrimary,
+    return subagentSurfaceBox(
+      theme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          if (actorBadge != null)
+            InkText.caption(actorBadge, color: theme.accentBrass),
+          InkText(
+            entry.content,
+            role: entry.toolName != null
+                ? InkTextRole.codeBlock
+                : InkTextRole.bodyCompact,
+            color: theme.inkPrimary,
+          ),
+          if (entry.truncated)
+            InkText.caption(
+              l10n.t(L10nKey.subagentDrawerTruncated),
+              color: theme.inkMuted,
             ),
-            if (entry.truncated) ...[
-              const SizedBox(height: 4),
-              InkText.caption(
-                l10n.t(L10nKey.subagentDrawerTruncated),
-                color: theme.inkMuted,
-              ),
-            ],
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -270,45 +300,33 @@ class SubagentDirectComposer extends StatelessWidget {
 
   Widget _buildInputBox(BistreThemeData theme, String placeholder) => Focus(
     onKeyEvent: onKeyEvent,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface,
-        borderRadius: BistreRadius.control,
-        border: Border.all(color: theme.borderControl),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 10,
-          vertical: 8,
-        ),
-        child: Stack(
-          children: [
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (_, val, _) => val.text.isEmpty
-                  ? IgnorePointer(
-                      child: InkText(
-                        placeholder,
-                        role: InkTextRole.bodyCompact,
-                        color: theme.inkMuted,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+    child: subagentSurfaceBox(
+      theme,
+      borderColor: theme.borderControl,
+      padding: BistreSpacing.xy(10, 8),
+      child: Stack(
+        children: [
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (_, val, _) => val.text.isEmpty
+                ? IgnorePointer(
+                    child: InkText.compact(placeholder, color: theme.inkMuted),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            style: BistreTypography.bodyCompact(
+              theme.inkPrimary,
+              config: theme.typography,
             ),
-            EditableText(
-              controller: controller,
-              focusNode: focusNode,
-              style: BistreTypography.bodyCompact(
-                theme.inkPrimary,
-                config: theme.typography,
-              ),
-              cursorColor: theme.accentBrass,
-              backgroundCursorColor: theme.bgSurface,
-              maxLines: 3,
-              minLines: 1,
-            ),
-          ],
-        ),
+            cursorColor: theme.accentBrass,
+            backgroundCursorColor: theme.bgSurface,
+            maxLines: 3,
+            minLines: 1,
+          ),
+        ],
       ),
     ),
   );
@@ -319,23 +337,23 @@ class SubagentDirectComposer extends StatelessWidget {
     alignment: WrapAlignment.end,
     children: [
       if (run.isActive) ...[
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionSteer),
-          compact: true,
-          onPressed: sendingControl ? null : onSubmit,
+        subagentActionBtn(
+          l10n,
+          L10nKey.subagentActionSteer,
+          sendingControl ? null : onSubmit,
         ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInterruptContinue),
-          compact: true,
+        subagentActionBtn(
+          l10n,
+          L10nKey.subagentActionInterruptContinue,
+          sendingControl ? null : () => onSubmit(interrupt: true),
           primary: true,
-          onPressed: sendingControl ? null : () => onSubmit(interrupt: true),
         ),
       ] else
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionRedirect),
-          compact: true,
+        subagentActionBtn(
+          l10n,
+          L10nKey.subagentActionRedirect,
+          sendingControl ? null : onSubmit,
           primary: true,
-          onPressed: sendingControl ? null : onSubmit,
         ),
     ],
   );
@@ -349,15 +367,11 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(12),
-      child: Column(
+    return BistreSpacing.xy(12, 12).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildInputBox(theme, placeholder),
-          const SizedBox(height: 8),
-          _buildActionRow(l10n),
-        ],
+        spacing: 8,
+        children: [_buildInputBox(theme, placeholder), _buildActionRow(l10n)],
       ),
     );
   }

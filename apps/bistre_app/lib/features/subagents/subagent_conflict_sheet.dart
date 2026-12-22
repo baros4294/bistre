@@ -4,13 +4,14 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/popover_placement.dart';
+import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
@@ -42,8 +43,7 @@ class SubagentConflictSheet extends StatefulWidget {
 class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   final ScrollController _scroll = ScrollController();
   bool _busy = false;
-  String? _statusMessage;
-  String? _overrideDiff;
+  String? _statusMessage, _overrideDiff;
 
   @override
   void dispose() {
@@ -73,9 +73,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     }
     setState(() {
       _statusMessage = res.message;
-      if (res.unifiedDiff != null && res.unifiedDiff!.isNotEmpty) {
-        _overrideDiff = res.unifiedDiff;
-      }
+      if (res.unifiedDiff?.isNotEmpty ?? false) _overrideDiff = res.unifiedDiff;
     });
   });
 
@@ -91,12 +89,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     return modalRouteSemantics(
       child: Stack(
         children: [
-          Positioned.fill(
-            child: overlayDismissBackdrop(
-              context,
-              onDismiss: widget.onClose,
-              color: theme.scrim,
-            ),
+          subagentOverlayScrim(
+            theme,
+            closeLabel: l10n.t(L10nKey.shellClose),
+            onClose: widget.onClose,
           ),
           Center(
             child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16).pad(
@@ -146,27 +142,19 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     BistreLocalizationController l10n,
     List<String> files,
     String diff,
-  ) => ScrollEdgeFade(
+  ) => ScrollEdgeFade.singleChild(
     fadeColor: theme.bgElevated,
-    child: SingleChildScrollView(
-      controller: _scroll,
-      padding: const EdgeInsetsDirectional.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _metaBlock(theme, l10n, files),
-          const SizedBox(height: 12),
-          _diffBlock(theme, l10n, diff),
-          if (_statusMessage case final msg? when msg.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            InkText(
-              msg,
-              role: InkTextRole.captionMeta,
-              color: theme.statusWarn,
-            ),
-          ],
-        ],
-      ),
+    controller: _scroll,
+    padding: BistreSpacing.xy(16, 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        _metaBlock(theme, l10n, files),
+        _diffBlock(theme, l10n, diff),
+        if (_statusMessage case final msg? when msg.isNotEmpty)
+          InkText.caption(msg, color: theme.statusWarn),
+      ],
     ),
   );
 
@@ -175,10 +163,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         Row(
           children: [
             Expanded(
-              child: InkText(
-                l10n.t(L10nKey.subagentConflictTitle),
-                role: InkTextRole.labelStrong,
-              ),
+              child: InkText.label(l10n.t(L10nKey.subagentConflictTitle)),
             ),
             BistreIconButton(
               icon: BistreUiIcon.close,
@@ -207,27 +192,27 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           runSpacing: 8,
           alignment: WrapAlignment.end,
           children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.subagentActionInspect),
-              compact: true,
-              onPressed: _busy ? null : widget.onInspect,
+            subagentActionBtn(
+              l10n,
+              L10nKey.subagentActionInspect,
+              _busy ? null : widget.onInspect,
             ),
-            EngravedButton(
-              label: l10n.t(L10nKey.subagentConflictContinueResolve),
-              compact: true,
-              onPressed: _closeAfter(widget.onContinueToResolve),
+            subagentActionBtn(
+              l10n,
+              L10nKey.subagentConflictContinueResolve,
+              _closeAfter(widget.onContinueToResolve),
             ),
-            EngravedButton(
-              label: l10n.t(L10nKey.subagentConflictDiscard),
-              compact: true,
+            subagentActionBtn(
+              l10n,
+              L10nKey.subagentConflictDiscard,
+              _closeAfter(widget.onDiscardAndGc),
               destructive: true,
-              onPressed: _closeAfter(widget.onDiscardAndGc),
             ),
-            EngravedButton(
-              label: l10n.t(L10nKey.subagentConflictApply),
-              compact: true,
+            subagentActionBtn(
+              l10n,
+              L10nKey.subagentConflictApply,
+              _busy ? null : () => unawaited(_handleApply()),
               primary: true,
-              onPressed: _busy ? null : () => unawaited(_handleApply()),
             ),
           ],
         ),
@@ -241,6 +226,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final wt = widget.details.worktreePath?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
       children: [
         Wrap(
           spacing: 12,
@@ -260,33 +246,28 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             ),
           ],
         ),
-        if (wt.isNotEmpty) ...[
-          const SizedBox(height: 6),
+        if (wt.isNotEmpty)
           InkText.caption(
             '${l10n.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
             color: theme.inkMuted,
           ),
-        ],
-        if (files.isNotEmpty) ...[
-          const SizedBox(height: 8),
+        if (files.isNotEmpty)
           Wrap(
             spacing: 6,
             runSpacing: 4,
             children: [
               for (final f in files)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.tiny,
-                    border: Border.all(color: theme.borderHairline),
-                  ),
-                  child: BistreSpacing.xy(6, 2).pad(
-                    InkText.caption(bidiIsolateLtr(f), color: theme.inkPrimary),
+                subagentSurfaceBox(
+                  theme,
+                  radius: BistreRadius.tiny,
+                  padding: BistreSpacing.xy(6, 2),
+                  child: InkText.caption(
+                    bidiIsolateLtr(f),
+                    color: theme.inkPrimary,
                   ),
                 ),
             ],
           ),
-        ],
       ],
     );
   }
@@ -305,31 +286,25 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final lines = diff.split('\n');
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final line in lines)
-                InkText(
-                  bidiIsolateLtr(line),
-                  role: InkTextRole.codeBlock,
-                  color: line.startsWith('+') && !line.startsWith('+++')
-                      ? theme.statusOk
-                      : line.startsWith('-') && !line.startsWith('---')
-                      ? theme.statusErr
-                      : line.startsWith('@@')
-                      ? theme.accentBrass
-                      : theme.inkPrimary,
-                ),
-            ],
-          ),
+      child: subagentSurfaceBox(
+        theme,
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final line in lines)
+              InkText(
+                bidiIsolateLtr(line),
+                role: InkTextRole.codeBlock,
+                color: line.startsWith('+') && !line.startsWith('+++')
+                    ? theme.statusOk
+                    : line.startsWith('-') && !line.startsWith('---')
+                    ? theme.statusErr
+                    : line.startsWith('@@')
+                    ? theme.accentBrass
+                    : theme.inkPrimary,
+              ),
+          ],
         ),
       ),
     );
