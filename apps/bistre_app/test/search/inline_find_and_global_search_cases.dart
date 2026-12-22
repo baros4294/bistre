@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'inline_find_perf_cases.dart';
 
 Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
@@ -326,4 +327,5 @@ void registerInlineFindAndGlobalSearchTests() {
       },
     );
   });
+  registerInlineFindPerfTests();
 }
