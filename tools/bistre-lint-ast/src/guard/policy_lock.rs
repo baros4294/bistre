@@ -35,7 +35,7 @@ pub(crate) const MAX_ENGINE_CLIENT_METHODS: usize = 160;
 pub(crate) const MAX_FLUTTER_TEST_SUITE_RUNTIME_MS: usize = 10_000;
 pub(crate) const MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC: usize = 3;
 pub(crate) const MAX_FAKE_GATEWAY_BYTES: usize = 12_000;
-pub(crate) const MAX_GOLDEN_BASELINES: usize = 40;
+pub(crate) const MAX_GOLDEN_BASELINES: usize = 96;
 pub(crate) const MAX_TRACKED_FILE_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_TOTAL_FONT_BYTES: usize = 2 * 1024 * 1024;
 

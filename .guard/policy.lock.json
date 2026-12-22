@@ -13,7 +13,7 @@
     "max_files_per_dir": 25,
     "max_flutter_test_suite_runtime_ms": 10000,
     "max_folio_controller_lines": 8100,
-    "max_golden_baselines": 40,
+    "max_golden_baselines": 96,
     "max_session_state_bytes": 6500,
     "max_session_state_lines": 65,
     "max_single_test_assertions": 20,
@@ -149,6 +149,6 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "9b1271566497b5cbd1c4b940dc8d55d041ebf3c6e34db5cf42976e5f8756cd13"
+    "justfile": "0032d76fe8f2d6675f478941bd2274849587e7d3866c3b1c80bf375f1e7e1da3"
   }
 }

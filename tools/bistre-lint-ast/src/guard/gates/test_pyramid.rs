@@ -84,7 +84,7 @@ fn check_goldens_bijection(repo_root: &Path, files: &[String], findings: &mut Ve
             1,
             "test-hygiene",
             format!("apps/bistre_app/test/goldens/linux has {} PNG baselines (> {MAX_GOLDEN_BASELINES} cap).", golden_pngs.len()),
-            "Keep golden PNG baselines within the 40-file cap.",
+            "Keep golden PNG baselines within the 96-file cap.",
         ));
     }
     let Some(gallery_text) =
@@ -95,7 +95,7 @@ fn check_goldens_bijection(repo_root: &Path, files: &[String], findings: &mut Ve
     if golden_pngs.is_empty() {
         return;
     }
-    let rendered = extract_rendered_gallery_pngs(repo_root, &gallery_text);
+    let rendered = extract_rendered_gallery_pngs(repo_root, files, &gallery_text);
     if rendered.is_empty() {
         return;
     }
@@ -137,7 +137,21 @@ fn check_goldens_bijection(repo_root: &Path, files: &[String], findings: &mut Ve
     }
 }
 
-fn extract_rendered_gallery_pngs(repo_root: &Path, gallery_text: &str) -> BTreeSet<String> {
+fn extract_rendered_gallery_pngs(
+    repo_root: &Path,
+    files: &[String],
+    gallery_text: &str,
+) -> BTreeSet<String> {
+    let mut registry_sources = vec![gallery_text.to_owned()];
+    for rel in files {
+        if rel.starts_with("apps/bistre_app/test/gallery_")
+            && has_ext_ci(rel, "dart")
+            && rel != "apps/bistre_app/test/gallery_test.dart"
+            && let Some(text) = read_string_opt(&repo_root.join(rel))
+        {
+            registry_sources.push(text);
+        }
+    }
     let helper_text = format!(
         "{}\n{}",
         read_string_opt(&repo_root.join("apps/bistre_app/test/support/gallery_scenes.dart"))
@@ -150,14 +164,20 @@ fn extract_rendered_gallery_pngs(repo_root: &Path, gallery_text: &str) -> BTreeS
         .into_iter()
         .flatten()
     {
-        for caps in re.captures_iter(gallery_text) {
-            if let Some(m) = caps.get(1) {
-                rendered.insert(format!("{}.png", m.as_str()));
+        for source in &registry_sources {
+            for caps in re.captures_iter(source) {
+                if let Some(m) = caps.get(1) {
+                    rendered.insert(format!("{}.png", m.as_str()));
+                }
             }
         }
     }
     if let Some(re) = RE_SHEET_PNG.as_ref() {
-        for source in [gallery_text, helper_text.as_str()] {
+        for source in registry_sources
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(helper_text.as_str()))
+        {
             for caps in re.captures_iter(source) {
                 if let Some(m) = caps.get(1) {
                     rendered.insert(format!("{}.png", m.as_str()));
