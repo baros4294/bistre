@@ -214,9 +214,7 @@ pub(crate) async fn execute_tool_batch(
         *run_step_seq = run_step_seq.saturating_add(1);
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
-        let parsed_args: Value = if let Some(args) = parse_tool_arguments(&call.arguments_json) {
-            args
-        } else {
+        let Some(parsed_args) = parse_tool_arguments(&call.arguments_json) else {
             parent_id = commit_rejected(
                 &parent_id,
                 call,
@@ -337,45 +335,37 @@ pub(crate) async fn execute_tool_batch(
                         request: request.clone(),
                     },
                 );
-                note_write(
-                    "agent_run_waiting_approval",
-                    storage.update_agent_run(
-                        run_id.to_owned(),
-                        AgentRunUpdate {
-                            status: Some(RunStatus::WaitingApproval),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
-                );
-                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
-                let (response, cancelled_while_waiting) = {
-                    let _paused = services.power.pause_for_user();
+                let set_run_status = |label: &'static str, status: RunStatus| {
+                    note_write(
+                        label,
+                        storage.update_agent_run(
+                            run_id.to_owned(),
+                            AgentRunUpdate {
+                                status: Some(status),
+                                ..AgentRunUpdate::default()
+                            },
+                        ),
+                    );
+                };
+                let emit_power = || {
                     emit(
                         events_tx,
                         EngineEvent::PowerStatusChanged {
                             status: services.power.status(),
                         },
                     );
+                };
+                set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
+                emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
+                let (response, cancelled_while_waiting) = {
+                    let _paused = services.power.pause_for_user();
+                    emit_power();
                     wait_for_decision(rx, cancel_flag, &services.wake).await
                 };
                 cancelled |= cancelled_while_waiting;
                 lock_or_recover(&services.pending_approvals, "pending_approvals").remove(&key);
-                note_write(
-                    "agent_run_resume_running",
-                    storage.update_agent_run(
-                        run_id.to_owned(),
-                        AgentRunUpdate {
-                            status: Some(RunStatus::Running),
-                            ..AgentRunUpdate::default()
-                        },
-                    ),
-                );
-                emit(
-                    events_tx,
-                    EngineEvent::PowerStatusChanged {
-                        status: services.power.status(),
-                    },
-                );
+                set_run_status("agent_run_resume_running", RunStatus::Running);
+                emit_power();
                 match response.decision {
                     ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                         record_approval_grants(
@@ -467,9 +457,9 @@ pub(crate) async fn execute_tool_batch(
             &call.name,
             &parsed_args,
         );
-        let mut hook_blocked: Option<String> = None;
+        let mut hook_blocked = None;
         for ws in &hook_roots {
-            let blocked = tokio::select! {
+            hook_blocked = tokio::select! {
                 biased;
                 () = crate::providers::until_cancelled(cancel_flag) => {
                     cancelled = true;
@@ -477,8 +467,7 @@ pub(crate) async fn execute_tool_batch(
                 }
                 verdict = pre_tool_hook_verdict(storage, events_tx, ws, tool_name) => verdict,
             };
-            if blocked.is_some() {
-                hook_blocked = blocked;
+            if hook_blocked.is_some() {
                 break;
             }
         }
@@ -561,6 +550,17 @@ pub(crate) async fn execute_tool_batch(
             )
         };
 
+        let settle_step = |status: &str, output_json: Value| {
+            step_id.map_or(ToolStepSettlement::Skip, |id| {
+                ToolStepSettlement::UpdateExisting {
+                    step_id: id,
+                    status: status.to_owned(),
+                    output_json: output_json.to_string(),
+                    duration_ms,
+                }
+            })
+        };
+
         match exec_res {
             Ok(out) => {
                 crate::diag_log::record(
@@ -592,14 +592,8 @@ pub(crate) async fn execute_tool_batch(
                 } else {
                     ("failed", ToolIntentState::Failed)
                 };
-                let step = step_id.map_or(ToolStepSettlement::Skip, |id| {
-                    ToolStepSettlement::UpdateExisting {
-                        step_id: id,
-                        status: step_status.to_owned(),
-                        output_json: json!({ "summary": out.summary, "ok": out.ok }).to_string(),
-                        duration_ms,
-                    }
-                });
+                let step =
+                    settle_step(step_status, json!({ "summary": out.summary, "ok": out.ok }));
                 emit(
                     events_tx,
                     EngineEvent::ToolExecutionUpdated {
@@ -657,16 +651,10 @@ pub(crate) async fn execute_tool_batch(
                     format!("Tool `{}` failed: {err}", call.name),
                     approval_feedback.as_deref(),
                 );
-                let step = step_id.map_or(ToolStepSettlement::Skip, |id| {
-                    ToolStepSettlement::UpdateExisting {
-                        step_id: id,
-                        status: "failed".to_owned(),
-                        output_json:
-                            json!({ "error": err.key.as_key(), "detail": err.detail_code })
-                                .to_string(),
-                        duration_ms,
-                    }
-                });
+                let step = settle_step(
+                    "failed",
+                    json!({ "error": err.key.as_key(), "detail": err.detail_code }),
+                );
                 emit_simple_update("failed", err_text.clone(), err_text.clone(), duration_ms);
                 parent_id = commit_failed(
                     &parent_id,
