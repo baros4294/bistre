@@ -123,7 +123,9 @@ class BistreDesktopHost {
         final bounds = _parseWindowBounds(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
       default:
-        routeAndroidHostCall(call, BistreQuickAskHost.handleHostCall);
+        if (!BistreAndroidHostCallbacks.handleHostCall(call)) {
+          BistreQuickAskHost.handleHostCall(call);
+        }
     }
   }
 
@@ -158,16 +160,13 @@ class BistreDesktopHost {
     String method, {
     Object? args,
     required T fallback,
-  }) async {
-    try {
-      return await _channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException catch (e) {
-      _logNonFatal(method, e);
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
-  }
+  }) => invokeHostChannel<T>(
+    _channel,
+    method,
+    fallback,
+    args: args,
+    onPlatformError: (e) => _logNonFatal(method, e),
+  );
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
       _invoke<bool>(method, args: args, fallback: false);
@@ -202,10 +201,6 @@ class BistreDesktopHost {
   /// brought the window to the front.
   static VoidCallback attachQuickEntryListener(VoidCallback callback) =>
       _addListener(_quickEntryListeners, callback);
-
-  /// Removes [callback] from quick entry listeners.
-  static void detachQuickEntryListener(VoidCallback callback) =>
-      _quickEntryListeners.remove(callback);
 
   /// Registers [combo] (the saved `Ctrl+Alt+B` form) as the system-wide quick entry
   /// shortcut, replacing the previous one; `''` turns it off. Windows only; elsewhere

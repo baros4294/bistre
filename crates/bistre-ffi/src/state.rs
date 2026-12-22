@@ -283,9 +283,7 @@ pub(crate) fn current_event_stream() -> Result<EventStreamHandle, String> {
         .subscriber_cancel_tx
         .as_ref()
         .ok_or_else(|| DiagnosticKey::RuntimeNotInitialized.as_key().to_owned())?;
-    if cancel_tx.send(generation).is_err() {
-        tracing::debug!("FFI subscriber generation receiver already closed");
-    }
+    cancel_tx.send_modify(|g| *g = generation);
     let cancel_rx = cancel_tx.subscribe();
     let rx = match guard.initial_rx.take() {
         Some(buffered) => buffered,
@@ -303,10 +301,8 @@ pub(crate) fn cancel_event_subscribers() {
     let mut guard = ENGINE.write();
     guard.subscriber_gen = guard.subscriber_gen.wrapping_add(1);
     let next_gen = guard.subscriber_gen;
-    if let Some(tx) = guard.subscriber_cancel_tx.as_ref()
-        && tx.send(next_gen).is_err()
-    {
-        tracing::debug!("FFI subscriber generation receiver already closed");
+    if let Some(tx) = guard.subscriber_cancel_tx.as_ref() {
+        tx.send_modify(|g| *g = next_gen);
     }
 }
 
@@ -335,10 +331,8 @@ pub(crate) async fn retire_engine() -> Result<(), String> {
         let tx = guard.shutdown_tx.take();
         (prev, tx)
     };
-    if let Some(tx) = shutdown_tx
-        && tx.send(true).is_err()
-    {
-        tracing::debug!("FFI subscriber cancellation receiver already closed");
+    if let Some(tx) = shutdown_tx {
+        tx.send_modify(|v| *v = true);
     }
     let res = match previous {
         Some(old) => old.shutdown().await.map_err(ffi_err),

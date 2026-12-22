@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
 /// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
@@ -24,19 +25,14 @@ class BistreFileTransferHost {
   static bool get _requiresSafCommit =>
       requireSafCommitOverride ?? Platform.isAndroid;
 
-  static Future<bool> _invokeSaf(String method, String path, String tag) async {
-    try {
-      return await _channel.invokeMethod<bool>(method, <String, Object?>{
-            'path': path,
-          }) ??
-          false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal $tag: $e');
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
+  static Future<bool> _invokeSaf(String method, String path, String tag) =>
+      invokeHostChannel<bool>(
+        _channel,
+        method,
+        false,
+        args: <String, Object?>{'path': path},
+        onPlatformError: (e) => debugPrint('[bistre] non-fatal $tag: $e'),
+      );
 
   /// Flushes a staged Android SAF export file into its chosen `content://` URI.
   static Future<bool> commitSavedFile(String path) async =>

@@ -11,6 +11,7 @@ import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw;
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
@@ -42,13 +43,8 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<Object?> _raw(String m, [List<Object?> p = const []]) async =>
-      jsonDecode(
-        await frb.rpcCall(
-          method: m,
-          paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
-        ),
-      );
+  Future<Object?> _raw(String m, [List<Object?> p = const []]) =>
+      frbRpcRaw(m, p);
 
   Future<void> _void(String m, [List<Object?> p = const []]) => _raw(m, p);
   Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
@@ -64,11 +60,8 @@ class FrbBistreEngineGateway
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
       ((await _raw(m, p))! as List<Object?>).cast<String>();
 
-  Future<T> _obj<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) async => f((await _raw(m, p))! as _J);
+  Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
+      frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
     String m,
     T Function(_J) f, [

@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -371,13 +368,10 @@ mixin FrbSearchRpcMixin {
           'created_before_ms': createdBeforeMs,
         },
     ];
-    final raw = await frb.rpcCall(
-      method: filtered ? 'search_nodes_filtered' : 'search_nodes',
-      paramsJson: jsonEncode(params),
+    final raw = await frbRpcRaw(
+      filtered ? 'search_nodes_filtered' : 'search_nodes',
+      params,
     );
-    return [
-      for (final e in jsonDecode(raw)! as List<Object?>)
-        EngineSearchHit.fromJson(e! as Map<String, Object?>),
-    ];
+    return jsonMapList(raw, EngineSearchHit.fromJson);
   }
 }

@@ -107,16 +107,9 @@ class BistrePowerGuardHost {
     T fallback, [
     Map<String, Object?>? args,
     bool? isAndroidOverride,
-  ]) async {
-    if (!(isAndroidOverride ?? Platform.isAndroid)) return fallback;
-    try {
-      return await channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException {
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
-  }
+  ]) => !(isAndroidOverride ?? Platform.isAndroid)
+      ? Future<T>.value(fallback)
+      : invokeHostChannel<T>(channel, method, fallback, args: args);
 
   static Future<Map<Object?, Object?>?> _invokeMap(
     MethodChannel channel,
@@ -155,14 +148,14 @@ class BistrePowerGuardHost {
     @visibleForTesting bool? isAndroidOverride,
   }) => _invokePowerState(
     AndroidHostContract.methodStartAgentService,
-    AndroidAgentServiceArgs(
-      activeCount: activeCount,
-      summary: summary,
-      holdLocks: holdLocks,
-      keepReady: keepReady,
-      needsMic: needsMic,
-      needsMediaPlayback: needsMediaPlayback,
-    ).toMap(),
+    <String, Object?>{
+      AndroidHostContract.argActiveCount: activeCount,
+      AndroidHostContract.argSummary: summary,
+      AndroidHostContract.argHoldLocks: holdLocks,
+      AndroidHostContract.argKeepReady: keepReady,
+      AndroidHostContract.argNeedsMic: needsMic,
+      AndroidHostContract.argNeedsMediaPlayback: needsMediaPlayback,
+    },
     isAndroidOverride,
   );
 

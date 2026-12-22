@@ -299,22 +299,12 @@ void main() {
     expect(ctrl.draftInsert?.text, 'Shared before boot');
 
     // Warm-start share, workspace sync conflict/error, and picker recovery callbacks.
-    final detachShare = BistreAndroidHostCallbacks.attachSharedTextListener(
-      ctrl.handleSharedText,
+    final detachAll = BistreAndroidHostCallbacks.attachAll(
+      onSharedText: ctrl.handleSharedText,
+      onWorkspaceSync: ctrl.handleWorkspaceSyncResult,
+      onPendingPicker: ctrl.handlePendingPickerResult,
     );
-    final detachSync =
-        BistreAndroidHostCallbacks.attachWorkspaceSyncResultListener(
-          ctrl.handleWorkspaceSyncResult,
-        );
-    final detachPicker =
-        BistreAndroidHostCallbacks.attachPendingPickerResultListener(
-          ctrl.handlePendingPickerResult,
-        );
-    addTearDown(() {
-      detachShare();
-      detachSync();
-      detachPicker();
-    });
+    addTearDown(detachAll);
 
     BistreAndroidHostCallbacks.handleHostCall(
       const MethodCall(

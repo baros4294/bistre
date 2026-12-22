@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 
 /// Non-secret snapshot sync configuration and status returned by `get_sync_config` /
@@ -211,41 +208,29 @@ class EngineSyncPullResult {
 
 /// Mixin implementing database backup, restore, and snapshot sync RPCs on [FrbBistreEngineGateway].
 mixin FrbSyncRpcMixin {
-  Future<T> _syncObj<T>(
-    String method,
-    List<Object?> params,
-    T Function(Map<String, Object?>) parse,
-  ) async {
-    final raw = await frb.rpcCall(
-      method: method,
-      paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-    );
-    return parse(jsonDecode(raw)! as Map<String, Object?>);
-  }
-
-  Future<void> backupDatabase(String destPath) => frb.rpcCall(
-    method: 'backup_database',
-    paramsJson: jsonEncode(<Object?>[destPath]),
-  );
+  Future<void> backupDatabase(String destPath) =>
+      frbRpcRaw('backup_database', [destPath]);
   Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
-      _syncObj('restore_database', [
+      frbRpcObj('restore_database', EngineRestoreDatabaseResult.fromJson, [
         srcPath,
-      ], EngineRestoreDatabaseResult.fromJson);
+      ]);
   Future<EngineSyncConfig> getSyncConfig() =>
-      _syncObj('get_sync_config', const [], EngineSyncConfig.fromJson);
+      frbRpcObj('get_sync_config', EngineSyncConfig.fromJson);
   Future<EngineSyncConfig> saveSyncConfig(EngineSyncConfigInput input) =>
-      _syncObj('save_sync_config', [input.toJson()], EngineSyncConfig.fromJson);
+      frbRpcObj('save_sync_config', EngineSyncConfig.fromJson, [
+        input.toJson(),
+      ]);
   Future<EngineSyncTestResult> testSyncConnection() =>
-      _syncObj('test_sync_connection', const [], EngineSyncTestResult.fromJson);
+      frbRpcObj('test_sync_connection', EngineSyncTestResult.fromJson);
   Future<EngineSyncPushResult> pushSyncSnapshot({
     String? passphrase,
     bool forceOverwrite = false,
-  }) => _syncObj('push_sync_snapshot', [
+  }) => frbRpcObj('push_sync_snapshot', EngineSyncPushResult.fromJson, [
     passphrase,
     forceOverwrite,
-  ], EngineSyncPushResult.fromJson);
+  ]);
   Future<EngineSyncPullResult> pullSyncSnapshot({String? passphrase}) =>
-      _syncObj('pull_sync_snapshot', [
+      frbRpcObj('pull_sync_snapshot', EngineSyncPullResult.fromJson, [
         passphrase,
-      ], EngineSyncPullResult.fromJson);
+      ]);
 }

@@ -2,6 +2,24 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+/// Invokes [method] on [channel], returning [fallback] on null/platform/missing-plugin errors.
+Future<T> invokeHostChannel<T>(
+  MethodChannel channel,
+  String method,
+  T fallback, {
+  Object? args,
+  void Function(PlatformException e)? onPlatformError,
+}) async {
+  try {
+    return await channel.invokeMethod<T>(method, args) ?? fallback;
+  } on PlatformException catch (e) {
+    onPlatformError?.call(e);
+    return fallback;
+  } on MissingPluginException {
+    return fallback;
+  }
+}
+
 /// Shared typed channel contract for Android `bistre/desktop_host` and `dev.bistre.app/power_guard`.
 ///
 /// Mirrored in Kotlin by `AndroidHostContract.kt` and verified by automated cross-layer tests.
@@ -73,21 +91,22 @@ class AndroidHostContract {
   };
 }
 
+String _str(Map<Object?, Object?> m, String key) =>
+    (m[key] as String? ?? '').trim();
+
 /// Typed payload for `onPendingPickerResult` after Android activity recreation.
 class AndroidPendingPickerResult {
   const AndroidPendingPickerResult({required this.kind, required this.path});
 
-  final String kind;
-  final String path;
+  final String kind, path;
 
   static AndroidPendingPickerResult? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final kind = (raw[AndroidHostContract.pickerKeyKind] as String? ?? '')
-        .trim();
-    final path = (raw[AndroidHostContract.pickerKeyPath] as String? ?? '')
-        .trim();
-    if (kind.isEmpty || path.isEmpty) return null;
-    return AndroidPendingPickerResult(kind: kind, path: path);
+    final kind = _str(raw, AndroidHostContract.pickerKeyKind);
+    final path = _str(raw, AndroidHostContract.pickerKeyPath);
+    return (kind.isEmpty || path.isEmpty)
+        ? null
+        : AndroidPendingPickerResult(kind: kind, path: path);
   }
 }
 
@@ -98,18 +117,15 @@ class AndroidWorkspaceSyncConflict {
     required this.reason,
   });
 
-  final String path;
-  final String reason;
+  final String path, reason;
 
   static AndroidWorkspaceSyncConflict? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final path = (raw[AndroidHostContract.syncConflictKeyPath] as String? ?? '')
-        .trim();
-    final reason =
-        (raw[AndroidHostContract.syncConflictKeyReason] as String? ?? '')
-            .trim();
-    if (path.isEmpty && reason.isEmpty) return null;
-    return AndroidWorkspaceSyncConflict(path: path, reason: reason);
+    final path = _str(raw, AndroidHostContract.syncConflictKeyPath);
+    final reason = _str(raw, AndroidHostContract.syncConflictKeyReason);
+    return (path.isEmpty && reason.isEmpty)
+        ? null
+        : AndroidWorkspaceSyncConflict(path: path, reason: reason);
   }
 }
 
@@ -118,17 +134,12 @@ class AndroidWorkspaceSyncReport {
   const AndroidWorkspaceSyncReport({
     required this.ok,
     required this.mirrorPath,
-    this.created = 0,
-    this.updated = 0,
-    this.deleted = 0,
-    this.skipped = 0,
     this.conflicts = const <AndroidWorkspaceSyncConflict>[],
     this.error,
   });
 
   final bool ok;
   final String mirrorPath;
-  final int created, updated, deleted, skipped;
   final List<AndroidWorkspaceSyncConflict> conflicts;
   final String? error;
 
@@ -137,155 +148,98 @@ class AndroidWorkspaceSyncReport {
 
   static AndroidWorkspaceSyncReport? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final mirrorPath =
-        (raw[AndroidHostContract.syncKeyMirrorPath] as String? ?? '').trim();
-    final error = (raw[AndroidHostContract.syncKeyError] as String?)?.trim();
-    final rawConflicts = raw[AndroidHostContract.syncKeyConflicts];
+    final error = _str(raw, AndroidHostContract.syncKeyError);
     final conflicts = <AndroidWorkspaceSyncConflict>[
-      if (rawConflicts is List<Object?>)
-        for (final item in rawConflicts)
+      if (raw[AndroidHostContract.syncKeyConflicts] case final List<Object?> xs)
+        for (final item in xs)
           if (AndroidWorkspaceSyncConflict.tryParse(item) case final parsed?)
             parsed,
     ];
-    final ok =
-        raw[AndroidHostContract.syncKeyOk] as bool? ??
-        (conflicts.isEmpty && (error == null || error.isEmpty));
     return AndroidWorkspaceSyncReport(
-      ok: ok,
-      mirrorPath: mirrorPath,
-      created: (raw[AndroidHostContract.syncKeyCreated] as num?)?.toInt() ?? 0,
-      updated: (raw[AndroidHostContract.syncKeyUpdated] as num?)?.toInt() ?? 0,
-      deleted: (raw[AndroidHostContract.syncKeyDeleted] as num?)?.toInt() ?? 0,
-      skipped: (raw[AndroidHostContract.syncKeySkipped] as num?)?.toInt() ?? 0,
+      ok:
+          raw[AndroidHostContract.syncKeyOk] as bool? ??
+          (conflicts.isEmpty && error.isEmpty),
+      mirrorPath: _str(raw, AndroidHostContract.syncKeyMirrorPath),
       conflicts: conflicts,
-      error: (error == null || error.isEmpty) ? null : error,
+      error: error.isEmpty ? null : error,
     );
   }
 
-  static List<AndroidWorkspaceSyncReport> parseList(Object? raw) {
-    if (raw is! List<Object?>) return const <AndroidWorkspaceSyncReport>[];
-    return <AndroidWorkspaceSyncReport>[
-      for (final item in raw)
-        if (tryParse(item) case final parsed?) parsed,
-    ];
-  }
-}
-
-/// Typed arguments for `dev.bistre.app/power_guard` -> `startAgentService`.
-class AndroidAgentServiceArgs {
-  const AndroidAgentServiceArgs({
-    required this.activeCount,
-    required this.summary,
-    this.holdLocks = true,
-    this.keepReady = false,
-    this.needsMic = false,
-    this.needsMediaPlayback = false,
-  });
-
-  final int activeCount;
-  final String summary;
-  final bool holdLocks, keepReady, needsMic, needsMediaPlayback;
-
-  Map<String, Object?> toMap() => <String, Object?>{
-    AndroidHostContract.argActiveCount: activeCount,
-    AndroidHostContract.argSummary: summary,
-    AndroidHostContract.argHoldLocks: holdLocks,
-    AndroidHostContract.argKeepReady: keepReady,
-    AndroidHostContract.argNeedsMic: needsMic,
-    AndroidHostContract.argNeedsMediaPlayback: needsMediaPlayback,
-  };
-}
-
-/// Routes an Android host callback or falls back to desktop quick-ask handling.
-void routeAndroidHostCall(MethodCall call, bool Function(MethodCall) fallback) {
-  if (!BistreAndroidHostCallbacks.handleHostCall(call)) fallback(call);
+  static List<AndroidWorkspaceSyncReport> parseList(Object? raw) =>
+      raw is! List<Object?>
+      ? const <AndroidWorkspaceSyncReport>[]
+      : <AndroidWorkspaceSyncReport>[
+          for (final item in raw)
+            if (tryParse(item) case final parsed?) parsed,
+        ];
 }
 
 /// Listener registry and dispatcher for Android-specific `bistre/desktop_host` callbacks.
 class BistreAndroidHostCallbacks {
   const BistreAndroidHostCallbacks._();
 
-  static final Set<void Function(String)> _sharedTextListeners =
-      <void Function(String)>{};
-  static final Set<void Function(List<AndroidWorkspaceSyncReport>)>
-  _workspaceSyncListeners = <void Function(List<AndroidWorkspaceSyncReport>)>{};
-  static final Set<void Function(AndroidPendingPickerResult)>
-  _pendingPickerListeners = <void Function(AndroidPendingPickerResult)>{};
+  static final _sharedTextListeners = <void Function(String)>{};
+  static final _workspaceSyncListeners =
+      <void Function(List<AndroidWorkspaceSyncReport>)>{};
+  static final _pendingPickerListeners =
+      <void Function(AndroidPendingPickerResult)>{};
+
+  static void _notify<T>(Set<void Function(T)> listeners, T value) {
+    for (final cb in List<void Function(T)>.of(listeners)) {
+      cb(value);
+    }
+  }
+
+  static VoidCallback _attach<T>(
+    Set<void Function(T)> listeners,
+    void Function(T) cb,
+    VoidCallback? ensureHandler,
+  ) {
+    listeners.add(cb);
+    ensureHandler?.call();
+    return () => listeners.remove(cb);
+  }
 
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
       case AndroidHostContract.callbackSharedText:
         if (call.arguments case final String text when text.trim().isNotEmpty) {
-          for (final cb in List<void Function(String)>.of(
-            _sharedTextListeners,
-          )) {
-            cb(text);
-          }
+          _notify(_sharedTextListeners, text);
         }
         return true;
       case AndroidHostContract.callbackWorkspaceSyncResult:
         final reports = AndroidWorkspaceSyncReport.parseList(call.arguments);
-        if (reports.isNotEmpty) {
-          for (final cb
-              in List<void Function(List<AndroidWorkspaceSyncReport>)>.of(
-                _workspaceSyncListeners,
-              )) {
-            cb(reports);
-          }
-        }
+        if (reports.isNotEmpty) _notify(_workspaceSyncListeners, reports);
         return true;
       case AndroidHostContract.callbackPendingPickerResult:
         final parsed = AndroidPendingPickerResult.tryParse(call.arguments);
-        if (parsed != null) {
-          for (final cb in List<void Function(AndroidPendingPickerResult)>.of(
-            _pendingPickerListeners,
-          )) {
-            cb(parsed);
-          }
-        }
+        if (parsed != null) _notify(_pendingPickerListeners, parsed);
         return true;
       default:
         return false;
     }
   }
 
-  static VoidCallback attachSharedTextListener(
-    void Function(String) cb, {
+  static VoidCallback attachAll({
+    void Function(String)? onSharedText,
+    void Function(List<AndroidWorkspaceSyncReport>)? onWorkspaceSync,
+    void Function(AndroidPendingPickerResult)? onPendingPicker,
     VoidCallback? ensureHandler,
   }) {
-    _sharedTextListeners.add(cb);
-    ensureHandler?.call();
-    return () => _sharedTextListeners.remove(cb);
+    final detach = <VoidCallback>[
+      if (onSharedText != null)
+        _attach(_sharedTextListeners, onSharedText, ensureHandler),
+      if (onWorkspaceSync != null)
+        _attach(_workspaceSyncListeners, onWorkspaceSync, ensureHandler),
+      if (onPendingPicker != null)
+        _attach(_pendingPickerListeners, onPendingPicker, ensureHandler),
+    ];
+    return () {
+      for (final fn in detach) {
+        fn();
+      }
+    };
   }
-
-  static void detachSharedTextListener(void Function(String) cb) =>
-      _sharedTextListeners.remove(cb);
-
-  static VoidCallback attachWorkspaceSyncResultListener(
-    void Function(List<AndroidWorkspaceSyncReport>) cb, {
-    VoidCallback? ensureHandler,
-  }) {
-    _workspaceSyncListeners.add(cb);
-    ensureHandler?.call();
-    return () => _workspaceSyncListeners.remove(cb);
-  }
-
-  static void detachWorkspaceSyncResultListener(
-    void Function(List<AndroidWorkspaceSyncReport>) cb,
-  ) => _workspaceSyncListeners.remove(cb);
-
-  static VoidCallback attachPendingPickerResultListener(
-    void Function(AndroidPendingPickerResult) cb, {
-    VoidCallback? ensureHandler,
-  }) {
-    _pendingPickerListeners.add(cb);
-    ensureHandler?.call();
-    return () => _pendingPickerListeners.remove(cb);
-  }
-
-  static void detachPendingPickerResultListener(
-    void Function(AndroidPendingPickerResult) cb,
-  ) => _pendingPickerListeners.remove(cb);
 
   static Future<String?> consumePendingSharedText({
     MethodChannel channel = const MethodChannel(
@@ -294,16 +248,11 @@ class BistreAndroidHostCallbacks {
     bool? isAndroidOverride,
   }) async {
     if (!(isAndroidOverride ?? Platform.isAndroid)) return null;
-    try {
-      final raw = await channel.invokeMethod<String>(
-        AndroidHostContract.methodConsumePendingSharedText,
-      );
-      final trimmed = raw?.trim();
-      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-    } on PlatformException {
-      return null;
-    } on MissingPluginException {
-      return null;
-    }
+    final trimmed = (await invokeHostChannel<String?>(
+      channel,
+      AndroidHostContract.methodConsumePendingSharedText,
+      null,
+    ))?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 }

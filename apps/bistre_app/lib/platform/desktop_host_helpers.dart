@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
 
@@ -23,16 +24,13 @@ Future<bool> _invokeBool(
   MethodChannel channel,
   String method, [
   Object? args,
-]) async {
-  try {
-    return await channel.invokeMethod<bool>(method, args) ?? false;
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] $method failed: ${e.code}');
-    return false;
-  } on MissingPluginException {
-    return false;
-  }
-}
+]) => invokeHostChannel<bool>(
+  channel,
+  method,
+  false,
+  args: args,
+  onPlatformError: (e) => debugPrint('[bistre] $method failed: ${e.code}'),
+);
 
 Future<bool> playWavBytesImpl(
   MethodChannel channel,

@@ -628,6 +628,7 @@ Widget _overlayModalFrame(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s12,
         children: [
           Row(
             children: [
@@ -646,14 +647,9 @@ Widget _overlayModalFrame(
               ),
             ],
           ),
-          const SizedBox(height: BistreSpacing.s12),
           const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s12),
           body.flexible,
-          if (footer case final footerWidget?) ...[
-            const SizedBox(height: BistreSpacing.s12),
-            footerWidget,
-          ],
+          ?footer,
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

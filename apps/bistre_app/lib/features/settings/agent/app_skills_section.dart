@@ -137,22 +137,7 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                         ),
                     ],
                   ).exp,
-                  BistreSwitch(
-                    value: ctrl.catalog.isSkillEnabled(sk.name),
-                    semanticsLabel: l10n.t(
-                      L10nKey.skillsToggleSemantics,
-                      <String, Object?>{'name': sk.name},
-                    ),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (enabled) => unawaited(
-                      ctrl.setSkillEnabled(
-                        slug:
-                            ctrl.catalog.skillStateFor(sk.name)?.slug ??
-                            sk.name,
-                        enabled: enabled,
-                      ),
-                    ),
-                  ),
+                  buildSkillEnableSwitch(ctrl, l10n, sk.name),
                   const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(
                     key: ValueKey('skill_remove_${sk.path}'),
@@ -170,3 +155,22 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
     );
   }
 }
+
+/// Shared enable/disable switch for a skill row in Settings.
+Widget buildSkillEnableSwitch(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  String skillName,
+) => BistreSwitch(
+  value: ctrl.catalog.isSkillEnabled(skillName),
+  semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, <String, Object?>{
+    'name': skillName,
+  }),
+  reduceMotionOverride: ctrl.reduceMotionOverride,
+  onChanged: (enabled) => unawaited(
+    ctrl.setSkillEnabled(
+      slug: ctrl.catalog.skillStateFor(skillName)?.slug ?? skillName,
+      enabled: enabled,
+    ),
+  ),
+);
