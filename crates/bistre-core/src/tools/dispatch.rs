@@ -77,7 +77,7 @@ impl ReadLedger {
             .iter()
             .any(|(s, p, d)| s == scope && *p == key && d != current_digest);
         if stale {
-            Err(BistreError::with_detail(
+            Err(crate::diag_err(
                 DiagnosticKey::ToolStaleRead,
                 "file_changed_since_read",
             ))
@@ -316,15 +316,12 @@ pub fn tool_read_with_media(
     }
     let _canon = verify_no_reparse_ancestors(workspace_root, trimmed)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
+        .map_err(|_| crate::err_not_found("workspace_open"))?;
     let meta = dir
         .symlink_metadata(trimmed)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_not_found"))?;
+        .map_err(|_| crate::err_not_found("read_not_found"))?;
     if meta.is_symlink() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_escape_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_symlink_escape_blocked"));
     }
     if meta.is_dir() {
         return crate::fs_tools::list_dir_at(workspace_root, trimmed);
@@ -334,13 +331,9 @@ pub fn tool_read_with_media(
         ReadTarget::Bytes(bytes) => bytes,
     };
     if raw.contains(&0) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "binary_file_rejected",
-        ));
+        return Err(crate::err_invalid("binary_file_rejected"));
     }
-    let text = String::from_utf8(raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_utf8"))?;
+    let text = String::from_utf8(raw).map_err(|_| crate::err_invalid("invalid_utf8"))?;
     let (out, from, to, total) = format_numbered_read(trimmed, &text, start_line, end_line);
     let wrapped = format!(
         "<untrusted_workspace_file path=\"{trimmed}\">\n{out}\n</untrusted_workspace_file>"
@@ -365,7 +358,7 @@ fn read_confined_or_image(
     file.by_ref()
         .take(MAX_READ_FILE_BYTES.saturating_add(1))
         .read_to_end(&mut raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
+        .map_err(|_| crate::err_not_found("read_io"))?;
     if u64::try_from(raw.len()).unwrap_or(u64::MAX) > MAX_READ_FILE_BYTES {
         if let Some(store_dir) = data_dir
             && let Some(mime) = crate::mime_sniff::sniff(&raw)
@@ -375,7 +368,7 @@ fn read_confined_or_image(
                 .saturating_sub(u64::try_from(raw.len()).unwrap_or(u64::MAX));
             file.take(rem.saturating_add(1))
                 .read_to_end(&mut raw)
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
+                .map_err(|_| crate::err_not_found("read_io"))?;
             if u64::try_from(raw.len()).unwrap_or(u64::MAX)
                 <= crate::attachments::MAX_ATTACHMENT_BYTES
             {
@@ -383,10 +376,7 @@ fn read_confined_or_image(
                     .map(ReadTarget::Image);
             }
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "file_too_large",
-        ));
+        return Err(crate::err_invalid("file_too_large"));
     }
     if let Some(store_dir) = data_dir
         && let Some(mime) = crate::mime_sniff::sniff(&raw)
@@ -521,28 +511,25 @@ pub(crate) fn tool_edit_with_mode(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
     }
 
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
+        .map_err(|_| crate::err_not_found("workspace_open"))?;
     let pre_bytes = read_workspace_file_confined(
         workspace_root,
         rel_path,
         MAX_READ_FILE_BYTES,
         "edit_not_found",
     )?;
-    let before_text = String::from_utf8(pre_bytes.clone())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_utf8"))?;
+    let before_text =
+        String::from_utf8(pre_bytes.clone()).map_err(|_| crate::err_invalid("invalid_utf8"))?;
 
     if let Some(exp) = expected_hash.map(str::trim).filter(|s| !s.is_empty()) {
         let target_hash = line_range_blake3(target_text);
         let full_hash = bytes_blake3(&pre_bytes);
         if !full_hash.starts_with(exp) && target_hash != exp {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::ToolEditHashMismatch,
                 format!("expected={exp},actual_target={target_hash}"),
             ));
@@ -658,10 +645,7 @@ pub(crate) fn apply_replacement_with_mode(
             || "target_not_found".to_owned(),
             |line| format!("target_not_found;near_line={line}"),
         );
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolEditHashMismatch,
-            detail,
-        ));
+        return Err(crate::diag_err(DiagnosticKey::ToolEditHashMismatch, detail));
     }
     if replace_all {
         Ok(before_text.replace(target_text, replacement_text))
@@ -685,10 +669,10 @@ fn canonical_workspace_subpath(
     workspace_root: &Path,
     subpath: Option<&str>,
 ) -> BistreResult<PathBuf> {
-    let canon_root =
-        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "workspace_root_invalid")
-        })?);
+    let canon_root = normalize_windows_verbatim(
+        std::fs::canonicalize(workspace_root)
+            .map_err(|_| crate::err_tier_blocked("workspace_root_invalid"))?,
+    );
     let Some(sub) = subpath else {
         return Ok(canon_root);
     };
@@ -699,10 +683,7 @@ fn canonical_workspace_subpath(
     };
     let canon_target = normalize_windows_verbatim(canon_raw);
     if !canon_target.starts_with(&canon_root) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_escape_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_symlink_escape_blocked"));
     }
     let rel = canon_target
         .strip_prefix(&canon_root)
@@ -710,10 +691,7 @@ fn canonical_workspace_subpath(
         .to_string_lossy()
         .replace('\\', "/");
     if is_forbidden_secret_path(&rel) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
     }
     Ok(canon_target)
 }
@@ -734,7 +712,7 @@ fn grep_file_lines(
         raw.clear();
         let read = reader
             .read_until(b'\n', &mut raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "read_io"))?;
+            .map_err(|_| crate::err_not_found("read_io"))?;
         // Skip EOF and binary files (ripgrep NUL-byte heuristic).
         if read == 0 || raw.contains(&0) {
             break;
@@ -796,19 +774,16 @@ pub fn tool_grep(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let search_root = canonical_workspace_subpath(workspace_root, subpath)?;
-    let canon_root =
-        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "workspace_root_invalid")
-        })?);
+    let canon_root = normalize_windows_verbatim(
+        std::fs::canonicalize(workspace_root)
+            .map_err(|_| crate::err_tier_blocked("workspace_root_invalid"))?,
+    );
     if pattern.len() > 1024 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_grep_regex",
-        ));
+        return Err(crate::err_invalid("invalid_grep_regex"));
     }
     let matcher: regex::Regex = pattern
         .parse()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_grep_regex"))?;
+        .map_err(|_| crate::err_invalid("invalid_grep_regex"))?;
 
     let mut hits = Vec::new();
     let mut total_bytes: usize = 0;
@@ -899,13 +874,13 @@ fn format_grep_output(
 pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let matcher = Glob::new(pattern)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_glob"))?
+        .map_err(|_| crate::err_invalid("invalid_glob"))?
         .compile_matcher();
 
-    let canon_root =
-        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "workspace_root_invalid")
-        })?);
+    let canon_root = normalize_windows_verbatim(
+        std::fs::canonicalize(workspace_root)
+            .map_err(|_| crate::err_tier_blocked("workspace_root_invalid"))?,
+    );
     let mut files = Vec::new();
     let mut visited_entries: usize = 0;
     let mut bounded = false;

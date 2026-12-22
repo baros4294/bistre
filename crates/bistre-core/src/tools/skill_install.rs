@@ -24,13 +24,13 @@ const MAX_SAVED_DESCRIPTION_CHARS: usize = 200;
 const MAX_NAME_SUFFIX: u32 = 99;
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::err_invalid(detail)
 }
 
 fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
     move |err| {
         tracing::warn!(error = %err, detail, "skill file operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::err_internal(detail)
     }
 }
 
@@ -181,10 +181,7 @@ fn write_skill(
     }
     let dest = root.join(&folder);
     if is_installed_skill_read_only(&dest) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "skill_read_only",
-        ));
+        return Err(crate::err_tier_blocked("skill_read_only"));
     }
     if let Some(existing_text) = read_existing_skill_text(&dest) {
         crate::context::skills::validate_template_tokens_preserved(&existing_text, &text)?;
@@ -381,10 +378,7 @@ pub(crate) async fn install_from_github(
     let (archive_url, sub) = github_archive(url)?;
     let fetched = web.get(&archive_url, MAX_SKILL_ZIP_BYTES).await?;
     if fetched.status != 200 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "skill_download",
-        ));
+        return Err(crate::err_request("skill_download"));
     }
     if fetched.truncated {
         return Err(invalid("skill_too_large"));
@@ -458,7 +452,7 @@ fn is_installed_skill_read_only(skill_dir: &Path) -> bool {
 /// Removes the installed skill whose `SKILL.md` is at `skill_path` (inside Bistre's folder).
 pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
     if !matches!(is_path_reparse_or_symlink(skill_path), Ok(false)) {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "skill_symlink",
         ));
@@ -469,12 +463,9 @@ pub(crate) fn remove(data_dir: &Path, skill_path: &Path) -> BistreResult<()> {
         .parent()
         .filter(|f| f.parent() == Some(root.as_path()))
         .filter(|_| file.file_name().is_some_and(|n| n == SKILL_FILE))
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside"))?;
+        .ok_or_else(|| crate::diag_err(DiagnosticKey::ToolPathDenied, "skill_outside"))?;
     if is_installed_skill_read_only(folder) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "skill_read_only",
-        ));
+        return Err(crate::err_tier_blocked("skill_read_only"));
     }
     std::fs::remove_dir_all(folder).map_err(io_err("skill_remove"))
 }

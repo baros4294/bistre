@@ -74,10 +74,7 @@ pub async fn dispatch_task_control(
                 },
             ))
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_task_action",
-        )),
+        _ => Err(crate::err_invalid("unknown_task_action")),
     }
 }
 

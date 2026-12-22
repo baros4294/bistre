@@ -78,7 +78,7 @@ pub(crate) async fn tool_shell_with_progress(
     if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
         == ToolRiskTier::Tier3Blocked
     {
-        return Err(bistre_protocol::BistreError::with_detail(
+        return Err(crate::diag_err(
             bistre_protocol::DiagnosticKey::ToolTierBlocked,
             "tier3_shell_blocked",
         ));
@@ -91,15 +91,12 @@ pub(crate) async fn tool_shell_with_progress(
         .await
         .map_err(|err| {
             if err.detail_code.as_deref() == Some("process_timeout") {
-                bistre_protocol::BistreError::with_detail(
+                crate::diag_err(
                     bistre_protocol::DiagnosticKey::ProviderRequestFailed,
                     "shell_timeout",
                 )
             } else {
-                bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::InternalError,
-                    "shell_spawn",
-                )
+                crate::diag_err(bistre_protocol::DiagnosticKey::InternalError, "shell_spawn")
             }
         })?;
 

@@ -6,7 +6,7 @@ use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
 use super::tool_compaction::is_superseded_read;
-use crate::replay_policy::ParsedTurnWireMeta;
+use crate::replay_policy::{ParsedTurnWireMeta, ReasoningBlock};
 use crate::tokenizer::count_tokens;
 
 /// Closed-form prefix-cache break-even test (`arXiv:2611.22238`):
@@ -30,42 +30,39 @@ pub(crate) fn cache_break_even_allows(
 }
 
 pub(super) fn replayed_meta_tokens_from_parsed(meta: &ParsedTurnWireMeta) -> u64 {
-    let count = count_tokens;
-    let mut total = 0_u64;
-    for call in &meta.tool_calls {
-        total = total
-            .saturating_add(count(&call.name))
-            .saturating_add(count(&call.arguments_json))
-            .saturating_add(8);
-    }
-    for block in &meta.reasoning_blocks {
-        use crate::replay_policy::ReasoningBlock as B;
-        let tokens = match block {
-            B::OpenAiReasoning {
+    let calls: u64 = meta.tool_calls.iter().fold(0, |acc, c| {
+        acc.saturating_add(count_tokens(&c.name))
+            .saturating_add(count_tokens(&c.arguments_json))
+            .saturating_add(8)
+    });
+    meta.reasoning_blocks.iter().fold(calls, |acc, b| {
+        let t = match b {
+            ReasoningBlock::OpenAiReasoning {
                 summary,
                 encrypted_content,
                 ..
-            } => count(&Value::Array(summary.clone()).to_string())
-                .saturating_add(count(encrypted_content)),
-            B::AnthropicThinking {
+            } => count_tokens(&Value::Array(summary.clone()).to_string())
+                .saturating_add(count_tokens(encrypted_content)),
+            ReasoningBlock::AnthropicThinking {
                 thinking,
                 signature,
-            } => count(thinking).saturating_add(count(signature)),
-            B::AnthropicRedactedThinking { data } => count(data),
-            B::AnthropicCompaction { content } => count(content),
-            B::GeminiThought { text, signature } => {
-                count(text).saturating_add(signature.as_deref().map_or(0, count))
+            } => count_tokens(thinking).saturating_add(count_tokens(signature)),
+            ReasoningBlock::AnthropicRedactedThinking { data } => count_tokens(data),
+            ReasoningBlock::AnthropicCompaction { content } => count_tokens(content),
+            ReasoningBlock::GeminiThought { text, signature } => {
+                count_tokens(text).saturating_add(signature.as_deref().map_or(0, count_tokens))
             }
-            B::PlainReasoning { text } => count(text),
-            B::GeminiTextSignature { signature } => count(signature),
-            B::GeminiPictureSignatures { signatures } => signatures
+            ReasoningBlock::PlainReasoning { text } => count_tokens(text),
+            ReasoningBlock::GeminiTextSignature { signature } => count_tokens(signature),
+            ReasoningBlock::GeminiPictureSignatures { signatures } => signatures
                 .iter()
-                .fold(0, |sum: u64, s| sum.saturating_add(count(s))),
-            B::OpenRouterDetails { details } => count(&Value::Array(details.clone()).to_string()),
+                .fold(0, |s: u64, sig| s.saturating_add(count_tokens(sig))),
+            ReasoningBlock::OpenRouterDetails { details } => {
+                count_tokens(&Value::Array(details.clone()).to_string())
+            }
         };
-        total = total.saturating_add(tokens);
-    }
-    total
+        acc.saturating_add(t)
+    })
 }
 
 pub(super) fn unread_trailing_tool_count(
@@ -75,14 +72,11 @@ pub(super) fn unread_trailing_tool_count(
     if tool_positions.is_empty() {
         return 0;
     }
-    if let Some(last_asst_idx) = history
-        .iter()
-        .rposition(|node| node.role == NodeRole::Assistant)
-    {
+    if let Some(last_asst) = history.iter().rposition(|n| n.role == NodeRole::Assistant) {
         tool_positions
             .iter()
             .rev()
-            .take_while(|&&pos| pos > last_asst_idx)
+            .take_while(|&&pos| pos > last_asst)
             .count()
     } else {
         usize::from(history.last().is_some_and(|n| n.role == NodeRole::Tool))
@@ -102,9 +96,9 @@ pub(super) fn compact_single_tool_node(
     call_paths: &HashMap<String, String>,
     latest_read_idx: &HashMap<String, (usize, String)>,
 ) -> NodeRecord {
+    let mut cloned = node.clone();
     if let Some((path, newer_id)) = is_superseded_read(node, meta, idx, call_paths, latest_read_idx)
     {
-        let mut cloned = node.clone();
         cloned.content = if history_open_available {
             format!(
                 "[dedup: read `{path}` superseded by node {newer_id}; history_open(\"{}\") restores]",
@@ -113,19 +107,15 @@ pub(super) fn compact_single_tool_node(
         } else {
             format!("[dedup: read `{path}` superseded by node {newer_id}]")
         };
-        return cloned;
-    }
-    if node.content.chars().count() > cap {
-        let mut cloned = node.clone();
+    } else if node.content.chars().count() > cap {
         cloned.content = crate::compaction_salience::compact_tool_salience_with_hint(
             &node.content,
             &node.id,
             cap,
             history_open_available,
         );
-        return cloned;
     }
-    node.clone()
+    cloned
 }
 
 #[expect(
@@ -142,18 +132,18 @@ pub(super) fn tool_compaction_breaks_even(
     call_paths: &HashMap<String, String>,
     latest_read_idx: &HashMap<String, (usize, String)>,
 ) -> bool {
-    let mut removed_chars = 0_usize;
-    let mut suffix_chars = 0_usize;
-    let mut suffix_meta_tokens = 0_u64;
+    let (mut removed_chars, mut suffix_chars, mut suffix_meta_tokens) = (0_usize, 0_usize, 0_u64);
     for (idx, node) in history.iter().enumerate() {
         if idx >= marginal_start_idx && idx <= compact_upto_idx && node.role == NodeRole::Tool {
             let len = node.content.len();
-            if is_superseded_read(node, metas.get(idx), idx, call_paths, latest_read_idx).is_some()
+            let keep = if is_superseded_read(node, metas.get(idx), idx, call_paths, latest_read_idx)
+                .is_some()
             {
-                removed_chars = removed_chars.saturating_add(len.saturating_sub(120));
-            } else if len > cap {
-                removed_chars = removed_chars.saturating_add(len.saturating_sub(cap));
-            }
+                120
+            } else {
+                cap
+            };
+            removed_chars = removed_chars.saturating_add(len.saturating_sub(keep));
         } else if idx > compact_upto_idx {
             suffix_chars = suffix_chars.saturating_add(node.content.len());
             if let Some(meta) = metas.get(idx) {

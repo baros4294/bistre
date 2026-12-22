@@ -53,11 +53,11 @@ async fn run_secret_service_op<T, E, Fut>(
 where
     Fut: Future<Output = Result<T, E>>,
 {
-    use bistre_protocol::{BistreError, DiagnosticKey};
+    use bistre_protocol::DiagnosticKey;
 
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
     if remaining.is_zero() {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::CryptoVaultUnavailable,
             SECRET_SERVICE_TIMEOUT_DETAIL,
         ));
@@ -65,11 +65,11 @@ where
     let budget = remaining.min(op_timeout);
     match tokio::time::timeout(budget, fut).await {
         Ok(Ok(value)) => Ok(value),
-        Ok(Err(_)) => Err(BistreError::with_detail(
+        Ok(Err(_)) => Err(crate::diag_err(
             DiagnosticKey::CryptoVaultUnavailable,
             error_detail,
         )),
-        Err(_) => Err(BistreError::with_detail(
+        Err(_) => Err(crate::diag_err(
             DiagnosticKey::CryptoVaultUnavailable,
             SECRET_SERVICE_TIMEOUT_DETAIL,
         )),
@@ -283,7 +283,7 @@ async fn migrate_legacy_secret_service_key(
 
 #[cfg(target_os = "linux")]
 async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<VaultKey> {
-    use bistre_protocol::{BistreError, DiagnosticKey};
+    use bistre_protocol::DiagnosticKey;
 
     let deadline = tokio::time::Instant::now() + SECRET_SERVICE_TOTAL_TIMEOUT;
     let canonical_dir = canonical_vault_dir_key(data_dir);
@@ -331,7 +331,7 @@ async fn secret_service_key(data_dir: &Path) -> bistre_protocol::BistreResult<Va
         .await?;
     }
     let item = items.first().ok_or_else(|| {
-        BistreError::with_detail(
+        crate::diag_err(
             DiagnosticKey::CryptoVaultUnavailable,
             "secret_service_store",
         )
@@ -471,7 +471,7 @@ mod tests {
             || {
                 called = true;
                 async {
-                    Err(bistre_protocol::BistreError::with_detail(
+                    Err(crate::diag_err(
                         bistre_protocol::DiagnosticKey::CryptoVaultUnavailable,
                         "secret_service_unavailable",
                     ))

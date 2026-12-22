@@ -363,25 +363,14 @@ pub(crate) fn resolve_indeterminate_run(
         .get_agent_run(&run_id)?
         .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
     if run.status != RunStatus::IndeterminateHalt {
-        return Err(bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "run_not_indeterminate",
-        ));
+        return Err(crate::err_invalid("run_not_indeterminate"));
     }
-    let settings = storage.load_settings().map_err(|err| {
-        bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::WalletCheckUnavailable,
-            err.key.as_key(),
-        )
-    })?;
+    let settings = storage
+        .load_settings()
+        .map_err(|err| crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key()))?;
     let spent_today = storage
         .sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
-        .map_err(|err| {
-            bistre_protocol::BistreError::with_detail(
-                DiagnosticKey::WalletCheckUnavailable,
-                err.key.as_key(),
-            )
-        })?;
+        .map_err(|err| crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key()))?;
     if settings
         .wallet_daily_ceiling_micros
         .is_some_and(|cap| spent_today >= cap)

@@ -26,11 +26,11 @@ pub(super) fn staging_dir(data_dir: &Path) -> PathBuf {
 }
 
 pub(super) fn integrity(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
+    crate::err_ota_integrity(detail)
 }
 
 pub(super) fn io_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    crate::err_internal(detail)
 }
 
 fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {

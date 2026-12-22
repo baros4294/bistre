@@ -10,9 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bistre_protocol::{
-    BistreError, BistreResult, CronJobRecord, DiagnosticKey, RunStatus, lock_or_recover,
-};
+use bistre_protocol::{BistreResult, CronJobRecord, RunStatus, lock_or_recover};
 use bistre_storage::StorageHandle;
 use tokio::sync::Notify;
 
@@ -385,12 +383,10 @@ impl InProcessEngine {
     /// failure returns an error instead of falling back to the live user workspace.
     async fn prepare_cron_worktree(&self, job_id: &str, thread_id: &str) -> BistreResult<PathBuf> {
         let roots = crate::projects::workspace_roots_for(&self.storage, Some(thread_id))?;
-        let root = roots.into_iter().next().ok_or_else(|| {
-            BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "cron_workspace_root_missing",
-            )
-        })?;
+        let root = roots
+            .into_iter()
+            .next()
+            .ok_or_else(|| crate::err_not_found("cron_workspace_root_missing"))?;
         prune_cron_worktrees_logged(
             &self.storage,
             &self.data_dir,

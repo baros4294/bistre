@@ -11,31 +11,42 @@ use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 
 const MAX_SAVED_MEMORY_BYTES: usize = 4 * 1024;
 
-/// Snapshots the saved memory entries currently eligible for `thread_id` at run start so
-/// subsequent mid-run saves can be emitted as append-only trailing turn context instead of
-/// mutating `frozen_system_prompt`.
+fn eligible_memory_entries(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> Vec<(String, String, String)> {
+    match storage.list_memory_entries(None) {
+        Ok(entries) => entries
+            .into_iter()
+            .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
+            .map(|e| (e.id, e.key, e.content.trim().to_owned()))
+            .collect(),
+        Err(err) => {
+            tracing::warn!(key = err.key.as_key(), "saved memory entries unavailable");
+            Vec::new()
+        }
+    }
+}
+
+fn probe_catalog(catalog: &ActiveToolCatalog) -> ActiveToolCatalog {
+    ActiveToolCatalog {
+        canonical_schemas: catalog.canonical_schemas.clone(),
+        permissions: catalog.permissions.clone(),
+        trust_preset: catalog.trust_preset,
+        read_only: catalog.read_only,
+        ..ActiveToolCatalog::default()
+    }
+}
+
+/// Snapshots saved memory entries eligible for `thread_id` at run start.
 pub(crate) fn snapshot_saved_memory_entries(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> HashMap<String, (String, String)> {
-    let mut out = HashMap::new();
-    match storage.list_memory_entries(None) {
-        Ok(entries) => {
-            for e in entries
-                .into_iter()
-                .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
-            {
-                out.insert(e.id, (e.key, e.content.trim().to_owned()));
-            }
-        }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "saved memory entries unavailable for baseline snapshot"
-            );
-        }
-    }
-    out
+    eligible_memory_entries(storage, thread_id)
+        .into_iter()
+        .map(|(id, key, content)| (id, (key, content)))
+        .collect()
 }
 
 /// Formats saved memory entries created or updated after `baseline` as an append-only trailing
@@ -45,53 +56,25 @@ pub(crate) fn saved_memory_delta_section(
     thread_id: &str,
     baseline: &HashMap<String, (String, String)>,
 ) -> Option<String> {
-    let entries = match storage.list_memory_entries(None) {
-        Ok(entries) => entries,
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "saved memory entries unavailable for delta overlay"
-            );
-            return None;
-        }
-    };
     let mut delta = String::new();
-    for e in entries
-        .iter()
-        .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
-    {
-        let trimmed = e.content.trim();
-        let unchanged = baseline
-            .get(&e.id)
-            .is_some_and(|(k, c)| k == &e.key && c == trimmed);
-        if !unchanged {
-            delta.push_str("- ");
-            delta.push_str(&e.key);
-            delta.push_str(": ");
-            delta.push_str(trimmed);
-            delta.push('\n');
+    for (id, key, content) in eligible_memory_entries(storage, thread_id) {
+        if !baseline
+            .get(&id)
+            .is_some_and(|(k, c)| k == &key && c == &content)
+        {
+            for part in ["- ", &key, ": ", &content, "\n"] {
+                delta.push_str(part);
+            }
         }
     }
     if delta.is_empty() {
-        None
-    } else {
-        Some(truncate_utf8(
-            format!("[Saved memory update]\n{delta}"),
-            MAX_SAVED_MEMORY_BYTES,
-        ))
+        return None;
     }
-}
-
-fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text;
+    let mut text = format!("[Saved memory update]\n{delta}");
+    if text.len() > MAX_SAVED_MEMORY_BYTES {
+        text.truncate(text.floor_char_boundary(MAX_SAVED_MEMORY_BYTES));
     }
-    let mut cut = max_bytes;
-    while cut > 0 && !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    text.truncate(cut);
-    text
+    Some(text)
 }
 
 /// Evaluates turn-scoped tool offers against a frozen manifest without mutating
@@ -103,28 +86,25 @@ pub(crate) fn offer_turn_tools_frozen(
     mode: ThreadMode,
     history: &[NodeRecord],
 ) -> Vec<String> {
-    let mut notices = Vec::new();
     if catalog.trust_preset == TrustPreset::Off {
-        return notices;
+        return Vec::new();
     }
-    let mut probe = ActiveToolCatalog {
-        canonical_schemas: catalog.canonical_schemas.clone(),
-        permissions: catalog.permissions.clone(),
-        trust_preset: catalog.trust_preset,
-        read_only: catalog.read_only,
-        ..ActiveToolCatalog::default()
-    };
+    let mut probe = probe_catalog(catalog);
     let before = probe.canonical_schemas.len();
     crate::history_recall::offer(&mut probe, history);
     crate::goal::offer(&mut probe, storage, thread_id, mode);
-    for schema in probe.canonical_schemas.get(before..).unwrap_or_default() {
-        if let Some(name) = schema.get("name").and_then(Value::as_str) {
-            notices.push(format!(
+    probe
+        .canonical_schemas
+        .get(before..)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| s.get("name").and_then(Value::as_str))
+        .map(|name| {
+            format!(
                 "[Tool note] `{name}` is now relevant for this chat (manifest frozen for cache stability)."
-            ));
-        }
-    }
-    notices
+            )
+        })
+        .collect()
 }
 
 /// Evaluates dynamic turn-tool offers (`task_control`, `context_prune`) without mutating
@@ -151,11 +131,11 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
         && !catalog.read_only
         && catalog.permissions.get("task_control") != Some(&ToolPermission::Off);
     if want_task_control {
-        let already = catalog
+        let has_tc = catalog
             .canonical_schemas
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"));
-        if !already {
+        if !has_tc {
             if catalog.manifest_frozen {
                 notices.push(
                     "[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability)."
@@ -169,38 +149,23 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
         }
         *task_control_offered = true;
     }
-    if catalog.manifest_frozen {
-        let mut probe = ActiveToolCatalog {
-            canonical_schemas: catalog.canonical_schemas.clone(),
-            permissions: catalog.permissions.clone(),
-            trust_preset: catalog.trust_preset,
-            read_only: catalog.read_only,
-            ..ActiveToolCatalog::default()
-        };
-        let before = probe.canonical_schemas.len();
-        if crate::context_prune::offer(
-            &mut probe,
-            mode,
-            estimated_tokens,
-            ctx_window,
-            *prune_offered,
-        ) {
-            *prune_offered = true;
-            if probe.canonical_schemas.len() > before {
-                notices.push(
-                    "[Tool note] Context fill reached 30%; `context_prune` is relevant (manifest frozen for cache stability)."
-                        .to_owned(),
-                );
-            }
-        }
-    } else if crate::context_prune::offer(
-        catalog,
-        mode,
-        estimated_tokens,
-        ctx_window,
-        *prune_offered,
-    ) {
+    let frozen = catalog.manifest_frozen;
+    let mut probe;
+    let target = if frozen {
+        probe = probe_catalog(catalog);
+        &mut probe
+    } else {
+        catalog
+    };
+    let before = target.canonical_schemas.len();
+    if crate::context_prune::offer(target, mode, estimated_tokens, ctx_window, *prune_offered) {
         *prune_offered = true;
+        if frozen && target.canonical_schemas.len() > before {
+            notices.push(
+                "[Tool note] Context fill reached 30%; `context_prune` is relevant (manifest frozen for cache stability)."
+                    .to_owned(),
+            );
+        }
     }
     notices
 }
@@ -241,28 +206,8 @@ pub(crate) fn emit_tool_done_and_sync_fold(
             duration_ms,
         },
     );
-    sync_parent_after_fold(
-        storage,
-        thread_id,
-        &call.name,
-        parsed_args,
-        out.ok,
-        parent_id,
-    );
-}
-
-/// Refreshes `parent_id` to the newly committed `CompactionSummary` head whenever `context_prune`
-/// with `action == "fold"` succeeds so the subsequent tool-result node chains under the summary.
-pub(crate) fn sync_parent_after_fold(
-    storage: &StorageHandle,
-    thread_id: &str,
-    tool_name: &str,
-    parsed_args: &Value,
-    ok: bool,
-    parent_id: &mut String,
-) {
-    if ok
-        && tool_name == crate::context_prune::CONTEXT_PRUNE
+    if out.ok
+        && call.name == crate::context_prune::CONTEXT_PRUNE
         && parsed_args.get("action").and_then(Value::as_str) == Some("fold")
         && let Ok(Some(thread)) = storage.get_thread(thread_id)
         && let Some(new_head) = thread.active_head_node_id

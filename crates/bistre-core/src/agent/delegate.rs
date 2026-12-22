@@ -51,27 +51,10 @@ pub(crate) struct HelperContext<'a> {
 
 /// The `agent_delegate` schema, offered only when the user turned the tool on.
 pub(crate) fn schema() -> Value {
-    json!({
-        "name": "agent_delegate",
-        "description": format!(
-            "Start up to {MAX_HELPERS} read-only helper agents in parallel. Each looks into the workspace for one task and returns a short summary. Use it to research several places at once."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "tasks": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "One self-contained instruction per helper."
-                },
-                "background": {
-                    "type": "boolean",
-                    "description": "When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."
-                }
-            },
-            "required": ["tasks"]
-        }
-    })
+    serde_json::from_str(&format!(
+        r#"{{"name":"agent_delegate","description":"Start up to {MAX_HELPERS} read-only helper agents in parallel. Each looks into the workspace for one task and returns a short summary. Use it to research several places at once.","parameters":{{"type":"object","properties":{{"tasks":{{"type":"array","items":{{"type":"string"}},"description":"One self-contained instruction per helper."}},"background":{{"type":"boolean","description":"When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."}}}},"required":["tasks"]}}}}"#
+    ))
+    .unwrap_or(Value::Null)
 }
 
 /// Parses `tasks`: one to [`MAX_HELPERS`] non-empty strings.
@@ -79,7 +62,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
     let tasks: Vec<String> = args
         .get("tasks")
         .and_then(Value::as_array)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "tasks_missing"))?
+        .ok_or_else(|| crate::err_invalid("tasks_missing"))?
         .iter()
         .filter_map(Value::as_str)
         .map(str::trim)
@@ -87,10 +70,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
         .map(|t| t.chars().take(MAX_TASK_CHARS).collect())
         .collect();
     if tasks.is_empty() || tasks.len() > MAX_HELPERS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tasks_count",
-        ));
+        return Err(crate::err_invalid("tasks_count"));
     }
     Ok(tasks)
 }
@@ -527,7 +507,7 @@ async fn join_in_order<F: Future>(futures: impl Iterator<Item = F>) -> Vec<F::Ou
 }
 
 fn cancelled() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+    crate::err_stream("cancelled")
 }
 
 struct Helper<'a> {
@@ -803,7 +783,7 @@ impl Helper<'_> {
                 .await;
         }
         self.services.subagent_registry.unregister(&child_scope);
-        Err(BistreError::with_detail(
+        Err(crate::diag_err(
             DiagnosticKey::RunStepLimitReached,
             "helper",
         ))
@@ -848,21 +828,14 @@ impl Helper<'_> {
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some(name))
         {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "helper_tool_not_allowed",
-            ));
+            return Err(crate::err_tier_blocked("helper_tool_not_allowed"));
         }
         let raw = Some(raw_args.trim())
             .filter(|s| !s.is_empty())
             .unwrap_or("{}");
-        let args: Value = serde_json::from_str(raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
+        let args: Value = serde_json::from_str(raw).map_err(|_| crate::err_invalid("args_json"))?;
         if crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "helper_tool_not_allowed",
-            ));
+            return Err(crate::err_tier_blocked("helper_tool_not_allowed"));
         }
         let storage = Arc::clone(self.storage);
         let ledger = Arc::clone(&self.services.read_ledger);

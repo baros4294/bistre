@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros, ReasoningEffort};
+use bistre_protocol::{BistreResult, DiagnosticKey, MoneyMicros, ReasoningEffort};
 use bistre_storage::StorageHandle;
 use serde_json::{Map, Value};
 
@@ -402,7 +402,7 @@ pub(crate) fn load_provider_overrides(
         return Ok(ProviderRequestOverrides::default());
     }
     let val: Value = serde_json::from_str(&raw).map_err(|_| {
-        BistreError::with_detail(
+        crate::diag_err(
             DiagnosticKey::ProviderHeadersInvalid,
             "overrides_unreadable",
         )
@@ -517,9 +517,9 @@ pub(crate) fn load_thread_spend_limit(
     thread_id: &str,
 ) -> BistreResult<Option<MoneyMicros>> {
     let key = format!("thread_spend_limit:{thread_id}");
-    let raw = storage.get_kv_meta(&key).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })?;
+    let raw = storage
+        .get_kv_meta(&key)
+        .map_err(|err| crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key()))?;
     let Some(raw) = raw else { return Ok(None) };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -527,7 +527,7 @@ pub(crate) fn load_thread_spend_limit(
     }
     match trimmed.parse::<i64>() {
         Ok(micros) if micros >= 0 => Ok(Some(MoneyMicros(micros))),
-        _ => Err(BistreError::with_detail(
+        _ => Err(crate::diag_err(
             DiagnosticKey::WalletCheckUnavailable,
             "thread_spend_limit_malformed",
         )),

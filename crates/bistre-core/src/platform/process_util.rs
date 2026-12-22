@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use tokio::process::{Child, Command};
 
 pub use crate::platform::path_policy::{
@@ -508,10 +508,10 @@ pub async fn run_bounded_with_progress(
     timeout: Duration,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<Output> {
-    let wait_err = |_| BistreError::with_detail(DiagnosticKey::InternalError, "process_wait");
+    let wait_err = |_| crate::err_internal("process_wait");
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let (mut child, containment) = spawn_contained(&mut cmd)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "process_spawn"))?;
+    let (mut child, containment) =
+        spawn_contained(&mut cmd).map_err(|_| crate::err_internal("process_spawn"))?;
     let pid = child.id();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -542,10 +542,7 @@ pub async fn run_bounded_with_progress(
     if child.kill().await.is_err() {
         tracing::debug!("timed-out child already exited before the final kill");
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::ProviderRequestFailed,
-        "process_timeout",
-    ))
+    Err(crate::err_request("process_timeout"))
 }
 
 /// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
@@ -599,7 +596,7 @@ pub fn is_blocked_open_path(path: &str) -> bool {
 /// host and no user name or password. Any other scheme would hand the opener a local file or
 /// another app's handler.
 pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
-    let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "web_link_refused");
+    let refused = || crate::err_invalid("web_link_refused");
     let link = reqwest::Url::parse(url.trim()).map_err(|_| refused())?;
     let has_host = link.host_str().is_some_and(|h| !h.is_empty());
     let has_login = !link.username().is_empty() || link.password().is_some();

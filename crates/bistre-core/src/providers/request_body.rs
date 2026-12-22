@@ -71,13 +71,13 @@ pub(crate) fn validate_protocol_version_headers(
     for name in ["anthropic-version", "api-revision"] {
         if let Some(val) = headers.get(name) {
             let Ok(text) = val.to_str() else {
-                return Err(bistre_protocol::BistreError::with_detail(
+                return Err(crate::diag_err(
                     bistre_protocol::DiagnosticKey::InvalidInput,
                     "protocol_version_encoding",
                 ));
             };
             if !is_verified_protocol_date(text) {
-                return Err(bistre_protocol::BistreError::with_detail(
+                return Err(crate::diag_err(
                     bistre_protocol::DiagnosticKey::InvalidInput,
                     "protocol_version_unverified",
                 ));
@@ -634,7 +634,7 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
         options.transient_images_b64,
     );
     let mut obj = serde_json::Map::new();
-    crate::providers::gemini_cache::apply_gemini_gc_prefix(
+    crate::providers::privacy_policy::apply_gemini_gc_prefix(
         &mut obj,
         system_prompt,
         base_tools,

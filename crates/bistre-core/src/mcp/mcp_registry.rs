@@ -76,7 +76,7 @@ pub(crate) async fn search_registry(
     cursor: Option<&str>,
 ) -> BistreResult<McpRegistryPage> {
     let mut url = reqwest::Url::parse(REGISTRY_SERVERS_URL)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "registry_url"))?;
+        .map_err(|_| crate::err_invalid("registry_url"))?;
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("limit", &PAGE_SIZE.to_string());

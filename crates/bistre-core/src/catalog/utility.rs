@@ -294,7 +294,7 @@ impl InProcessEngine {
             return Ok(None);
         }
         let settings = self.storage.load_settings().map_err(|err| {
-            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
+            crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
         })?;
         let chat_cap = match thread_id {
             Some(tid) => load_thread_spend_limit(&self.storage, tid)?,
@@ -308,7 +308,7 @@ impl InProcessEngine {
         let estimate = match providers::estimate_cost_micros(provider, rates, &est_usage) {
             Some(cost) => cost,
             None if capped => {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::WalletPriceUnknown,
                     "price_unknown",
                 ));
@@ -329,9 +329,7 @@ impl InProcessEngine {
         .map(Some)
         .map_err(|err| match err.key {
             DiagnosticKey::WalletCeilingExceeded => err,
-            other => {
-                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
-            }
+            other => crate::diag_err(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
         })
     }
 
@@ -439,9 +437,7 @@ impl InProcessEngine {
                         &partial,
                         is_local,
                     );
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "title_timeout",
+                    return Err(crate::err_stream("title_timeout",
                     ));
                 }
             }
@@ -501,9 +497,7 @@ impl InProcessEngine {
         let first_user = branch
             .iter()
             .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "no_user_message")
-            })?;
+            .ok_or_else(|| crate::err_invalid("no_user_message"))?;
         let first_assistant = branch
             .iter()
             .find(|n| n.role == NodeRole::Assistant && !n.content.trim().is_empty());
@@ -557,10 +551,7 @@ impl InProcessEngine {
                     out.usage.output_tokens,
                 ),
             );
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_title",
-            ));
+            return Err(crate::err_request("empty_title"));
         }
         crate::diag_log::record(
             "info",
@@ -679,10 +670,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let text = content.trim();
         if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "summary_length",
-            ));
+            return Err(crate::err_invalid("summary_length"));
         }
         self.storage
             .rewrite_compaction_summary(thread_id, node_id, text)
@@ -756,10 +744,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let text = source.content.trim();
         if text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_message",
-            ));
+            return Err(crate::err_invalid("empty_message"));
         }
         let defaults = load_default_models(&self.storage);
         let lang = target_language
@@ -779,10 +764,7 @@ impl InProcessEngine {
             )
             .await?;
         if out.text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_translation",
-            ));
+            return Err(crate::err_request("empty_translation"));
         }
         let meta = serde_json::json!({
             "provider_id": out.provider.id,

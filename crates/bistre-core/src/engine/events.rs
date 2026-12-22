@@ -3,9 +3,55 @@
 //! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
-use bistre_protocol::{BistreResult, EngineEvent};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
+
+/// Constructs a typed [`BistreError`] carrying a diagnostic detail token.
+#[inline]
+pub(crate) fn diag_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
+#[inline]
+pub(crate) fn err_invalid(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
+#[inline]
+pub(crate) fn err_internal(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
+#[inline]
+pub(crate) fn err_sync(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
+}
+
+#[inline]
+pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
+}
+
+#[inline]
+pub(crate) fn err_tier_blocked(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
+}
+
+#[inline]
+pub(crate) fn err_ota_integrity(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
+}
+
+#[inline]
+pub(crate) fn err_request(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
+#[inline]
+pub(crate) fn err_stream(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, detail)
+}
 
 /// Broadcasts `ev`. A broadcast send fails only when no UI is subscribed, which is not an error.
 pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) {

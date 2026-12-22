@@ -18,7 +18,7 @@ const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "data erase step failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::err_internal(detail)
     }
 }
 

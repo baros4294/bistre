@@ -18,8 +18,7 @@ use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::spill_off_worker;
 use crate::tools::classify_tool_risk;
 use bistre_protocol::{
-    BistreError, DiagnosticKey, EngineEvent, RunStatus, ToolApprovalDecision, ToolRiskTier,
-    TrustPreset, lock_or_recover,
+    EngineEvent, RunStatus, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState, ToolStepSettlement};
 use serde_json::{Value, json};
@@ -534,7 +533,7 @@ pub(crate) async fn execute_tool_batch(
                 biased;
                 () = crate::providers::until_cancelled(cancel_flag) => {
                     cancelled = true;
-                    Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
+                    Err(crate::err_stream("cancelled"))
                 }
                 r = dispatch_with_progress(
                     storage,

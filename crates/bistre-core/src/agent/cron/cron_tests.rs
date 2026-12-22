@@ -1,9 +1,7 @@
 //! Unit & async tests for `agent/cron.rs`, `cron/schedule.rs`, and `cron/worktree.rs`
 //! (`3B D4-6`, `D4-7`, `A-137`).
 
-use bistre_protocol::{
-    BistreError, CronJobRecord, DiagnosticKey, RunStatus, ThreadMode, UnattendedPolicy,
-};
+use bistre_protocol::{CronJobRecord, DiagnosticKey, RunStatus, ThreadMode, UnattendedPolicy};
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use tempfile::tempdir;
 
@@ -365,7 +363,7 @@ async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_o
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    Err(BistreError::with_detail(DiagnosticKey::InternalError, "cron_stuck_started").into())
+    Err(crate::err_internal("cron_stuck_started").into())
 }
 
 #[tokio::test]

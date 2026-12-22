@@ -4,8 +4,8 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, SyncConfigInput,
-    SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
+    BistreResult, DiagnosticKey, RestoreDatabaseResult, SyncConfigInput, SyncConfigView,
+    SyncPullResult, SyncPushResult, SyncTestResult,
 };
 
 use crate::off_worker::off_worker;
@@ -99,7 +99,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<RestoreDatabaseResult>> {
         Box::pin(async move {
             if self.active_runs.load(Ordering::Relaxed) > 0 {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::RuntimeAlreadyRunning,
                     "restore_active_runs",
                 ));
@@ -151,7 +151,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<SyncPullResult>> {
         Box::pin(async move {
             if self.active_runs.load(Ordering::Relaxed) > 0 {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::RuntimeAlreadyRunning,
                     "sync_pull_active_runs",
                 ));

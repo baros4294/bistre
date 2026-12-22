@@ -381,7 +381,7 @@ pub(crate) fn containable_powershell_path() -> Option<&'static Path> {
 
 /// Validates and canonicalizes a local file path before handing it to the OS opener (`D1-06`).
 pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
-    let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "open_file_refused");
+    let refused = || crate::err_invalid("open_file_refused");
     let file = Path::new(path);
     if crate::process_util::is_blocked_open_path(path)
         || !file.is_absolute()

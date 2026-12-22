@@ -10,8 +10,7 @@ pub(crate) fn parse_http_url_without_credentials(
     scheme_key: DiagnosticKey,
     scheme_detail: &str,
 ) -> BistreResult<reqwest::Url> {
-    let parsed = reqwest::Url::parse(raw.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, invalid_detail))?;
+    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| crate::err_invalid(invalid_detail))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(BistreError::with_detail(scheme_key, scheme_detail));
     }

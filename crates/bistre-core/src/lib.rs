@@ -101,7 +101,6 @@ pub use context::{
     },
     grounding::extract_markdown_link_sources,
     tokenizer::count_tokens as bench_count_tokens,
-    turn_context::cache_eval,
 };
 pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
@@ -138,6 +137,10 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
+pub(crate) use engine::events::{
+    diag_err, err_internal, err_invalid, err_not_found, err_ota_integrity, err_request, err_stream,
+    err_sync, err_tier_blocked,
+};
 use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
 use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
@@ -809,12 +812,7 @@ impl InProcessEngine {
             let verified = lock_or_recover(&self.verified_update, "verified_update")
                 .clone()
                 .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::OtaIntegrityFailed,
-                        "ota_manifest_unverified",
-                    )
-                })?;
+                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
             let ota_http = self.ota_http_client()?;

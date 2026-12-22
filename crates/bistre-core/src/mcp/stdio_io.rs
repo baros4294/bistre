@@ -117,10 +117,7 @@ impl StdioTransport {
     ) -> BistreResult<Arc<Self>> {
         let cmd_str = server.command.trim();
         if cmd_str.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_stdio_command_empty",
-            ));
+            return Err(crate::err_invalid("mcp_stdio_command_empty"));
         }
         crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
@@ -131,12 +128,14 @@ impl StdioTransport {
             .stderr(Stdio::piped());
         let (mut child, containment) =
             spawn_contained(&mut cmd).map_err(|_| stdio_err("mcp_stdio_spawn"))?;
-        let stdin = child.stdin.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdin")
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
-        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| crate::err_internal("mcp_stdio_stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| crate::err_internal("mcp_stdio_stdout"))?;
         if let Some(stderr) = child.stderr.take() {
             spawn_stderr_drain(stderr);
         }

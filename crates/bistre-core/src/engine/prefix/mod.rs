@@ -70,42 +70,7 @@ impl FrozenPrefixState {
         task_control_offered: &mut bool,
         prune_offered: &mut bool,
     ) -> (ActiveToolCatalog, u64, u64, Vec<String>) {
-        let mut catalog = self.reuse_tool_catalog(mode, live_catalog);
-        let mut notices =
-            crate::agent_tools::offer_turn_tools(&mut catalog, storage, thread_id, mode, history);
-        let hist_tokens = compaction::estimate_history_tokens_for_model(history, Some(model));
-        let branch_tokens = base_tokens.saturating_add(hist_tokens);
-        let mut schema_tokens = catalog.schema_tokens(Some(model));
-        let schemas_before = catalog.canonical_schemas.len();
-        notices.extend(crate::agent_tools::offer_dynamic_turn_tools(
-            &mut catalog,
-            bg_tasks,
-            thread_id,
-            mode,
-            branch_tokens.saturating_add(schema_tokens),
-            ctx_window,
-            task_control_offered,
-            prune_offered,
-        ));
-        let added = catalog
-            .canonical_schemas
-            .get(schemas_before..)
-            .unwrap_or_default();
-        schema_tokens = added.iter().fold(schema_tokens, |acc, s| {
-            acc.saturating_add(crate::context_breakdown::tool_schema_tokens(s, Some(model)))
-        });
-        self.freeze_tool_catalog(mode, &mut catalog);
-        (catalog, branch_tokens, schema_tokens, notices)
-    }
-
-    /// Returns the frozen tool catalog for `mode` with live safety/workspace policy overlaid,
-    /// or `live_catalog` when no frozen catalog has been captured for `mode` yet.
-    pub(crate) fn reuse_tool_catalog(
-        &self,
-        mode: ThreadMode,
-        live_catalog: ActiveToolCatalog,
-    ) -> ActiveToolCatalog {
-        match &self.tool_catalog {
+        let mut catalog = match &self.tool_catalog {
             Some((frozen_mode, frozen)) if *frozen_mode == mode => {
                 let mut reused = frozen.clone();
                 reused.permissions = live_catalog.permissions;
@@ -118,19 +83,38 @@ impl FrozenPrefixState {
                 reused
             }
             _ => live_catalog,
+        };
+        let mut notices =
+            crate::agent_tools::offer_turn_tools(&mut catalog, storage, thread_id, mode, history);
+        let branch_tokens = base_tokens.saturating_add(
+            compaction::estimate_history_tokens_for_model(history, Some(model)),
+        );
+        let mut schema_tokens = catalog.schema_tokens(Some(model));
+        let schemas_before = catalog.canonical_schemas.len();
+        notices.extend(crate::agent_tools::offer_dynamic_turn_tools(
+            &mut catalog,
+            bg_tasks,
+            thread_id,
+            mode,
+            branch_tokens.saturating_add(schema_tokens),
+            ctx_window,
+            task_control_offered,
+            prune_offered,
+        ));
+        for schema in catalog
+            .canonical_schemas
+            .get(schemas_before..)
+            .unwrap_or_default()
+        {
+            schema_tokens = schema_tokens.saturating_add(
+                crate::context_breakdown::tool_schema_tokens(schema, Some(model)),
+            );
         }
-    }
-
-    /// Freezes `catalog` after step-0 tool offers if not already frozen.
-    pub(crate) fn freeze_tool_catalog(
-        &mut self,
-        mode: ThreadMode,
-        catalog: &mut ActiveToolCatalog,
-    ) {
         if !catalog.manifest_frozen {
             catalog.manifest_frozen = true;
             self.tool_catalog = Some((mode, catalog.clone()));
         }
+        (catalog, branch_tokens, schema_tokens, notices)
     }
 
     /// Appends dynamic tool notices, saved-memory deltas, and unloaded-skill overlays to
@@ -157,20 +141,18 @@ impl FrozenPrefixState {
             sections.push(delta);
         }
         match crate::context::skills::load_unloaded_skills(storage, thread_id) {
-            Ok(unloaded_skills) => {
-                if let Some(unloaded) =
-                    crate::context::skills::format_unloaded_skills_overlay(&unloaded_skills)
+            Ok(unloaded) => {
+                if let Some(overlay) =
+                    crate::context::skills::format_unloaded_skills_overlay(&unloaded)
                 {
-                    sections.push(unloaded);
+                    sections.push(overlay);
                 }
             }
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    thread_id,
-                    "failed to load unloaded skills overlay"
-                );
-            }
+            Err(err) => tracing::warn!(
+                key = err.key.as_key(),
+                thread_id,
+                "failed to load unloaded skills overlay"
+            ),
         }
         if sections.is_empty() {
             return 0;

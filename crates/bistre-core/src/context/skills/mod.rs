@@ -215,10 +215,7 @@ pub(crate) fn validate_template_tokens_preserved(
     let present = extract_template_tokens(new_body);
     let missing: Vec<&String> = required.difference(&present).collect();
     if !missing.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "skill_template_tokens_dropped",
-        ));
+        return Err(crate::err_invalid("skill_template_tokens_dropped"));
     }
     Ok(())
 }
@@ -319,10 +316,7 @@ pub(crate) fn set_skill_enabled(
 ) -> BistreResult<SkillStateEntry> {
     let clean_slug = slug.trim();
     if clean_slug.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "skill_slug_empty",
-        ));
+        return Err(crate::err_invalid("skill_slug_empty"));
     }
     if let Some(tid) = thread_id {
         let key = format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}");
@@ -348,7 +342,7 @@ pub(crate) fn set_skill_enabled(
     let all = list_skills_state(storage, data_dir, workspace_roots, thread_id)?;
     all.into_iter()
         .find(|e| e.slug == clean_slug)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))
+        .ok_or_else(|| crate::err_not_found("skill_not_found"))
 }
 
 /// Loads the sorted list of unloaded skill slugs for `thread_id`.

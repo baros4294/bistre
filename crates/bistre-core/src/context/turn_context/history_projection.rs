@@ -305,30 +305,29 @@ pub(crate) fn is_ephemeral_trailing_context(node: &NodeRecord) -> bool {
     crate::goal::is_goal_reminder(node) || is_trailing_turn_context(node)
 }
 
-/// Appends or refreshes the single ephemeral trailing turn context `User` message outside
-/// `frozen_system_prompt` without mutating any prior persisted user message.
-pub(crate) fn append_ephemeral_trailing_context(
+/// Appends or refreshes a single ephemeral trailing `User` note outside `frozen_system_prompt`.
+fn append_ephemeral_user_note(
     thread_id: &str,
+    node_id: &str,
+    mark: &str,
     body: String,
+    is_match: impl FnOnce(&NodeRecord) -> bool,
     history: &mut Vec<NodeRecord>,
 ) {
-    if body.trim().is_empty() {
-        return;
-    }
     if let Some(last) = history.last_mut()
-        && is_trailing_turn_context(last)
+        && is_match(last)
     {
         last.content = body;
         return;
     }
     let meta = serde_json::json!({
-        TRAILING_CONTEXT_MARK: true,
-        crate::goal::TURN_ORIGIN_KEY: TRAILING_CONTEXT_MARK,
+        mark: true,
+        crate::goal::TURN_ORIGIN_KEY: mark,
         "ephemeral": true,
     })
     .to_string();
     history.push(NodeRecord {
-        id: TRAILING_CONTEXT_NODE_ID.to_owned(),
+        id: node_id.to_owned(),
         thread_id: thread_id.to_owned(),
         parent_id: history.last().map(|n| n.id.clone()),
         role: NodeRole::User,
@@ -338,6 +337,25 @@ pub(crate) fn append_ephemeral_trailing_context(
     });
 }
 
+/// Appends or refreshes the single ephemeral trailing turn context `User` message outside
+/// `frozen_system_prompt` without mutating any prior persisted user message.
+pub(crate) fn append_ephemeral_trailing_context(
+    thread_id: &str,
+    body: String,
+    history: &mut Vec<NodeRecord>,
+) {
+    if !body.trim().is_empty() {
+        append_ephemeral_user_note(
+            thread_id,
+            TRAILING_CONTEXT_NODE_ID,
+            TRAILING_CONTEXT_MARK,
+            body,
+            is_trailing_turn_context,
+            history,
+        );
+    }
+}
+
 /// Appends or refreshes the single ephemeral trailing `[Goal for this chat]` `User` reminder
 /// outside `frozen_system_prompt` without mutating any prior persisted user message.
 pub(crate) fn append_ephemeral_goal_reminder(
@@ -345,27 +363,14 @@ pub(crate) fn append_ephemeral_goal_reminder(
     body: String,
     history: &mut Vec<NodeRecord>,
 ) {
-    if let Some(last) = history.last_mut()
-        && crate::goal::is_goal_reminder(last)
-    {
-        last.content = body;
-        return;
-    }
-    let meta = serde_json::json!({
-        crate::goal::GOAL_REMINDER_MARK: true,
-        crate::goal::TURN_ORIGIN_KEY: crate::goal::GOAL_REMINDER_MARK,
-        "ephemeral": true,
-    })
-    .to_string();
-    history.push(NodeRecord {
-        id: crate::goal::GOAL_REMINDER_NODE_ID.to_owned(),
-        thread_id: thread_id.to_owned(),
-        parent_id: history.last().map(|n| n.id.clone()),
-        role: NodeRole::User,
-        content: body,
-        provider_meta_json: Some(meta),
-        created_at_ms: 0,
-    });
+    append_ephemeral_user_note(
+        thread_id,
+        crate::goal::GOAL_REMINDER_NODE_ID,
+        crate::goal::GOAL_REMINDER_MARK,
+        body,
+        crate::goal::is_goal_reminder,
+        history,
+    );
 }
 
 /// Condenses the branch ending at `parent_id` before the next request and returns the summary
@@ -414,7 +419,7 @@ pub(crate) fn compact_before_send(
 /// Scales the verbatim tail token budget proportionally to `ctx_window` (12.5% of the window,
 /// clamped to `2_000..=64_000`), falling back to `DEFAULT_KEEP_RECENT_TOKENS` when unknown.
 #[must_use]
-pub fn scaled_keep_recent_tokens(ctx_window: Option<u64>) -> u64 {
+pub(crate) fn scaled_keep_recent_tokens(ctx_window: Option<u64>) -> u64 {
     match ctx_window.filter(|&w| w > 0) {
         Some(win) => (win / 8).clamp(2_000, 64_000),
         None => compaction::DEFAULT_KEEP_RECENT_TOKENS,

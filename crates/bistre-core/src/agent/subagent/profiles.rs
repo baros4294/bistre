@@ -6,7 +6,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, file_link_count, open_confined};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, TrustPreset};
+use bistre_protocol::{BistreResult, DiagnosticKey, ThreadMode, TrustPreset};
 
 use crate::tools::secret_paths::is_forbidden_secret_path;
 
@@ -147,35 +147,28 @@ pub(crate) fn load_subagent_profile(
         _ => {}
     }
     if !is_valid_profile_slug(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_subagent_profile",
-        ));
+        return Err(crate::err_invalid("invalid_subagent_profile"));
     }
     let Some(root) = workspace_root else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "subagent_profile_no_workspace",
-        ));
+        return Err(crate::err_not_found("subagent_profile_no_workspace"));
     };
     let rel = Path::new(".agents")
         .join("agents")
         .join(format!("{trimmed}.md"));
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&rel_str) {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "subagent_profile_forbidden",
         ));
     }
-    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "subagent_profile_not_found")
-    })?;
-    let meta = file.metadata().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_meta")
-    })?;
+    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read)
+        .map_err(|_| crate::err_not_found("subagent_profile_not_found"))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "subagent_profile_meta"))?;
     if !meta.is_file() || !file_link_count(&file).is_ok_and(|n| n <= 1) {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "subagent_profile_not_regular",
         ));
@@ -183,9 +176,7 @@ pub(crate) fn load_subagent_profile(
     let mut raw = Vec::new();
     file.take(MAX_PROFILE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_read")
-        })?;
+        .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "subagent_profile_read"))?;
     let text = String::from_utf8_lossy(&raw).into_owned();
     Ok(parse_custom_profile_markdown(trimmed, &text))
 }
@@ -286,16 +277,12 @@ pub(crate) fn attenuate_capabilities(
 ) -> BistreResult<ChildCapabilities> {
     let next_depth = parent_spawn_depth.saturating_add(1);
     if next_depth > MAX_SPAWN_DEPTH {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "subagent_depth_exceeded",
-        ));
+        return Err(crate::err_tier_blocked("subagent_depth_exceeded"));
     }
     let parent_is_read_only =
         parent_read_only || parent_mode == ThreadMode::Plan || parent_trust == TrustPreset::Off;
     if parent_is_read_only && profile.access == SubagentAccess::ReadWrite {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
+        return Err(crate::err_tier_blocked(
             "read_only_parent_cannot_spawn_writer",
         ));
     }

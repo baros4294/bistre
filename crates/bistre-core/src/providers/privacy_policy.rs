@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect};
+use bistre_protocol::{BistreResult, DiagnosticKey, ProviderDialect};
 use bistre_storage::StorageHandle;
 use reqwest::header::HeaderMap;
 use serde_json::{Map, Value};
@@ -168,19 +168,15 @@ impl Default for StreamRequestOptions<'_> {
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
-    let parsed = reqwest::Url::parse(url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| crate::err_invalid("provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
         "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
-        "http" => Err(BistreError::with_detail(
+        "http" => Err(crate::diag_err(
             DiagnosticKey::NetworkDestinationBlocked,
             "provider_https_required",
         )),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "provider_url_scheme",
-        )),
+        _ => Err(crate::err_invalid("provider_url_scheme")),
     }
 }
 
@@ -313,6 +309,45 @@ pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_
     }
     if let Some(obj) = body.as_object_mut() {
         apply_openrouter_privacy_fields(obj, private_requests);
+    }
+}
+
+/// Inserts either `cachedContent` (when active) or inline `tools` + `systemInstruction` into a
+/// Gemini `generateContent` request JSON object.
+pub(crate) fn apply_gemini_gc_prefix(
+    obj: &mut Map<String, Value>,
+    system_prompt: &str,
+    base_tools: &[Value],
+    has_tools: bool,
+    options: &StreamRequestOptions<'_>,
+) {
+    let active_cache = (!options.disable_prompt_cache)
+        .then_some(options.gemini_cached_content)
+        .flatten()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(cache_name) = active_cache {
+        obj.insert(
+            "cachedContent".to_owned(),
+            Value::String(cache_name.to_owned()),
+        );
+        return;
+    }
+    if has_tools {
+        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
+            base_tools,
+            options.paid_tools.search,
+            options.provider_tools,
+        );
+        if !gc_tools.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(gc_tools));
+        }
+    }
+    if !system_prompt.trim().is_empty() {
+        obj.insert(
+            "systemInstruction".to_owned(),
+            serde_json::json!({ "parts": [{ "text": system_prompt }] }),
+        );
     }
 }
 

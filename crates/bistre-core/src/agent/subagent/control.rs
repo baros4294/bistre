@@ -322,8 +322,7 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let content = trimmed_message(req)
-            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty"))?;
+        let content = trimmed_message(req).ok_or_else(|| crate::err_invalid("steer_empty"))?;
         let mode = if req.interrupt {
             "interrupt"
         } else {

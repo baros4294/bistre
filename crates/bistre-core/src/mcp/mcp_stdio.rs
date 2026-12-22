@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -134,10 +134,7 @@ fn session_slot(server_id: &str) -> BistreResult<Arc<SessionSlot>> {
         return Ok(Arc::clone(slot));
     }
     if map.len() >= MAX_STDIO_SESSIONS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "mcp_stdio_too_many_servers",
-        ));
+        return Err(crate::err_invalid("mcp_stdio_too_many_servers"));
     }
     let slot = Arc::new(SessionSlot {
         init_lock: AsyncMutex::new(()),

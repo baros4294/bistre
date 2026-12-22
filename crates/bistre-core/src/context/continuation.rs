@@ -266,12 +266,10 @@ pub(crate) fn merge_usage_totals(acc: &mut UsageMetrics, next: &UsageMetrics) {
 pub(crate) fn build_continuation_seed(
     target: bistre_protocol::NodeRecord,
 ) -> bistre_protocol::BistreResult<(String, ContinuationSeed)> {
-    let parent_id = target.parent_id.clone().ok_or_else(|| {
-        bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "continue_turn_parentless",
-        )
-    })?;
+    let parent_id = target
+        .parent_id
+        .clone()
+        .ok_or_else(|| crate::err_invalid("continue_turn_parentless"))?;
     let parsed_meta =
         crate::replay_policy::parse_turn_wire_meta(target.provider_meta_json.as_deref());
     let raw_meta = target.provider_meta_json.as_deref().and_then(|raw| {

@@ -239,7 +239,7 @@ async fn serve_multiplexed_unary<S>(
                             reject_protocol_mismatch(&mut writer, &req).await;
                             reader_eof = true;
                         } else if req.method == SUBSCRIBE_EVENTS {
-                            let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "subscribe_on_unary_conn");
+                            let err = crate::err_invalid("subscribe_on_unary_conn");
                             if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await {
                                 break;
                             }
@@ -294,7 +294,7 @@ async fn reject_protocol_mismatch<S>(stream: &mut S, request: &DaemonRpcRequest)
 where
     S: AsyncWrite + Unpin + Send,
 {
-    let mismatch = BistreError::with_detail(
+    let mismatch = crate::diag_err(
         DiagnosticKey::DaemonUnavailable,
         format!(
             "ipc_protocol_mismatch:client={};server={IPC_PROTOCOL_VERSION}",
@@ -324,10 +324,7 @@ async fn handle_subscribe_rpc<S>(
 {
     let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
         Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "rpc_params",
-        )),
+        Err(_) => Err(crate::err_invalid("rpc_params")),
     };
     if let Err(err) = ended {
         tracing::debug!(key = err.key.as_key(), "event stream ended");
@@ -535,5 +532,5 @@ where
     };
     tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
+        .map_err(|_| crate::diag_err(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }

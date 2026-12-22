@@ -668,7 +668,7 @@ async fn a_plain_json_error_body_fails_with_the_providers_reason() -> TestResult
     assert!(detail.contains("stream_error:model_not_found"), "{detail}");
     assert!(detail.contains("reason=model 'm' not found"), "{detail}");
     assert!(!crate::turn_context::is_auto_retryable(
-        &BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+        &crate::err_request(detail)
     ));
     assert_eq!(requests, 1);
     Ok(())

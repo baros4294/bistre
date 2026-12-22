@@ -55,8 +55,7 @@ pub async fn open_desktop_engine(
     let dir = canonical_data_dir(data_dir);
     let create_dir = dir.clone();
     crate::off_worker::blocking(move || {
-        ensure_private_dir(&create_dir)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create"))
+        ensure_private_dir(&create_dir).map_err(|_| crate::err_internal("data_dir_create"))
     })
     .await?;
     let endpoint = daemon_ipc_endpoint(&dir);

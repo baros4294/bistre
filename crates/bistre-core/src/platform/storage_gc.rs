@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
 use super::storage_files::{categorize_rel_path, is_protected_file, is_stale_update};
@@ -140,11 +140,11 @@ pub(crate) fn clean_unused_storage_files(
 }
 
 fn invalid_file_err(code: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, code)
+    crate::err_invalid(code)
 }
 
 fn read_file_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, "attachment_read")
+    crate::err_internal("attachment_read")
 }
 
 /// Opens `path` once, verifies it is a non-symlink regular file `<= max_bytes` on the live
@@ -157,9 +157,7 @@ pub(crate) fn open_regular_bounded_file(
         bistre_crypto::fs_confinement::open_file_nofollow(path, false).map_err(|err| match err
             .kind()
         {
-            std::io::ErrorKind::NotFound => {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "attachment_missing")
-            }
+            std::io::ErrorKind::NotFound => crate::err_not_found("attachment_missing"),
             std::io::ErrorKind::PermissionDenied => invalid_file_err("attachment_not_file"),
             _ => read_file_err(),
         })?;

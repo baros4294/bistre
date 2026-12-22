@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use uuid::Uuid;
@@ -35,14 +35,10 @@ pub(crate) async fn prepare_worktree_sandbox(
     let scratch_owned = scratch_parent.to_path_buf();
     let is_git_repo = crate::off_worker::blocking(move || {
         if !std::fs::symlink_metadata(&source_owned).is_ok_and(|m| m.is_dir()) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "workspace_root_missing",
-            ));
+            return Err(crate::err_not_found("workspace_root_missing"));
         }
-        std::fs::create_dir_all(&scratch_owned).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")
-        })?;
+        std::fs::create_dir_all(&scratch_owned)
+            .map_err(|_| crate::err_internal("sandbox_parent_dir"))?;
         Ok(std::fs::symlink_metadata(source_owned.join(".git")).is_ok())
     })
     .await?;
@@ -101,9 +97,7 @@ pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> Bistr
     }
     crate::off_worker::blocking(move || {
         if std::fs::symlink_metadata(&target).is_ok() {
-            std::fs::remove_dir_all(&target).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_cleanup")
-            })?;
+            std::fs::remove_dir_all(&target).map_err(|_| crate::err_internal("sandbox_cleanup"))?;
         }
         Ok(())
     })
@@ -114,10 +108,8 @@ pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResu
     if depth > 8 {
         return Ok(());
     }
-    bistre_protocol::ensure_private_dir(dst)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_mkdir"))?;
-    let entries = std::fs::read_dir(src)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_readdir"))?;
+    bistre_protocol::ensure_private_dir(dst).map_err(|_| crate::err_internal("sandbox_mkdir"))?;
+    let entries = std::fs::read_dir(src).map_err(|_| crate::err_internal("sandbox_readdir"))?;
 
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -143,9 +135,7 @@ pub(crate) fn copy_dir_filtered(src: &Path, dst: &Path, depth: u8) -> BistreResu
             if crate::tools::is_forbidden_secret_path(&name_str) {
                 continue;
             }
-            std::fs::copy(&from, &to).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_copy")
-            })?;
+            std::fs::copy(&from, &to).map_err(|_| crate::err_internal("sandbox_copy"))?;
         }
     }
     Ok(())

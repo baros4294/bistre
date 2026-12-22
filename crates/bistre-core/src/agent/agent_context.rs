@@ -92,14 +92,10 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
             "https://html.duckduckgo.com/html/?q={encoded_query}"
         ));
     }
-    let parsed = reqwest::Url::parse(clean).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
-    })?;
+    let parsed =
+        reqwest::Url::parse(clean).map_err(|_| crate::err_invalid("invalid_search_endpoint"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_search_endpoint",
-        ));
+        return Err(crate::err_invalid("invalid_search_endpoint"));
     }
     if clean.contains("{query}") {
         return Ok(clean.replace("{query}", encoded_query));
@@ -311,13 +307,9 @@ pub(crate) fn run_skill_load(roots: &[PathBuf], args: &Value) -> BistreResult<To
         .filter(|s| !s.is_empty())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
     if roots.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "no_workspace",
-        ));
+        return Err(crate::err_not_found("no_workspace"));
     }
-    let mut last_err =
-        BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside_workspace");
+    let mut last_err = crate::diag_err(DiagnosticKey::ToolPathDenied, "skill_outside_workspace");
     for root in roots {
         let candidate = Path::new(raw_path);
         let full = if candidate.is_absolute() {
@@ -466,10 +458,7 @@ pub(crate) fn run_agent_memory(
                 format!("Deleted memory entry {id}."),
             ))
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_memory_action",
-        )),
+        _ => Err(crate::err_invalid("invalid_memory_action")),
     }
 }
 
@@ -502,7 +491,7 @@ pub(crate) fn run_workspace_file_tool(
     let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
+        .ok_or_else(|| crate::err_not_found("no_workspace"))?;
     let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     match tool_name {
         "read" => {
@@ -551,10 +540,7 @@ pub(crate) fn run_workspace_file_tool(
             tool_glob(root, pat)
         }
         name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
+        _ => Err(crate::err_invalid("unknown_tool")),
     }
 }
 

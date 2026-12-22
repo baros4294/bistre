@@ -27,7 +27,7 @@ pub(crate) fn dispatch_skill_unload(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_slug_empty"))?;
+        .ok_or_else(|| crate::err_invalid("skill_slug_empty"))?;
     let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
     let mut set = load_string_set(storage, &key)?;
     set.insert(slug.to_owned());
@@ -62,9 +62,7 @@ pub(crate) fn dispatch_skill_search(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_query_empty")
-        })?;
+        .ok_or_else(|| crate::err_invalid("skill_query_empty"))?;
     let needle = query.to_ascii_lowercase();
     let terms: Vec<&str> = needle.split_whitespace().collect();
     let states = list_skills_state(storage, data_dir, workspace_roots, Some(thread_id))?;
@@ -102,33 +100,30 @@ pub(crate) fn dispatch_skill_resource(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_slug_empty"))?;
+        .ok_or_else(|| crate::err_invalid("skill_slug_empty"))?;
     let rel_path = args
         .get("rel_path")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "skill_rel_path"))?;
+        .ok_or_else(|| crate::err_invalid("skill_rel_path"))?;
     if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "skill_resource_secret_denied",
         ));
     }
-    let skill_dir =
-        resolve_skill_dir_by_slug(data_dir, workspace_roots, slug).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
-        })?;
-    let (file, verified_rel) = open_confined(&skill_dir, Path::new(rel_path), ConfinedOpen::Read)
-        .map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_resource_denied")
-    })?;
+    let skill_dir = resolve_skill_dir_by_slug(data_dir, workspace_roots, slug)
+        .ok_or_else(|| crate::err_not_found("skill_not_found"))?;
+    let (file, verified_rel) =
+        open_confined(&skill_dir, Path::new(rel_path), ConfinedOpen::Read)
+            .map_err(|_| crate::diag_err(DiagnosticKey::ToolPathDenied, "skill_resource_denied"))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str)
         || !file.metadata().is_ok_and(|m| m.is_file())
         || !file_link_count(&file).is_ok_and(|n| n <= 1)
     {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "skill_resource_denied",
         ));
@@ -136,9 +131,7 @@ pub(crate) fn dispatch_skill_resource(
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "skill_resource_read")
-        })?;
+        .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "skill_resource_read"))?;
     let text = String::from_utf8_lossy(&raw).into_owned();
     Ok(ToolExecutionOutput {
         tool_name: "skill_resource".to_owned(),

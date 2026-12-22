@@ -143,16 +143,16 @@ pub(crate) fn resolve_dictation_provider(
 pub(super) fn map_wallet_reserve_err(err: BistreError) -> BistreError {
     match err.key {
         DiagnosticKey::WalletCeilingExceeded => err,
-        other => BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
+        other => crate::diag_err(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
     }
 }
 
 pub(super) fn load_wallet_settings(
     storage: &StorageHandle,
 ) -> BistreResult<bistre_protocol::AppSettings> {
-    storage.load_settings().map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })
+    storage
+        .load_settings()
+        .map_err(|err| crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key()))
 }
 
 /// RAII Wallet Shield spend reservation for one STT fallback request (`A-036`).
@@ -209,7 +209,7 @@ impl<'a> SttReservation<'a> {
             .as_ref()
             .and_then(|r| r.cost_for_dialect(provider.dialect, &est_usage));
         if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::WalletPriceUnknown,
                 "price_unknown",
             ));
@@ -377,7 +377,7 @@ impl LiveVoiceBilling {
             .saturating_add(self.reserved_estimate.as_micros())
             .saturating_add(extra_micros);
         if projected > ceiling.as_micros() {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::WalletCeilingExceeded,
                 "daily_ceiling_exceeded",
             ));

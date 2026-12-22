@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RunStatus};
+use bistre_protocol::{BistreResult, RunStatus};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -67,14 +67,10 @@ fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "workspace_root_missing",
-        ));
+        return Err(crate::err_not_found("workspace_root_missing"));
     }
-    bistre_protocol::ensure_private_dir(parent_c).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "worktree_parent_dir")
-    })?;
+    bistre_protocol::ensure_private_dir(parent_c)
+        .map_err(|_| crate::err_internal("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
 }
 
@@ -170,8 +166,7 @@ fn overlay_dirty_tree(
     if depth > MAX_OVERLAY_DEPTH || *copied_bytes >= MAX_OVERLAY_BYTES {
         return Ok(());
     }
-    bistre_protocol::ensure_private_dir(dst)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "overlay_mkdir"))?;
+    bistre_protocol::ensure_private_dir(dst).map_err(|_| crate::err_internal("overlay_mkdir"))?;
     let Ok(entries) = std::fs::read_dir(src) else {
         return Ok(());
     };
@@ -211,9 +206,8 @@ fn overlay_dirty_tree(
             if let Ok(bytes) = std::fs::read(&from) {
                 let same = std::fs::read(&to).is_ok_and(|existing| existing == bytes);
                 if !same {
-                    bistre_protocol::atomic_write_bytes_private(&to, &bytes).map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::InternalError, "overlay_copy")
-                    })?;
+                    bistre_protocol::atomic_write_bytes_private(&to, &bytes)
+                        .map_err(|_| crate::err_internal("overlay_copy"))?;
                     *copied_bytes = copied_bytes.saturating_add(file_len);
                 }
             }
@@ -257,7 +251,7 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     rev.args(["rev-parse", "HEAD"]);
     let out = run_bounded(rev, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_base_rev"))?;
+        .map_err(|_| crate::err_internal("worktree_base_rev"))?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
@@ -270,10 +264,7 @@ pub(crate) async fn apply_worktree_diff(
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
     let Some(git_exe) = resolve_trusted_system_exe("git") else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "git_unavailable",
-        ));
+        return Err(crate::err_internal("git_unavailable"));
     };
     let wt = Path::new(&state.worktree_path);
     let src = Path::new(&state.source_root);
@@ -288,7 +279,7 @@ pub(crate) async fn apply_worktree_diff(
     diff_cmd.args(["diff", "--cached", base]);
     let diff_out = run_bounded(diff_cmd, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
+        .map_err(|_| crate::err_internal("worktree_diff"))?;
     let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
     if unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
@@ -299,7 +290,7 @@ pub(crate) async fn apply_worktree_diff(
     let patch_path_c = patch_file.clone();
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "patch_write"))
+            .map_err(|_| crate::err_internal("patch_write"))
     })
     .await?;
 
@@ -308,9 +299,7 @@ pub(crate) async fn apply_worktree_diff(
     check.args(["apply", "--check", "--3way"]).arg(&patch_file);
     let check_out = run_bounded(check, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "worktree_apply_check")
-        })?;
+        .map_err(|_| crate::err_internal("worktree_apply_check"))?;
     if !check_out.status.success() {
         let reason = String::from_utf8_lossy(&check_out.stderr).trim().to_owned();
         return Ok(WorktreeApplyOutcome::ConflictPreserved {
@@ -323,7 +312,7 @@ pub(crate) async fn apply_worktree_diff(
     apply.args(["apply", "--3way"]).arg(&patch_file);
     let apply_out = run_bounded(apply, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_apply"))?;
+        .map_err(|_| crate::err_internal("worktree_apply"))?;
     if !apply_out.status.success() {
         let reason = String::from_utf8_lossy(&apply_out.stderr).trim().to_owned();
         return Ok(WorktreeApplyOutcome::ConflictPreserved {

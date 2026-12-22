@@ -63,7 +63,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
 }
 
 fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::err_invalid(detail)
 }
 
 /// Appends bounded partial output received during a utility stream for timeout billing (`A-092`).
@@ -307,10 +307,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_answer",
-                ));
+                return Err(crate::err_request("empty_answer"));
             }
             Ok(out.text)
         })
@@ -338,10 +335,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_summary",
-                ));
+                return Err(crate::err_request("empty_summary"));
             }
             let meta = serde_json::json!({
                 "compaction": true,

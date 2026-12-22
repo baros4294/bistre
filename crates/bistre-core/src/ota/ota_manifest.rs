@@ -199,21 +199,19 @@ impl OtaManifestV2 {
     /// Parses manifest bytes (after their signature verified). Another `format` is
     /// `diag.ota.manifest_unsupported`; anything malformed is `diag.ota.check_failed`.
     pub(crate) fn parse(bytes: &[u8]) -> BistreResult<Self> {
-        let probe: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
-        })?;
+        let probe: serde_json::Value = serde_json::from_slice(bytes)
+            .map_err(|_| crate::diag_err(DiagnosticKey::OtaCheckFailed, "manifest_json"))?;
         let format = probe.get("format").and_then(serde_json::Value::as_u64);
         if format != Some(u64::from(MANIFEST_FORMAT)) {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::OtaManifestUnsupported,
                 format.map_or_else(|| "format_missing".to_owned(), |f| format!("format_{f}")),
             ));
         }
-        let manifest: Self = serde_json::from_value(probe).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_fields")
-        })?;
+        let manifest: Self = serde_json::from_value(probe)
+            .map_err(|_| crate::diag_err(DiagnosticKey::OtaCheckFailed, "manifest_fields"))?;
         if crate::ota::semver_util::parse_semver_strict(&manifest.semver).is_none() {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::OtaCheckFailed,
                 "manifest_semver",
             ));
@@ -229,20 +227,13 @@ impl OtaManifestV2 {
         require_expiry: bool,
     ) -> BistreResult<()> {
         if now_unix_ms <= 0 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_clock_invalid",
-            ));
+            return Err(crate::err_ota_integrity("ota_clock_invalid"));
         }
         match self.expires_at_unix_ms {
-            Some(exp) if exp <= 0 || now_unix_ms >= exp => Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_manifest_expired",
-            )),
-            None if require_expiry => Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "ota_manifest_expiry_missing",
-            )),
+            Some(exp) if exp <= 0 || now_unix_ms >= exp => {
+                Err(crate::err_ota_integrity("ota_manifest_expired"))
+            }
+            None if require_expiry => Err(crate::err_ota_integrity("ota_manifest_expiry_missing")),
             Some(_) | None => Ok(()),
         }
     }
@@ -263,7 +254,7 @@ fn hash_file(path: &Path) -> BistreResult<(String, u64)> {
         } else {
             "asset_read"
         };
-        BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
+        crate::diag_err(DiagnosticKey::OtaCheckFailed, detail)
     })
 }
 
@@ -284,7 +275,7 @@ pub(crate) fn build_release_manifest(
 ) -> BistreResult<OtaManifestV2> {
     let semver = tag.strip_prefix('v').unwrap_or(tag).to_owned();
     if semver != built_version || crate::ota::semver_util::parse_semver_strict(&semver).is_none() {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::OtaCheckFailed,
             "tag_version_mismatch",
         ));
@@ -293,9 +284,8 @@ pub(crate) fn build_release_manifest(
     for target in OtaTarget::ALL {
         let name = target.asset_file_name(tag);
         let (sha256, size) = hash_file(&dist.join(&name))?;
-        let size_bytes = NonZeroU64::new(size).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "asset_empty")
-        })?;
+        let size_bytes = NonZeroU64::new(size)
+            .ok_or_else(|| crate::diag_err(DiagnosticKey::OtaCheckFailed, "asset_empty"))?;
         targets.insert(
             target,
             OtaAsset {
@@ -334,17 +324,11 @@ pub(crate) fn verify_release_dir(
         let asset = manifest.asset_for(Some(target))?;
         let name = asset.url.rsplit('/').next().unwrap_or_default();
         if name.is_empty() || name.contains("..") || name.contains('\\') {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::OtaCheckFailed,
-                "asset_name",
-            ));
+            return Err(crate::diag_err(DiagnosticKey::OtaCheckFailed, "asset_name"));
         }
         let (sha256, size) = hash_file(&dist.join(name))?;
         if sha256 != asset.sha256.as_str() || size != asset.size_bytes.get() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::OtaIntegrityFailed,
-                "asset_mismatch",
-            ));
+            return Err(crate::err_ota_integrity("asset_mismatch"));
         }
     }
     Ok(manifest)

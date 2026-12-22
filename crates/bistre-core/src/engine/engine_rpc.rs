@@ -81,19 +81,17 @@ macro_rules! rpc_method_names {
 with_engine_rpc_table!(rpc_method_names);
 
 pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
-    serde_json::from_value(params)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
+    serde_json::from_value(params).map_err(|_| crate::err_invalid("rpc_params"))
 }
 
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
-    serde_json::to_value(value)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
+    serde_json::to_value(value).map_err(|_| crate::err_internal("rpc_encode"))
 }
 
 fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
+        .map_err(|_| crate::err_invalid("rpc_base64"))
 }
 
 fn to_base64(bytes: &[u8]) -> String {
@@ -353,12 +351,8 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
-        serde_json::from_value(response.payload).map_err(|_| {
-            RpcCallError::Remote(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "rpc_decode",
-            ))
-        })
+        serde_json::from_value(response.payload)
+            .map_err(|_| RpcCallError::Remote(crate::err_internal("rpc_decode")))
     }
 
     async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(
@@ -377,7 +371,7 @@ impl LocalIpcEngine {
             Err(RpcCallError::Transport(err)) if mutability == RpcMutabilityKind::Idempotent => {
                 self.try_failover().await.map(Err).ok_or(err)
             }
-            Err(RpcCallError::Transport(_)) => Err(BistreError::with_detail(
+            Err(RpcCallError::Transport(_)) => Err(crate::diag_err(
                 DiagnosticKey::RunInterrupted,
                 "ipc_mutating_rpc_interrupted",
             )),

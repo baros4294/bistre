@@ -533,23 +533,19 @@ impl BackgroundTaskManager {
     ) -> BistreResult<()> {
         let tx = {
             let guard = lock_or_recover(&self.state, "bg_task_stdin_owned");
-            let entry = guard.tasks.get(task_id).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
-            })?;
+            let entry = guard
+                .tasks
+                .get(task_id)
+                .ok_or_else(|| crate::err_not_found("task_not_running"))?;
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::err_tier_blocked("task_thread_mismatch"));
             }
             entry.stdin_tx.clone()
         }
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
-        })?;
-        tx.send(input.as_bytes().to_vec()).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "task_stdin_closed")
-        })
+        .ok_or_else(|| crate::err_not_found("task_not_running"))?;
+        tx.send(input.as_bytes().to_vec())
+            .await
+            .map_err(|_| crate::err_internal("task_stdin_closed"))
     }
 
     /// Terminates one running background task and its entire process tree.
@@ -569,10 +565,7 @@ impl BackgroundTaskManager {
                 return Ok(false);
             };
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::err_tier_blocked("task_thread_mismatch"));
             }
             entry.kill_tx.take()
         };
@@ -686,10 +679,7 @@ impl BackgroundTaskManager {
             return Ok(None);
         };
         if rec.thread_id != thread_id {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "task_thread_mismatch",
-            ));
+            return Err(crate::err_tier_blocked("task_thread_mismatch"));
         }
         Ok(Some(rec))
     }
@@ -701,10 +691,7 @@ impl BackgroundTaskManager {
             .filter(|t| t.thread_id == thread_id)
             .count();
         if active >= MAX_ACTIVE_TASKS_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached",
-            ));
+            return Err(crate::err_invalid("bg_task_limit_reached"));
         }
         Ok(())
     }
@@ -719,8 +706,7 @@ fn spawn_piped_shell_child(
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    spawn_contained(&mut cmd)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn"))
+    spawn_contained(&mut cmd).map_err(|_| crate::err_internal("bg_shell_spawn"))
 }
 
 struct SupervisedResult {

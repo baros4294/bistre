@@ -4,7 +4,7 @@
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use uuid::Uuid;
 
 use crate::skills;
@@ -22,13 +22,13 @@ pub const MAX_SKILL_NAME_CHARS: usize = 64;
 pub const SKILL_FILE: &str = "SKILL.md";
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "skill staging operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::err_internal(detail)
     }
 }
 

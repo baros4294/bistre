@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -112,8 +112,8 @@ pub(crate) fn export_provider_share_code(
             .filter(|s| !s.is_empty())
             .map(|s| Zeroizing::new(s.to_owned())),
     };
-    let json_bytes = serde_json::to_vec(&payload)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "share_encode"))?;
+    let json_bytes =
+        serde_json::to_vec(&payload).map_err(|_| crate::err_invalid("share_encode"))?;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json_bytes);
     Ok(format!("{PROVIDER_SHARE_PREFIX}{b64}"))
 }
@@ -124,25 +124,19 @@ pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderShar
     use base64::Engine as _;
     let clean = raw.trim();
     if clean.len() > MAX_PROVIDER_SHARE_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "share_code_too_large",
-        ));
+        return Err(crate::err_invalid("share_code_too_large"));
     }
-    let body = clean.strip_prefix(PROVIDER_SHARE_PREFIX).ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_prefix")
-    })?;
+    let body = clean
+        .strip_prefix(PROVIDER_SHARE_PREFIX)
+        .ok_or_else(|| crate::err_invalid("invalid_share_prefix"))?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(body)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_b64"))?;
-    let payload: ProviderSharePayload = serde_json::from_slice(&bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_json"))?;
+        .map_err(|_| crate::err_invalid("invalid_share_b64"))?;
+    let payload: ProviderSharePayload =
+        serde_json::from_slice(&bytes).map_err(|_| crate::err_invalid("invalid_share_json"))?;
     crate::privacy_policy::require_secure_provider_url(payload.base_url.trim(), false)?;
     if payload.name.trim().is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_share_name",
-        ));
+        return Err(crate::err_invalid("invalid_share_name"));
     }
     Ok(payload)
 }

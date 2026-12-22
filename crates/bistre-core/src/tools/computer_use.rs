@@ -82,12 +82,9 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_coord"))?;
+        .ok_or_else(|| crate::err_invalid("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "coord_out_of_bounds",
-        ));
+        return Err(crate::err_invalid("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -95,10 +92,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "scroll_out_of_bounds",
-        ));
+        return Err(crate::err_invalid("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -109,7 +103,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+        .ok_or_else(|| crate::err_invalid("missing_action"))?;
     match action {
         "screenshot" => Ok(ComputerUseAction::Screenshot),
         "click" => Ok(ComputerUseAction::Click {
@@ -129,23 +123,18 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             y: bounded_coord(args, "y")?,
         }),
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
-            })?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| crate::err_invalid("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "text_out_of_bounds",
-                ));
+                return Err(crate::err_invalid("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "control_chars_forbidden",
-                ));
+                return Err(crate::err_invalid("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -157,14 +146,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_key")
-                })?;
+                .ok_or_else(|| crate::err_invalid("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "key_out_of_bounds",
-                ));
+                return Err(crate::err_invalid("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -176,10 +160,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_computer_action",
-        )),
+        _ => Err(crate::err_invalid("unknown_computer_action")),
     }
 }
 
@@ -215,26 +196,10 @@ pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     } else {
         "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
     };
-    json!({
-        "name": "computer_use",
-        "description": description,
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["screenshot", "click", "double_click", "right_click", "move", "type", "key", "scroll"]
-                },
-                "x": { "type": "integer", "minimum": 0, "maximum": MAX_COORD },
-                "y": { "type": "integer", "minimum": 0, "maximum": MAX_COORD },
-                "text": { "type": "string", "maxLength": MAX_TYPE_CHARS },
-                "key": { "type": "string", "maxLength": MAX_KEY_LEN },
-                "delta_x": { "type": "integer", "minimum": -MAX_SCROLL_DELTA, "maximum": MAX_SCROLL_DELTA },
-                "delta_y": { "type": "integer", "minimum": -MAX_SCROLL_DELTA, "maximum": MAX_SCROLL_DELTA }
-            },
-            "required": ["action"]
-        }
-    })
+    serde_json::from_str(&format!(
+        r#"{{"name":"computer_use","description":"{description}","parameters":{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}}}"#
+    ))
+    .unwrap_or(Value::Null)
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).
@@ -292,10 +257,7 @@ impl HostActionBroker {
         {
             let mut map = lock_or_recover(&self.pending, "host_actions");
             if map.len() >= MAX_PENDING_HOST_ACTIONS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "too_many_host_actions",
-                ));
+                return Err(crate::err_internal("too_many_host_actions"));
             }
             map.insert(request_id.clone(), tx);
         }
@@ -314,9 +276,7 @@ impl HostActionBroker {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
                 lock_or_recover(&self.pending, "host_actions").remove(&request_id);
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderStreamInterrupted,
-                    "cancelled",
+                return Err(crate::err_stream("cancelled",
                 ));
             }
             res = tokio::time::timeout(timeout, rx) => res,
@@ -326,24 +286,15 @@ impl HostActionBroker {
         let response = match waited {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "host_bridge_disconnected",
-                ));
+                return Err(crate::err_internal("host_bridge_disconnected"));
             }
             Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "host_action_timeout",
-                ));
+                return Err(crate::err_internal("host_action_timeout"));
             }
         };
 
         if cancel_flag.load(Ordering::SeqCst) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "cancelled",
-            ));
+            return Err(crate::err_stream("cancelled"));
         }
 
         Ok(response)
@@ -367,10 +318,7 @@ impl HostActionBroker {
     ) -> BistreResult<ToolExecutionOutput> {
         let cmd = command.trim();
         if cmd.is_empty() || cmd.chars().count() > 16_384 {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_shell_command",
-            ));
+            return Err(crate::err_invalid("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
         let action_json = json!({

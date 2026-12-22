@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
 /// Runs `f` against `storage` on the blocking pool and returns its result.
@@ -37,14 +37,15 @@ where
     T: Send + 'static,
     F: FnOnce() -> BistreResult<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f).await.map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::InternalError, format!("blocking_task:{err}"))
-    })?
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|err| crate::err_internal(format!("blocking_task:{err}")))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bistre_protocol::{BistreError, DiagnosticKey};
     use std::sync::mpsc;
     use std::time::Duration;
 

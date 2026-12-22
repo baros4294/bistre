@@ -6,7 +6,7 @@
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::{BistreResult, DiagnosticKey, ToolRiskTier};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use uuid::Uuid;
@@ -140,16 +140,16 @@ pub(crate) fn read_thread_blob(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if !valid_name {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "blob_access_denied",
         ));
     }
     let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| crate::err_not_found("blob_not_found"))?;
     let file = dir
         .open(name)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| crate::err_not_found("blob_not_found"))?;
     let from = start_line.unwrap_or(1).max(1);
     let requested_to = end_line.unwrap_or_else(|| from.saturating_add(399));
     let (body, actual_to, reached_eof, stopped_at) =
@@ -200,9 +200,7 @@ fn stream_blob_line_window(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "blob_read_failed"))?;
         if read == 0 {
             reached_eof = true;
             break;
@@ -261,16 +259,16 @@ fn open_thread_blob_for_grep(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if !valid_name {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolPathDenied,
             "blob_access_denied",
         ));
     }
     let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| crate::err_not_found("blob_not_found"))?;
     let file = dir
         .open(name)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| crate::err_not_found("blob_not_found"))?;
     Ok((name.to_owned(), file))
 }
 
@@ -284,14 +282,11 @@ pub(crate) fn grep_thread_blob(
     max_matches: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
     if pattern.is_empty() || pattern.len() > 256 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_regex",
-        ));
+        return Err(crate::err_invalid("invalid_regex"));
     }
     let regex: regex::Regex = pattern
         .parse()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
+        .map_err(|_| crate::err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob_for_grep(data_dir, thread_id, raw_blob_id)?;
 
     let limit = max_matches
@@ -309,9 +304,7 @@ pub(crate) fn grep_thread_blob(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "blob_read_failed"))?;
         if read == 0 {
             break;
         }

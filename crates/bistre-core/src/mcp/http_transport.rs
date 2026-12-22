@@ -46,9 +46,7 @@ impl McpHttpTransport {
         self.local
             .get_or_init(|| {
                 crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
-                    .map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::InternalError, "mcp_client_init")
-                    })
+                    .map_err(|_| crate::err_internal("mcp_client_init"))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -163,7 +161,7 @@ async fn read_local_strict(
     let bytes = crate::http_clients::read_body_capped(
         resp,
         max_bytes,
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_read"),
+        crate::diag_err(DiagnosticKey::McpRequestFailed, "mcp_read"),
         mcp_too_large_err(),
     )
     .await?;
@@ -213,15 +211,14 @@ pub(super) fn mcp_headers(
                 || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::NetworkDestinationBlocked,
                 "mcp_bearer_requires_https_or_loopback",
             ));
         }
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
-        let val = HeaderValue::from_str(&format!("Bearer {clean}")).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_bearer_not_a_header_value")
-        })?;
+        let val = HeaderValue::from_str(&format!("Bearer {clean}"))
+            .map_err(|_| crate::err_invalid("mcp_bearer_not_a_header_value"))?;
         headers.insert(reqwest::header::AUTHORIZATION, val);
     }
     Ok(headers)
@@ -271,12 +268,12 @@ pub(super) fn handle_http_error(
                 .is_some()
         })
     {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::McpRequestFailed,
             "mcp_http_401;oauth_metadata_advertised",
         ));
     }
-    Err(BistreError::with_detail(
+    Err(crate::diag_err(
         DiagnosticKey::McpRequestFailed,
         format!("mcp_http_{}", status.as_u16()),
     ))
@@ -292,7 +289,7 @@ pub(super) async fn read_http_body_bounded(
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::McpRequestFailed,
                 "mcp_timeout",
             ));
@@ -301,13 +298,10 @@ pub(super) async fn read_http_body_bounded(
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => return Ok(body),
             Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_read",
-                ));
+                return Err(crate::diag_err(DiagnosticKey::McpRequestFailed, "mcp_read"));
             }
             Err(_) => {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::McpRequestFailed,
                     "mcp_timeout",
                 ));
@@ -335,13 +329,13 @@ pub(super) async fn stream_mcp_sse_response(
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => break,
             Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::McpRequestFailed,
                     "mcp_sse_read",
                 ));
             }
             Err(_) => {
-                return Err(BistreError::with_detail(
+                return Err(crate::diag_err(
                     DiagnosticKey::McpRequestFailed,
                     "mcp_sse_timeout",
                 ));
@@ -364,8 +358,7 @@ pub(super) async fn stream_mcp_sse_response(
             return Ok(matched);
         }
     }
-    fallback
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_sse_empty"))
+    fallback.ok_or_else(|| crate::diag_err(DiagnosticKey::McpRequestFailed, "mcp_sse_empty"))
 }
 
 fn inspect_sse_event(
@@ -408,7 +401,7 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         if allow_loopback {
             return Ok(parsed);
         }
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::NetworkDestinationBlocked,
             "mcp_loopback_requires_confirmation",
         ));
@@ -417,11 +410,11 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
 }
 
 fn mcp_connect_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_connect")
+    crate::diag_err(DiagnosticKey::McpRequestFailed, "mcp_connect")
 }
 
 fn mcp_too_large_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_response_too_large")
+    crate::diag_err(DiagnosticKey::McpRequestFailed, "mcp_response_too_large")
 }
 
 fn map_too_large(err: BistreError) -> BistreError {

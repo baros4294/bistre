@@ -22,7 +22,7 @@ fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
 }
 
 fn internal_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    crate::err_internal(detail)
 }
 
 fn owned(args: &[&str]) -> Vec<String> {

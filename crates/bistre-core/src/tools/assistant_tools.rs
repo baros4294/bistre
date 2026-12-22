@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, TrustPreset};
+use bistre_protocol::{BistreResult, DiagnosticKey, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -69,13 +69,13 @@ pub(crate) fn load_assistant_tool_overrides(
         return Ok(None);
     }
     if raw.len() > MAX_ASSISTANT_TOOLS_BYTES {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::ToolApprovalRequired,
             "assistant_tool_overrides_too_large",
         ));
     }
     let parsed = serde_json::from_str::<AssistantToolOverrides>(&raw).map_err(|_| {
-        BistreError::with_detail(
+        crate::diag_err(
             DiagnosticKey::ToolApprovalRequired,
             "assistant_tool_overrides_unreadable",
         )

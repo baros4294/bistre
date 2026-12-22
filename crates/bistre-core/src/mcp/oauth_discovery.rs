@@ -13,7 +13,7 @@ pub(super) fn oauth_err(detail: &str) -> BistreError {
 }
 
 pub(super) fn oauth_invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::err_invalid(detail)
 }
 
 /// Parsed RFC 9728 `WWW-Authenticate: Bearer` challenge hints.

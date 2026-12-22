@@ -4,8 +4,8 @@
 //! user wrote.
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
-    ThreadMode, ToolRiskTier, TrustPreset,
+    BistreResult, EngineEvent, GoalStatus, NodeRecord, NodeRole, ThreadMode, ToolRiskTier,
+    TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -117,12 +117,11 @@ pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<Thr
     };
     serde_json::from_str(&raw)
         .map(Some)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_decode"))
+        .map_err(|_| crate::err_invalid("goal_decode"))
 }
 
 fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreResult<()> {
-    let encoded = serde_json::to_string(goal)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "goal_encode"))?;
+    let encoded = serde_json::to_string(goal).map_err(|_| crate::err_internal("goal_encode"))?;
     storage.set_kv_meta(key(thread_id), encoded)
 }
 
@@ -183,10 +182,7 @@ pub fn set_objective(
         return Ok(None);
     }
     if clean.chars().count() > MAX_GOAL_CHARS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "goal_too_long",
-        ));
+        return Err(crate::err_invalid("goal_too_long"));
     }
     let goal = ThreadGoal {
         objective: clean.to_owned(),
@@ -451,16 +447,11 @@ pub fn dispatch(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_complete_args")
-            })
+            .ok_or_else(|| crate::err_invalid("goal_complete_args"))
     };
     let (summary, verification) = (field("summary")?, field("verification")?);
     let Some(mut goal) = load(storage, thread_id)?.filter(|g| !g.completed) else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "no_open_goal",
-        ));
+        return Err(crate::err_invalid("no_open_goal"));
     };
     goal.completed = true;
     goal.status = GoalStatus::Completed;

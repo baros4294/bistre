@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{
-    AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
+    AttachmentInput, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
     lock_or_recover,
 };
 use serde_json::Value;
@@ -522,10 +522,7 @@ pub fn ingest_attachment(
 ) -> BistreResult<StoredAttachment> {
     let local = input.local_path.trim();
     if local.is_empty() || is_windows_unc_path(local) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "attachment_path_rejected",
-        ));
+        return Err(crate::err_invalid("attachment_path_rejected"));
     }
     let src_path = Path::new(local);
     let bytes =
@@ -555,16 +552,13 @@ pub fn store_attachment_bytes(
     let ext = safe_extension(&name);
     let dest_dir = data_dir.join("attachments");
     bistre_protocol::ensure_private_dir(&dest_dir)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_dir"))?;
+        .map_err(|_| crate::err_internal("attachment_dir"))?;
     let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
     if std::fs::symlink_metadata(&dest_path).is_err()
         && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
     {
         tracing::debug!(error = %err, "atomic attachment write failed");
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "attachment_store",
-        ));
+        return Err(crate::err_internal("attachment_store"));
     }
     Ok(StoredAttachment {
         id: format!("att_{}", Uuid::now_v7()),
@@ -662,7 +656,7 @@ pub fn read_attachment_base64_for_dialect(
     att: &StoredAttachment,
     dialect: ProviderDialect,
 ) -> BistreResult<String> {
-    let not_sent = |detail| BistreError::with_detail(DiagnosticKey::AttachmentNotSent, detail);
+    let not_sent = |detail| crate::diag_err(DiagnosticKey::AttachmentNotSent, detail);
     let anth_img = dialect == ProviderDialect::Anthropic && att.mime_type.starts_with("image/");
     let limit = u64::try_from(inline_byte_limit_for_attachment(att, dialect)).unwrap_or(u64::MAX);
     let path =

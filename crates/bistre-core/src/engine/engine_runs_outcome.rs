@@ -417,7 +417,7 @@ impl DurableRun<'_> {
 /// Computes total prompt tokens for `dialect` without double-counting Anthropic 1h cache writes
 /// or OpenAI/Gemini cached tokens.
 #[must_use]
-pub fn total_prompt_tokens_for_dialect(
+pub(crate) fn total_prompt_tokens_for_dialect(
     dialect: ProviderDialect,
     usage: &bistre_protocol::UsageMetrics,
 ) -> u64 {

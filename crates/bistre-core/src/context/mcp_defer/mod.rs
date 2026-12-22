@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::{BistreResult, ToolRiskTier};
 use serde_json::{Value, json};
 
 use crate::agent_tools::ActiveToolCatalog;
@@ -66,7 +66,7 @@ pub(crate) fn dispatch_mcp_search(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_search_query"))?;
+        .ok_or_else(|| crate::err_invalid("mcp_search_query"))?;
     let server_filter = args
         .get("server")
         .and_then(Value::as_str)

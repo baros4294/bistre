@@ -31,13 +31,13 @@ const CHATS_FILE: &str = "chats.json";
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "file operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::err_internal(detail)
     }
 }
 
@@ -332,10 +332,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_draft",
-                ));
+                return Err(crate::err_request("empty_draft"));
             }
             Ok(clip_chars(&out.text, MAX_DRAFT_CHARS))
         })

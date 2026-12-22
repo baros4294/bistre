@@ -172,20 +172,12 @@ fn is_forbidden_filename(win_clean_lower: &str) -> bool {
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
     match err.kind() {
-        io::ErrorKind::NotFound => {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail)
+        io::ErrorKind::PermissionDenied => {
+            crate::err_tier_blocked("tier3_symlink_or_hardlink_blocked")
         }
-        io::ErrorKind::PermissionDenied => BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_or_hardlink_blocked",
-        ),
-        io::ErrorKind::InvalidData => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large")
-        }
-        io::ErrorKind::InvalidInput => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "not_a_file")
-        }
-        _ => BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail),
+        io::ErrorKind::InvalidData => crate::err_invalid("file_too_large"),
+        io::ErrorKind::InvalidInput => crate::err_invalid("not_a_file"),
+        _ => crate::err_not_found(not_found_detail),
     }
 }
 
@@ -211,37 +203,25 @@ pub fn open_workspace_file_confined(
 ) -> BistreResult<std::fs::File> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
     }
     let (file, verified_rel) =
         open_confined(workspace_root, Path::new(trimmed), ConfinedOpen::Read)
             .map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
     }
     let meta = file
         .metadata()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
+        .map_err(|_| crate::err_not_found(not_found_detail))?;
     if !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_a_file",
-        ));
+        return Err(crate::err_invalid("not_a_file"));
     }
     let links =
         file_link_count(&file).map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     if links > 1 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_hardlink_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_hardlink_blocked"));
     }
     Ok(file)
 }
@@ -266,15 +246,12 @@ pub(crate) fn verify_no_reparse_ancestors(
 ) -> BistreResult<PathBuf> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
     }
-    let canon_root =
-        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open")
-        })?);
+    let canon_root = normalize_windows_verbatim(
+        std::fs::canonicalize(workspace_root)
+            .map_err(|_| crate::err_not_found("workspace_open"))?,
+    );
     let mut cur = canon_root.clone();
     for comp in Path::new(trimmed).components() {
         match comp {
@@ -282,27 +259,18 @@ pub(crate) fn verify_no_reparse_ancestors(
                 cur.push(seg);
                 match is_path_reparse_or_symlink(&cur) {
                     Ok(true) => {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::ToolTierBlocked,
-                            "tier3_symlink_escape_blocked",
-                        ));
+                        return Err(crate::err_tier_blocked("tier3_symlink_escape_blocked"));
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
                     Err(_) => {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::InternalError,
-                            "write_target_check",
-                        ));
+                        return Err(crate::err_internal("write_target_check"));
                     }
                 }
             }
             Component::CurDir => {}
             _ => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "tier3_secret_path_blocked",
-                ));
+                return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
             }
         }
     }
@@ -336,8 +304,7 @@ pub(crate) fn atomic_write_in_workspace(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let rand_hex = random_hex(16)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_rng"))?;
+    let rand_hex = random_hex(16).map_err(|_| crate::err_internal("temp_rng"))?;
     let tmp_name = format!(".{file_name}.{rand_hex}.tmp");
     let tmp_rel = if parent.as_os_str().is_empty() {
         PathBuf::from(tmp_name)
@@ -350,16 +317,13 @@ pub(crate) fn atomic_write_in_workspace(
         &tmp_rel,
         ConfinedOpen::CreateNew { private: false },
     )
-    .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_create"))?;
+    .map_err(|_| crate::err_internal("temp_create"))?;
     if tmp.write_all(bytes).and_then(|()| tmp.sync_all()).is_err() {
         drop(tmp);
         if dir.remove_file(&tmp_rel).is_err() {
             tracing::debug!("atomic edit temp file cleanup skipped after write error");
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "temp_write",
-        ));
+        return Err(crate::err_internal("temp_write"));
     }
     drop(tmp);
 
@@ -377,10 +341,7 @@ pub(crate) fn atomic_write_in_workspace(
                 if dir.remove_file(&tmp_rel).is_err() {
                     tracing::debug!("atomic edit temp file was already gone");
                 }
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "atomic_rename_failed",
-                ));
+                return Err(crate::err_internal("atomic_rename_failed"));
             }
         }
     }
@@ -391,14 +352,8 @@ pub(crate) fn atomic_write_in_workspace(
 pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     match dir.symlink_metadata(to) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Ok(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "move_target_exists",
-        )),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_target",
-        )),
+        Ok(_) => Err(crate::err_invalid("move_target_exists")),
+        Err(_) => Err(crate::err_internal("move_target")),
     }
 }
 
@@ -414,7 +369,7 @@ pub(crate) fn rename_with_rollback(
     let created_parent = parent.is_some_and(|p| dir.symlink_metadata(p).is_err());
     if let Some(p) = parent {
         dir.create_dir_all(p)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "parent_create"))?;
+            .map_err(|_| crate::err_internal("parent_create"))?;
     }
     let Err(err) = bistre_crypto::fs_confinement::rename_noreplace(
         &canon_root.join(from),
@@ -429,14 +384,8 @@ pub(crate) fn rename_with_rollback(
         tracing::debug!("move rollback left non-empty parent directory");
     }
     if err.kind() == io::ErrorKind::AlreadyExists {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "move_target_exists",
-        ))
+        Err(crate::err_invalid("move_target_exists"))
     } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_failed",
-        ))
+        Err(crate::err_internal("move_failed"))
     }
 }
