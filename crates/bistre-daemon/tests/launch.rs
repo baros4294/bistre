@@ -156,3 +156,105 @@ async fn unix_sigterm_gracefully_drains_and_checkpoints_wal() -> TestResult {
     assert_eq!(wal_len, 0);
     Ok(())
 }
+
+/// Linux cold start with a stalled D-Bus Secret Service must time out within `DAEMON_START_WAIT`,
+/// log `secret_service_timeout`, bind local IPC, and let `open_desktop_engine` connect without
+/// failing with `data_folder_busy`.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linux_stalled_secret_service_binds_ipc_before_start_wait() -> TestResult {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+
+    let dir = tempfile::tempdir()?;
+    let sock_dir = tempfile::tempdir()?;
+    let sock_path = sock_dir.path().join("stalled-dbus.sock");
+    let listener = tokio::net::UnixListener::bind(&sock_path)?;
+    let (dbus_connected_tx, dbus_connected_rx) = tokio::sync::oneshot::channel::<()>();
+    // Hold accepted D-Bus connections open without answering to simulate a hung Secret Service.
+    let stall_task = tokio::spawn(async move {
+        let mut signal = Some(dbus_connected_tx);
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            if let Some(tx) = signal.take()
+                && tx.send(()).is_err()
+            {
+                break;
+            }
+            held.push(stream);
+        }
+    });
+
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let endpoint = daemon_ipc_endpoint(dir.path());
+    let start = tokio::time::Instant::now();
+
+    let mut daemon_cmd = desktop_host_command(&exe);
+    daemon_cmd
+        .arg("--data-dir")
+        .arg(dir.path())
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", sock_path.display()),
+        )
+        .env_remove("BISTRE_VAULT_PASSPHRASE")
+        .env("RUST_LOG", "warn")
+        .stdout(Stdio::piped());
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    let mut stdout_pipe = child.stdout.take().ok_or("missing daemon stdout pipe")?;
+
+    // Wait until the daemon is actively blocked inside Secret Service D-Bus connect, then prove
+    // `daemon.lock` is NOT held during the D-Bus wait.
+    tokio::time::timeout(Duration::from_secs(5), dbus_connected_rx)
+        .await
+        .map_err(|_| "daemon never attempted D-Bus Secret Service connect")?
+        .map_err(|_| "D-Bus stall listener dropped early")?;
+    let probe_lock = bistre_core::daemon_launch::WriterLock::try_acquire(dir.path())?;
+    assert!(
+        probe_lock.is_some(),
+        "daemon must not hold WriterLock while awaiting Secret Service"
+    );
+    drop(probe_lock);
+
+    let ready = tokio::time::timeout(
+        bistre_core::daemon_launch::DAEMON_START_WAIT,
+        wait_for(true, &endpoint),
+    )
+    .await
+    .is_ok_and(|alive| alive);
+    let elapsed = start.elapsed();
+    assert!(
+        ready,
+        "daemon must bind local IPC before DAEMON_START_WAIT even with stalled Secret Service"
+    );
+    assert!(
+        elapsed < bistre_core::daemon_launch::DAEMON_START_WAIT,
+        "daemon cold start ({elapsed:?}) must finish inside DAEMON_START_WAIT"
+    );
+
+    let desktop = open_desktop_engine(dir.path(), None).await?;
+    assert!(matches!(desktop, DesktopEngine::Daemon(_)));
+    let (app, lock) = desktop.into_parts();
+    assert!(lock.is_none());
+    app.shutdown().await?;
+    drop(app);
+
+    let mut stop_cmd = desktop_host_command(&exe);
+    stop_cmd.arg("--stop").arg("--data-dir").arg(dir.path());
+    let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
+    assert!(stop_child.wait().await?.success());
+    assert!(child.wait().await?.success());
+    stall_task.abort();
+
+    let mut stdout_buf = String::new();
+    stdout_pipe.read_to_string(&mut stdout_buf).await?;
+    assert!(
+        stdout_buf.contains("diag.crypto.vault_unavailable"),
+        "expected CryptoVaultUnavailable diagnostic in stdout: {stdout_buf}"
+    );
+    assert!(
+        stdout_buf.contains("secret_service_timeout"),
+        "expected secret_service_timeout detail in stdout: {stdout_buf}"
+    );
+    Ok(())
+}

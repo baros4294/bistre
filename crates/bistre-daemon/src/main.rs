@@ -193,6 +193,9 @@ async fn bootstrap_daemon(
         tracing::error!(error = %err, "failed to create daemon data directory");
         ExitCode::FAILURE
     })?;
+    // Resolve the vault key before acquiring WriterLock so a slow or stalled Secret Service
+    // never holds `daemon.lock` and blocks in-process fallback with `data_folder_busy`.
+    let vault_key = bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await;
     let lock = match WriterLock::try_acquire(&cli.data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
@@ -204,15 +207,12 @@ async fn bootstrap_daemon(
             return Err(ExitCode::FAILURE);
         }
     };
-    let engine = InProcessEngine::open_with_power_guard(
-        &cli.data_dir,
-        platform_power_backend(),
-        bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await,
-    )
-    .map_err(|err| {
-        tracing::error!(diagnostic = %err, "engine bootstrap failed");
-        ExitCode::FAILURE
-    })?;
+    let engine =
+        InProcessEngine::open_with_power_guard(&cli.data_dir, platform_power_backend(), vault_key)
+            .map_err(|err| {
+                tracing::error!(diagnostic = %err, "engine bootstrap failed");
+                ExitCode::FAILURE
+            })?;
     engine.power_coordinator().set_daemon_connected(true);
     if let Err(err) = bistre_protocol::atomic_write_bytes_private(
         &cli.data_dir.join("daemon.pid"),
