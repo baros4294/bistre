@@ -497,6 +497,43 @@ mod tests {
     }
 
     #[test]
+    fn typed_sse_frames_preserve_event_id_and_ignore_non_json_eof() -> BistreResult<()> {
+        let mut framer = SseFramer::new();
+        let emitted = framer.push_frames(
+            b"event: error\nid: evt-1\ndata: {\"ok\":false}\n\n\
+              event: error\nevent:   \nid:   \ndata: {\"ok\":true}\n\n\
+              id: bad\0id\ndata: {\"n\":3}\n\n",
+        )?;
+        assert_eq!(emitted.len(), 3);
+        assert_eq!(
+            emitted.first().and_then(|f| f.event.as_deref()),
+            Some("error")
+        );
+        assert_eq!(emitted.first().and_then(|f| f.id.as_deref()), Some("evt-1"));
+        assert_eq!(emitted.get(1).and_then(|f| f.event.as_deref()), None);
+        assert_eq!(emitted.get(1).and_then(|f| f.id.as_deref()), None);
+        assert_eq!(emitted.get(2).and_then(|f| f.id.as_deref()), None);
+
+        let mut plain = SseFramer::new();
+        assert_eq!(plain.push_frames(b"not json\n")?, Vec::<SseFrame>::new());
+        assert_eq!(plain.finish_frames(), Vec::<SseFrame>::new());
+
+        let mut comment = SseFramer::new();
+        assert_eq!(
+            comment.push_frames(b": keepalive\n")?,
+            Vec::<SseFrame>::new()
+        );
+        assert!(comment.saw_sse_field);
+        assert_eq!(comment.plain_body, "");
+
+        let mut retry = SseFramer::new();
+        assert_eq!(retry.push_frames(b"retry: 1000\n")?, Vec::<SseFrame>::new());
+        assert!(retry.saw_sse_field);
+        assert_eq!(retry.plain_body, "");
+        Ok(())
+    }
+
+    #[test]
     fn streaming_text_buffer_holds_back_split_crlf() {
         let mut buf = StreamingTextBuffer::new();
         let mut text = String::new();
