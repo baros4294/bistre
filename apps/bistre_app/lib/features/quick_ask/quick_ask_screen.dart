@@ -16,6 +16,10 @@ import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
 import 'quick_ask_app.dart' show QuickAskAttachmentChip;
 
+class _QuickAskDismissIntent extends Intent {
+  const _QuickAskDismissIntent();
+}
+
 /// Compact always-on-top Quick Ask mini-window workspace:
 /// - Model selector pill, new chat button, pin toggle, and Open in main window handoff
 /// - Live streaming reply feed backed by [FolioController] and `bistre-core`
@@ -55,9 +59,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   void initState() {
     super.initState();
     _detachShown = BistreQuickAskHost.attachQuickAskShownListener(_onShown);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _composerFocus.requestFocus();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onShown());
   }
 
   @override
@@ -96,10 +98,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   Future<void> _submit() async {
     final ctrl = widget.controller;
-    if (ctrl.isStreaming) {
-      await ctrl.cancelStreaming();
-      return;
-    }
+    if (ctrl.isStreaming) return ctrl.cancelStreaming();
     final text = _textController.text.trim();
     if (text.isEmpty && ctrl.attachments.isEmpty) return;
     _textController.clear();
@@ -173,25 +172,35 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.escape): _QuickAskDismissIntent(),
       },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        child: bistrePanel(
-          theme.bgCanvas,
-          child: ListenableBuilder(
-            listenable: ctrl,
-            builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                _buildHeader(theme, l10n, ctrl),
-                _buildBody(theme, l10n, ctrl).exp,
-                _buildToastBanner(theme, l10n, ctrl),
-                _buildComposer(theme, l10n, ctrl),
-              ],
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _QuickAskDismissIntent: CallbackAction<_QuickAskDismissIntent>(
+            onInvoke: (_) {
+              _handleEscape();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          child: bistrePanel(
+            theme.bgCanvas,
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _buildHeader(theme, l10n),
+                  _buildBody(theme, l10n).exp,
+                  _buildToastBanner(theme, l10n),
+                  _buildComposer(theme, l10n),
+                ],
+              ),
             ),
           ),
         ),
@@ -264,10 +273,9 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) {
-    final modelLabel = ctrl.activeProviderModelDisplay.isNotEmpty
-        ? ctrl.activeProviderModelDisplay
+    final modelLabel = widget.controller.activeProviderModelDisplay.isNotEmpty
+        ? widget.controller.activeProviderModelDisplay
         : l10n.t(L10nKey.quickAskTitle);
     return Container(
       height: 44,
@@ -305,11 +313,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     );
   }
 
-  Widget _buildBody(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildBody(BistreThemeData theme, BistreLocalizationController l10n) {
+    final ctrl = widget.controller;
     if (ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
       return (const EdgeInsets.symmetric(horizontal: 24))
           .pad(
@@ -339,11 +344,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   Widget _buildToastBanner(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => ListenableBuilder(
-    listenable: ctrl.toast,
+    listenable: widget.controller.toast,
     builder: (context, _) {
-      final toast = ctrl.toast.value;
+      final toast = widget.controller.toast.value;
       if (toast == null) return const SizedBox.shrink();
       return ColoredBox(
         color: theme.bgSurface,
@@ -358,8 +362,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   Widget _buildComposer(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) {
+    final ctrl = widget.controller;
     final attachments = ctrl.attachments;
     final streaming = ctrl.isStreaming;
     return Container(
