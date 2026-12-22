@@ -7,11 +7,16 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/quill_input_helpers.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/settings/shell/settings_rows.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -79,13 +84,15 @@ void main() {
       final rowFocus = FocusNode();
       final labeledCtrl = TextEditingController();
       final labeledFocus = FocusNode();
+      final barCtrl = TextEditingController();
+      final barFocus = FocusNode();
       addTearDown(() {
-        ctrl.dispose();
-        focus.dispose();
-        rowCtrl.dispose();
-        rowFocus.dispose();
-        labeledCtrl.dispose();
-        labeledFocus.dispose();
+        for (final c in [ctrl, rowCtrl, labeledCtrl, barCtrl]) {
+          c.dispose();
+        }
+        for (final f in [focus, rowFocus, labeledFocus, barFocus]) {
+          f.dispose();
+        }
       });
 
       await pumpFresh(
@@ -99,7 +106,7 @@ void main() {
               placeholder: 'أدخل المفتاح',
               semanticsLabel: 'مفتاح API',
               errorText: 'مفتاح غير صالح',
-              textDirection: TextDirection.ltr,
+              technical: true,
               onSubmitted: () {},
               trailing: const SizedBox(key: Key('ltr_trailing'), width: 24),
             ),
@@ -108,7 +115,7 @@ void main() {
               controller: rowCtrl,
               focusNode: rowFocus,
               placeholder: 'https://api.example.test',
-              textDirection: TextDirection.ltr,
+              technical: true,
             ),
             SettingsLabeledInput(
               inputKey: const Key('labeled_ltr'),
@@ -116,46 +123,53 @@ void main() {
               controller: labeledCtrl,
               focusNode: labeledFocus,
               placeholder: '0 9 * * *',
-              textDirection: TextDirection.ltr,
+              technical: true,
               onSubmitted: () {},
+            ),
+            SettingsInputActionBar(
+              controller: barCtrl,
+              focusNode: barFocus,
+              placeholder: '/v1/chat/completions',
+              actionLabel: 'حفظ',
+              technical: true,
+              onSubmit: () {},
             ),
           ],
         ),
         locale: 'ar',
       );
 
-      final editable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byKey(const Key('ltr_input')),
-          matching: find.byType(EditableText),
-        ),
+      for (final scope in [
+        find.byKey(const Key('ltr_input')),
+        find.byType(SettingsInputRow),
+        find.byKey(const Key('labeled_ltr')),
+        find.byType(SettingsInputActionBar),
+      ]) {
+        final ed = tester.widget<EditableText>(
+          find.descendant(of: scope, matching: find.byType(EditableText)),
+        );
+        expect(ed.textDirection, TextDirection.ltr);
+        expect(ed.autocorrect, isFalse);
+        expect(ed.enableSuggestions, isFalse);
+      }
+      expect(
+        Directionality.of(tester.element(find.byType(QuillPlaceholder).first)),
+        TextDirection.rtl,
       );
-      expect(editable.textDirection, TextDirection.ltr);
-
-      final placeholderEl = tester.element(find.byType(QuillPlaceholder).first);
-      expect(Directionality.of(placeholderEl), TextDirection.rtl);
-
-      final trailingEl = tester.element(find.byKey(const Key('ltr_trailing')));
-      expect(Directionality.of(trailingEl), TextDirection.rtl);
-
-      final errorEl = tester.element(find.byType(QuillInlineError));
-      expect(Directionality.of(errorEl), TextDirection.rtl);
-
-      final rowEditable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byType(SettingsInputRow),
-          matching: find.byType(EditableText),
+      expect(
+        Directionality.of(
+          tester.element(find.byKey(const Key('ltr_trailing'))),
         ),
+        TextDirection.rtl,
       );
-      expect(rowEditable.textDirection, TextDirection.ltr);
-
-      final labeledEditable = tester.widget<EditableText>(
-        find.descendant(
-          of: find.byKey(const Key('labeled_ltr')),
-          matching: find.byType(EditableText),
-        ),
+      expect(
+        Directionality.of(tester.element(find.byType(QuillInlineError))),
+        TextDirection.rtl,
       );
-      expect(labeledEditable.textDirection, TextDirection.ltr);
+      expect(
+        Directionality.of(tester.element(find.byType(EngravedButton))),
+        TextDirection.rtl,
+      );
     },
   );
 
@@ -624,6 +638,83 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       expect(afterFocus.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'ComposerTriggerMenu and localized technical summaries isolate LTR runs in Arabic RTL',
+    (tester) async {
+      late BistreLocalizationController arL10n;
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) {
+            arL10n = BistreLocalizations.of(context);
+            return ComposerTriggerMenu(
+              title: 'الأوامر',
+              selectedIndex: 0,
+              reduceMotionOverride: true,
+              onSelect: (_) {},
+              onHoverIndex: (_) {},
+              items: const [
+                ComposerTriggerItem(
+                  token: '/rewind',
+                  label: '/rewind',
+                  description: 'العودة إلى نقطة سابقة',
+                  icon: BistreUiIcon.rewind,
+                ),
+                ComposerTriggerItem(
+                  token: '@file main.dart ',
+                  label: 'main.dart',
+                  description: '/workspace/bistre/apps',
+                  icon: BistreUiIcon.document,
+                  descriptionDirection: TextDirection.ltr,
+                ),
+              ],
+            );
+          },
+        ),
+        locale: 'ar',
+      );
+      TextDirection? dirOf(String text) =>
+          tester.widget<Text>(find.text(text)).textDirection;
+      expect(dirOf('/rewind'), TextDirection.ltr);
+      expect(dirOf('العودة إلى نقطة سابقة'), isNull);
+      expect(dirOf('main.dart'), TextDirection.ltr);
+      expect(dirOf('/workspace/bistre/apps'), TextDirection.ltr);
+      final reqUrl = arL10n.t(L10nKey.settingsProviderRequestsGoTo, {
+        'url': arL10n.isolateLtr('https://api.example.test/v1/chat'),
+      });
+      final unreachable = arL10n.t(L10nKey.providerSetupErrorUnreachable, {
+        'provider': 'Ollama',
+        'host': arL10n.isolateLtr('127.0.0.1:11434'),
+      });
+      expect(reqUrl, contains('\u2066https://api.example.test/v1/chat\u2069'));
+      expect(unreachable, contains('\u2066127.0.0.1:11434\u2069'));
+      String headerFor(String tool, String argsJson) => consequenceHeaderLabel(
+        steps: [
+          ToolTimelineStep(
+            entry: ToolActivityEntry(
+              id: 't-$tool',
+              toolName: tool,
+              summary: '',
+              status: 'done',
+              argumentsJson: argsJson,
+            ),
+          ),
+        ],
+        totalDurationMs: 1000,
+        isStreaming: false,
+        l10n: arL10n,
+      );
+      for (final (tool, args, expected) in const [
+        ('edit_file', '{"path":"lib/main.dart"}', 'main.dart'),
+        ('shell', '{"command":"cargo test --locked"}', 'cargo test --locked'),
+        ('read_file', '{"path":"docs/DESIGN.md"}', 'DESIGN.md'),
+        ('mcp_lookup', '{"path":"src/app.rs"}', 'src/app.rs'),
+      ]) {
+        expect(headerFor(tool, args), contains('\u2066$expected\u2069'));
+      }
     },
   );
 }
