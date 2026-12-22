@@ -10,7 +10,9 @@
 #[cfg(target_os = "linux")]
 use bistre_core::{
     power::{PowerCoordinator, PowerGuardBackend, PowerLeasePolicy},
-    process_util::{desktop_host_command, find_on_path, spawn_contained},
+    process_util::{
+        ContainedStdioConfig, desktop_host_command, find_on_path, spawn_contained_with_stdio,
+    },
 };
 #[cfg(any(target_os = "linux", test))]
 use bistre_protocol::SystemPowerEvent;
@@ -185,8 +187,9 @@ async fn run_sleep_monitor_once(
     stop: &mut watch::Receiver<bool>,
 ) -> bool {
     let mut cmd = desktop_host_command(exe);
-    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::null());
-    let Ok((mut child, containment)) = spawn_contained(&mut cmd) else {
+    cmd.args(args);
+    let stdio = ContainedStdioConfig([false, true, false]);
+    let Ok((mut child, containment)) = spawn_contained_with_stdio(&mut cmd, stdio) else {
         tracing::warn!("failed to launch Linux PrepareForSleep monitor");
         return true;
     };

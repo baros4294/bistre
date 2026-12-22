@@ -100,9 +100,41 @@ pub(crate) fn build_windows_cmdline(exe: &Path, data_dir: &Path) -> std::io::Res
 
 #[cfg(windows)]
 pub(crate) fn build_windows_env_block() -> Vec<u16> {
+    build_windows_env_block_from(&scrubbed_daemon_env())
+}
+
+#[cfg(windows)]
+pub(crate) fn build_spawn_cmdline(program: &OsStr, args: &[OsString]) -> std::io::Result<Vec<u16>> {
+    let mut cmdline = Vec::new();
+    quote_windows_arg(program, &mut cmdline);
+    for arg in args {
+        cmdline.push(u16::from(b' '));
+        quote_windows_arg(arg.as_os_str(), &mut cmdline);
+    }
+    if cmdline.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "child command line contains NUL",
+        ));
+    }
+    cmdline.push(0);
+    Ok(cmdline)
+}
+
+#[cfg(windows)]
+pub(crate) fn build_windows_env_block_from(env: &[(OsString, OsString)]) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
+    let mut pairs: Vec<(&OsStr, &OsStr)> = env
+        .iter()
+        .map(|(k, v)| (k.as_os_str(), v.as_os_str()))
+        .collect();
+    pairs.sort_by(|a, b| {
+        a.0.to_string_lossy()
+            .to_ascii_uppercase()
+            .cmp(&b.0.to_string_lossy().to_ascii_uppercase())
+    });
     let mut block = Vec::new();
-    for (k, v) in scrubbed_daemon_env() {
+    for (k, v) in pairs {
         if k.encode_wide().any(|u| u == 0) || v.encode_wide().any(|u| u == 0) {
             continue;
         }
@@ -116,6 +148,132 @@ pub(crate) fn build_windows_env_block() -> Vec<u16> {
     }
     block.push(0);
     block
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn os_to_cstring(s: &OsStr) -> std::io::Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(s.as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument contains NUL"))
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn build_unix_daemon_env() -> Vec<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    scrubbed_daemon_env()
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let mut kv = Vec::with_capacity(k.as_bytes().len() + 1 + v.as_bytes().len());
+            kv.extend_from_slice(k.as_bytes());
+            kv.push(b'=');
+            kv.extend_from_slice(v.as_bytes());
+            match std::ffi::CString::new(kv) {
+                Ok(c) => Some(c),
+                Err(_) => None,
+            }
+        })
+        .collect()
+}
+
+/// Resolves the final Windows environment vector from a `std::process::Command`.
+#[cfg(windows)]
+fn resolve_windows_command_env(cmd: &std::process::Command) -> Vec<(OsString, OsString)> {
+    use std::collections::BTreeMap;
+    let inherits_parent = cmd
+        .get_envs()
+        .any(|(k, v)| k == OsStr::new("BISTRE_VAULT_PASSPHRASE") && v.is_none());
+    let mut map: BTreeMap<String, (OsString, OsString)> = BTreeMap::new();
+    if inherits_parent {
+        for (k, v) in std::env::vars_os() {
+            map.insert(k.to_string_lossy().to_ascii_uppercase(), (k, v));
+        }
+    }
+    for (k, v) in cmd.get_envs() {
+        let upper = k.to_string_lossy().to_ascii_uppercase();
+        match v {
+            Some(val) => {
+                map.insert(upper, (k.to_os_string(), val.to_os_string()));
+            }
+            None => {
+                map.remove(&upper);
+            }
+        }
+    }
+    map.into_values().collect()
+}
+
+/// UTF-16 `(cmdline, env_block, cwd_wide)` buffers built from a `std::process::Command`.
+#[cfg(windows)]
+pub(crate) type WindowsSpawnInputs = (Vec<u16>, Vec<u16>, Option<Vec<u16>>);
+
+/// Builds `(cmdline, env_block, cwd_wide)` UTF-16 buffers from a `std::process::Command`.
+#[cfg(windows)]
+pub(crate) fn build_command_spawn_inputs(
+    cmd: &std::process::Command,
+) -> std::io::Result<WindowsSpawnInputs> {
+    use std::os::windows::ffi::OsStrExt;
+    let args: Vec<OsString> = cmd.get_args().map(OsStr::to_os_string).collect();
+    let cmdline = build_spawn_cmdline(cmd.get_program(), &args)?;
+    let env_block = build_windows_env_block_from(&resolve_windows_command_env(cmd));
+    let cwd_wide = match cmd.get_current_dir() {
+        Some(dir) => {
+            let mut w: Vec<u16> = dir.as_os_str().encode_wide().collect();
+            if w.contains(&0) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "child current_dir contains NUL",
+                ));
+            }
+            w.push(0);
+            Some(w)
+        }
+        None => None,
+    };
+    Ok((cmdline, env_block, cwd_wide))
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn cstr_ptrs(items: &[std::ffi::CString]) -> Vec<*mut libc::c_char> {
+    items
+        .iter()
+        .map(|s| s.as_ptr().cast_mut())
+        .chain(core::iter::once(core::ptr::null_mut()))
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn build_unix_detached_argv(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<(Vec<std::ffi::CString>, std::ffi::CString)> {
+    let args = vec![
+        os_to_cstring(exe.as_os_str())?,
+        os_to_cstring(OsStr::new("--active-scoped"))?,
+        os_to_cstring(OsStr::new("--data-dir"))?,
+        os_to_cstring(data_dir.as_os_str())?,
+    ];
+    Ok((args, os_to_cstring(OsStr::new("/dev/null"))?))
+}
+
+#[cfg(windows)]
+pub(crate) fn build_windows_daemon_inputs(
+    exe: &Path,
+    data_dir: &Path,
+) -> std::io::Result<(Vec<u16>, Vec<u16>, Vec<u16>)> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut app_wide: Vec<u16> = exe.as_os_str().encode_wide().collect();
+    if app_wide.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "daemon path contains NUL",
+        ));
+    }
+    app_wide.push(0);
+    Ok((
+        app_wide,
+        build_windows_cmdline(exe, data_dir)?,
+        build_windows_env_block(),
+    ))
 }
 
 #[cfg(test)]

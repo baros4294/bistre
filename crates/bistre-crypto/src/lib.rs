@@ -14,6 +14,10 @@ pub mod fs_confinement;
 pub mod pipe_identity;
 pub mod sealed;
 pub mod snapshot_cipher;
+#[cfg(unix)]
+mod unix_guard;
+#[cfg(windows)]
+mod windows_child;
 
 use bistre_protocol::lock_or_recover;
 use std::collections::BTreeMap;

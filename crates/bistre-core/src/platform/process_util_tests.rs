@@ -223,3 +223,40 @@ async fn spawned_children_join_the_kill_on_close_job() -> Result<(), Box<dyn std
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_try_wait_reap_disarms_child_containment_drop()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut cmd = no_window_command("/bin/sh");
+    cmd.args(["-c", "exit 0"]);
+    let (mut child, containment) = spawn_contained(&mut cmd)?;
+    assert!(containment.is_armed());
+    #[cfg(target_os = "linux")]
+    assert!(
+        containment.has_pidfd(),
+        "Linux containment guard should attach a pidfd when supported"
+    );
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut reaped_status = None;
+    while std::time::Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            reaped_status = Some(status);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let status = reaped_status.ok_or("child did not exit before deadline")?;
+    assert!(status.success());
+    assert!(
+        !containment.is_armed(),
+        "try_wait() reaping the child must disarm ChildContainment"
+    );
+    assert!(
+        !containment.kill_tree(),
+        "disarmed ChildContainment must never invoke kill(-pgid, SIGKILL)"
+    );
+    drop(containment);
+    Ok(())
+}

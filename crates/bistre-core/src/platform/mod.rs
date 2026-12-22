@@ -1,5 +1,6 @@
 pub(crate) mod archive_validate;
 pub(crate) mod civil_date;
+pub(crate) mod contained_child;
 pub(crate) mod data_wipe;
 pub mod desktop_helpers;
 pub(crate) mod diag_log;

@@ -10,6 +10,41 @@
 //!   refused before any request (and its steering text) is written. On Unix,
 //!   [`current_uid`] lets the client compare the socket peer's uid.
 
+/// Minimum Mandatory Integrity Level RID (`SECURITY_MANDATORY_MEDIUM_RID`) required for local IPC peers.
+#[cfg(any(windows, test))]
+pub(crate) const MIN_REQUIRED_INTEGRITY_RID: u32 = 0x2000;
+
+/// Mandatory Integrity Label SACL blocking Low-integrity and `AppContainer` clients at the kernel boundary.
+#[cfg(any(windows, test))]
+const MEDIUM_INTEGRITY_SACL: &str = "S:(ML;;NW;;;ME)";
+
+/// Builds the owner-only SDDL string (`D:P` protected DACL, optionally paired with a Medium-integrity SACL).
+#[cfg(any(windows, test))]
+pub(crate) fn owner_only_pipe_sddl(
+    sid: &str,
+    ace_flags: &str,
+    include_medium_sacl: bool,
+) -> String {
+    if include_medium_sacl {
+        format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY){MEDIUM_INTEGRITY_SACL}")
+    } else {
+        format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)")
+    }
+}
+
+/// Pure policy check for Windows named-pipe peers: same user SID, not an `AppContainer`, and
+/// integrity level at or above `min_il` (`SECURITY_MANDATORY_MEDIUM_RID`), allowing same-user
+/// Medium-vs-High elevation pairs.
+#[cfg(any(windows, test))]
+pub(crate) const fn peer_identity_allowed(
+    same_user: bool,
+    is_app_container: bool,
+    peer_il: u32,
+    min_il: u32,
+) -> bool {
+    same_user && !is_app_container && peer_il >= min_il
+}
+
 #[cfg(windows)]
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
@@ -50,19 +85,23 @@ unsafe impl Send for OwnerOnlyPipeSecurity {}
     reason = "Audited Win32 token/SDDL FFI for owner-only daemon pipes (R29, ADR-0003)."
 )]
 impl OwnerOnlyPipeSecurity {
-    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)` (or `OICI` for directories).
+    /// Builds `D:P(A;;GA;;;<current user SID>)(A;;GA;;;SY)S:(ML;;NW;;;ME)` for named pipes.
     pub fn new() -> BistreResult<Self> {
-        Self::from_sddl_flags("")
+        Self::build("", true)
     }
 
-    fn from_sddl_flags(ace_flags: &str) -> BistreResult<Self> {
+    pub(crate) fn from_sddl_flags(ace_flags: &str) -> BistreResult<Self> {
+        Self::build(ace_flags, false)
+    }
+
+    fn build(ace_flags: &str, include_medium_sacl: bool) -> BistreResult<Self> {
         use windows_sys::Win32::Security::Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
         };
         use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 
         let sid = current_user_sid_string()?;
-        let sddl: Vec<u16> = format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)")
+        let sddl: Vec<u16> = owner_only_pipe_sddl(&sid, ace_flags, include_medium_sacl)
             .encode_utf16()
             .chain(core::iter::once(0))
             .collect();
@@ -295,44 +334,32 @@ fn current_user_sid_string() -> BistreResult<String> {
     text
 }
 
-/// Whether the process serving `pipe` runs as the current user at a matching Medium/High+
-/// integrity level and is NOT a sandboxed `AppContainer` (`A-032`).
-///
-/// Fails closed: any lookup error is an `Err`, which the caller treats as "do not talk".
+/// Verifies that `peer_pid` runs as the current user, is not an `AppContainer`, and holds
+/// at least `SECURITY_MANDATORY_MEDIUM_RID` integrity (allowing Medium-vs-High elevation pairs).
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Audited Win32 named-pipe server identity, IL, and AppContainer FFI (R29, A-032)."
+    reason = "Audited Win32 peer token identity, IL, and AppContainer FFI (R29, A-032)."
 )]
-pub fn pipe_server_is_current_user(
-    pipe: std::os::windows::io::BorrowedHandle<'_>,
-) -> BistreResult<bool> {
-    use std::os::windows::io::AsRawHandle;
+fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
     use windows_sys::Win32::Security::{EqualSid, TOKEN_USER, TokenUser};
-    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
     use windows_sys::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    let mut server_pid = 0_u32;
-    // SAFETY: `pipe` is the live client end of a named pipe; `server_pid` is a valid out-pointer.
-    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle().cast(), &raw mut server_pid) } == 0
-    {
-        return Err(denied("pipe_server_pid"));
-    }
     // SAFETY: OpenProcess with limited query rights on a PID; null means failure.
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, server_pid) };
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, peer_pid) };
     if process.is_null() {
-        return Err(denied("pipe_server_open"));
+        return Err(denied("pipe_peer_open"));
     }
     let process = OwnedHandle(process);
-    let server_token = open_process_token(process.0)?;
+    let peer_token = open_process_token(process.0)?;
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
-    let client_token = open_process_token(unsafe { GetCurrentProcess() })?;
+    let self_token = open_process_token(unsafe { GetCurrentProcess() })?;
 
-    let theirs = query_token_info(server_token.0, TokenUser)?;
-    let mine = query_token_info(client_token.0, TokenUser)?;
+    let theirs = query_token_info(peer_token.0, TokenUser)?;
+    let mine = query_token_info(self_token.0, TokenUser)?;
     // SAFETY: both buffers hold aligned TOKEN_USER values that stay alive for these reads.
     let same_user = unsafe {
         let ua = &*theirs.as_ptr().cast::<TOKEN_USER>();
@@ -342,13 +369,63 @@ pub fn pipe_server_is_current_user(
     if !same_user {
         return Ok(false);
     }
-    if token_is_app_container(server_token.0)? {
-        return Ok(false);
+    let is_app_container = token_is_app_container(peer_token.0)?;
+    let peer_il = token_integrity_rid(peer_token.0)?;
+    let min_il = u32::try_from(SECURITY_MANDATORY_MEDIUM_RID).unwrap_or(MIN_REQUIRED_INTEGRITY_RID);
+    Ok(peer_identity_allowed(
+        same_user,
+        is_app_container,
+        peer_il,
+        min_il,
+    ))
+}
+
+/// Whether the process serving `pipe` runs as the current user at Medium or higher integrity
+/// (allowing same-user Medium-vs-High elevation pairs) and is NOT an `AppContainer` (`A-032`).
+///
+/// Fails closed: any lookup error is an `Err`, which the caller treats as "do not talk".
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 GetNamedPipeServerProcessId FFI for client-side verification (R29, A-032)."
+)]
+pub fn pipe_server_is_current_user(
+    pipe: std::os::windows::io::BorrowedHandle<'_>,
+) -> BistreResult<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+
+    let mut server_pid = 0_u32;
+    // SAFETY: `pipe` is the live client end of a named pipe; `server_pid` is a valid out-pointer.
+    if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle().cast(), &raw mut server_pid) } == 0
+    {
+        return Err(denied("pipe_server_pid"));
     }
-    let server_il = token_integrity_rid(server_token.0)?;
-    let client_il = token_integrity_rid(client_token.0)?;
-    let min_il = u32::try_from(SECURITY_MANDATORY_MEDIUM_RID).unwrap_or(0x2000);
-    Ok(server_il == client_il && server_il >= min_il)
+    peer_pid_is_trusted_current_user(server_pid)
+}
+
+/// Whether the client connected to `pipe` runs as the current user at Medium or higher integrity
+/// and is NOT an `AppContainer` (server-side defense-in-depth alongside the Medium-IL SACL).
+///
+/// Fails closed: any lookup error is an `Err`, which the server rejects immediately.
+#[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 GetNamedPipeClientProcessId FFI for server-side peer verification (R29, A-032)."
+)]
+pub fn pipe_client_is_current_user(
+    pipe: std::os::windows::io::BorrowedHandle<'_>,
+) -> BistreResult<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+
+    let mut client_pid = 0_u32;
+    // SAFETY: `pipe` is the live connected server end of a named pipe; `client_pid` is a valid out-pointer.
+    if unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle().cast(), &raw mut client_pid) } == 0
+    {
+        return Err(denied("pipe_client_pid"));
+    }
+    peer_pid_is_trusted_current_user(client_pid)
 }
 
 #[cfg(windows)]
@@ -400,16 +477,105 @@ pub fn current_uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    const LOW_IL: u32 = 0x1000;
+    const MEDIUM_IL: u32 = 0x2000;
+    const HIGH_IL: u32 = 0x3000;
+
     #[test]
-    fn the_owner_only_descriptor_names_the_current_user() -> BistreResult<()> {
+    fn owner_only_pipe_sddl_includes_protected_dacl_and_medium_sacl() {
+        let pipe_sddl = owner_only_pipe_sddl("S-1-5-21-100-200-300-1001", "", true);
+        assert!(pipe_sddl.starts_with("D:P(A;;GA;;;S-1-5-21-100-200-300-1001)(A;;GA;;;SY)"));
+        assert!(pipe_sddl.ends_with("S:(ML;;NW;;;ME)"));
+
+        let dir_sddl = owner_only_pipe_sddl("S-1-5-21-100-200-300-1001", "OICI", false);
+        assert_eq!(
+            dir_sddl,
+            "D:P(A;OICI;GA;;;S-1-5-21-100-200-300-1001)(A;OICI;GA;;;SY)"
+        );
+    }
+
+    #[test]
+    fn peer_identity_policy_accepts_same_user_medium_and_high_rejects_low_and_appcontainer() {
+        // Same-user Medium and High peers (including Medium-vs-High elevation pairs) are allowed.
+        assert!(peer_identity_allowed(
+            true,
+            false,
+            MEDIUM_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+        assert!(peer_identity_allowed(
+            true,
+            false,
+            HIGH_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+        // Low integrity, AppContainer, and different-user peers are rejected.
+        assert!(!peer_identity_allowed(
+            true,
+            false,
+            LOW_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+        assert!(!peer_identity_allowed(
+            true,
+            true,
+            MEDIUM_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+        assert!(!peer_identity_allowed(
+            true,
+            true,
+            HIGH_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+        assert!(!peer_identity_allowed(
+            false,
+            false,
+            HIGH_IL,
+            MIN_REQUIRED_INTEGRITY_RID
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 GetSecurityDescriptorSacl inspection in unit test."
+    )]
+    fn owner_only_pipe_security_contains_medium_integrity_sacl() -> BistreResult<()> {
+        use windows_sys::Win32::Security::{ACL, GetSecurityDescriptorSacl};
+
         let sid = current_user_sid_string()?;
         assert!(sid.starts_with("S-1-"), "{sid}");
         let mut security = OwnerOnlyPipeSecurity::new()?;
         assert!(!security.as_raw_attributes().is_null());
+
+        let mut sacl_present = 0_i32;
+        let mut sacl_defaulted = 0_i32;
+        let mut sacl: *mut ACL = core::ptr::null_mut();
+        // SAFETY: `security.descriptor` is a valid security descriptor owned by `security`.
+        let ok = unsafe {
+            GetSecurityDescriptorSacl(
+                security.descriptor as *mut core::ffi::c_void,
+                &raw mut sacl_present,
+                &raw mut sacl,
+                &raw mut sacl_defaulted,
+            )
+        };
+        assert_ne!(ok, 0);
+        assert_ne!(sacl_present, 0);
+        assert!(!sacl.is_null());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn current_process_passes_peer_pid_verification() -> BistreResult<()> {
+        assert!(peer_pid_is_trusted_current_user(std::process::id())?);
         Ok(())
     }
 }
