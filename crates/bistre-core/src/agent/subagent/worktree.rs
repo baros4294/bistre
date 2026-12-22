@@ -50,6 +50,10 @@ pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
     cmd
 }
 
+pub(super) fn wt_err(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
         return Err(BistreError::with_detail(
@@ -57,9 +61,7 @@ fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<b
             "workspace_root_missing",
         ));
     }
-    bistre_protocol::ensure_private_dir(parent_c).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "worktree_parent_dir")
-    })?;
+    bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
 }
 
@@ -137,6 +139,8 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
         "user.name=bistre-subagent",
         "-c",
         "user.email=subagent@bistre.local",
+    ]);
+    commit.args([
         "commit",
         "--allow-empty",
         "--no-verify",
@@ -149,7 +153,7 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     rev.args(["rev-parse", "HEAD"]);
     let out = run_bounded(rev, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_base_rev"))?;
+        .map_err(|_| wt_err("worktree_base_rev"))?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
@@ -161,14 +165,11 @@ pub(crate) async fn apply_worktree_diff(
     if !state.used_git_worktree {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
-    let Some(git_exe) = resolve_trusted_system_exe("git") else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "git_unavailable",
-        ));
-    };
-    let wt = Path::new(&state.worktree_path);
-    let src = Path::new(&state.source_root);
+    let git_exe = resolve_trusted_system_exe("git").ok_or_else(|| wt_err("git_unavailable"))?;
+    let (wt, src) = (
+        Path::new(&state.worktree_path),
+        Path::new(&state.source_root),
+    );
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
 
     // Stage worker untracked files so `git diff <base>` captures new files too.
@@ -180,7 +181,7 @@ pub(crate) async fn apply_worktree_diff(
     diff_cmd.args(["diff", "--cached", base]);
     let diff_out = run_bounded(diff_cmd, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
+        .map_err(|_| wt_err("worktree_diff"))?;
     let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
     if unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
@@ -191,7 +192,7 @@ pub(crate) async fn apply_worktree_diff(
     let patch_path_c = patch_file.clone();
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "patch_write"))
+            .map_err(|_| wt_err("patch_write"))
     })
     .await?;
 
@@ -204,7 +205,7 @@ pub(crate) async fn apply_worktree_diff(
         cmd.args(args).arg(&patch_file);
         let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
             .await
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, err_detail))?;
+            .map_err(|_| wt_err(err_detail))?;
         if !out.status.success() {
             let reason = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             return Ok(WorktreeApplyOutcome::ConflictPreserved {
@@ -263,6 +264,7 @@ pub(crate) async fn gc_expired_subagent_worktrees(
     data_dir: &Path,
     max_age: Duration,
 ) -> BistreResult<u32> {
+    use RunStatus as RS;
     let wt_dir = data_dir.join(SUBAGENT_WORKTREES_DIR);
     let runs = storage.list_agent_runs(None, false, 200)?;
     let protected: HashSet<String> = runs
@@ -270,14 +272,14 @@ pub(crate) async fn gc_expired_subagent_worktrees(
         .filter(|r| {
             matches!(
                 r.status,
-                RunStatus::Running
-                    | RunStatus::WaitingApproval
-                    | RunStatus::WaitingForTasks
-                    | RunStatus::BackoffWait
-                    | RunStatus::SleepPaused
-                    | RunStatus::IndeterminateHalt
-                    | RunStatus::Stopped
-                    | RunStatus::ConflictPreserved
+                RS::Running
+                    | RS::WaitingApproval
+                    | RS::WaitingForTasks
+                    | RS::BackoffWait
+                    | RS::SleepPaused
+                    | RS::IndeterminateHalt
+                    | RS::Stopped
+                    | RS::ConflictPreserved
             )
         })
         .filter_map(|r| r.worktree_path.clone())
@@ -331,8 +333,8 @@ pub(crate) async fn finalize_subagent_worktree(
                 {
                     tracing::warn!(
                         key = err.key.as_key(),
-                        sub_run_id = srid,
-                        "failed to mark conflict_preserved"
+                        srid,
+                        "mark conflict_preserved failed"
                     );
                 }
                 false

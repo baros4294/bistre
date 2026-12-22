@@ -119,12 +119,17 @@ fn is_valid_profile_slug(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+fn err(key: DiagnosticKey, detail: &str) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
 /// Loads a built-in profile (`explore`, `verifier`, `worker`) or a custom
 /// `.agents/agents/<name>.md` definition confined inside `workspace_root`.
 pub(crate) fn load_subagent_profile(
     name: &str,
     workspace_root: Option<&Path>,
 ) -> BistreResult<SubagentProfile> {
+    use DiagnosticKey as DK;
     let trimmed = name.trim();
     match trimmed {
         "" | "explore" => return Ok(builtin_explore()),
@@ -133,47 +138,32 @@ pub(crate) fn load_subagent_profile(
         _ => {}
     }
     if !is_valid_profile_slug(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_subagent_profile",
-        ));
+        return Err(err(DK::InvalidInput, "invalid_subagent_profile"));
     }
-    let Some(root) = workspace_root else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "subagent_profile_no_workspace",
-        ));
-    };
+    let root =
+        workspace_root.ok_or_else(|| err(DK::StorageNotFound, "subagent_profile_no_workspace"))?;
     let rel = Path::new(".agents")
         .join("agents")
         .join(format!("{trimmed}.md"));
-    let rel_str = rel.to_string_lossy().replace('\\', "/");
-    if is_forbidden_secret_path(&rel_str) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "subagent_profile_forbidden",
-        ));
+    if is_forbidden_secret_path(&rel.to_string_lossy().replace('\\', "/")) {
+        return Err(err(DK::ToolPathDenied, "subagent_profile_forbidden"));
     }
-    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageNotFound, "subagent_profile_not_found")
-    })?;
-    let meta = file.metadata().map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_meta")
-    })?;
+    let (file, _) = open_confined(root, &rel, ConfinedOpen::Read)
+        .map_err(|_| err(DK::StorageNotFound, "subagent_profile_not_found"))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| err(DK::StorageIoError, "subagent_profile_meta"))?;
     if !meta.is_file() || !file_link_count(&file).is_ok_and(|n| n <= 1) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "subagent_profile_not_regular",
-        ));
+        return Err(err(DK::ToolPathDenied, "subagent_profile_not_regular"));
     }
     let mut raw = Vec::new();
     file.take(MAX_PROFILE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "subagent_profile_read")
-        })?;
-    let text = String::from_utf8_lossy(&raw).into_owned();
-    Ok(parse_custom_profile_markdown(trimmed, &text))
+        .map_err(|_| err(DK::StorageIoError, "subagent_profile_read"))?;
+    Ok(parse_custom_profile_markdown(
+        trimmed,
+        &String::from_utf8_lossy(&raw),
+    ))
 }
 
 fn parse_custom_profile_markdown(slug: &str, raw: &str) -> SubagentProfile {
@@ -207,20 +197,14 @@ fn apply_profile_frontmatter(profile: &mut SubagentProfile, lines: &[&str]) {
         let key = k.trim().to_ascii_lowercase();
         let val = v.trim().trim_matches('"').trim_matches('\'');
         match key.as_str() {
-            "access" => {
-                profile.access = if val.eq_ignore_ascii_case("read_write") {
-                    SubagentAccess::ReadWrite
-                } else {
-                    SubagentAccess::ReadOnly
-                };
+            "access" if val.eq_ignore_ascii_case("read_write") => {
+                profile.access = SubagentAccess::ReadWrite;
             }
-            "isolation" => {
-                profile.isolation = if val.eq_ignore_ascii_case("worktree") {
-                    SubagentIsolation::Worktree
-                } else {
-                    SubagentIsolation::DirectWorkspace
-                };
+            "access" => profile.access = SubagentAccess::ReadOnly,
+            "isolation" if val.eq_ignore_ascii_case("worktree") => {
+                profile.isolation = SubagentIsolation::Worktree;
             }
+            "isolation" => profile.isolation = SubagentIsolation::DirectWorkspace,
             "tools" => {
                 let parsed: Vec<String> = val
                     .trim_matches(['[', ']'])
@@ -234,13 +218,11 @@ fn apply_profile_frontmatter(profile: &mut SubagentProfile, lines: &[&str]) {
             }
             "model" if !val.is_empty() => profile.model = Some(val.to_owned()),
             "max_steps" => {
-                if let Ok(steps) = val.parse::<u32>() {
-                    profile.max_steps = steps.clamp(1, MAX_CUSTOM_STEPS);
-                }
+                profile.max_steps = val
+                    .parse::<u32>()
+                    .map_or(profile.max_steps, |s| s.clamp(1, MAX_CUSTOM_STEPS));
             }
-            "blind" | "blind_verifier" => {
-                profile.blind_verifier = val.eq_ignore_ascii_case("true");
-            }
+            "blind" | "blind_verifier" => profile.blind_verifier = val.eq_ignore_ascii_case("true"),
             _ => {}
         }
     }
@@ -258,18 +240,16 @@ pub(crate) fn attenuate_capabilities(
     parent_spawn_depth: u32,
     profile: &SubagentProfile,
 ) -> BistreResult<ChildCapabilities> {
+    use DiagnosticKey as DK;
     let next_depth = parent_spawn_depth.saturating_add(1);
     if next_depth > MAX_SPAWN_DEPTH {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "subagent_depth_exceeded",
-        ));
+        return Err(err(DK::ToolTierBlocked, "subagent_depth_exceeded"));
     }
     let parent_is_read_only =
         parent_read_only || parent_mode == ThreadMode::Plan || parent_trust == TrustPreset::Off;
     if parent_is_read_only && profile.access == SubagentAccess::ReadWrite {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
+        return Err(err(
+            DK::ToolTierBlocked,
             "read_only_parent_cannot_spawn_writer",
         ));
     }
@@ -292,7 +272,7 @@ pub(crate) fn attenuate_capabilities(
 /// defect/security claim and target file paths.
 #[must_use]
 pub(crate) fn sanitize_blind_verifier_prompt(claim: &str, target_paths: &[String]) -> String {
-    const HINT_PREFIXES: &[&str] = &[
+    const HINTS: [&str; 6] = [
         "proposed fix:",
         "solution:",
         "patch:",
@@ -304,7 +284,7 @@ pub(crate) fn sanitize_blind_verifier_prompt(claim: &str, target_paths: &[String
         .lines()
         .take_while(|line| {
             let lower = line.trim().to_ascii_lowercase();
-            !HINT_PREFIXES.iter().any(|p| lower.starts_with(p))
+            !HINTS.iter().any(|p| lower.starts_with(p))
         })
         .map(str::trim_end)
         .collect::<Vec<_>>()

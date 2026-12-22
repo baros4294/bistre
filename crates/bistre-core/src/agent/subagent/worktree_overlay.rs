@@ -3,9 +3,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 
-use super::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd};
+use super::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd, wt_err};
 use crate::process_util::run_bounded;
 use crate::tools::secret_paths::is_forbidden_secret_path;
 
@@ -123,11 +123,9 @@ fn copy_regular_file(
         return Ok(());
     }
     if let Some(parent) = to.parent() {
-        bistre_protocol::ensure_private_dir(parent)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "overlay_mkdir"))?;
+        bistre_protocol::ensure_private_dir(parent).map_err(|_| wt_err("overlay_mkdir"))?;
     }
-    bistre_protocol::atomic_write_bytes_private(to, &bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "overlay_copy"))?;
+    bistre_protocol::atomic_write_bytes_private(to, &bytes).map_err(|_| wt_err("overlay_copy"))?;
     *copied_bytes = copied_bytes.saturating_add(file_len);
     Ok(())
 }
@@ -179,8 +177,7 @@ pub(crate) fn overlay_dirty_tree(
     if depth > MAX_OVERLAY_DEPTH || *copied_bytes >= MAX_OVERLAY_BYTES {
         return Ok(());
     }
-    bistre_protocol::ensure_private_dir(dst)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "overlay_mkdir"))?;
+    bistre_protocol::ensure_private_dir(dst).map_err(|_| wt_err("overlay_mkdir"))?;
     let Ok(entries) = std::fs::read_dir(src) else {
         return Ok(());
     };
