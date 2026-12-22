@@ -365,7 +365,7 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
 }
 
 #[test]
-fn scoped_shell_confines_paths_symlinks_and_secret_risk_tiers() {
+fn scoped_shell_confines_paths_and_symlinks() {
     for exe in ["rg", "fd"] {
         for tail in [
             "p /etc/hosts",
@@ -407,6 +407,10 @@ fn scoped_shell_confines_paths_symlinks_and_secret_risk_tiers() {
     ] {
         assert!(parse_direct_invocation_syntax(cmd, true).is_some(), "{cmd}");
     }
+}
+
+#[test]
+fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
     for path in [
         ".env",
         "/home/user/.env.local",
