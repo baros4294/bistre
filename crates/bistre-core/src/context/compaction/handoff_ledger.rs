@@ -23,10 +23,8 @@ pub(crate) fn load_thread_ledgers(storage: &StorageHandle, thread_id: &str) -> S
         };
         let branch = storage.list_branch(thread_id, &head_id)?;
         let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-        Ok(collect_branch_ledgers(super::from_pin(
-            &branch,
-            pin.as_deref(),
-        )))
+        let active = super::from_pin(&branch, pin.as_deref());
+        Ok(collect_branch_ledgers(active))
     })();
     loaded.unwrap_or_else(|err| {
         tracing::warn!(
