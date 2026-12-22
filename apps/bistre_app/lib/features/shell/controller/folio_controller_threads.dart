@@ -319,18 +319,6 @@ mixin FolioThreadsMixin on FolioControllerBase {
     }, threadId: tid);
   }
 
-  /// `/rewind`: removes the last message the user sent with everything after it.
-  Future<void> rewindLastTurn() async {
-    final tid = threadStore.activeThread?.id;
-    final lastUser = lastVisibleByRole('user');
-    if (tid == null || lastUser == null) return;
-    await _mutateBranch(
-      tid,
-      () => gateway.deleteFromNode(threadId: tid, nodeId: lastUser.id),
-      toast: L10nKey.toastNodeDeleted,
-    );
-  }
-
   /// Deletes every message of the open chat and keeps the chat.
   Future<void> clearActiveMessages() async {
     final tid = threadStore.activeThread?.id;
