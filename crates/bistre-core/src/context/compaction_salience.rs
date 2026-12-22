@@ -91,6 +91,44 @@ pub(crate) fn score_lexical_mask(line: &str) -> u16 {
     mask
 }
 
+const WORD_BITS: &[(&str, u16)] = &[
+    (
+        "error err fail failed failure panic panicked exception traceback fatal abort denied timeout bug crash",
+        BIT_ERROR,
+    ),
+    (
+        "warn warning deprecated retry retrying fallback mismatch mismatched conflict",
+        BIT_WARN,
+    ),
+    (
+        "assert assertion expected actual test tests passed verified invariant check",
+        BIT_ASSERT,
+    ),
+    (
+        "fix fixed resolved root cause decision decided chosen switched migrated",
+        BIT_DECISION,
+    ),
+    (
+        "must never always only forbid require required limit cap budget deadline constraint critical",
+        BIT_CONSTRAINT,
+    ),
+    (
+        "fn pub struct enum trait impl class def const type interface mod static",
+        BIT_SYMBOL,
+    ),
+    ("modified created deleted renamed diff", BIT_DIFF),
+    ("config pragma schema version env flag", BIT_CONFIG),
+    (
+        "goal objective implement build add remove update refactor keep preserve",
+        BIT_DIRECTIVE,
+    ),
+    (
+        "summary result outcome total completed blocked remaining next open",
+        BIT_OUTCOME,
+    ),
+    ("node thread run_id call_id sha blake3", BIT_REF),
+];
+
 fn classify_utf8_token(raw: &str) -> u16 {
     let lower = raw.to_lowercase();
     let word = lower.trim_matches(|c: char| {
@@ -99,166 +137,14 @@ fn classify_utf8_token(raw: &str) -> u16 {
     if word.is_empty() {
         return 0;
     }
-    classify_signal_word(word) | classify_structure_word(word)
-}
-
-fn classify_signal_word(word: &str) -> u16 {
-    let mut m: u16 = 0;
-    if matches!(
-        word,
-        "error"
-            | "err"
-            | "fail"
-            | "failed"
-            | "failure"
-            | "panic"
-            | "panicked"
-            | "exception"
-            | "traceback"
-            | "fatal"
-            | "abort"
-            | "denied"
-            | "timeout"
-            | "bug"
-            | "crash"
-    ) || word.starts_with("error[")
-        || word.starts_with("error:")
-    {
+    let mut m: u16 = WORD_BITS
+        .iter()
+        .filter(|(words, _)| words.split_ascii_whitespace().any(|w| w == word))
+        .fold(0, |acc, (_, bit)| acc | bit);
+    if word.starts_with("error[") || word.starts_with("error:") {
         m |= BIT_ERROR;
     }
-    if matches!(
-        word,
-        "warn"
-            | "warning"
-            | "deprecated"
-            | "retry"
-            | "retrying"
-            | "fallback"
-            | "mismatch"
-            | "mismatched"
-            | "conflict"
-    ) {
-        m |= BIT_WARN;
-    }
-    if matches!(
-        word,
-        "assert"
-            | "assertion"
-            | "expected"
-            | "actual"
-            | "test"
-            | "tests"
-            | "passed"
-            | "verified"
-            | "invariant"
-            | "check"
-    ) {
-        m |= BIT_ASSERT;
-    }
-    if matches!(
-        word,
-        "fix"
-            | "fixed"
-            | "resolved"
-            | "root"
-            | "cause"
-            | "decision"
-            | "decided"
-            | "chosen"
-            | "switched"
-            | "migrated"
-    ) {
-        m |= BIT_DECISION;
-    }
-    if matches!(
-        word,
-        "must"
-            | "never"
-            | "always"
-            | "only"
-            | "forbid"
-            | "require"
-            | "required"
-            | "limit"
-            | "cap"
-            | "budget"
-            | "deadline"
-            | "constraint"
-            | "critical"
-    ) {
-        m |= BIT_CONSTRAINT;
-    }
-    m
-}
-
-fn classify_structure_word(word: &str) -> u16 {
-    let mut m: u16 = 0;
-    if matches!(
-        word,
-        "fn" | "pub"
-            | "struct"
-            | "enum"
-            | "trait"
-            | "impl"
-            | "class"
-            | "def"
-            | "const"
-            | "type"
-            | "interface"
-            | "mod"
-            | "static"
-    ) {
-        m |= BIT_SYMBOL;
-    }
-    if matches!(
-        word,
-        "modified" | "created" | "deleted" | "renamed" | "diff"
-    ) {
-        m |= BIT_DIFF;
-    }
-    if matches!(
-        word,
-        "config" | "pragma" | "schema" | "version" | "env" | "flag"
-    ) {
-        m |= BIT_CONFIG;
-    }
-    if matches!(
-        word,
-        "goal"
-            | "objective"
-            | "implement"
-            | "build"
-            | "add"
-            | "remove"
-            | "update"
-            | "refactor"
-            | "keep"
-            | "preserve"
-    ) {
-        m |= BIT_DIRECTIVE;
-    }
-    if matches!(
-        word,
-        "summary"
-            | "result"
-            | "outcome"
-            | "total"
-            | "completed"
-            | "blocked"
-            | "remaining"
-            | "next"
-            | "open"
-    ) {
-        m |= BIT_OUTCOME;
-    }
-    if word.starts_with("blob:")
-        || word.starts_with("http://")
-        || word.starts_with("https://")
-        || matches!(
-            word,
-            "node" | "thread" | "run_id" | "call_id" | "sha" | "blake3"
-        )
-    {
+    if word.starts_with("blob:") || word.starts_with("http://") || word.starts_with("https://") {
         m |= BIT_REF;
     }
     if looks_like_path(word) {
