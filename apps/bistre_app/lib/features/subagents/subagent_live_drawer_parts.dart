@@ -12,23 +12,6 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
-/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
-Widget subagentOverlayScrim(
-  BistreThemeData theme, {
-  required String closeLabel,
-  required VoidCallback onClose,
-}) => Positioned.fill(
-  child: Semantics(
-    button: true,
-    label: closeLabel,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onClose,
-      child: ColoredBox(color: theme.scrim),
-    ),
-  ),
-);
-
 /// Bordered surface card shared across subagent inspector, drawer, and conflict views.
 Widget subagentSurfaceBox(
   BistreThemeData theme, {

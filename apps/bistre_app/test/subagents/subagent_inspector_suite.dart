@@ -1,4 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/layout/bistre_safe_area.dart';
+import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
@@ -403,6 +407,71 @@ void main() {
         req.message,
         isNot('Resolve merge conflict in preserved worktree.'),
       );
+    },
+  );
+
+  testWidgets(
+    'SubagentLiveDrawer and SubagentConflictSheet mount via FolioOverlay, FolioModalBackdrop, BistreSafeArea(includeKeyboard: true), and BistreMotion.travelling',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Overlay', updatedAtMs: 2000);
+      final run = _subRun(
+        id: 'sub-overlay',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-ov',
+      );
+      final ctrl = await _bootController(gw, runs: [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+      expect(find.byType(FolioOverlay), findsNWidgets(2));
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
+      await pumpFrames(t, 4);
+      final drawerBackdrop = t.widget<FolioModalBackdrop>(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+      );
+      expect(drawerBackdrop.duration, BistreMotion.travelling);
+      expect(drawerBackdrop.slideBeginOffset, const Offset(1, 0));
+      final drawerSafe = t.widget<BistreSafeArea>(
+        find.descendant(
+          of: find.byType(SubagentLiveDrawer),
+          matching: find.byType(BistreSafeArea),
+        ),
+      );
+      expect(drawerSafe.includeKeyboard, isTrue);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await pumpFrames(t, 4);
+      expect(find.byType(SubagentLiveDrawer), findsNothing);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+      expect(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(FolioModalBackdrop),
+        ),
+        findsOneWidget,
+      );
+      final conflictSafe = t.widget<BistreSafeArea>(
+        find.descendant(
+          of: find.byType(SubagentConflictSheet),
+          matching: find.byType(BistreSafeArea),
+        ),
+      );
+      expect(conflictSafe.includeKeyboard, isTrue);
     },
   );
 

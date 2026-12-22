@@ -11,7 +11,7 @@ export 'folio_toast_banner.dart';
 export 'folio_top_banner.dart';
 
 /// Smooth GPU-composited entrance animation (transform + optional opacity, zero layout passes).
-/// Set [fade] to `false` for large full-pane surfaces to avoid wide `OpacityLayer` allocations.
+/// Defaults to [fade] = `false` to avoid `OpacityLayer` `saveLayer` allocations.
 /// Automatically resolves to instant render when system reduced motion or user override is active.
 class FolioFadeSlide extends StatefulWidget {
   const FolioFadeSlide({
@@ -19,7 +19,7 @@ class FolioFadeSlide extends StatefulWidget {
     required this.child,
     this.beginOffset = const Offset(0, 0.035),
     this.beginScale = 1.0,
-    this.fade = true,
+    this.fade = false,
     this.reduceMotionOverride = false,
   });
 
@@ -37,18 +37,22 @@ class FolioFadeSlide extends StatefulWidget {
 mixin _OverlayMotionMixin<T extends StatefulWidget>
     on State<T>, SingleTickerProviderStateMixin<T> {
   bool get overlayReduceMotionOverride;
+  Duration get overlayMotionDuration => BistreMotion.arriving;
 
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: BistreMotion.arriving,
+    duration: overlayMotionDuration,
   );
   bool _started = false;
 
   void _syncMotion() {
-    final dur = BistreMotion.overlayDuration(
-      context,
-      reduceMotionOverride: overlayReduceMotionOverride,
-    );
+    final dur =
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: overlayReduceMotionOverride,
+        )
+        ? Duration.zero
+        : overlayMotionDuration;
     if (dur == Duration.zero) {
       if (_controller.isAnimating) _controller.stop();
       _controller.value = 1.0;
@@ -113,7 +117,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   }
 }
 
-/// GPU-composited modal scrim + scale/fade sheet with Escape & backdrop dismissal.
+/// GPU-composited modal scrim + scale/slide sheet with Escape & backdrop dismissal.
 /// Animates the backdrop scrim via direct color alpha (zero full-screen `saveLayer`).
 class FolioModalBackdrop extends StatefulWidget {
   const FolioModalBackdrop({
@@ -122,12 +126,19 @@ class FolioModalBackdrop extends StatefulWidget {
     required this.child,
     this.reduceMotionOverride = false,
     this.alignment = AlignmentDirectional.center,
+    this.duration,
+    this.slideBeginOffset,
+    this.debugLabel = 'modal',
+    this.registerInPopoverRegistry = false,
   });
 
   final VoidCallback onDismiss;
   final Widget child;
-  final bool reduceMotionOverride;
+  final bool reduceMotionOverride, registerInPopoverRegistry;
   final AlignmentGeometry alignment;
+  final Duration? duration;
+  final Offset? slideBeginOffset;
+  final String debugLabel;
 
   @override
   State<FolioModalBackdrop> createState() => _FolioModalBackdropState();
@@ -148,11 +159,27 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
 
   @override
+  Duration get overlayMotionDuration =>
+      widget.duration ?? BistreMotion.arriving;
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final slideBegin = widget.slideBeginOffset;
+    final motionChild = slideBegin != null
+        ? SlideTransition(
+            position: Tween<Offset>(
+              begin: slideBegin,
+              end: Offset.zero,
+            ).animate(_fade),
+            textDirection: Directionality.maybeOf(context),
+            child: widget.child,
+          )
+        : ScaleTransition(scale: _scale, child: widget.child);
     return modalRouteSemantics(
       child: BistreOverlayFocusTrap(
-        debugLabel: 'modal',
+        debugLabel: widget.debugLabel,
+        registerInPopoverRegistry: widget.registerInPopoverRegistry,
         onDismiss: widget.onDismiss,
         child: Stack(
           fit: StackFit.expand,
@@ -171,9 +198,8 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
             ),
             BistreSafeArea(
               includeKeyboard: true,
-              child: RepaintBoundary(
-                child: ScaleTransition(scale: _scale, child: widget.child),
-              ).align(widget.alignment),
+              child: RepaintBoundary(child: motionChild)
+                  .align(widget.alignment),
             ),
           ],
         ),
@@ -453,11 +479,6 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     final theme = BistreTheme.of(context);
     final fill = widget.color ?? theme.accentBrass;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    Widget fillBar(double widthFactor) => FractionallySizedBox(
-      widthFactor: widthFactor,
-      heightFactor: 1.0,
-      child: ColoredBox(color: fill),
-    );
     final semanticValue = _isIndeterminate
         ? null
         : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
@@ -471,42 +492,80 @@ class _FolioProgressBarState extends State<FolioProgressBar>
             color: theme.bgSurface,
             border: Border.all(color: theme.borderControl),
           ),
-          child: ClipRect(
-            child: _isIndeterminate
-                ? Align(
-                    alignment: _reduceMotion
-                        ? AlignmentDirectional.center
-                        : AlignmentDirectional.centerStart,
-                    child: _reduceMotion
-                        ? fillBar(0.35)
-                        : AnimatedBuilder(
-                            animation: _controller,
-                            builder: (context, child) {
-                              // 30%-wide bar travels across the track purely via GPU transform.
-                              final travel = -1.0 + 4.333 * _controller.value;
-                              return FractionalTranslation(
-                                translation: Offset(
-                                  isRtl ? -travel : travel,
-                                  0,
-                                ),
-                                child: child,
-                              );
-                            },
-                            child: fillBar(0.30),
-                          ),
-                  )
-                : AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, child) => Transform.scale(
-                      scaleX: _currentDeterminate.clamp(0.0, 1.0),
-                      alignment: AlignmentDirectional.centerStart,
-                      child: child,
-                    ),
-                    child: SizedBox.expand(child: ColoredBox(color: fill)),
-                  ),
+          child: RepaintBoundary(
+            child: SizedBox.expand(
+              child: CustomPaint(
+                painter: _FolioProgressBarPainter(
+                  animation: _controller,
+                  fillColor: fill,
+                  isIndeterminate: _isIndeterminate,
+                  reduceMotion: _reduceMotion,
+                  isRtl: isRtl,
+                  from: _from,
+                  to: _to,
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _FolioProgressBarPainter extends CustomPainter {
+  _FolioProgressBarPainter({
+    required this.animation,
+    required this.fillColor,
+    required this.isIndeterminate,
+    required this.reduceMotion,
+    required this.isRtl,
+    required this.from,
+    required this.to,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final Color fillColor;
+  final bool isIndeterminate, reduceMotion, isRtl;
+  final double from, to;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final paint = Paint()..color = fillColor;
+    if (isIndeterminate) {
+      if (reduceMotion) {
+        final barW = size.width * 0.35;
+        canvas.drawRect(
+          Rect.fromLTWH((size.width - barW) * 0.5, 0, barW, size.height),
+          paint,
+        );
+      } else {
+        final barW = size.width * 0.30;
+        final travel = -barW + (size.width + barW) * animation.value;
+        final left = isRtl ? size.width - barW - travel : travel;
+        canvas.drawRect(Rect.fromLTWH(left, 0, barW, size.height), paint);
+      }
+    } else {
+      final frac =
+          (from + (to - from) * BistreMotion.easeOut.transform(animation.value))
+              .clamp(0.0, 1.0);
+      final barW = size.width * frac;
+      final left = isRtl ? size.width - barW : 0.0;
+      canvas.drawRect(Rect.fromLTWH(left, 0, barW, size.height), paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_FolioProgressBarPainter oldDelegate) =>
+      oldDelegate.animation != animation ||
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.isIndeterminate != isIndeterminate ||
+      oldDelegate.reduceMotion != reduceMotion ||
+      oldDelegate.isRtl != isRtl ||
+      oldDelegate.from != from ||
+      oldDelegate.to != to;
 }

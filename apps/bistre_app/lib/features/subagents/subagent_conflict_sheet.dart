@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -88,51 +88,33 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          subagentOverlayScrim(
-            theme,
-            closeLabel: l10n.t(L10nKey.shellClose),
-            onClose: widget.onClose,
-          ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BistreRadius.sheet,
-                      border: Border.all(color: theme.borderControl),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _header(l10n),
-                        const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
-                        ),
-                        const FolioDivider(),
-                        _actionsBar(l10n),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+    return FolioModalBackdrop(
+      debugLabel: 'subagent_conflict_sheet',
+      registerInPopoverRegistry: true,
+      onDismiss: widget.onClose,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgElevated,
+              borderRadius: BistreRadius.sheet,
+              border: Border.all(color: theme.borderControl),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(l10n),
+                const FolioDivider(),
+                Flexible(child: _buildSheetBody(theme, l10n, files, diff)),
+                const FolioDivider(),
+                _actionsBar(l10n),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

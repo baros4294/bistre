@@ -292,14 +292,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         child: BistreSpacing.symV(4).pad(
           Row(
             children: [
-              AnimatedRotation(
-                turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                curve: BistreMotion.easeOut,
-                duration: BistreMotion.overlayDuration(
-                  context,
-                  reduceMotionOverride: widget.reduceMotionOverride,
+              RepaintBoundary(
+                child: AnimatedRotation(
+                  turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
+                  curve: BistreMotion.easeOut,
+                  duration: BistreMotion.overlayDuration(
+                    context,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                  ),
+                  child: BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
                 ),
-                child: BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
               ),
               const SizedBox(width: 6),
               if (widget.isStreaming)
