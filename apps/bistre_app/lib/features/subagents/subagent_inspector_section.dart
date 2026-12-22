@@ -12,6 +12,7 @@ import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
+import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
@@ -60,9 +61,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
 
   Future<void> _openConflictSheet(EngineAgentRun run) async {
     final subRunId = resolveSubRunId(run);
+    final gw = widget.controller.gateway;
     String unifiedDiff = run.partialTextBuffer;
     try {
-      final slice = await widget.controller.gateway.listSubagentTranscript(
+      final slice = await gw.listSubagentTranscript(
         subRunId: subRunId,
         mode: 'slice',
         maxChars: 4000,
@@ -158,17 +160,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     }
   }
 
-  List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
+  Iterable<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
     final subId = resolveSubRunId(run);
-    final rows = widget.controller.session.toolActivitiesByThread[run.threadId];
-    if (rows == null) return const [];
-    return rows
+    return (widget.controller.session.toolActivitiesByThread[run.threadId] ??
+            const [])
         .where(
           (e) =>
               e.status == 'awaiting_approval' &&
               (e.runId == run.id || e.runId == subId),
-        )
-        .toList(growable: false);
+        );
   }
 
   @override
@@ -234,23 +234,19 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
       s: (node.depth * 12.0).clamp(0.0, 36.0),
       b: 10,
     ).pad(
-      bistrePanel(
-        theme.bgSurface,
-        radius: BistreRadius.control,
-        border: theme.borderHairline,
-        child: const EdgeInsetsDirectional.all(10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
-              _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-              for (final ap in approvals)
-                BistreSpacing.only(t: 8)
-                    .pad(_buildApprovalCard(theme, l10n, profileLabel, ap)),
-              const SizedBox(height: 8),
-              _buildRowActions(l10n, run, busy),
-            ],
-          ),
+      subagentSurfaceBox(
+        theme,
+        padding: const EdgeInsetsDirectional.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildRowHeader(theme, l10n, node, profileLabel, statusColor),
+            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            for (final ap in approvals)
+              _buildApprovalCard(theme, l10n, profileLabel, ap),
+            const SizedBox(height: 8),
+            _buildRowActions(l10n, run, busy),
+          ],
         ),
       ),
     );
@@ -320,11 +316,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     Color statusColor,
   ) => Row(
     children: [
-      SizedBox.square(
-        dimension: 8,
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
-        ),
+      Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
       ),
       const SizedBox(width: 8),
       InkText.label(profileLabel, singleLine: true).exp,
@@ -345,15 +340,16 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     String profileLabel,
     ToolActivityEntry ap,
-  ) => Semantics(
-    liveRegion: true,
-    container: true,
-    child: bistrePanel(
-      theme.bgElevated,
-      radius: BistreRadius.tiny,
-      border: theme.statusWarn,
-      child: const EdgeInsetsDirectional.all(8).pad(
-        Column(
+  ) => BistreSpacing.only(t: 8).pad(
+    Semantics(
+      liveRegion: true,
+      container: true,
+      child: subagentSurfaceBox(
+        theme,
+        color: theme.bgElevated,
+        radius: BistreRadius.tiny,
+        borderColor: theme.statusWarn,
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
@@ -400,38 +396,29 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     EngineAgentRun run,
     bool busy,
-  ) {
-    final active = run.isActive;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
+  ) => Wrap(
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      EngravedButton(
+        label: l10n.t(L10nKey.subagentActionInspect),
+        compact: true,
+        onPressed: () => _openDrawer(run),
+      ),
+      subagentToggleRunButton(
+        l10n,
+        run,
+        busy: busy,
+        onPressed: () =>
+            unawaited(_quickControl(run, run.isActive ? 'stop' : 'continue')),
+      ),
+      if (run.isConflictPreserved)
         EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInspect),
+          label: l10n.t(L10nKey.subagentConflictOpen),
           compact: true,
-          onPressed: () => _openDrawer(run),
+          primary: true,
+          onPressed: () => unawaited(_openConflictSheet(run)),
         ),
-        EngravedButton(
-          label: l10n.t(
-            active
-                ? L10nKey.subagentActionStop
-                : L10nKey.subagentActionContinue,
-          ),
-          compact: true,
-          destructive: active,
-          onPressed: busy
-              ? null
-              : () =>
-                    unawaited(_quickControl(run, active ? 'stop' : 'continue')),
-        ),
-        if (run.isConflictPreserved)
-          EngravedButton(
-            label: l10n.t(L10nKey.subagentConflictOpen),
-            compact: true,
-            primary: true,
-            onPressed: () => unawaited(_openConflictSheet(run)),
-          ),
-      ],
-    );
-  }
+    ],
+  );
 }
