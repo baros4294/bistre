@@ -12,6 +12,7 @@ import 'package:bistre_app/features/settings/providers/provider_share_import.dar
     show ProviderModelsList;
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller_base.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -62,14 +63,14 @@ void main() {
   testWidgets(
     'title generation dispatches, surfaces failures, follows direction, and uses locale',
     (t) async {
-      const det = FolioController.extractDiagnosticDetail;
+      const det = FolioControllerBase.extractDiagDetail;
       const p = 'diag.provider.request_failed:http_400;reason=';
       expect(
         det(StateError('AnyhowException(${p}Step list required)')),
         'http_400;reason=Step list required',
       );
       expect(
-        FolioController.extractDiagnosticReason(
+        FolioControllerBase.extractDiagReason(
           det('Exception: ${p}Field (x) invalid'),
         ),
         'Field (x) invalid',

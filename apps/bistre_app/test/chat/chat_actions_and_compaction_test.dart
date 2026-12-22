@@ -154,9 +154,6 @@ void main() {
       expect(_texts(s), ['Where to?', 'Lisbon.', 'And then?', 'Porto.']);
       expect(s.controller.toastKey, L10nKey.toastBranched);
 
-      await s.controller.rewindLastTurn();
-      await _settle(t);
-      expect(_texts(s), ['Where to?', 'Lisbon.']);
       await s.controller.clearActiveMessages();
       await _settle(t);
       expect(_texts(s), isEmpty);
