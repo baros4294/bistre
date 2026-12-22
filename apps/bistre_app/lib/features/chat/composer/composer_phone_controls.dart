@@ -365,12 +365,13 @@ class ComposerSendActions extends StatelessWidget {
     required this.dictating,
     this.canDictate = true,
     required this.onSend,
+    required this.onSteerNow,
     required this.onStop,
     required this.onDictate,
   });
 
   final bool streaming, hasText, dictating, canDictate;
-  final VoidCallback onSend, onStop, onDictate;
+  final VoidCallback onSend, onSteerNow, onStop, onDictate;
 
   @override
   Widget build(BuildContext context) {
@@ -388,6 +389,14 @@ class ComposerSendActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (streaming && hasText) ...[
+          EngravedButton(
+            label: l10n.t(L10nKey.composerSteerNowAction),
+            compact: true,
+            onPressed: onSteerNow,
+          ),
+          const SizedBox(width: 4),
+        ],
         if (streaming) ...[
           ComposerCircleAction(
             key: const ValueKey('composer_stop_phone'),
