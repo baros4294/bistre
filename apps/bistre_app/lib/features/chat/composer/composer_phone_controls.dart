@@ -358,14 +358,13 @@ class ComposerSendActions extends StatelessWidget {
     required this.dictating,
     this.canDictate = true,
     required this.onSend,
-    this.onSteerNow,
+    required this.onSteerNow,
     required this.onStop,
     required this.onDictate,
   });
 
   final bool streaming, hasText, dictating, canDictate;
-  final VoidCallback onSend, onStop, onDictate;
-  final VoidCallback? onSteerNow;
+  final VoidCallback onSend, onSteerNow, onStop, onDictate;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +382,7 @@ class ComposerSendActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (streaming && hasText && onSteerNow != null) ...[
+        if (streaming && hasText) ...[
           EngravedButton(
             label: l10n.t(L10nKey.composerSteerNowAction),
             compact: true,
