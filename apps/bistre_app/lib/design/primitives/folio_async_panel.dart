@@ -18,7 +18,8 @@ export 'folio_skeleton_rows.dart';
 /// Renders [FolioSkeletonRows] on initial load, an indeterminate [FolioProgressBar] above
 /// dimmed prior content while refreshing, [emptyBuilder] when settled empty, and an inline
 /// error card pairing a geometric [BistreStatusMark] with a localized `Retry` button on error.
-/// Loading, empty, and error state transitions are announced via [BistreLiveStatus].
+/// Loading, empty, and error state transitions are announced via a sibling
+/// [BistreLiveStatus.announcer] without wrapping interactive panel content.
 class FolioAsyncPanel<T> extends StatelessWidget {
   const FolioAsyncPanel({
     super.key,
@@ -125,10 +126,16 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ),
     };
 
-    return BistreLiveStatus(
-      announcement: announcement,
-      excludeSemantics: state is AsyncPanelEmpty<T> && announcement.isNotEmpty,
-      child: content,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        content,
+        PositionedDirectional(
+          top: 0,
+          start: 0,
+          child: BistreLiveStatus.announcer(announcement: announcement),
+        ),
+      ],
     );
   }
 }

@@ -50,6 +50,16 @@ class BistreLiveStatus extends StatefulWidget {
     );
   }
 
+  /// Zero-size screen-reader-only live region mounted as a sibling of visual
+  /// and interactive content so status updates announce without wrapping
+  /// interactive controls in a live region (WCAG 2.2 SC 4.1.3).
+  const BistreLiveStatus.announcer({
+    super.key,
+    required this.announcement,
+    this.debounce = Duration.zero,
+  }) : child = const SizedBox.shrink(),
+       excludeSemantics = true;
+
   /// Canonical debounce interval for dynamic search counts and live voice text.
   static const Duration defaultDebounce = Duration(milliseconds: 300);
 

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -17,7 +18,7 @@ import 'subagent_models.dart';
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
 /// lifecycle states, `held_by` attribution badges, `spawn_depth`, elapsed time,
 /// per-subagent cost rolled up against the Wallet Shield ceiling, scoped Tier-2
-/// approvals with `Semantics(liveRegion: true)`, 1-click `Stop`/`Continue`,
+/// approvals with sibling [BistreLiveStatus.announcer], 1-click `Stop`/`Continue`,
 /// Live Child Drawer launcher, and 3-Way Conflict Preview Sheet launcher.
 class SubagentInspectorSection extends StatefulWidget {
   const SubagentInspectorSection({
@@ -73,10 +74,13 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     overlay.insert(_drawerEntry!);
   }
 
+  String _subRunIdOf(EngineAgentRun run) =>
+      (run.subRunId != null && run.subRunId!.isNotEmpty)
+      ? run.subRunId!
+      : run.id;
+
   Future<void> _openConflictSheet(EngineAgentRun run) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = _subRunIdOf(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
       final slice = await widget.controller.gateway.listSubagentTranscript(
@@ -142,9 +146,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   Future<void> _quickControl(EngineAgentRun run, String action) async {
-    final subRunId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subRunId = _subRunIdOf(run);
     if (!_busyIds.add(subRunId)) return;
     if (mounted) setState(() {});
     try {
@@ -161,9 +163,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
   }
 
   List<ToolActivityEntry> _pendingApprovalsFor(EngineAgentRun run) {
-    final subId = (run.subRunId != null && run.subRunId!.isNotEmpty)
-        ? run.subRunId!
-        : run.id;
+    final subId = _subRunIdOf(run);
     final rows =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
@@ -346,62 +346,63 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     BistreLocalizationController l10n,
     String profileLabel,
     ToolActivityEntry ap,
-  ) => Padding(
-    padding: const EdgeInsetsDirectional.only(top: 8),
-    child: Semantics(
-      liveRegion: true,
-      container: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.tiny,
-          border: Border.all(color: theme.statusWarn),
-        ),
-        child: Padding(
-          padding: const EdgeInsetsDirectional.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkText.caption(
-                l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
-                  'name': profileLabel,
-                  'tool': bidiIsolateLtr(ap.toolName),
-                }),
-                color: theme.inkPrimary,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+  ) {
+    final banner = l10n.t(L10nKey.subagentApprovalBanner, <String, Object?>{
+      'name': profileLabel,
+      'tool': bidiIsolateLtr(ap.toolName),
+    });
+    return BistreSpacing.only(t: 8).pad(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BistreLiveStatus.announcer(announcement: banner),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgElevated,
+              borderRadius: BistreRadius.tiny,
+              border: Border.all(color: theme.statusWarn),
+            ),
+            child: BistreSpacing.xy(8, 8).pad(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (key, decision, primary, destructive) in [
-                    (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                    (L10nKey.toolDeny, 'deny', false, false),
-                    (L10nKey.toolStop, 'stop', false, true),
-                  ])
-                    EngravedButton(
-                      label: l10n.t(key),
-                      compact: true,
-                      primary: primary,
-                      destructive: destructive,
-                      onPressed: () => unawaited(
-                        widget.controller.respondToolApproval(
-                          ap.id,
-                          decision,
-                          threadId: ap.threadId,
-                          runId: ap.runId,
-                          scoped: true,
+                  InkText.caption(banner, color: theme.inkPrimary),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final (key, decision, primary, destructive) in [
+                        (L10nKey.toolApproveOnce, 'approve_once', true, false),
+                        (L10nKey.toolDeny, 'deny', false, false),
+                        (L10nKey.toolStop, 'stop', false, true),
+                      ])
+                        EngravedButton(
+                          label: l10n.t(key),
+                          compact: true,
+                          primary: primary,
+                          destructive: destructive,
+                          onPressed: () => unawaited(
+                            widget.controller.respondToolApproval(
+                              ap.id,
+                              decision,
+                              threadId: ap.threadId,
+                              runId: ap.runId,
+                              scoped: true,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildRowActions(
     BistreLocalizationController l10n,

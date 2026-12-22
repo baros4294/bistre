@@ -5,7 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
+import '../../design/overlays/popover_placement.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -86,6 +87,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     unawaited(_loadIndex(quiet: true));
   }
 
+  void _setErrorNote(Object error, [VoidCallback? before]) {
+    if (!mounted) return;
+    setState(() {
+      before?.call();
+      _statusNote = FolioControllerBase.extractDiagKey(error);
+    });
+  }
+
   Future<void> _loadIndex({bool quiet = false}) async {
     if (!quiet && mounted) setState(() => _loadingIndex = true);
     try {
@@ -98,11 +107,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         _loadingIndex = false;
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingIndex = false;
-        _statusNote = FolioControllerBase.extractDiagKey(e);
-      });
+      _setErrorNote(e, () => _loadingIndex = false);
     }
   }
 
@@ -127,11 +132,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         _loadingSteps.remove(step);
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingSteps.remove(step);
-        _statusNote = FolioControllerBase.extractDiagKey(e);
-      });
+      _setErrorNote(e, () => _loadingSteps.remove(step));
     }
   }
 
@@ -162,8 +163,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       await widget.controller.refreshAgentRuns();
       await _loadIndex(quiet: true);
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _statusNote = FolioControllerBase.extractDiagKey(e));
+      _setErrorNote(e);
     } finally {
       if (mounted) setState(() => _sendingControl = false);
     }
@@ -199,19 +199,21 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final run = _liveRun;
+    final note = _statusNote?.trim() ?? '';
+    final statusAnnouncement = note.isNotEmpty
+        ? note
+        : (_indexRows.isEmpty && !_loadingIndex
+              ? l10n.t(L10nKey.subagentDrawerEmptySteps)
+              : '');
 
     return modalRouteSemantics(
       child: Stack(
         children: [
           Positioned.fill(
-            child: Semantics(
-              button: true,
-              label: l10n.t(L10nKey.subagentDrawerClose),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onClose,
-                child: ColoredBox(color: theme.scrim),
-              ),
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: widget.onClose,
+              color: theme.scrim,
             ),
           ),
           Align(
@@ -233,6 +235,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        BistreLiveStatus.announcer(
+                          announcement: statusAnnouncement,
+                        ),
                         SubagentDrawerHeader(
                           run: run,
                           sendingControl: _sendingControl,

@@ -8,6 +8,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -176,6 +177,21 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         onPressed: fn,
       );
 
+  String _statusAnnouncement(
+    BistreLocalizationController l,
+    bool blocked,
+    List<EngineRewindFilePreview> files,
+  ) {
+    final preview = _loading
+        ? l.t(L10nKey.asyncPanelLoading)
+        : files.isEmpty
+        ? l.t(L10nKey.rewindNoFileChanges)
+        : l.t(L10nKey.rewindFilesCount, {'count': '${files.length}'});
+    return blocked
+        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), preview])
+        : preview;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
@@ -183,6 +199,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final turns = _isCheckpointMode ? const <EngineNode>[] : _userTurns();
     final blocked = ctrl.isStreaming || (_preview?.activeRunBlocking ?? false);
     final files = _preview?.files ?? const <EngineRewindFilePreview>[];
+    final statusAnnouncement = _statusAnnouncement(l, blocked, files);
     const sep = Column(
       children: [SizedBox(height: 12), FolioDivider(), SizedBox(height: 12)],
     );
@@ -200,6 +217,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          BistreLiveStatus.announcer(announcement: statusAnnouncement),
           if (blocked)
             _padB(
               12,

@@ -249,8 +249,5 @@ class BistreListboxLiveAnnouncement extends StatelessWidget {
   @override
   Widget build(BuildContext context) => announcement.isEmpty
       ? const SizedBox.shrink()
-      : BistreLiveStatus(
-          announcement: announcement,
-          child: const SizedBox.shrink(),
-        );
+      : BistreLiveStatus.announcer(announcement: announcement);
 }
