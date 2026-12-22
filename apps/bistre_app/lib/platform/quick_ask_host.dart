@@ -53,12 +53,6 @@ class BistreQuickAskHost {
   static bool get _canInvoke =>
       debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
 
-  static void _emit<T>(Set<void Function(T)> listeners, T value) {
-    for (final cb in List<void Function(T)>.of(listeners)) {
-      cb(value);
-    }
-  }
-
   static Future<bool> _invokeDesktop(
     String method, [
     Map<String, Object?>? args,
@@ -74,6 +68,12 @@ class BistreQuickAskHost {
     return () => listeners.remove(callback);
   }
 
+  static void _notify<T>(Set<void Function(T)> set, T value) {
+    for (final cb in List<void Function(T)>.of(set)) {
+      cb(value);
+    }
+  }
+
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
@@ -83,12 +83,13 @@ class BistreQuickAskHost {
         }
         return true;
       case 'onQuickAskBoundsChanged':
-        final bounds = QuickAskWindowBounds.tryParseMap(call.arguments);
-        if (bounds != null) _emit(_quickAskBoundsListeners, bounds);
+        if (QuickAskWindowBounds.tryParseMap(call.arguments) case final b?) {
+          _notify(_quickAskBoundsListeners, b);
+        }
         return true;
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
-        _emit(
+        _notify(
           _openThreadFromQuickAskListeners,
           raw is Map<Object?, Object?>
               ? (raw['threadId'] as String? ?? '')
@@ -124,7 +125,6 @@ class BistreQuickAskHost {
     'openInMainWindow',
     <String, Object?>{'threadId': threadId ?? ''},
   );
-
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
     await _invokeBool('setQuickAskBounds', bounds.toHostMap());

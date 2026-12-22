@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/api.dart' as frb;
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/platform/vault_key_host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 frb.EventFrame _jsonFrame(Map<String, Object?> payload, {int kind = 2}) =>
@@ -413,4 +415,83 @@ void main() {
       );
     },
   );
+
+  test('obtainAndroidVaultKey preserves typed Keystore errors and EngineHealth vault state', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('dev.bistre.app/vault_key_test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    expect(
+      await obtainAndroidVaultKey(
+        isAndroidOverride: false,
+        channelOverride: channel,
+      ),
+      isA<AndroidVaultKeyNotApplicable>(),
+    );
+
+    final missing = await obtainAndroidVaultKey(
+      isAndroidOverride: true,
+      channelOverride: channel,
+    );
+    expect(
+      (missing as AndroidVaultKeyFailure).code,
+      'vault_key_channel_missing',
+    );
+
+    final keyBytes = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+    messenger.setMockMethodCallHandler(channel, (_) async => keyBytes);
+    final ready = await obtainAndroidVaultKey(
+      isAndroidOverride: true,
+      channelOverride: channel,
+    );
+    expect((ready as AndroidVaultKeyReady).bytes, keyBytes);
+
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw PlatformException(
+        code: 'vault_key_permanently_invalidated',
+        message: 'Biometric change invalidated key',
+        details: <String, Object?>{'permanent': true},
+      );
+    });
+    final perm = await obtainAndroidVaultKey(
+      isAndroidOverride: true,
+      channelOverride: channel,
+    );
+    final permFail = perm as AndroidVaultKeyFailure;
+    expect(permFail.code, 'vault_key_permanently_invalidated');
+    expect(permFail.permanent, isTrue);
+    expect(permFail.diagnosticDetail, contains('permanent'));
+
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw PlatformException(
+        code: 'vault_key_transient_failure',
+        message: 'Keystore temporarily locked',
+        details: <String, Object?>{'permanent': false},
+      );
+    });
+    final trans = await obtainAndroidVaultKey(
+      isAndroidOverride: true,
+      channelOverride: channel,
+    );
+    final transFail = trans as AndroidVaultKeyFailure;
+    expect(transFail.code, 'vault_key_transient_failure');
+    expect(transFail.permanent, isFalse);
+    expect(transFail.diagnosticDetail, contains('transient'));
+
+    final health = EngineHealth.fromJson(<String, Object?>{
+      'core_version': '0.1.0',
+      'schema_version': 1,
+      'wal_mode_active': true,
+      'thread_count': 2,
+      'node_count': 5,
+      'active_runs': 0,
+      'status_key': 'ready',
+      'vault_state': 'locked',
+      'vault_detail': 'Secret Service keyring locked',
+    });
+    expect(health.vaultState, 'locked');
+    expect(health.vaultDetail, 'Secret Service keyring locked');
+  });
 }

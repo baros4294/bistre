@@ -27,8 +27,7 @@ pub(crate) async fn activate_failover(
     if let Some((existing, _)) = slot.read().await.as_ref() {
         return Some(Arc::clone(existing));
     }
-    let key = crate::vault_key::resolve_vault_key(data_dir).await;
-    let opened = match crate::daemon_launch::open_in_process(data_dir, key) {
+    let opened = match crate::daemon_launch::open_in_process_after_wipe(data_dir).await {
         Ok(engine) => engine,
         Err(err) => {
             tracing::warn!(

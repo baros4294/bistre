@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'desktop_host.dart';
-import 'desktop_host_helpers.dart';
+import 'desktop_host_helpers.dart' show invokeChannelBool;
 
 /// Outcome of a cross-platform save-file flow ([BistreFileTransferHost.saveFileWith]).
 enum SaveFileResult { cancelled, saved, writeFailed, commitFailed }
@@ -26,12 +26,7 @@ class BistreFileTransferHost {
       requireSafCommitOverride ?? Platform.isAndroid;
 
   static Future<bool> _invokeSaf(String method, String path) =>
-      invokeHostMethod<bool>(
-        _channel,
-        method,
-        args: {'path': path},
-        fallback: false,
-      );
+      invokeChannelBool(_channel, method, <String, Object?>{'path': path});
 
   /// Flushes a staged Android SAF export file into its chosen `content://` URI.
   static Future<bool> commitSavedFile(String path) async =>
