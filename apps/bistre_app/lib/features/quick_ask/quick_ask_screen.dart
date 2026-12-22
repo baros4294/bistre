@@ -248,7 +248,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
+              spacing: 4,
+              children: [
                 Text(
                   modelLabel,
                   maxLines: 1,
@@ -256,7 +257,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                   style: BistreTypography.captionMeta(theme.inkPrimary)
                       .copyWith(fontWeight: FontWeight.w500),
                 ).flexible,
-                const SizedBox(width: 4),
                 BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
               ],
             ),
@@ -330,13 +330,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           .pad(
             Column(
               mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
+              spacing: 6,
+              children: [
                 Text(
                   l10n.t(L10nKey.quickAskTitle),
                   style: BistreTypography.titleMedium(theme.inkPrimary),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 6),
                 Text(
                   l10n.t(L10nKey.quickAskEmptyHint),
                   style: BistreTypography.captionMeta(theme.inkMuted),

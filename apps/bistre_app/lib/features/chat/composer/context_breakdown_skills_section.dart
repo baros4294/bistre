@@ -31,20 +31,17 @@ class ContextNotSentSkillsSection extends StatelessWidget {
           role: InkTextRole.captionMeta,
         ),
         for (final sk in skipped)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
-            child: Row(
+          (const EdgeInsetsDirectional.symmetric(vertical: 3)).pad(
+            Row(
+              spacing: 8,
               children: [
-                Expanded(
-                  child: InkText(
-                    sk.name,
-                    role: InkTextRole.bodyCompact,
-                    color: theme.inkMuted,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
+                InkText(
+                  sk.name,
+                  role: InkTextRole.bodyCompact,
+                  color: theme.inkMuted,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
                 InkText(
                   l10n.t(
                     !sk.effectiveEnabled

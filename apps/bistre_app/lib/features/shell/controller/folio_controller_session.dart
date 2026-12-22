@@ -137,29 +137,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         handleLiveVoiceAudioEvent(event);
       case HostActionRequestedEvent():
         unawaited(handleHostActionRequested(event));
-      case ToolApprovalRequestedEvent():
-        if (session.isToolActivityTerminal(
-          event.threadId,
-          event.runId,
-          event.callId,
-        )) {
-          return;
-        }
-        recordToolActivity(
-          SessionStore.entryFromApproval(
-            event,
-            approvalSummary(event.toolName, event.argumentsJson),
-          ),
-        );
-      case ToolExecutionUpdatedEvent():
-        if (event.status != 'awaiting_approval') {
-          session.markApprovalResolved(event.runId, event.callId);
-        }
-        recordToolActivity(SessionStore.entryFromExecution(event));
-        if (event.threadId == threadStore.activeThread?.id &&
-            (event.checkpointId?.isNotEmpty ?? false)) {
-          unawaited(refreshCheckpoints());
-        }
+      case ToolApprovalRequestedEvent() || ToolExecutionUpdatedEvent():
+        onToolActivityEvent(event);
       case UpdateDownloadProgressEvent():
         // Leaf-only update: zero shell rebuilds while downloading chunks.
         updateDownloadProgress.value = event.progress;
@@ -190,6 +169,7 @@ mixin FolioSessionMixin on FolioControllerBase {
         unawaited(reconcileAfterReconnect());
         notify(StoreMask.sessionComposer);
       case SubagentTranscriptUpdatedEvent() || SubagentMailboxUpdatedEvent():
+        maybeEnsureSubagentRunsLoaded(forceRefresh: true);
         notify(StoreMask.run);
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
@@ -430,6 +410,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     ]);
     if (!isStillOn(threadId, generation)) return;
     notify(masks.fold(0, (acc, m) => acc | m));
+    maybeEnsureSubagentRunsLoaded();
   }
 
   Future<void> _loadAndCommitThread(

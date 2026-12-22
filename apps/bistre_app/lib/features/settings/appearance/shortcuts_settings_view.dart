@@ -204,7 +204,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        children: [leading, const SizedBox(height: 6), trailing],
+        spacing: 6,
+        children: [leading, trailing],
       );
     }
     return Row(

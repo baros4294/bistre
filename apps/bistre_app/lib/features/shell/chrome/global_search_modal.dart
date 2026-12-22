@@ -113,7 +113,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     final clampedIndex = _hits.isEmpty
         ? 0
         : selectedIndex.clamp(0, _hits.length - 1);
-    return PaletteModalFrame(
+    return buildPaletteModalFrame(
+      theme,
       onDismiss: widget.onClose,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onKeyEvent: (_, event) => handlePaletteKeyEvent(

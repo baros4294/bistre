@@ -71,6 +71,7 @@ class StudioRunCard extends StatelessWidget {
       tone: FolioTone.elevated,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
         children: [
           Row(
             children: [
@@ -82,7 +83,6 @@ class StudioRunCard extends StatelessWidget {
               WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
             ],
           ),
-          const SizedBox(height: 4),
           InkText.caption(meta, color: theme.inkMuted),
           if (run.status == 'indeterminate_halt')
             _buildIndeterminateActions(theme, l10n),
@@ -94,41 +94,33 @@ class StudioRunCard extends StatelessWidget {
   Widget _buildIndeterminateActions(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const SizedBox(height: 8),
-      InkText.caption(
-        l10n.t(L10nKey.diagRunIndeterminateHalt),
-        color: theme.statusErr,
+  ) {
+    Widget btn(L10nKey k, bool confirm) => EngravedButton(
+      label: l10n.t(k),
+      primary: !confirm,
+      compact: true,
+      onPressed: () => unawaited(
+        controller.resolveIndeterminateRun(run.id, confirmCompleted: confirm),
       ),
-      const SizedBox(height: 8),
-      Row(
+    ).exp;
+    return BistreSpacing.only(t: 4).pad(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
         children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.studioConfirmCompleted),
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: true,
-              ),
-            ),
-          ).exp,
-          const SizedBox(width: 6),
-          EngravedButton(
-            label: l10n.t(L10nKey.studioRetryStep),
-            primary: true,
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: false,
-              ),
-            ),
-          ).exp,
+          InkText.caption(
+            l10n.t(L10nKey.diagRunIndeterminateHalt),
+            color: theme.statusErr,
+          ),
+          Row(
+            spacing: 6,
+            children: [
+              btn(L10nKey.studioConfirmCompleted, true),
+              btn(L10nKey.studioRetryStep, false),
+            ],
+          ),
         ],
       ),
-    ],
-  );
+    );
+  }
 }

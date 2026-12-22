@@ -23,9 +23,9 @@ Widget _studioCountBadge(
 /// Section header with title and compact count badge for Studio Overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     Row(
+      spacing: 6,
       children: [
         InkText.caption(title, color: theme.inkMuted, isHeader: true),
-        const SizedBox(width: 6),
         _studioCountBadge(theme, count, 6),
       ],
     );

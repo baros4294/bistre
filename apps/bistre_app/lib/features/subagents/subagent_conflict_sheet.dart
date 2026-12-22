@@ -4,13 +4,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
+import 'subagent_overlay_coordinator.dart' show buildSubagentModalShell;
 
 /// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
 ///
@@ -41,8 +41,7 @@ class SubagentConflictSheet extends StatefulWidget {
 class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   final ScrollController _scroll = ScrollController();
   bool _busy = false;
-  String? _statusMessage;
-  String? _overrideDiff;
+  String? _statusMessage, _overrideDiff;
 
   @override
   void dispose() {
@@ -66,15 +65,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   Future<void> _handleApply() => _runAction(() async {
     final res = await widget.onApply();
     if (!mounted) return;
-    if (res.applied) {
-      widget.onClose();
-      return;
-    }
+    if (res.applied) return widget.onClose();
     setState(() {
       _statusMessage = res.message;
-      if (res.unifiedDiff != null && res.unifiedDiff!.isNotEmpty) {
-        _overrideDiff = res.unifiedDiff;
-      }
+      if (res.unifiedDiff?.isNotEmpty ?? false) _overrideDiff = res.unifiedDiff;
     });
   });
 
@@ -87,58 +81,46 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Semantics(
-              button: true,
-              label: l10n.t(L10nKey.shellClose),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onClose,
-                child: ColoredBox(color: theme.scrim),
-              ),
-            ),
-          ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-              child: BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BistreRadius.sheet,
-                      border: Border.all(color: theme.borderControl),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return buildSubagentModalShell(
+      theme: theme,
+      closeLabel: l10n.t(L10nKey.shellClose),
+      debugLabel: 'subagent_conflict_sheet',
+      onClose: widget.onClose,
+      child: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16)
+          .pad(
+            bistrePanel(
+              theme.bgElevated,
+              radius: BistreRadius.sheet,
+              border: theme.borderControl,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BistreSpacing.steb(16, 12, 10, 10).pad(
+                    Row(
                       children: [
-                        _header(l10n),
-                        const FolioDivider(),
-                        Flexible(
-                          child: _buildSheetBody(theme, l10n, files, diff),
+                        InkText(
+                          l10n.t(L10nKey.subagentConflictTitle),
+                          role: InkTextRole.labelStrong,
+                        ).exp,
+                        bistreCloseButton(
+                          l10n.t(L10nKey.shellClose),
+                          widget.onClose,
+                          size: 14,
+                          dimension: 32,
                         ),
-                        const FolioDivider(),
-                        _actionsBar(l10n),
                       ],
                     ),
                   ),
-                ),
+                  const FolioDivider(),
+                  _buildSheetBody(theme, l10n, files, diff).flexible,
+                  const FolioDivider(),
+                  _actionsBar(l10n),
+                ],
               ),
-            ),
-          ),
-        ],
-      ),
+            ).constrain(maxWidth: 680, maxHeight: 620),
+          )
+          .centered,
     );
   }
 
@@ -151,93 +133,64 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     fadeColor: theme.bgElevated,
     child: SingleChildScrollView(
       controller: _scroll,
-      padding: const EdgeInsetsDirectional.all(16),
+      padding: BistreSpacing.xy(16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
         children: [
           _metaBlock(theme, l10n, files),
-          const SizedBox(height: 12),
           _diffBlock(theme, l10n, diff),
-          if (_statusMessage case final msg? when msg.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            InkText(
-              msg,
-              role: InkTextRole.captionMeta,
-              color: theme.statusWarn,
-            ),
-          ],
+          if (_statusMessage case final msg? when msg.isNotEmpty)
+            InkText.caption(msg, color: theme.statusWarn),
         ],
       ),
     ),
   );
 
-  Widget _header(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: InkText(
-            l10n.t(L10nKey.subagentConflictTitle),
-            role: InkTextRole.labelStrong,
+  Widget _actionsBar(BistreLocalizationController l10n) {
+    EngravedButton btn(
+      L10nKey key,
+      VoidCallback onTap, {
+      bool primary = false,
+      bool destructive = false,
+    }) => EngravedButton(
+      label: l10n.t(key),
+      compact: true,
+      primary: primary,
+      destructive: destructive,
+      onPressed: _busy ? null : onTap,
+    );
+    void runAndClose(Future<void> Function() fn) => unawaited(
+      _runAction(() async {
+        await fn();
+        if (mounted) widget.onClose();
+      }),
+    );
+    return BistreSpacing.xy(12, 12).pad(
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.end,
+        children: [
+          btn(L10nKey.subagentActionInspect, widget.onInspect),
+          btn(
+            L10nKey.subagentConflictContinueResolve,
+            () => runAndClose(widget.onContinueToResolve),
           ),
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.close,
-          size: 14,
-          dimension: 32,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
-        ),
-      ],
-    ),
-  );
-
-  Widget _actionsBar(BistreLocalizationController l10n) => Padding(
-    padding: const EdgeInsetsDirectional.all(12),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.end,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentActionInspect),
-          compact: true,
-          onPressed: _busy ? null : widget.onInspect,
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictContinueResolve),
-          compact: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onContinueToResolve();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictDiscard),
-          compact: true,
-          destructive: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() async {
-                    await widget.onDiscardAndGc();
-                    if (mounted) widget.onClose();
-                  }),
-                ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictApply),
-          compact: true,
-          primary: true,
-          onPressed: _busy ? null : () => unawaited(_handleApply()),
-        ),
-      ],
-    ),
-  );
+          btn(
+            L10nKey.subagentConflictDiscard,
+            () => runAndClose(widget.onDiscardAndGc),
+            destructive: true,
+          ),
+          btn(
+            L10nKey.subagentConflictApply,
+            () => unawaited(_handleApply()),
+            primary: true,
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _metaBlock(
     BistreThemeData theme,
@@ -247,59 +200,47 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final wt = widget.details.worktreePath?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
       children: [
         Wrap(
           spacing: 12,
           runSpacing: 4,
           children: [
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictTestStatus, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictTestStatus, {
                 'status': widget.details.testStatus,
               }),
               color: theme.inkSecondary,
             ),
             InkText.caption(
-              l10n.t(L10nKey.subagentConflictFilesChanged, <String, Object?>{
+              l10n.t(L10nKey.subagentConflictFilesChanged, {
                 'count': files.length,
               }),
               color: theme.inkSecondary,
             ),
           ],
         ),
-        if (wt.isNotEmpty) ...[
-          const SizedBox(height: 6),
+        if (wt.isNotEmpty)
           InkText.caption(
             '${l10n.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
             color: theme.inkMuted,
           ),
-        ],
-        if (files.isNotEmpty) ...[
-          const SizedBox(height: 8),
+        if (files.isNotEmpty)
           Wrap(
             spacing: 6,
             runSpacing: 4,
             children: [
               for (final f in files)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.bgSurface,
-                    borderRadius: BistreRadius.tiny,
-                    border: Border.all(color: theme.borderHairline),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: InkText.caption(
-                      bidiIsolateLtr(f),
-                      color: theme.inkPrimary,
-                    ),
+                bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.tiny,
+                  border: theme.borderHairline,
+                  child: BistreSpacing.xy(6, 2).pad(
+                    InkText.caption(bidiIsolateLtr(f), color: theme.inkPrimary),
                   ),
                 ),
             ],
           ),
-        ],
       ],
     );
   }
@@ -308,43 +249,36 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String diff,
-  ) {
-    if (diff.isEmpty) {
-      return InkText.compact(
-        l10n.t(L10nKey.subagentConflictNoDiff),
-        color: theme.inkMuted,
-      );
-    }
-    final lines = diff.split('\n');
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgSurface,
-          borderRadius: BistreRadius.control,
-          border: Border.all(color: theme.borderHairline),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final line in lines)
-                InkText(
-                  bidiIsolateLtr(line),
-                  role: InkTextRole.codeBlock,
-                  color: line.startsWith('+') && !line.startsWith('+++')
-                      ? theme.statusOk
-                      : line.startsWith('-') && !line.startsWith('---')
-                      ? theme.statusErr
-                      : line.startsWith('@@')
-                      ? theme.accentBrass
-                      : theme.inkPrimary,
-                ),
-            ],
+  ) => diff.isEmpty
+      ? InkText.compact(
+          l10n.t(L10nKey.subagentConflictNoDiff),
+          color: theme.inkMuted,
+        )
+      : Directionality(
+          textDirection: TextDirection.ltr,
+          child: bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.control,
+            border: theme.borderHairline,
+            child: BistreSpacing.xy(10, 10).pad(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final line in diff.split('\n'))
+                    InkText(
+                      bidiIsolateLtr(line),
+                      role: InkTextRole.codeBlock,
+                      color: line.startsWith('+') && !line.startsWith('+++')
+                          ? theme.statusOk
+                          : line.startsWith('-') && !line.startsWith('---')
+                          ? theme.statusErr
+                          : line.startsWith('@@')
+                          ? theme.accentBrass
+                          : theme.inkPrimary,
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-  }
+        );
 }

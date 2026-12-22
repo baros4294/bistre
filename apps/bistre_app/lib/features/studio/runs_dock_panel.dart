@@ -15,7 +15,8 @@ import '../chat/feed/content_direction.dart';
 import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
-import '../subagents/subagent_inspector_section.dart';
+import '../subagents/subagent_overlay_coordinator.dart'
+    show buildStudioSubagentSections;
 import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
@@ -113,10 +114,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         BistrePowerGuardHost.isAndroid && !power.androidBatteryUnrestricted;
     final showFooter = isAwake || needsBatteryAction;
 
-    final filesOpen = _isOpen('files', defaultOpen: filesCount > 0);
-    final sourcesOpen = _isOpen('sources', defaultOpen: sources.isNotEmpty);
-    final runsOpen = _isOpen('runs', defaultOpen: runs.isNotEmpty);
-
     // Map nodeId -> 1-based assistant turn index for Sources rows, offsetting by
     // unloaded earlier turns when the lightweight thread summary (`A-076`) reports more.
     final turnByNode = <String, int>{};
@@ -141,6 +138,23 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
 
     Widget padded(Widget child) => BistreSpacing.xy(14, 12).pad(child);
+    Widget section(
+      String id,
+      String title,
+      Widget child, {
+      int? count,
+      bool defaultOpen = false,
+    }) {
+      final open = _isOpen(id, defaultOpen: defaultOpen);
+      return CollapsibleStudioSection(
+        title: title,
+        count: count,
+        open: open,
+        onToggle: () => _toggle(id, current: open),
+        child: child,
+      );
+    }
+
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
@@ -167,59 +181,58 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           ),
         ),
       if (subagents.isNotEmpty)
-        padded(
-          SubagentInspectorSection(controller: ctrl, subagents: subagents),
+        ...buildStudioSubagentSections(
+          ctrl,
+          subagents,
+          padded: padded,
+          section: section,
+          l10n: l10n,
         ),
       if (steering.isNotEmpty)
-        CollapsibleStudioSection(
-          title: l10n.t(L10nKey.composerSteerQueued, <String, Object?>{
-            'count': steering.length,
-          }),
-          count: steering.length,
-          open: _isOpen('queued', defaultOpen: true),
-          onToggle: () =>
-              _toggle('queued', current: _isOpen('queued', defaultOpen: true)),
-          child: Column(
+        section(
+          'queued',
+          l10n.t(L10nKey.composerSteerQueued, {'count': steering.length}),
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              for (var i = 0; i < steering.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
+              for (final s in steering)
                 Row(
                   children: [
                     InkText.compact(
-                      steering[i].content,
+                      s.content,
                       color: theme.inkPrimary,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ).exp,
                     bistreCloseButton(
                       l10n.t(L10nKey.shellRemove),
-                      () =>
-                          unawaited(ctrl.removeSteeringMessage(steering[i].id)),
+                      () => unawaited(ctrl.removeSteeringMessage(s.id)),
                       size: 12,
                     ),
                   ],
                 ),
-              ],
             ],
           ),
+          count: steering.length,
+          defaultOpen: true,
         ),
-      CollapsibleStudioSection(
-        title: l10n.t(L10nKey.studioTabFiles),
+      section(
+        'files',
+        l10n.t(L10nKey.studioTabFiles),
+        ChatFilesTab(controller: ctrl, embedded: true),
         count: filesCount,
-        open: filesOpen,
-        onToggle: () => _toggle('files', current: filesOpen),
-        child: ChatFilesTab(controller: ctrl, embedded: true),
+        defaultOpen: filesCount > 0,
       ),
-      CollapsibleStudioSection(
-        title: l10n.t(L10nKey.studioTabSources),
-        count: sources.length,
-        open: sourcesOpen,
-        onToggle: () => _toggle('sources', current: sourcesOpen),
-        child: listOrEmpty(
+      section(
+        'sources',
+        l10n.t(L10nKey.studioTabSources),
+        listOrEmpty(
           sources.length,
           L10nKey.studioSourcesEmpty,
-          (i) => GroundingSourceRow(
+          (i) => buildGroundingSourceRow(
+            theme,
+            l10n,
             source: sources[i],
             citationIndex: i + 1,
             turnNumber: turnByNode[sources[i].nodeId],
@@ -227,17 +240,19 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
           ),
         ),
+        count: sources.length,
+        defaultOpen: sources.isNotEmpty,
       ),
-      CollapsibleStudioSection(
-        title: l10n.t(L10nKey.studioTabRuns),
-        count: runs.length,
-        open: runsOpen,
-        onToggle: () => _toggle('runs', current: runsOpen),
-        child: listOrEmpty(
+      section(
+        'runs',
+        l10n.t(L10nKey.studioTabRuns),
+        listOrEmpty(
           runs.length,
           L10nKey.studioRunsEmpty,
           (i) => StudioRunCard(run: runs[i], controller: ctrl),
         ),
+        count: runs.length,
+        defaultOpen: runs.isNotEmpty,
       ),
       CollapsibleStudioSection(
         title: l10n.t(L10nKey.studioTabPrompt),
@@ -254,9 +269,9 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         children: [
           BistreSpacing.steb(14, 10, 8, 10).pad(
             Row(
+              spacing: 8,
               children: [
                 const BistreIcon.accent(BistreUiIcon.server, size: 15),
-                const SizedBox(width: 8),
                 InkText.label(
                   l10n.t(L10nKey.studioTitle),
                   color: theme.inkPrimary,
@@ -316,6 +331,7 @@ Widget _nextRequestSectionBody(
   }
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
     children: [
       Row(
         children: [
@@ -340,9 +356,7 @@ Widget _nextRequestSectionBody(
           ),
         ],
       ),
-      const SizedBox(height: 4),
       InkText.caption(req.url, maxLines: 2, overflow: TextOverflow.ellipsis),
-      const SizedBox(height: 8),
       ColoredBox(
         color: theme.bgCanvas,
         child: ScrollEdgeFade.singleChild(
@@ -392,93 +406,83 @@ Widget _keepAwakeFooter(
 );
 
 /// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
-class GroundingSourceRow extends StatelessWidget {
-  const GroundingSourceRow({
-    super.key,
-    required this.source,
-    this.citationIndex,
-    this.turnNumber,
-    required this.onOpenLink,
-    required this.onCopyLink,
-  });
-
-  final EngineGroundingSource source;
-  final int? citationIndex, turnNumber;
-  final VoidCallback onOpenLink, onCopyLink;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final cited = source.citedText;
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 8,
-      padding: BistreSpacing.steb(10, 8, 4, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BistreSpacing.only(t: 2).pad(
-            citationIndex != null
-                ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
-                : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              OwnDirection(
-                text: source.title.isEmpty ? source.url : source.title,
-                child: InkText.label(
-                  source.title.isEmpty ? source.url : source.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+Widget buildGroundingSourceRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineGroundingSource source,
+  int? citationIndex,
+  required VoidCallback onOpenLink,
+  required VoidCallback onCopyLink,
+  int? turnNumber,
+}) {
+  final cited = source.citedText;
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    borderRadius: 8,
+    padding: BistreSpacing.steb(10, 8, 4, 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        BistreSpacing.only(t: 2).pad(
+          citationIndex != null
+              ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
+              : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OwnDirection(
+              text: source.title.isEmpty ? source.url : source.title,
+              child: InkText.label(
+                source.title.isEmpty ? source.url : source.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              Row(
-                spacing: 6,
-                children: [
+            ),
+            Row(
+              spacing: 6,
+              children: [
+                InkText.caption(
+                  source.host,
+                  singleLine: true,
+                  textDirection: TextDirection.ltr,
+                ).flexible,
+                if (turnNumber != null)
                   InkText.caption(
-                    source.host,
-                    singleLine: true,
-                    textDirection: TextDirection.ltr,
-                  ).flexible,
-                  if (turnNumber != null)
-                    InkText.caption(
-                      l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
-                        'turn': turnNumber,
-                      }),
-                    ),
-                ],
-              ),
-              if (cited != null && cited.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                InkText.compact(
-                  cited,
-                  color: theme.inkSecondary,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                    l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
+                      'turn': turnNumber,
+                    }),
+                  ),
               ],
+            ),
+            if (cited != null && cited.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              InkText.compact(
+                cited,
+                color: theme.inkSecondary,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
-          ).exp,
-          BistreIconButton(
-            icon: BistreUiIcon.globe,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
-            onPressed: onOpenLink,
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
-            onPressed: onCopyLink,
-          ),
-        ],
-      ),
-    );
-  }
+          ],
+        ).exp,
+        BistreIconButton(
+          icon: BistreUiIcon.globe,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
+          onPressed: onOpenLink,
+        ),
+        BistreIconButton(
+          icon: BistreUiIcon.copy,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
+          onPressed: onCopyLink,
+        ),
+      ],
+    ),
+  );
 }

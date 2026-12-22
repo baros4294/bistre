@@ -419,7 +419,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       ShellPrefixAllowlistCard(controller: ctrl),
       const SizedBox(height: 16),
       if (ctrl.workspaceHooks case final hooks?) ...[
-        WorkspaceHooksCard(
+        buildWorkspaceHooksCard(
+          l10n,
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
@@ -457,15 +458,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   label: tr(L10nKey.settingsAgentMcpRegistryOpen),
                   compact: true,
                   expanded: _registryOpen,
-                  trailing: BistreIcon(
-                    _registryOpen
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    size: 11,
-                    color: _registryOpen
-                        ? theme.accentBrass
-                        : theme.inkSecondary,
-                  ),
+                  trailing:
+                      (_registryOpen
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown)
+                          .glyph(
+                            11,
+                            _registryOpen
+                                ? theme.accentBrass
+                                : theme.inkSecondary,
+                          ),
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
@@ -494,37 +496,30 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               );
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
                 children: [
                   Row(
+                    spacing: 8,
                     children: [
                       const BistreIcon.accent(BistreUiIcon.server),
-                      const SizedBox(width: 8),
                       SettingsPageHeader(
                         title: tr(L10nKey.settingsAgentMcpTitle),
                         role: InkTextRole.titleMedium,
                       ).exp,
-                      if (!narrow) ...[
-                        const SizedBox(width: 8),
+                      if (!narrow)
                         Wrap(spacing: 6, runSpacing: 6, children: secondary),
-                      ],
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  if (servers.isNotEmpty) ...[
-                    for (final srv in servers) ...[
-                      McpServerRow(
-                        controller: ctrl,
-                        server: srv,
-                        report: _mcpOutcomes[srv.id]?.report,
-                        failure: _mcpOutcomes[srv.id]?.failure,
-                        onDiscover: _discoveringIdBusy
-                            ? null
-                            : () => unawaited(_discoverServer(srv)),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 6),
-                  ],
+                  for (final srv in servers)
+                    McpServerRow(
+                      controller: ctrl,
+                      server: srv,
+                      report: _mcpOutcomes[srv.id]?.report,
+                      failure: _mcpOutcomes[srv.id]?.failure,
+                      onDiscover: _discoveringIdBusy
+                          ? null
+                          : () => unawaited(_discoverServer(srv)),
+                    ),
                   BistreSegmentedControl<String>(
                     semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
                     selected: _mcpTransport,
@@ -537,25 +532,19 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ('stdio', L10nKey.settingsAgentTransportStdio),
                     ]),
                   ).align(AlignmentDirectional.centerStart),
-                  if (narrow) ...[
-                    const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondary),
-                  ],
-                  const SizedBox(height: 12),
+                  if (narrow) BistreActionBar(secondary: secondary),
                   if (narrow) ...[
                     nameF,
-                    const SizedBox(height: 8),
                     targetF,
                   ] else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
                       children: [
                         Expanded(flex: 2, child: nameF),
-                        const SizedBox(width: 8),
                         Expanded(flex: 3, child: targetF),
                       ],
                     ),
-                  const SizedBox(height: 10),
                   EngravedButton(
                     label: tr(L10nKey.settingsAgentMcpAdd),
                     primary: true,
@@ -564,14 +553,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ).align(AlignmentDirectional.centerEnd),
                   DisclosureReveal(
                     open: _registryOpen,
-                    childBuilder: (_) =>
-                        const EdgeInsetsDirectional.only(top: 12).pad(
-                          BistreSettingAnchor(
-                            anchorKey: 'agent.mcp.registry',
-                            borderRadius: BistreRadius.control,
-                            child: McpRegistryBrowser(controller: ctrl),
-                          ),
-                        ),
+                    childBuilder: (_) => BistreSettingAnchor(
+                      anchorKey: 'agent.mcp.registry',
+                      borderRadius: BistreRadius.control,
+                      child: McpRegistryBrowser(controller: ctrl),
+                    ),
                   ),
                 ],
               );

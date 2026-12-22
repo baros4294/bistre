@@ -335,6 +335,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get sideAnswer;
 
   Future<bool> refreshAgentRuns();
+  Future<void> ensureAgentRunsLoaded();
+  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false});
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
     int keep = 0,
@@ -484,6 +486,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceStateEvent(LiveVoiceStateEvent event);
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
+  void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
   void closeInlineEditor({required bool project, bool respectGuard = false}) {

@@ -51,12 +51,7 @@ class BistreScaffold extends StatelessWidget {
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const FolioDivider(),
-                Expanded(child: body),
-                footer,
-              ],
+              children: [header, const FolioDivider(), body.exp, footer],
             ),
           ),
     );
@@ -353,14 +348,12 @@ class _EngravedButtonState extends State<EngravedButton> {
                                 const SizedBox(width: 7),
                             ],
                             if (widget.label.isNotEmpty)
-                              Flexible(
-                                child: InkText.label(
-                                  widget.label,
-                                  color: fg,
-                                  singleLine: true,
-                                  softWrap: false,
-                                ),
-                              ),
+                              InkText.label(
+                                widget.label,
+                                color: fg,
+                                singleLine: true,
+                                softWrap: false,
+                              ).flexible,
                             if (widget.trailing != null) ...[
                               const SizedBox(width: 6),
                               tint(widget.trailing!),
@@ -408,15 +401,13 @@ class WaxSealBadge extends StatelessWidget {
         child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: BistreSpacing.s8,
             children: [
               CustomPaint(
                 size: const Size.square(10),
                 painter: SealGlyphPainter(color: accent, status: status),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              Flexible(
-                child: InkText.caption(label, color: accent, singleLine: true),
-              ),
+              InkText.caption(label, color: accent, singleLine: true).flexible,
             ],
           ),
         ),
@@ -656,10 +647,7 @@ class _QuillInputState extends State<QuillInput>
         ? editorStack
         : Row(
             spacing: BistreSpacing.s4,
-            children: [
-              Expanded(child: wrapEditor(editorStack)),
-              trailing,
-            ],
+            children: [wrapEditor(editorStack).exp, trailing],
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
@@ -768,12 +756,10 @@ class InkChip extends StatelessWidget {
                   spacing: 6,
                   children: [
                     if (leading case final lead?) lead,
-                    Flexible(
-                      child: InkText.caption(
-                        label,
-                        color: selected ? theme.inkPrimary : theme.inkSecondary,
-                      ),
-                    ),
+                    InkText.caption(
+                      label,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    ).flexible,
                   ],
                 ),
               ),

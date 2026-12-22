@@ -220,14 +220,14 @@ class QuickAskAttachmentChip extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
+        spacing: 4,
+        children: [
           Text(
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: BistreTypography.captionMeta(theme.inkSecondary),
           ).constrain(maxWidth: 160),
-          const SizedBox(width: 4),
           BistreInteractive(
             onTap: onRemove,
             semanticsLabel: name,

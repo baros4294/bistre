@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'chat_inline_helper_strip_suite.dart' as strip_suite;
 
 EngineAgentRun _subRun({
   required String id,
@@ -404,4 +405,5 @@ void main() {
       );
     },
   );
+  strip_suite.main();
 }

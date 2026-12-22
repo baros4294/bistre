@@ -180,7 +180,8 @@ class _CommandPaletteState extends State<CommandPalette>
         : selectedIndex.clamp(0, entries.length - 1);
 
     final placeholder = l10n.t(L10nKey.palettePlaceholder);
-    return PaletteModalFrame(
+    return buildPaletteModalFrame(
+      theme,
       onDismiss: ctrl.closeCommandPalette,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       topPadding: 68,

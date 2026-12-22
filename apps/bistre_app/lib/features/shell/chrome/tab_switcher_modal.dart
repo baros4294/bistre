@@ -139,12 +139,13 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s12,
             children: [
               // Keep the close button pinned to the top-end corner at every width.
               Row(
+                spacing: BistreSpacing.s8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.chat, size: 17),
-                  const SizedBox(width: BistreSpacing.s8),
                   InkText(
                     l10n.joinMeta(headingParts),
                     role: InkTextRole.titleMedium,
@@ -152,15 +153,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                     overflow: TextOverflow.ellipsis,
                     isHeader: true,
                   ).exp,
-                  if (inlineActions) ...[
-                    const SizedBox(width: BistreSpacing.s8),
-                    if (closeEmptyButton != null) ...[
-                      closeEmptyButton,
-                      const SizedBox(width: BistreSpacing.s4),
-                    ],
-                    newTabButton,
-                    const SizedBox(width: BistreSpacing.s4),
-                  ],
+                  if (inlineActions) ...[?closeEmptyButton, newTabButton],
                   bistreCloseButton(
                     l10n.t(L10nKey.shellTabsCloseOverview),
                     widget.onClose,
@@ -169,17 +162,14 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   ),
                 ],
               ),
-              if (!inlineActions) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (!inlineActions)
                 Wrap(
                   spacing: BistreSpacing.s8,
                   runSpacing: BistreSpacing.s8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [newTabButton, ?closeEmptyButton],
                 ),
-              ],
-              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty) ...[
-                const SizedBox(height: BistreSpacing.s12),
+              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
                 QuillInput(
                   controller: _filterCtrl,
                   focusNode: _filterFocus,
@@ -197,10 +187,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   },
                   onChanged: (_) => setState(() {}),
                 ),
-              ],
-              const SizedBox(height: BistreSpacing.s12),
               const FolioDivider(),
-              const SizedBox(height: BistreSpacing.s12),
               if (filtered.isEmpty)
                 BistreLiveStatus.text(
                   l10n.t(L10nKey.shellTabsNoMatches),

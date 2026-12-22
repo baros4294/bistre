@@ -14,118 +14,97 @@ import '../controller/folio_controller.dart';
 
 /// Shared top-aligned keyboard-navigable modal frame used by `CommandPalette` and
 /// `GlobalSearchModal`.
-class PaletteModalFrame extends StatelessWidget {
-  const PaletteModalFrame({
-    super.key,
-    required this.onDismiss,
-    required this.reduceMotionOverride,
-    required this.onKeyEvent,
-    required this.topPadding,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.queryController,
-    required this.queryFocus,
-    required this.placeholder,
-    required this.semanticsLabel,
-    required this.onSubmitted,
-    required this.onChanged,
-    this.trailing,
-    required this.children,
-  });
-
-  final VoidCallback onDismiss, onSubmitted;
-  final bool reduceMotionOverride;
-  final FocusOnKeyEventCallback onKeyEvent;
-  final double topPadding, maxWidth, maxHeight;
-  final TextEditingController queryController;
-  final FocusNode queryFocus;
-  final String placeholder, semanticsLabel;
-  final ValueChanged<String> onChanged;
-  final Widget? trailing;
-  final List<Widget> children;
-
-  Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
-    Row(
-      children: [
-        const BistreIcon.accent(BistreUiIcon.search),
-        const SizedBox(width: BistreSpacing.s12),
-        QuillInput(
-          controller: queryController,
-          focusNode: queryFocus,
-          placeholder: placeholder,
-          semanticsLabel: semanticsLabel,
-          maxLines: 1,
-          submitOnEnter: false,
-          frameless: true,
-          onSubmitted: onSubmitted,
-          onChanged: onChanged,
-        ).exp,
-        ?trailing,
-      ],
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return FolioModalBackdrop(
-      onDismiss: onDismiss,
-      reduceMotionOverride: reduceMotionOverride,
-      alignment: AlignmentDirectional.topCenter,
-      child:
-          BistreSpacing.steb(
-            BistreSpacing.s16,
-            topPadding,
-            BistreSpacing.s16,
-            BistreSpacing.s16,
-          ).pad(
-            Focus(
-              onKeyEvent: onKeyEvent,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BistreRadius.surface,
-                  boxShadow: theme.floatingShadow,
-                ),
-                child: ClipRRect(
-                  borderRadius: BistreRadius.surface,
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: EdgeInsetsDirectional.zero,
-                    borderRadius: 14,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildSearchHeader(),
-                        const FolioDivider(),
-                        ...children,
-                        if (!isTouchPlatform) ...[
-                          const FolioDivider(),
-                          ColoredBox(
-                            color: theme.bgSurface,
-                            child: BistreSpacing.xy(14, 7).pad(
-                              Row(
-                                children: [
-                                  buildPaletteKeycaps(theme, '↑+↓'),
-                                  const SizedBox(width: 10),
-                                  buildPaletteKeycaps(theme, 'Enter'),
-                                  const Spacer(),
-                                  buildPaletteKeycaps(theme, 'Esc'),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
+Widget buildPaletteModalFrame(
+  BistreThemeData theme, {
+  required VoidCallback onDismiss,
+  required bool reduceMotionOverride,
+  required FocusOnKeyEventCallback onKeyEvent,
+  required double topPadding,
+  required double maxWidth,
+  required double maxHeight,
+  required TextEditingController queryController,
+  required FocusNode queryFocus,
+  required String placeholder,
+  required String semanticsLabel,
+  required VoidCallback onSubmitted,
+  required ValueChanged<String> onChanged,
+  Widget? trailing,
+  required List<Widget> children,
+}) => FolioModalBackdrop(
+  onDismiss: onDismiss,
+  reduceMotionOverride: reduceMotionOverride,
+  alignment: AlignmentDirectional.topCenter,
+  child:
+      BistreSpacing.steb(
+        BistreSpacing.s16,
+        topPadding,
+        BistreSpacing.s16,
+        BistreSpacing.s16,
+      ).pad(
+        Focus(
+          onKeyEvent: onKeyEvent,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BistreRadius.surface,
+              boxShadow: theme.floatingShadow,
             ),
-          ),
-    );
-  }
-}
+            child: ClipRRect(
+              borderRadius: BistreRadius.surface,
+              child: FolioSurface(
+                tone: FolioTone.elevated,
+                padding: EdgeInsetsDirectional.zero,
+                borderRadius: 14,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    BistreSpacing.steb(16, 12, 10, 12).pad(
+                      Row(
+                        spacing: BistreSpacing.s12,
+                        children: [
+                          const BistreIcon.accent(BistreUiIcon.search),
+                          QuillInput(
+                            controller: queryController,
+                            focusNode: queryFocus,
+                            placeholder: placeholder,
+                            semanticsLabel: semanticsLabel,
+                            maxLines: 1,
+                            submitOnEnter: false,
+                            frameless: true,
+                            onSubmitted: onSubmitted,
+                            onChanged: onChanged,
+                          ).exp,
+                          ?trailing,
+                        ],
+                      ),
+                    ),
+                    const FolioDivider(),
+                    ...children,
+                    if (!isTouchPlatform) ...[
+                      const FolioDivider(),
+                      ColoredBox(
+                        color: theme.bgSurface,
+                        child: BistreSpacing.xy(14, 7).pad(
+                          Row(
+                            spacing: 10,
+                            children: [
+                              buildPaletteKeycaps(theme, '↑+↓'),
+                              buildPaletteKeycaps(theme, 'Enter'),
+                              const Spacer(),
+                              buildPaletteKeycaps(theme, 'Esc'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
+        ),
+      ),
+);
 
 /// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
 Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
@@ -233,6 +212,7 @@ class GlobalSearchHitCard extends StatelessWidget {
         padding: BistreSpacing.xy(10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
           children: [
             Row(
               children: [
@@ -257,7 +237,6 @@ class GlobalSearchHitCard extends StatelessWidget {
                 ],
               ],
             ),
-            const SizedBox(height: 4),
             InkText.compact(
               hit.snippet,
               color: theme.inkSecondary,

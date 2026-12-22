@@ -84,6 +84,7 @@ class FloatingVoicePill extends StatelessWidget {
       boxShadow: theme.floatingShadow,
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 6,
         children: [
           if (isActivelyListening)
             StreamingPulseDot(
@@ -101,7 +102,6 @@ class FloatingVoicePill extends StatelessWidget {
                 ),
               ),
             ),
-          const SizedBox(width: BistreSpacing.s8),
           Flexible(
             flex: 2,
             child: BistreLiveStatus.text(
@@ -113,17 +113,13 @@ class FloatingVoicePill extends StatelessWidget {
                   : BistreLiveStatus.defaultDebounce,
             ),
           ),
-          if (showHandsFreeSeal) ...[
-            const SizedBox(width: BistreSpacing.s8),
+          if (showHandsFreeSeal)
             WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
-          ],
-          const SizedBox(width: BistreSpacing.s8),
           SizedBox(
             width: 1,
             height: 18,
             child: ColoredBox(color: theme.borderHairline),
           ),
-          const SizedBox(width: BistreSpacing.s4),
           if (!isLive) ...[
             Flexible(
               flex: 3,
@@ -141,7 +137,6 @@ class FloatingVoicePill extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 2),
             _pillIconBtn(
               theme,
               BistreUiIcon.audioLines,
@@ -150,7 +145,6 @@ class FloatingVoicePill extends StatelessWidget {
               l10n.t(L10nKey.voicePillStartLive),
               () => unawaited(ctrl.escalateDictationToLiveVoice()),
             ),
-            const SizedBox(width: 2),
             _pillIconBtn(
               theme,
               ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
@@ -161,7 +155,7 @@ class FloatingVoicePill extends StatelessWidget {
               circled: true,
             ),
           ] else ...[
-            if (ctrl.liveVoiceHandsFree && !hasError) ...[
+            if (ctrl.liveVoiceHandsFree && !hasError)
               _pillIconBtn(
                 theme,
                 BistreUiIcon.mic,
@@ -170,8 +164,6 @@ class FloatingVoicePill extends StatelessWidget {
                 l10n.t(L10nKey.voicePillContinue),
                 () => unawaited(ctrl.runHandsFreeVoiceTurn()),
               ),
-              const SizedBox(width: 2),
-            ],
             _pillIconBtn(
               theme,
               BistreUiIcon.stop,

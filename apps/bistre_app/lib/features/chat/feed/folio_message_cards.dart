@@ -11,6 +11,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, buildSubagentWakeupNote;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
@@ -32,23 +34,20 @@ class PinnedContextBanner extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     return BistreSpacing.only(t: 4, b: 6).pad(
       Row(
+        spacing: 6,
         children: [
           const Expanded(child: FolioDivider()),
-          const SizedBox(width: 10),
           const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
-          const SizedBox(width: 5),
           InkText.caption(
             l10n.t(L10nKey.chatPinnedContextBanner),
             color: theme.accentBrass,
           ),
-          const SizedBox(width: 6),
           bistreCloseButton(
             l10n.t(L10nKey.threadUnpin),
             onClear,
             size: 11,
             dimension: 24,
           ),
-          const SizedBox(width: 10),
           const Expanded(child: FolioDivider()),
         ],
       ),
@@ -161,18 +160,18 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
         padding: BistreSpacing.steb(14, 12, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
           children: [
             Row(
+              spacing: 8,
               children: [
                 const BistreIcon.accent(BistreUiIcon.document, size: 14),
-                const SizedBox(width: 8),
                 InkText.label(
                   l10n.t(L10nKey.chatCompactedTitle),
                   color: theme.accentBrass,
                 ).exp,
               ],
             ),
-            const SizedBox(height: 8),
             if (_editing)
               QuillInput(
                 controller: _text,
@@ -185,15 +184,13 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
               )
             else
               InkText.compact(widget.node.content, color: theme.inkSecondary),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: 8),
+            if (actions.isNotEmpty)
               Wrap(
                 alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
                 children: actions,
               ),
-            ],
           ],
         ),
       ),
@@ -271,9 +268,9 @@ class StreamingPassageCard extends StatelessWidget {
       ],
     );
     final staticHeaderRow = Row(
+      spacing: BistreSpacing.s12,
       children: [
         Flexible(flex: 0, child: staticHeaderPrefix),
-        const SizedBox(width: BistreSpacing.s12),
         InlineLiveRunStatus(controller: controller).exp,
       ],
     );
@@ -445,14 +442,23 @@ class GoalCheckNote extends StatelessWidget {
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
 class BackgroundTaskWakeupNote extends StatelessWidget {
-  const BackgroundTaskWakeupNote({super.key});
+  const BackgroundTaskWakeupNote({super.key, this.node});
+
+  final EngineNode? node;
 
   @override
-  Widget build(BuildContext context) => _feedSystemNote(
-    context,
-    BistreUiIcon.terminal,
-    L10nKey.chatBgTaskWakeupNote,
-  );
+  Widget build(BuildContext context) {
+    final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
+    if (ctrl != null) {
+      final sub = buildSubagentWakeupNote(context, ctrl, node!);
+      if (sub != null) return sub;
+    }
+    return _feedSystemNote(
+      context,
+      BistreUiIcon.terminal,
+      L10nKey.chatBgTaskWakeupNote,
+    );
+  }
 }
 
 Widget _feedSystemNote(

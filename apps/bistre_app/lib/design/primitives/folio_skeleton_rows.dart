@@ -113,9 +113,9 @@ class _FolioSkeletonRowsState extends State<FolioSkeletonRows>
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
+          spacing: BistreSpacing.s8,
           children: [
             _bar(primaryColor, height: 14, widthFactor: spec.primary),
-            const SizedBox(height: BistreSpacing.s8),
             _bar(secondaryColor, height: 10, widthFactor: spec.secondary),
           ],
         ).exp,
