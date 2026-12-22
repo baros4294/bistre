@@ -203,7 +203,7 @@
     "tools/bistre-lint-ast/src/guard/gates/sprawl_gates.rs": "18bb0fa5072fdb4289726d7a3d336a1f222678ff855c034f13be0e836d9212a8",
     "tools/bistre-lint-ast/src/guard/gates/test_bounds.rs": "b4e56d050bff48de993c08dd27c1f3ade5df1a4f5123b363ab1781f3d9b8732c",
     "tools/bistre-lint-ast/src/guard/gates/test_hygiene.rs": "90bc980f87aabee0787c3f03de8e9337be3cf5082cdb5d6901edde1eb71dfb1e",
-    "tools/bistre-lint-ast/src/guard/gates/test_pyramid.rs": "2421077f54f43118d51dcd4b8cfbada81f7d1bb4a2fad7c18b32502e6e51857e",
+    "tools/bistre-lint-ast/src/guard/gates/test_pyramid.rs": "49ecce4095fbaebc9097443c7bcdb5995eb0fc002a6c77d1a19017670e1a56e3",
     "tools/bistre-lint-ast/src/guard/gates/test_retry_gates.rs": "f140a398e8c205e0b9c59a65000d4f7923386bd5347173869e7c6f4ff7a27cfb",
     "tools/bistre-lint-ast/src/guard/gates/version_gates.rs": "54be03e9d9c78e6a4f44ad97f1db87c9eccaf54376d061e3aea650fc25867df3",
     "tools/bistre-lint-ast/src/guard/gates/workflow_gates.rs": "f168e9976bbde481020574866859adb98c7b85003d441bc4c28836a6e070feaa",

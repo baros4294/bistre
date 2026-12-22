@@ -189,7 +189,7 @@ fn extract_rendered_gallery_pngs(
     let mut registry_sources = vec![gallery_text.to_owned()];
     for rel in files {
         if rel.starts_with("apps/bistre_app/test/gallery_")
-            && rel.ends_with(".dart")
+            && has_ext_ci(rel, "dart")
             && rel != "apps/bistre_app/test/gallery_test.dart"
             && let Some(text) = read_string_opt(&repo_root.join(rel))
         {
