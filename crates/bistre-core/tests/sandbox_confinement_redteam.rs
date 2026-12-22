@@ -104,8 +104,8 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::
                         ),
                     ));
                 }
-                eprintln!(
-                    "WARNING: skipping Windows file-symlink confinement check (ERROR_PRIVILEGE_NOT_HELD / 1314); enable Developer Mode or run elevated to verify locally"
+                tracing::warn!(
+                    "skipping Windows file-symlink confinement check (ERROR_PRIVILEGE_NOT_HELD / 1314); enable Developer Mode or run elevated to verify locally"
                 );
                 Ok(false)
             }

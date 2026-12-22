@@ -16,9 +16,9 @@ use bistre_protocol::{
 use tokio::sync::watch;
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::*,
-    System::{Power::*, SystemServices::*, Threading::*},
-    UI::WindowsAndMessaging::*,
+    Foundation as wf,
+    System::{Power as wp, SystemServices::POWER_REQUEST_CONTEXT_VERSION, Threading as wt},
+    UI::WindowsAndMessaging as wui,
 };
 
 const WIN32_PBT_APMSUSPEND: u32 = 0x0004;
@@ -108,11 +108,10 @@ impl<O: Win32PowerOps> PowerGuardBackend for Win32PowerGuardCore<O> {
 
     fn release(&self) {
         if let Some((raw, display)) = lock_or_recover(&self.active, "active").take() {
-            for kind in [REQ_SYSTEM, REQ_EXECUTION] {
-                let _cleared = self.ops.set_request(raw, kind, false);
-            }
-            if display {
-                let _cleared = self.ops.set_request(raw, REQ_DISPLAY, false);
+            for kind in [REQ_SYSTEM, REQ_EXECUTION, REQ_DISPLAY] {
+                if kind != REQ_DISPLAY || display {
+                    let _cleared = self.ops.set_request(raw, kind, false);
+                }
             }
             self.ops.close_handle(raw);
         }
@@ -147,25 +146,25 @@ fn to_wide_nul(s: &str) -> Vec<u16> {
 impl Win32PowerOps for SystemWin32PowerOps {
     fn create_request(&self, reason: &str) -> Option<isize> {
         let mut wide = to_wide_nul(reason);
-        let ctx = REASON_CONTEXT {
+        let ctx = wt::REASON_CONTEXT {
             Version: POWER_REQUEST_CONTEXT_VERSION,
-            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-            Reason: REASON_CONTEXT_0 {
+            Flags: wt::POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: wt::REASON_CONTEXT_0 {
                 SimpleReasonString: wide.as_mut_ptr(),
             },
         };
         // SAFETY: `ctx` points to NUL-terminated UTF-16 `wide` valid across this call.
-        let handle: HANDLE = unsafe { PowerCreateRequest(&raw const ctx) };
-        (!handle.is_null() && handle != INVALID_HANDLE_VALUE).then_some(handle as isize)
+        let handle: wf::HANDLE = unsafe { wp::PowerCreateRequest(&raw const ctx) };
+        (!handle.is_null() && handle != wf::INVALID_HANDLE_VALUE).then_some(handle as isize)
     }
 
     fn set_request(&self, handle: isize, kind: i32, active: bool) -> bool {
         // SAFETY: `handle` is a live handle owned by `Win32PowerGuardCore`.
         let ok = unsafe {
             if active {
-                PowerSetRequest(handle as HANDLE, kind)
+                wp::PowerSetRequest(handle as wf::HANDLE, kind)
             } else {
-                PowerClearRequest(handle as HANDLE, kind)
+                wp::PowerClearRequest(handle as wf::HANDLE, kind)
             }
         } != 0;
         if !active && !ok {
@@ -175,18 +174,19 @@ impl Win32PowerOps for SystemWin32PowerOps {
     }
 
     fn close_handle(&self, handle: isize) {
-        let raw = handle as HANDLE;
+        let raw = handle as wf::HANDLE;
         // SAFETY: `raw` is a valid non-null power request handle closed once.
-        if !raw.is_null() && raw != INVALID_HANDLE_VALUE && unsafe { CloseHandle(raw) } == 0 {
+        if !raw.is_null() && raw != wf::INVALID_HANDLE_VALUE && unsafe { wf::CloseHandle(raw) } == 0
+        {
             tracing::debug!("power request handle close failed");
         }
     }
 
     fn ac_line_status(&self) -> Option<u8> {
         // SAFETY: `SYSTEM_POWER_STATUS` is a POD Win32 struct valid when zeroed.
-        let mut status: SYSTEM_POWER_STATUS = unsafe { core::mem::zeroed() };
+        let mut status: wp::SYSTEM_POWER_STATUS = unsafe { core::mem::zeroed() };
         // SAFETY: `status` is stack-allocated and properly aligned.
-        (unsafe { GetSystemPowerStatus(&raw mut status) } != 0).then_some(status.ACLineStatus)
+        (unsafe { wp::GetSystemPowerStatus(&raw mut status) } != 0).then_some(status.ACLineStatus)
     }
 }
 
@@ -203,15 +203,15 @@ impl Win32SuspendWatcher {
     #[expect(unsafe_code, reason = "Audited Win32 power callback FFI.")]
     pub(crate) fn register(coordinator: Arc<PowerCoordinator>) -> Option<Self> {
         let ctx_raw = Box::into_raw(Box::new(coordinator));
-        let mut params = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+        let mut params = wp::DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
             Callback: Some(suspend_resume_callback),
             Context: ctx_raw.cast(),
         };
         let mut reg_handle: *mut core::ffi::c_void = core::ptr::null_mut();
         // SAFETY: `ctx_raw` stays live until `Win32SuspendWatcher::drop` unregisters first.
         let status = unsafe {
-            PowerRegisterSuspendResumeNotification(
-                DEVICE_NOTIFY_CALLBACK,
+            wp::PowerRegisterSuspendResumeNotification(
+                wui::DEVICE_NOTIFY_CALLBACK,
                 (&raw mut params).cast(),
                 &raw mut reg_handle,
             )
@@ -222,7 +222,7 @@ impl Win32SuspendWatcher {
             return None;
         }
         Some(Self {
-            reg_handle: reg_handle as HPOWERNOTIFY,
+            reg_handle: reg_handle as wp::HPOWERNOTIFY,
             ctx_ptr: ctx_raw as usize,
         })
     }
@@ -234,7 +234,8 @@ impl Drop for Win32SuspendWatcher {
     fn drop(&mut self) {
         // SAFETY: Unregister completes synchronously before reclaiming `ctx_ptr`.
         unsafe {
-            if PowerUnregisterSuspendResumeNotification(self.reg_handle as HPOWERNOTIFY) != 0 {
+            let h = self.reg_handle as wp::HPOWERNOTIFY;
+            if wp::PowerUnregisterSuspendResumeNotification(h) != 0 {
                 tracing::debug!("suspend/resume notification was already unregistered");
             }
             let ctx = self.ctx_ptr as *mut Arc<PowerCoordinator>;
@@ -310,11 +311,13 @@ impl Win32SessionShutdownWatcher {
             shutdown,
             drain_done_rx,
         };
-        let thread = thread::Builder::new()
+        let Ok(thread) = thread::Builder::new()
             .name("bistre-win32-session".to_owned())
             .spawn(move || run_hidden_window_loop(ctx, &hwnd_bg, &ready_tx))
-            .map_err(|err| tracing::warn!(error = %err, "failed to spawn win32 session watcher"))
-            .ok()?;
+            .inspect_err(|e| tracing::warn!(error = %e, "win32 session watcher spawn failed"))
+        else {
+            return None;
+        };
         if !ready_rx.recv().unwrap_or(false) {
             if thread.join().is_err() {
                 tracing::debug!("win32 session watcher thread panicked during init");
@@ -333,8 +336,11 @@ impl Drop for Win32SessionShutdownWatcher {
     #[expect(unsafe_code, reason = "Audited Win32 WM_CLOSE FFI (A-081).")]
     fn drop(&mut self) {
         let raw = self.hwnd.swap(0, Ordering::AcqRel);
-        if raw != 0 && unsafe { PostMessageW(raw as HWND, WM_CLOSE, 0, 0) } == 0 {
-            tracing::debug!("hidden shutdown window already closed");
+        if raw != 0 {
+            // SAFETY: `raw` was stored from `CreateWindowExW` on the watcher thread and is posted once before join.
+            if unsafe { wui::PostMessageW(raw as wf::HWND, wui::WM_CLOSE, 0, 0) } == 0 {
+                tracing::debug!("hidden shutdown window already closed");
+            }
         }
         if let Some(handle) = self.thread.take()
             && handle.join().is_err()
@@ -360,11 +366,11 @@ fn run_hidden_window_loop(
     };
     // SAFETY: Hidden top-level window (never `HWND_MESSAGE`, which skips WM_ENDSESSION).
     let hwnd = unsafe {
-        CreateWindowExW(
+        wui::CreateWindowExW(
             0,
             class_name.as_ptr(),
             title.as_ptr(),
-            WS_OVERLAPPED,
+            wui::WS_OVERLAPPED,
             0,
             0,
             0,
@@ -381,25 +387,26 @@ fn run_hidden_window_loop(
     let ctx_raw = Box::into_raw(Box::new(ctx));
     // SAFETY: `hwnd` is owned by this thread; `ctx_raw` stays live until after message loop exit.
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_raw as isize);
-        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, session_wnd_proc as *const () as isize);
+        let proc_ptr = session_wnd_proc as *const () as isize;
+        wui::SetWindowLongPtrW(hwnd, wui::GWLP_USERDATA, ctx_raw as isize);
+        wui::SetWindowLongPtrW(hwnd, wui::GWLP_WNDPROC, proc_ptr);
     }
     hwnd_slot.store(hwnd as isize, Ordering::Release);
     notify(true);
     // SAFETY: Win32 `MSG` is a POD struct valid when zeroed.
-    let mut msg: MSG = unsafe { core::mem::zeroed() };
+    let mut msg: wui::MSG = unsafe { core::mem::zeroed() };
     // SAFETY: Standard Win32 message pump for this thread's hidden window.
-    while unsafe { GetMessageW(&raw mut msg, core::ptr::null_mut(), 0, 0) } > 0 {
+    while unsafe { wui::GetMessageW(&raw mut msg, core::ptr::null_mut(), 0, 0) } > 0 {
         // SAFETY: `msg` was just populated by `GetMessageW`.
         unsafe {
-            TranslateMessage(&raw const msg);
-            DispatchMessageW(&raw const msg);
+            wui::TranslateMessage(&raw const msg);
+            wui::DispatchMessageW(&raw const msg);
         }
     }
     hwnd_slot.store(0, Ordering::Release);
     // SAFETY: Message loop exited (`WM_DESTROY` completed); reclaim heap context once.
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        wui::SetWindowLongPtrW(hwnd, wui::GWLP_USERDATA, 0);
         drop(Box::from_raw(ctx_raw));
     }
 }
@@ -407,41 +414,37 @@ fn run_hidden_window_loop(
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "Extern Win32 WNDPROC (A-081).")]
 unsafe extern "system" fn session_wnd_proc(
-    hwnd: HWND,
+    hwnd: wf::HWND,
     msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
+    wparam: wf::WPARAM,
+    lparam: wf::LPARAM,
+) -> wf::LRESULT {
     match msg {
-        WM_QUERYENDSESSION => 1,
-        WM_ENDSESSION | WM_DESTROY => {
-            if msg == WM_ENDSESSION && wparam != 0 {
+        wui::WM_QUERYENDSESSION => 1,
+        wui::WM_ENDSESSION | wui::WM_DESTROY => {
+            if msg == wui::WM_ENDSESSION && wparam != 0 {
                 // SAFETY: `GWLP_USERDATA` holds `Box<SessionShutdownCtx>` for window lifetime.
-                let ptr =
-                    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const SessionShutdownCtx;
+                let ptr = unsafe { wui::GetWindowLongPtrW(hwnd, wui::GWLP_USERDATA) }
+                    as *const SessionShutdownCtx;
                 if !ptr.is_null()
                     && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         // SAFETY: `ptr` points to live `SessionShutdownCtx`.
-                        let ctx = unsafe { &*ptr };
-                        let _drained = handle_endsession_signal(
-                            &ctx.shutdown,
-                            &ctx.drain_done_rx,
-                            Duration::from_secs(4),
-                        );
+                        let (ctx, wait) = (unsafe { &*ptr }, Duration::from_secs(4));
+                        let _d = handle_endsession_signal(&ctx.shutdown, &ctx.drain_done_rx, wait);
                     }))
                     .is_err()
                 {
                     tracing::error!("session_wnd_proc panicked while signaling shutdown");
                 }
             }
-            if msg == WM_DESTROY || wparam != 0 {
+            if msg == wui::WM_DESTROY || wparam != 0 {
                 // SAFETY: Exits watcher `GetMessageW` loop cleanly.
-                unsafe { PostQuitMessage(0) };
+                unsafe { wui::PostQuitMessage(0) };
             }
             0
         }
         // SAFETY: Forward unhandled messages to default Win32 window procedure.
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        _ => unsafe { wui::DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }
 
