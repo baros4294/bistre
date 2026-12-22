@@ -125,8 +125,6 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
-
   void _applyTriggerOption(String token) {
     final ctrl = widget.controller;
     _clearTriggerMenu();
