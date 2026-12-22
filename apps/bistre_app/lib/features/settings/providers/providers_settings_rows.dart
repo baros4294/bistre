@@ -321,8 +321,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     Widget field(int i, L10nKey l, L10nKey p, {L10nKey? d, bool obs = false}) =>
         SettingsInputRow(
           label: l10n.t(l),
@@ -331,6 +330,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
           focusNode: _fields.focus[i],
           placeholder: l10n.t(p),
           obscureText: obs,
+          technical: i > 0,
         );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

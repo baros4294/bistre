@@ -1,0 +1,227 @@
+use super::*;
+
+#[test]
+fn canonical_vault_dir_key_normalizes_trailing_slashes_and_dot_segments()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let plain = canonical_vault_dir_key(dir.path());
+    let with_dot = canonical_vault_dir_key(&dir.path().join("."));
+    let with_sub_parent = canonical_vault_dir_key(&dir.path().join("sub").join(".."));
+    assert_eq!(plain, with_dot);
+    assert_eq!(plain, with_sub_parent);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn secret_service_op_times_out_with_typed_diagnostic_and_total_budget()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::DiagnosticKey;
+
+    let deadline = tokio::time::Instant::now() + SECRET_SERVICE_TOTAL_TIMEOUT;
+    let start = tokio::time::Instant::now();
+    let err = run_secret_service_op::<(), (), _>(
+        deadline,
+        SECRET_SERVICE_OP_TIMEOUT,
+        "secret_service_locked",
+        std::future::pending(),
+    )
+    .await
+    .err()
+    .ok_or("stalled Secret Service op must time out")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoVaultUnavailable);
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some(SECRET_SERVICE_TIMEOUT_DETAIL)
+    );
+    assert_eq!(start.elapsed(), SECRET_SERVICE_OP_TIMEOUT);
+
+    let err2 = run_secret_service_op::<(), (), _>(
+        deadline,
+        SECRET_SERVICE_OP_TIMEOUT,
+        "secret_service_search",
+        std::future::pending(),
+    )
+    .await
+    .err()
+    .ok_or("second stalled op must time out")?;
+    assert_eq!(
+        err2.detail_code.as_deref(),
+        Some(SECRET_SERVICE_TIMEOUT_DETAIL)
+    );
+    assert_eq!(start.elapsed(), SECRET_SERVICE_TOTAL_TIMEOUT);
+
+    let after = tokio::time::Instant::now();
+    let err3 = run_secret_service_op::<(), (), _>(
+        deadline,
+        SECRET_SERVICE_OP_TIMEOUT,
+        "secret_service_read",
+        async { Ok::<(), ()>(()) },
+    )
+    .await
+    .err()
+    .ok_or("exhausted deadline must fail immediately")?;
+    assert_eq!(
+        err3.detail_code.as_deref(),
+        Some(SECRET_SERVICE_TIMEOUT_DETAIL)
+    );
+    assert!(after.elapsed().is_zero());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn secret_service_op_preserves_non_timeout_detail_code()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::DiagnosticKey;
+
+    let deadline = tokio::time::Instant::now() + SECRET_SERVICE_TOTAL_TIMEOUT;
+    let err = run_secret_service_op::<(), &str, _>(
+        deadline,
+        SECRET_SERVICE_OP_TIMEOUT,
+        "secret_service_locked",
+        async { Err("raw-keyring-payload-must-not-leak") },
+    )
+    .await
+    .err()
+    .ok_or("failed Secret Service op must return error")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoVaultUnavailable);
+    assert_eq!(err.detail_code.as_deref(), Some("secret_service_locked"));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn resolve_vault_key_returns_none_on_stalled_secret_service()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let start = tokio::time::Instant::now();
+    let deadline = start + SECRET_SERVICE_TOTAL_TIMEOUT;
+    let resolved = resolve_vault_key_inner(dir.path(), None, || async move {
+        run_secret_service_op::<VaultKey, (), _>(
+            deadline,
+            SECRET_SERVICE_OP_TIMEOUT,
+            "secret_service_unavailable",
+            std::future::pending(),
+        )
+        .await
+    })
+    .await;
+    assert!(resolved.is_none());
+    assert!(start.elapsed() < crate::daemon_launch::DAEMON_START_WAIT);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn resolve_vault_key_uses_passphrase_without_calling_secret_service()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let mut called = false;
+    let resolved = resolve_vault_key_inner(
+        dir.path(),
+        Some(std::ffi::OsString::from("headless-test-passphrase")),
+        || {
+            called = true;
+            async { Err(vault_err("secret_service_unavailable")) }
+        },
+    )
+    .await;
+    assert!(resolved.is_some());
+    assert!(
+        !called,
+        "BISTRE_VAULT_PASSPHRASE must bypass D-Bus Secret Service"
+    );
+
+    // Empty passphrase must fall through to Secret Service lookup rather than deriving from "".
+    let mut empty_called = false;
+    let empty_err =
+        resolve_key_from_passphrase_or_ss(dir.path(), Some(std::ffi::OsString::new()), || {
+            empty_called = true;
+            async { Err(vault_err("secret_service_unavailable")) }
+        })
+        .await;
+    assert!(empty_called);
+    assert!(empty_err.is_err());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn secret_service_key_creation_is_blocked_when_vault_exists_and_modes_have_distinct_budgets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    assert!(allow_secret_service_key_creation(dir.path()).is_ok());
+
+    bistre_protocol::atomic_write_bytes(&dir.path().join(bistre_crypto::LOCAL_VAULT_FILE), b"{}")?;
+    let err = allow_secret_service_key_creation(dir.path())
+        .err()
+        .ok_or("existing vault must block automatic replacement key creation")?;
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("secret_service_key_missing")
+    );
+
+    assert!(
+        SecretServiceMode::Startup.total_timeout() < SecretServiceMode::Interactive.total_timeout()
+    );
+    assert!(SecretServiceMode::Startup.op_timeout() < SecretServiceMode::Interactive.op_timeout());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn run_blocking_isolated_completes_timers_inside_current_thread_runtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let run_timer = || {
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&done);
+        run_blocking_isolated(move || async move {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        done.load(Ordering::SeqCst)
+    };
+    assert!(run_timer());
+    assert!(
+        std::thread::spawn(run_timer)
+            .join()
+            .map_err(|_| "outside thread panicked")?
+    );
+    Ok(())
+}
+
+#[test]
+fn emit_degraded_vault_diagnostic_only_emits_for_non_unlocked_vaults()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let (tx, mut rx) = tokio::sync::broadcast::channel(8);
+
+    let unlocked = bistre_crypto::LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&unlocked, &tx);
+    assert!(
+        rx.try_recv().is_err(),
+        "unlocked vault must not emit degraded diagnostic"
+    );
+
+    let corrupt_dir = tempfile::tempdir()?;
+    bistre_protocol::atomic_write_bytes(
+        &corrupt_dir.path().join(bistre_crypto::LOCAL_VAULT_FILE),
+        b"{not valid json",
+    )?;
+    let corrupt =
+        bistre_crypto::LocalSecretVault::open(corrupt_dir.path(), Some(VaultKey::generate()?))?;
+    crate::platform::vault_rpc::emit_degraded_vault_diagnostic(&corrupt, &tx);
+    let event = rx.try_recv()?;
+    assert!(matches!(
+        event,
+        bistre_protocol::EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::CryptoVaultUnavailable,
+            detail_code: Some(ref code),
+        } if code == "vault_corrupt_json"
+    ));
+    Ok(())
+}

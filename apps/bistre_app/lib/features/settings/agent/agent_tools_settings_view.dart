@@ -227,15 +227,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     focusNode: _mcpFields.focus[i],
     placeholder: tr(ph),
     errorText: _mcpErrors[i] == null ? null : tr(_mcpErrors[i]!),
+    technical: i == 1,
     onChanged: (_) =>
         _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
     onSubmitted: () => unawaited(_addMcpServer()),
   );
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final items = <Widget>[
       SettingsSubTabBar<AgentSubTab>(
         keyPrefix: 'agent',
