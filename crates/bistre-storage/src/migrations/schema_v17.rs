@@ -101,23 +101,24 @@ impl StorageHandle {
         next_retry_at_ms: i64,
     ) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
-                "UPDATE pending_remote_deletions
-                 SET attempts = attempts + 1, next_retry_at_ms = ?2
-                 WHERE id = ?1",
+            crate::thread_repo::exec_cached(
+                conn,
+                "UPDATE pending_remote_deletions SET attempts = attempts + 1, next_retry_at_ms = ?2 WHERE id = ?1",
                 params![id, next_retry_at_ms],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
     /// Removes a completed or unrecoverable pending deletion row by primary key `id`.
     pub fn remove_pending_remote_deletion(&self, id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute("DELETE FROM pending_remote_deletions WHERE id = ?1", [id])
-                .map_err(map_sqlite_err)?;
-            Ok(())
+            crate::thread_repo::exec_cached(
+                conn,
+                "DELETE FROM pending_remote_deletions WHERE id = ?1",
+                [id],
+            )
+            .map(|_| ())
         })
     }
 
@@ -128,12 +129,12 @@ impl StorageHandle {
         file_id: String,
     ) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
+            crate::thread_repo::exec_cached(
+                conn,
                 "DELETE FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2",
                 params![provider_id, file_id],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -143,11 +144,11 @@ impl StorageHandle {
         provider_id: String,
     ) -> BistreResult<usize> {
         self.write(move |conn| {
-            conn.execute(
+            crate::thread_repo::exec_cached(
+                conn,
                 "DELETE FROM pending_remote_deletions WHERE provider_id = ?1",
                 [provider_id],
             )
-            .map_err(map_sqlite_err)
         })
     }
 }

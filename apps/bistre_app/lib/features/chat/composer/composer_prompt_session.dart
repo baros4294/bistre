@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'composer_prompts_control.dart';
 import 'composer_slash_commands.dart';
@@ -133,18 +134,7 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
       requireEmpty: false,
     ))
       return;
-    final v = tc.value;
-    tc.value = replaceSlashTrigger
-        ? TextEditingValue(
-            text: resolved,
-            selection: TextSelection.collapsed(offset: resolved.length),
-          )
-        : v.replaced(
-            v.selection.isValid
-                ? v.selection
-                : TextSelection.collapsed(offset: v.text.length),
-            resolved,
-          );
+    tc.setTextCollapsed(resolved, atCursor: !replaceSlashTrigger);
     widget.onTextInserted(tc.text);
     widget.focusNode.requestFocus();
     if (promptId.isNotEmpty) {
