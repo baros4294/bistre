@@ -45,8 +45,8 @@ EnginePromptTemplate _prompt(
   createdAtMs: 1,
 );
 
-/// Registers keyboard listbox navigation and stepped variable Enter tests for prompts.
-void registerPromptKeyboardNavTests() {
+/// Keyboard listbox navigation and stepped variable Enter tests for prompts.
+void main() {
   testWidgets(
     'prompt popover autofocuses search, cycles Up/Down, resets on filter, and skips IME',
     (t) async {

@@ -19,7 +19,6 @@ import '../support/chat_fixtures.dart';
 import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'prompt_keyboard_nav_test_cases.dart';
 import 'slash_dispatch_and_fork_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
@@ -568,6 +567,5 @@ void main() {
     });
   });
 
-  registerPromptKeyboardNavTests();
   registerSlashDispatchAndForkTests();
 }

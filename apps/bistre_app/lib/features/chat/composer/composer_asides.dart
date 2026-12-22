@@ -71,12 +71,12 @@ Widget _goalStrip(
     borderRadius: 11,
     padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
     child: Row(
-      spacing: BistreSpacing.s8,
       children: [
         (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
           13,
           completed ? theme.statusOk : theme.accentBrass,
         ),
+        const SizedBox(width: BistreSpacing.s8),
         Semantics(
           liveRegion: true,
           child: Column(
@@ -137,9 +137,9 @@ class ComposerQuoteBanner extends StatelessWidget {
           radius: const BorderRadius.vertical(top: Radius.circular(15)),
           child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
             Row(
-              spacing: BistreSpacing.s8,
               children: [
                 const BistreIcon.accent(BistreUiIcon.reply, size: 13),
+                const SizedBox(width: BistreSpacing.s8),
                 InkText.caption(
                   l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
                   color: theme.inkSecondary,
@@ -170,9 +170,9 @@ class _SideAnswerCard extends StatelessWidget {
     BistreLocalizationController l10n,
     String? answer,
   ) => Row(
-    spacing: BistreSpacing.s8,
     children: [
       const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+      const SizedBox(width: BistreSpacing.s8),
       InkText.label(l10n.t(L10nKey.composerSideTitle)).exp,
       if (answer != null)
         BistreIconButton(
