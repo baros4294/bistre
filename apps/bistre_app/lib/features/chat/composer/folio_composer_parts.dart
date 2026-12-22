@@ -239,11 +239,7 @@ void runComposerSlashCommand({
 }) {
   // These take the rest of the line: the command waits in the field for it.
   if (const {'/goal', '/btw', '/guide', '/draft'}.contains(token)) {
-    final typed = '$token ';
-    textController.value = TextEditingValue(
-      text: typed,
-      selection: TextSelection.collapsed(offset: typed.length),
-    );
+    textController.setTextCollapsed('$token ');
   } else {
     unawaited(
       runComposerArgumentCommand(
@@ -285,13 +281,8 @@ Future<void> pasteIntoComposer({
       )) {
     return;
   }
-  final value = textController.value;
-  final at = value.selection.isValid
-      ? value.selection
-      : TextSelection.collapsed(offset: value.text.length);
-  final next = value.replaced(at, text);
-  textController.value = next;
-  onTextChanged(next.text);
+  textController.setTextCollapsed(text, atCursor: true);
+  onTextChanged(textController.text);
 }
 
 /// The slash and mention suggestions the composer offers for the text typed so far.

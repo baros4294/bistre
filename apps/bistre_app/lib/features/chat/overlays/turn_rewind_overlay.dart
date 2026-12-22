@@ -210,14 +210,21 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   Widget _body(String s, Color c, {bool ellip = false}) =>
       InkText.compact(s, color: c, singleLine: ellip);
   Widget _meta(String s, Color c) => InkText.caption(s, color: c);
-  Widget _btn(String lbl, VoidCallback? fn, {String? key, bool prim = false}) =>
-      EngravedButton(
-        key: key == null ? null : ValueKey<String>(key),
-        label: lbl,
-        compact: true,
-        primary: prim,
-        onPressed: fn,
-      );
+  Widget _btn(
+    String lbl,
+    VoidCallback? fn, {
+    String? key,
+    bool prim = false,
+    bool? selected,
+  }) => EngravedButton(
+    key: key == null ? null : ValueKey<String>(key),
+    label: lbl,
+    compact: true,
+    primary: prim,
+    selected: selected,
+    inMutuallyExclusiveGroup: selected != null ? true : null,
+    onPressed: fn,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -402,6 +409,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                             : _overwriteConflicts.remove(file.filePath),
                       ),
                       prim: prim,
+                      selected: prim,
                     ),
                 ],
               ),
