@@ -137,31 +137,17 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _applyTriggerOption(String token) {
-    final ctrl = widget.controller;
     _clearTriggerMenu();
-    if (token == '@mount') {
-      _setComposerText(
-        _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), ''),
-      );
-      unawaited(chooseChatFolder(ctrl, token, add: false));
-      return;
-    }
-    if (tryApplyPromptTriggerToken(ctrl, token, _promptHostKey)) return;
-    if (token.startsWith('/')) {
-      runComposerSlashCommand(
-        token: token,
-        ctrl: ctrl,
-        textController: _textController,
-        focusNode: widget.focusNode,
-        l10n: BistreLocalizations.of(context),
-        isMounted: () => mounted,
-      );
-      return;
-    }
-    _setComposerText(
-      _textController.text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/-]*$'), token),
+    applyComposerTriggerOption(
+      token: token,
+      ctrl: widget.controller,
+      textController: _textController,
+      focusNode: widget.focusNode,
+      l10n: BistreLocalizations.of(context),
+      promptHostKey: _promptHostKey,
+      setComposerText: _setComposerText,
+      isMounted: () => mounted,
     );
-    widget.focusNode.requestFocus();
   }
 
   @override
