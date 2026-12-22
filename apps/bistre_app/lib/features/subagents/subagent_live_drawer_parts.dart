@@ -12,23 +12,6 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'subagent_models.dart';
 
-/// Full-bleed accessible scrim shared by subagent drawer and conflict sheet overlays.
-Widget subagentOverlayScrim(
-  BistreThemeData theme, {
-  required String closeLabel,
-  required VoidCallback onClose,
-}) => Positioned.fill(
-  child: Semantics(
-    button: true,
-    label: closeLabel,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onClose,
-      child: ColoredBox(color: theme.scrim),
-    ),
-  ),
-);
-
 /// Bordered surface card shared across subagent inspector, drawer, and conflict views.
 Widget subagentSurfaceBox(
   BistreThemeData theme, {
@@ -68,18 +51,14 @@ class SubagentDrawerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final statusColor = subagentStatusColor(theme, run.status);
     final heldByKey = subagentHeldByKey(run.heldBy);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 10, 10),
-      child: Column(
+    return BistreSpacing.only(s: 14, t: 12, e: 10, b: 10).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: InkText.label(l10n.t(L10nKey.subagentDrawerTitle)),
-              ),
+              InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
               EngravedButton(
                 label: l10n.t(
                   run.isActive
@@ -116,7 +95,7 @@ class SubagentDrawerHeader extends StatelessWidget {
               ),
               InkText.caption(
                 l10n.t(subagentStatusKey(run.status)),
-                color: statusColor,
+                color: subagentStatusColor(theme, run.status),
               ),
               if (heldByKey != null)
                 InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
@@ -153,7 +132,7 @@ class SubagentStepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final stepTitle = l10n.t(L10nKey.subagentDrawerStepLabel, <String, Object?>{
+    final stepTitle = l10n.t(L10nKey.subagentDrawerStepLabel, {
       'step': row.step,
     });
     final subtitle = row.toolName != null && row.toolName!.isNotEmpty
@@ -258,12 +237,11 @@ class _SubagentEntrySlice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final roleLower = entry.role.toLowerCase();
-    final actorBadge = roleLower == 'user'
-        ? l10n.t(L10nKey.subagentActorYou)
-        : roleLower == 'orchestrator'
-        ? l10n.t(L10nKey.subagentHeldByOrchestrator)
-        : null;
+    final actorBadge = switch (entry.role.toLowerCase()) {
+      'user' => l10n.t(L10nKey.subagentActorYou),
+      'orchestrator' => l10n.t(L10nKey.subagentHeldByOrchestrator),
+      _ => null,
+    };
     return subagentSurfaceBox(
       theme,
       child: Column(
@@ -345,9 +323,8 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return Padding(
-      padding: const EdgeInsetsDirectional.all(12),
-      child: Column(
+    return const EdgeInsetsDirectional.all(12).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           QuillInput(
