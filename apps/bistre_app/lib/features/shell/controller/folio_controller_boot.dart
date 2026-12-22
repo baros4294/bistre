@@ -15,13 +15,6 @@ import 'thread_store.dart';
 
 /// First load, engine-event subscription, and font hydration of [FolioController].
 mixin FolioBootMixin on FolioControllerBase {
-  Timer? _eventReconnectTimer;
-
-  void _cancelEventReconnectTimer() {
-    _eventReconnectTimer?.cancel();
-    _eventReconnectTimer = null;
-  }
-
   /// Whether the first load finished; the shell shows a plain page until [BootState.ready]
   /// so defaults never flash, and a retry screen on [BootState.failed].
   BootState get bootState => session.bootState;
@@ -38,7 +31,7 @@ mixin FolioBootMixin on FolioControllerBase {
   /// Subscribes to engine events first, so nothing that happens during startup is missed, and
   /// re-subscribes (bounded) if the stream errors or closes.
   void _subscribeEvents() {
-    _cancelEventReconnectTimer();
+    session.eventReconnectTimer?.cancel();
     unawaited(session.eventSub?.cancel());
     session.eventSub = gateway.subscribeEvents().listen(
       (event) {
@@ -82,7 +75,7 @@ mixin FolioBootMixin on FolioControllerBase {
 
   void _onEventStreamLost(Object? error) {
     // A stream closed by our own shutdown is not a lost connection: never resubscribe.
-    if (_inactive || (_eventReconnectTimer?.isActive ?? false)) return;
+    if (_inactive || (session.eventReconnectTimer?.isActive ?? false)) return;
     unawaited(session.eventSub?.cancel());
     session.eventSub = null;
     if (session.eventResubscribesLeft <= 0) {
@@ -100,12 +93,14 @@ mixin FolioBootMixin on FolioControllerBase {
     final attempt =
         SessionStore.kMaxEventResubscribes - session.eventResubscribesLeft;
     session.eventResubscribesLeft--;
-    _eventReconnectTimer = Timer(Duration(milliseconds: 250 << attempt), () {
-      _eventReconnectTimer = null;
-      if (_inactive) return;
-      _subscribeEvents();
-      unawaited(reconcileAfterReconnect());
-    });
+    session.eventReconnectTimer = Timer(
+      Duration(milliseconds: 250 << attempt),
+      () {
+        if (_inactive) return;
+        _subscribeEvents();
+        unawaited(reconcileAfterReconnect());
+      },
+    );
   }
 
   Future<void> _probeLowMemoryHost() async {
@@ -319,7 +314,7 @@ mixin FolioBootMixin on FolioControllerBase {
   Future<void> shutdownEngine() async {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
-    _cancelEventReconnectTimer();
+    session.eventReconnectTimer?.cancel();
     prefs.settingsSaveTimer?.cancel();
     await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();
@@ -331,11 +326,5 @@ mixin FolioBootMixin on FolioControllerBase {
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);
-  }
-
-  @override
-  void dispose() {
-    _cancelEventReconnectTimer();
-    super.dispose();
   }
 }
