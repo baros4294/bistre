@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/overlays/overlay_focus_trap.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -88,48 +88,32 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
 
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          subagentOverlayScrim(
+    return FolioModalBackdrop(
+      debugLabel: 'subagent_conflict_sheet',
+      registerInPopoverRegistry: true,
+      onDismiss: widget.onClose,
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+          child: subagentSurfaceBox(
             theme,
-            closeLabel: l10n.t(L10nKey.shellClose),
-            onClose: widget.onClose,
-          ),
-          Center(
-            child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-              BistreOverlayFocusTrap(
-                debugLabel: 'subagent_conflict_sheet',
-                registerInPopoverRegistry: true,
-                onDismiss: widget.onClose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: 680,
-                    maxHeight: 620,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgElevated,
-                      borderRadius: BistreRadius.sheet,
-                      border: Border.all(color: theme.borderControl),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _header(l10n),
-                        const FolioDivider(),
-                        _buildSheetBody(theme, l10n, files, diff).flexible,
-                        const FolioDivider(),
-                        _actionsBar(l10n),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            padding: EdgeInsets.zero,
+            color: theme.bgElevated,
+            radius: BistreRadius.sheet,
+            borderColor: theme.borderControl,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(l10n),
+                const FolioDivider(),
+                Flexible(child: _buildSheetBody(theme, l10n, files, diff)),
+                const FolioDivider(),
+                _actionsBar(l10n),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -158,7 +142,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   );
 
   Widget _header(BistreLocalizationController l10n) =>
-      const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10).pad(
+      BistreSpacing.only(s: 16, t: 12, e: 10, b: 10).pad(
         BistrePanelHeader(
           title: l10n.t(L10nKey.subagentConflictTitle),
           trailing: BistreIconButton(
