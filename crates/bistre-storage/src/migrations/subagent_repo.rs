@@ -2,11 +2,25 @@
 //! durable FIFO steering mailboxes (`subagent_mailbox`).
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRole};
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
+use crate::schema::add_column_if_missing;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_one, query_opt};
+
+/// Applies the backward-compatible `v21 -> v22` Expand migration adding nullable subagent
+/// worktree and profile columns to `agent_runs`.
+pub(crate) fn apply_v21_to_v22_tx(tx: &Transaction<'_>) -> BistreResult<()> {
+    for (col, def) in [
+        ("base_commit_sha", "TEXT"),
+        ("conflict_diff", "TEXT"),
+        ("profile_name", "TEXT"),
+    ] {
+        add_column_if_missing(tx, "agent_runs", col, def)?;
+    }
+    Ok(())
+}
 
 /// Isolated child subagent transcript entry (never mixed into parent `nodes` or default FTS5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,5 +245,48 @@ impl StorageHandle {
              ORDER BY seq ASC"
         };
         query_all(&conn, sql, [sub_run_id], map_mailbox_row)
+    }
+
+    /// Updates `provider_meta_json` on the most recent transcript node for `sub_run_id`
+    /// (used when stop reconciliation strips unexecuted trailing `tool_calls`).
+    pub fn update_last_subagent_transcript_meta(
+        &self,
+        sub_run_id: String,
+        provider_meta_json: Option<String>,
+    ) -> BistreResult<()> {
+        self.write(move |conn| {
+            exec_cached(
+                conn,
+                "UPDATE subagent_transcript_nodes
+                 SET provider_meta_json = ?2
+                 WHERE rowid = (
+                     SELECT rowid FROM subagent_transcript_nodes
+                     WHERE sub_run_id = ?1
+                     ORDER BY rowid DESC
+                     LIMIT 1
+                 )",
+                params![sub_run_id, provider_meta_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Lists all `worktree_path` values belonging to active, stopped, or conflict-preserved runs
+    /// without any row cap so worktree GC never prunes protected worktrees.
+    pub fn list_protected_worktree_paths(&self) -> BistreResult<Vec<String>> {
+        let conn = self.open_reader()?;
+        query_all(
+            &conn,
+            "SELECT DISTINCT worktree_path
+             FROM agent_runs
+             WHERE worktree_path IS NOT NULL
+               AND status IN (
+                   'running', 'waiting_approval', 'waiting_for_tasks',
+                   'backoff_wait', 'sleep_paused', 'indeterminate_halt',
+                   'stopped', 'conflict_preserved'
+               )",
+            [],
+            |row| row.get(0),
+        )
     }
 }

@@ -159,6 +159,14 @@ macro_rules! rpc_dispatch {
                             .await?,
                     )
                 }
+                "get_subagent_conflict_diff" => {
+                    let (sub_run_id,): (String,) = parse_params(params)?;
+                    to_payload(
+                        &engine
+                            .manage_subagent_worktree("diff".to_owned(), Some(sub_run_id))
+                            .await?,
+                    )
+                }
                 "gc_subagent_worktrees" => {
                     let res = engine
                         .manage_subagent_worktree("gc".to_owned(), None)

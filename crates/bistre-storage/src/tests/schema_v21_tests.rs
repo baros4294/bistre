@@ -32,17 +32,12 @@ fn v20_to_v21_migrates_prompt_presets_without_hardcoded_starters_and_purges_lega
             "DROP TABLE IF EXISTS prompt_templates;
              DELETE FROM kv_meta WHERE key = 'prompts_builtin_seeded_v1';",
         )?;
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)?;
+        conn.pragma_update(None, "user_version", 20_i64)?;
     }
 
     let upgraded = StorageHandle::open(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-    assert!(
-        std::fs::metadata(dir.path().join(format!(
-            "upgrade_v20.sqlite.pre-v{CURRENT_SCHEMA_VERSION}.bak"
-        )))
-        .is_ok()
-    );
+    assert!(std::fs::metadata(dir.path().join("upgrade_v20.sqlite.pre-v21.bak")).is_ok());
 
     let reader = upgraded.open_reader()?;
     verify_db_integrity(&reader, &db_path)?;

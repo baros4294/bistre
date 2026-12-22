@@ -78,17 +78,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection> {
     final subRunId = resolveSubRunId(run);
     String unifiedDiff = run.partialTextBuffer;
     try {
-      final slice = await widget.controller.gateway.listSubagentTranscript(
-        subRunId: subRunId,
-        mode: 'slice',
-        maxChars: 4000,
+      final fetched = await widget.controller.gateway.getSubagentConflictDiff(
+        subRunId,
       );
-      for (final e in slice.entries.reversed) {
-        if (e.content.contains('--- ') && e.content.contains('+++ ')) {
-          unifiedDiff = e.content;
-          break;
-        }
-      }
+      if (fetched.isNotEmpty) unifiedDiff = fetched;
     } catch (e) {
       widget.controller.noteNonFatal('subagent_conflict_diff', e);
     }

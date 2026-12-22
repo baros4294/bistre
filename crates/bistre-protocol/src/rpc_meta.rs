@@ -98,6 +98,7 @@ fn is_work_rpc(method: &str) -> bool {
             | "apply_subagent_worktree"
             | "discard_subagent_worktree"
             | "gc_subagent_worktrees"
+            | "get_subagent_conflict_diff"
             | "_host_linux_call"
     )
 }
@@ -173,6 +174,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "list_thread_summary"
             | "list_pinned_nodes"
             | "list_tree_outline"
+            | "get_subagent_conflict_diff"
             | "list_unread_done_summary"
             | "thread_history_rev"
             | "list_subagent_transcript"

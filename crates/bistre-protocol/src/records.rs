@@ -540,6 +540,12 @@ pub struct AgentRunRecord {
     pub held_by: Option<String>,
     #[serde(default)]
     pub stop_reason: Option<String>,
+    #[serde(default)]
+    pub base_commit_sha: Option<String>,
+    #[serde(default)]
+    pub conflict_diff: Option<String>,
+    #[serde(default)]
+    pub profile_name: Option<String>,
 }
 
 /// Individual step journaled inside `run_steps` with deterministic idempotency metadata.

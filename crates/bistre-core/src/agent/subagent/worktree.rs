@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RunStatus};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -261,13 +261,37 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
-/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
-pub(crate) async fn apply_worktree_diff(
+/// Private directory under `<data_dir>/subagent-worktrees/` holding `.patch` files outside any worktree.
+const SUBAGENT_PATCHES_DIR: &str = ".patches";
+
+fn patch_file_path(wt: &Path, sub_run_id: &str) -> PathBuf {
+    wt.parent()
+        .unwrap_or(wt)
+        .join(SUBAGENT_PATCHES_DIR)
+        .join(format!("{sub_run_id}.patch"))
+}
+
+fn remove_patch_file_for_worktree_sync(worktree_path: &Path) {
+    let Some(name) = worktree_path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Some(sub_run_id) = name.strip_prefix("wt-") else {
+        return;
+    };
+    let patch_path = patch_file_path(worktree_path, sub_run_id);
+    if std::fs::symlink_metadata(&patch_path).is_ok()
+        && let Err(err) = std::fs::remove_file(&patch_path)
+    {
+        tracing::debug!(error = %err, path = %patch_path.display(), "patch file cleanup failed");
+    }
+}
+
+/// Computes the worker-only unified diff against `state.base_commit_sha` (or `HEAD`).
+pub(crate) async fn compute_worktree_diff(
     state: &SubagentWorktreeState,
-) -> BistreResult<WorktreeApplyOutcome> {
+) -> BistreResult<Option<String>> {
     if !state.used_git_worktree {
-        return Ok(WorktreeApplyOutcome::NoChanges);
+        return Ok(None);
     }
     let Some(git_exe) = resolve_trusted_system_exe("git") else {
         return Err(BistreError::with_detail(
@@ -276,10 +300,9 @@ pub(crate) async fn apply_worktree_diff(
         ));
     };
     let wt = Path::new(&state.worktree_path);
-    let src = Path::new(&state.source_root);
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
 
-    // Stage worker untracked files so `git diff <base>` captures new files too.
+    // Stage worker untracked files so `git diff --cached <base>` captures new and committed files.
     let mut add_cmd = git_cmd(&git_exe, wt);
     add_cmd.args(["add", "-A"]);
     run_git_best_effort(add_cmd, "worktree_stage").await;
@@ -291,13 +314,36 @@ pub(crate) async fn apply_worktree_diff(
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "worktree_diff"))?;
     let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
     if unified_diff.trim().is_empty() {
-        return Ok(WorktreeApplyOutcome::NoChanges);
+        Ok(None)
+    } else {
+        Ok(Some(unified_diff))
     }
+}
 
-    let patch_file = wt.join(".bistre-worker.patch");
+/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
+/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
+pub(crate) async fn apply_worktree_diff(
+    state: &SubagentWorktreeState,
+) -> BistreResult<WorktreeApplyOutcome> {
+    let Some(unified_diff) = compute_worktree_diff(state).await? else {
+        return Ok(WorktreeApplyOutcome::NoChanges);
+    };
+    let Some(git_exe) = resolve_trusted_system_exe("git") else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "git_unavailable",
+        ));
+    };
+    let wt = Path::new(&state.worktree_path);
+    let src = Path::new(&state.source_root);
+    let patch_file = patch_file_path(wt, &state.sub_run_id);
     let patch_bytes = unified_diff.as_bytes().to_vec();
     let patch_path_c = patch_file.clone();
     crate::off_worker::blocking(move || {
+        if let Some(parent) = patch_path_c.parent() {
+            bistre_protocol::ensure_private_dir(parent)
+                .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "patch_dir"))?;
+        }
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "patch_write"))
     })
@@ -364,8 +410,11 @@ pub(crate) async fn cleanup_subagent_worktree(
     }
     for attempt in 0..3_u8 {
         let target = worktree_path.to_path_buf();
-        let removed =
-            crate::off_worker::blocking(move || Ok(remove_dir_if_present_sync(&target))).await?;
+        let removed = crate::off_worker::blocking(move || {
+            remove_patch_file_for_worktree_sync(&target);
+            Ok(remove_dir_if_present_sync(&target))
+        })
+        .await?;
         if removed || attempt >= 2 {
             break;
         }
@@ -390,23 +439,9 @@ pub(crate) async fn gc_expired_subagent_worktrees(
     max_age: Duration,
 ) -> BistreResult<u32> {
     let wt_dir = data_dir.join(SUBAGENT_WORKTREES_DIR);
-    let runs = storage.list_agent_runs(None, false, 200)?;
-    let protected: HashSet<String> = runs
-        .iter()
-        .filter(|r| {
-            matches!(
-                r.status,
-                RunStatus::Running
-                    | RunStatus::WaitingApproval
-                    | RunStatus::WaitingForTasks
-                    | RunStatus::BackoffWait
-                    | RunStatus::SleepPaused
-                    | RunStatus::IndeterminateHalt
-                    | RunStatus::Stopped
-                    | RunStatus::ConflictPreserved
-            )
-        })
-        .filter_map(|r| r.worktree_path.clone())
+    let protected: HashSet<String> = storage
+        .list_protected_worktree_paths()?
+        .into_iter()
         .collect();
 
     crate::off_worker::blocking(move || Ok(gc_expired_worktrees_sync(&wt_dir, &protected, max_age)))
@@ -420,6 +455,10 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
     let now = SystemTime::now();
     let mut pruned = 0_u32;
     for entry in entries.flatten().take(128) {
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with("wt-") {
+            continue;
+        }
         let path = entry.path();
         if protected.contains(&path.display().to_string()) {
             continue;
@@ -434,6 +473,7 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
             continue;
         };
         if age >= max_age && std::fs::remove_dir_all(&path).is_ok() {
+            remove_patch_file_for_worktree_sync(&path);
             pruned = pruned.saturating_add(1);
         }
     }

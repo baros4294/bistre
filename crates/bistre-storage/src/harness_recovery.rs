@@ -11,13 +11,13 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, RunStatus,
-    lock_or_recover,
+    AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, MoneyMicros,
+    RunStatus, ThreadMode, UnattendedPolicy, lock_or_recover,
 };
 use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
-use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
+use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS};
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
@@ -57,6 +57,9 @@ pub(crate) fn apply_agent_run_patch(
         worktree_owner: patch.worktree_owner.unwrap_or(existing.worktree_owner),
         held_by: patch.held_by.unwrap_or(existing.held_by),
         stop_reason: patch.stop_reason.unwrap_or(existing.stop_reason),
+        base_commit_sha: patch.base_commit_sha.unwrap_or(existing.base_commit_sha),
+        conflict_diff: patch.conflict_diff.unwrap_or(existing.conflict_diff),
+        profile_name: patch.profile_name.unwrap_or(existing.profile_name),
         ..existing
     }
 }
@@ -69,7 +72,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     if touch_buffers {
         tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = ?5, partial_thinking_buffer = ?6, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14, base_commit_sha = ?15, conflict_diff = ?16, profile_name = ?17 WHERE id = ?18",
             params![
                 updated.status.as_str(),
                 i64::from(updated.step_index),
@@ -85,13 +88,16 @@ pub(crate) fn write_agent_run_update(
                 &updated.worktree_owner,
                 &updated.held_by,
                 &updated.stop_reason,
+                &updated.base_commit_sha,
+                &updated.conflict_diff,
+                &updated.profile_name,
                 &updated.id
             ],
         )
         .map_err(map_sqlite_err)?;
     } else {
         tx.execute(
-            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12 WHERE id = ?13",
+            "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, cost_micros = ?5, error_key = ?6, worktree_path = ?7, updated_at_ms = ?4, spawn_depth = ?8, sub_run_id = ?9, worktree_owner = ?10, held_by = ?11, stop_reason = ?12, base_commit_sha = ?13, conflict_diff = ?14, profile_name = ?15 WHERE id = ?16",
             params![
                 updated.status.as_str(),
                 i64::from(updated.step_index),
@@ -105,6 +111,9 @@ pub(crate) fn write_agent_run_update(
                 &updated.worktree_owner,
                 &updated.held_by,
                 &updated.stop_reason,
+                &updated.base_commit_sha,
+                &updated.conflict_diff,
+                &updated.profile_name,
                 &updated.id
             ],
         )
@@ -320,10 +329,41 @@ impl StorageHandle {
     }
 }
 
+pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
+    Ok(AgentRunRecord {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        parent_run_id: row.get(2)?,
+        root_node_id: row.get(3)?,
+        mode: ThreadMode::parse(&row.get::<_, String>(4)?),
+        status: RunStatus::parse(&row.get::<_, String>(5)?),
+        step_index: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
+        max_steps: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(40),
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(8)?),
+        worktree_path: row.get(9)?,
+        retry_after_ms: row.get(10)?,
+        last_heartbeat_ms: row.get(11)?,
+        partial_text_buffer: row.get(12)?,
+        partial_thinking_buffer: row.get(13)?,
+        cost_micros: MoneyMicros::from_micros(row.get::<_, i64>(14)?),
+        error_key: row.get(15)?,
+        created_at_ms: row.get(16)?,
+        updated_at_ms: row.get(17)?,
+        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
+        sub_run_id: row.get(19)?,
+        worktree_owner: row.get(20)?,
+        held_by: row.get(21)?,
+        stop_reason: row.get(22)?,
+        base_commit_sha: row.get(23)?,
+        conflict_diff: row.get(24)?,
+        profile_name: row.get(25)?,
+    })
+}
+
 fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
     crate::query_all(
         tx,
-        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC",
+        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC",
         [],
         map_agent_run_row,
     )

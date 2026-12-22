@@ -515,30 +515,9 @@ pub(crate) async fn dispatch_with_progress(
         .await;
     }
     if call.name == "subagent_control" {
-        let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
-            })?;
-        let res = crate::agent::subagent::control::control_subagent(
-            storage,
-            events_tx,
-            &services.subagent_registry,
-            &services.bg_tasks,
-            crate::agent::subagent::control::ControlActor::Parent,
-            &req,
-        )?;
-        let out_text = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
-        return Ok(ToolExecutionOutput {
-            tool_name: "subagent_control".to_owned(),
-            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
-            ok: res.ok,
-            summary: res.message,
-            output_text: out_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        });
+        return crate::agent::subagent::runtime::dispatch_subagent_control_tool(
+            storage, services, events_tx, helper, catalog, args,
+        );
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)

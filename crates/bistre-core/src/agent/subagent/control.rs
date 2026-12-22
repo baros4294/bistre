@@ -12,8 +12,9 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
+use crate::agent::subagent::runtime::{SubagentResumeEnv, spawn_resumed_subagent};
 use crate::bg_tasks::{BackgroundTaskManager, CompletedWakeup, WakeupKind};
 use crate::events::emit;
 
@@ -37,26 +38,58 @@ impl ControlActor {
     }
 }
 
-/// Live per-child stop token registry keyed by `sub_run_id`.
+type StopTokenMap = HashMap<String, (Arc<AtomicBool>, Arc<Notify>)>;
+
+/// Live per-child stop token + wake notifier registry keyed by `sub_run_id`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SubagentRuntimeRegistry {
-    stop_tokens: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    stop_tokens: Arc<Mutex<StopTokenMap>>,
+}
+
+/// RAII guard that removes a `SubagentRuntimeRegistry` entry on every exit path.
+pub(crate) struct SubagentRegistryGuard<'a> {
+    registry: &'a SubagentRuntimeRegistry,
+    sub_run_id: String,
+}
+
+impl Drop for SubagentRegistryGuard<'_> {
+    fn drop(&mut self) {
+        self.registry.unregister(&self.sub_run_id);
+    }
 }
 
 impl SubagentRuntimeRegistry {
-    /// Registers and returns an independent per-child stop token for `sub_run_id`.
-    pub(crate) fn register(&self, sub_run_id: &str) -> Arc<AtomicBool> {
+    /// Registers and returns an independent `(stop_flag, stop_notify, raii_guard)` for `sub_run_id`.
+    pub(crate) fn register_guarded(
+        &self,
+        sub_run_id: &str,
+    ) -> (Arc<AtomicBool>, Arc<Notify>, SubagentRegistryGuard<'_>) {
         let token = Arc::new(AtomicBool::new(false));
-        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens")
-            .insert(sub_run_id.to_owned(), Arc::clone(&token));
-        token
+        let notify = Arc::new(Notify::new());
+        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").insert(
+            sub_run_id.to_owned(),
+            (Arc::clone(&token), Arc::clone(&notify)),
+        );
+        let guard = SubagentRegistryGuard {
+            registry: self,
+            sub_run_id: sub_run_id.to_owned(),
+        };
+        (token, notify, guard)
     }
 
-    /// Signals a running child's stop token. Returns `true` if a live token was found.
+    /// Returns whether `sub_run_id` currently has a live registered worker.
+    #[must_use]
+    pub(crate) fn is_active(&self, sub_run_id: &str) -> bool {
+        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").contains_key(sub_run_id)
+    }
+
+    /// Signals a running child's stop token and wakes its stream immediately.
+    /// Returns `true` if a live token was found.
     pub(crate) fn signal_stop(&self, sub_run_id: &str) -> bool {
         let map = lock_or_recover(&self.stop_tokens, "subagent_stop_tokens");
-        if let Some(tok) = map.get(sub_run_id) {
+        if let Some((tok, notify)) = map.get(sub_run_id) {
             tok.store(true, Ordering::SeqCst);
+            notify.notify_waiters();
             true
         } else {
             false
@@ -151,11 +184,16 @@ pub(crate) fn reconcile_stopped_transcript(
 }
 
 /// Executes symmetric dual-actor control (`stop`, `continue`, `steer`, `inspect`) on a child run.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Explicit storage, event bus, runtime registry, bg tasks, resume env, actor, and request."
+)]
 pub(crate) fn control_subagent(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     registry: &SubagentRuntimeRegistry,
     bg_tasks: &BackgroundTaskManager,
+    resume_env: Option<SubagentResumeEnv>,
     actor: ControlActor,
     req: &SubagentControlRequest,
 ) -> BistreResult<SubagentControlResult> {
@@ -167,6 +205,7 @@ pub(crate) fn control_subagent(
         events_tx,
         registry,
         bg_tasks,
+        resume_env,
         actor,
     };
     match req.action {
@@ -200,6 +239,7 @@ struct ControlCtx<'a> {
     events_tx: &'a broadcast::Sender<EngineEvent>,
     registry: &'a SubagentRuntimeRegistry,
     bg_tasks: &'a BackgroundTaskManager,
+    resume_env: Option<SubagentResumeEnv>,
     actor: ControlActor,
 }
 
@@ -286,7 +326,7 @@ impl ControlCtx<'_> {
     }
 
     fn continue_run(
-        &self,
+        self,
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
@@ -297,6 +337,22 @@ impl ControlCtx<'_> {
         let seq = match trimmed_message(req) {
             Some(text) => Some(self.enqueue_mailbox(&run, "continue", text.to_owned())?),
             None => None,
+        };
+        if self.registry.is_active(&run.id) {
+            return Ok(control_result(
+                run,
+                req.action,
+                true,
+                seq,
+                "already_running".to_owned(),
+                None,
+            ));
+        }
+        let Some(env) = self.resume_env else {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "subagent_resume_unavailable",
+            ));
         };
         let updated = self.storage.update_agent_run(
             req.sub_run_id.clone(),
@@ -313,6 +369,7 @@ impl ControlCtx<'_> {
                 run: updated.clone(),
             },
         );
+        spawn_resumed_subagent(env, updated.clone());
         let msg = "continued".to_owned();
         Ok(control_result(updated, req.action, true, seq, msg, None))
     }

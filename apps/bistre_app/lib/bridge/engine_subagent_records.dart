@@ -24,6 +24,7 @@ abstract interface class EngineSubagentGateway {
   );
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId);
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String subRunId);
+  Future<String> getSubagentConflictDiff(String subRunId);
   Future<int> gcSubagentWorktrees();
 }
 
@@ -89,6 +90,10 @@ mixin FrbSubagentRpcMixin {
   ) => _subObj('discard_subagent_worktree', [
     subRunId,
   ], EngineWorktreeConflictResult.fromJson);
+
+  Future<String> getSubagentConflictDiff(String subRunId) async =>
+      ((await _subRaw('get_subagent_conflict_diff', [subRunId])) as String?) ??
+      '';
 
   Future<int> gcSubagentWorktrees() async =>
       ((await _subRaw('gc_subagent_worktrees'))! as num).toInt();

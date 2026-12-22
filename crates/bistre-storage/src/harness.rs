@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
+use crate::harness_recovery::map_agent_run_row;
 use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
@@ -19,7 +20,8 @@ const AGENT_RUN_SELECT: &str =
     "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
     unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
     partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-    created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason
+    created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason,
+    base_commit_sha, conflict_diff, profile_name
     FROM agent_runs";
 const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
@@ -94,6 +96,9 @@ pub struct AgentRunUpdate {
     pub worktree_owner: Option<Option<String>>,
     pub held_by: Option<Option<String>>,
     pub stop_reason: Option<Option<String>>,
+    pub base_commit_sha: Option<Option<String>>,
+    pub conflict_diff: Option<Option<String>>,
+    pub profile_name: Option<Option<String>>,
 }
 
 impl StorageHandle {
@@ -155,6 +160,9 @@ impl StorageHandle {
                 worktree_owner: None,
                 held_by: None,
                 stop_reason: None,
+                base_commit_sha: None,
+                conflict_diff: None,
+                profile_name: None,
             })
         })
     }
@@ -538,40 +546,6 @@ impl StorageHandle {
     pub fn latest_event_cursor(&self) -> BistreResult<u64> {
         Ok(self.latest_cursor.load(Ordering::Acquire))
     }
-}
-
-pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
-    let mode_raw: String = row.get(4)?;
-    let status_raw: String = row.get(5)?;
-    let step_idx: i64 = row.get(6)?;
-    let max_steps: i64 = row.get(7)?;
-    let policy_raw: String = row.get(8)?;
-    let cost_raw: i64 = row.get(14)?;
-    Ok(AgentRunRecord {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        parent_run_id: row.get(2)?,
-        root_node_id: row.get(3)?,
-        mode: ThreadMode::parse(&mode_raw),
-        status: RunStatus::parse(&status_raw),
-        step_index: u32::try_from(step_idx).unwrap_or(0),
-        max_steps: u32::try_from(max_steps).unwrap_or(40),
-        unattended_policy: UnattendedPolicy::parse(&policy_raw),
-        worktree_path: row.get(9)?,
-        retry_after_ms: row.get(10)?,
-        last_heartbeat_ms: row.get(11)?,
-        partial_text_buffer: row.get(12)?,
-        partial_thinking_buffer: row.get(13)?,
-        cost_micros: MoneyMicros::from_micros(cost_raw),
-        error_key: row.get(15)?,
-        created_at_ms: row.get(16)?,
-        updated_at_ms: row.get(17)?,
-        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
-        sub_run_id: row.get(19)?,
-        worktree_owner: row.get(20)?,
-        held_by: row.get(21)?,
-        stop_reason: row.get(22)?,
-    })
 }
 
 fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {

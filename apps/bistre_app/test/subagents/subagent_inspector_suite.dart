@@ -406,5 +406,56 @@ void main() {
     },
   );
 
+  testWidgets(
+    'SubagentInspectorSection loads conflict diff from getSubagentConflictDiff without scraping transcript',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Conflict RPC', updatedAtMs: 2000);
+      final run = _subRun(
+        id: 'sub-conflict-rpc',
+        threadId: thread.id,
+        status: 'conflict_preserved',
+        worktreePath: '/tmp/wt-rpc',
+      );
+      const expectedDiff =
+          'diff --git a/src/direct.rs b/src/direct.rs\n'
+          '--- a/src/direct.rs\n'
+          '+++ b/src/direct.rs\n'
+          '@@ -1 +1 @@\n-old\n+new\n';
+      gw.on<String>('getSubagentConflictDiff', (_) => expectedDiff);
+      final ctrl = await _bootController(gw, runs: [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => SingleChildScrollView(
+                child: SubagentInspectorSection(
+                  controller: ctrl,
+                  subagents: [run],
+                ),
+              ),
+            ),
+          ],
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
+      await pumpFrames(t, 6);
+
+      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
+      expect(
+        gw.callsTo('getSubagentConflictDiff').single.arg(0),
+        'sub-conflict-rpc',
+      );
+      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
+      expect(find.textContaining('src/direct.rs'), findsWidgets);
+    },
+  );
+
   registerSubagentLiveDrawerTests();
 }

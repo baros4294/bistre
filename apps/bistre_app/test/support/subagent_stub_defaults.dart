@@ -38,11 +38,12 @@ Object? dispatchSubagentStubDefault(
     ),
     'controlSubagent' => g(() {
       final req = c.arg(0)! as EngineSubagentControlRequest;
+      final st = req.action == 'stop' ? 'stopped' : 'running';
       return EngineSubagentControlResult(
         subRunId: req.subRunId,
         action: req.action,
         ok: true,
-        status: req.action == 'stop' ? 'stopped' : 'running',
+        status: st,
         message: 'ok',
       );
     }),
@@ -64,6 +65,7 @@ Object? dispatchSubagentStubDefault(
         message: 'ok',
       ),
     ),
+    'getSubagentConflictDiff' => g(() => ''),
     _ => null,
   };
 }
