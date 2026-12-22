@@ -34,8 +34,8 @@
   ],
   "dir_file_count_allowlist": {},
   "subsystem_sloc_ratchets": {
-    "apps/bistre_app/lib": 80872,
-    "crates/bistre-core": 62211,
+    "apps/bistre_app/lib": 80846,
+    "crates/bistre-core": 62210,
     "crates/bistre-daemon": 2942,
     "crates/bistre-storage": 9310
   },
@@ -52,7 +52,7 @@
     "apps/bistre_app/lib/design/controls/bistre_controls.dart": 722,
     "apps/bistre_app/lib/design/primitives/ink_primitives.dart": 751,
     "apps/bistre_app/lib/design/theme/bistre_theme.dart": 620,
-    "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 810,
+    "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 731,
     "apps/bistre_app/lib/features/chat/composer/media_options_popover.dart": 594,
     "apps/bistre_app/lib/features/chat/feed/folio_message_feed.dart": 855,
     "apps/bistre_app/lib/features/chat/feed/folio_passage_item.dart": 818,
@@ -78,7 +78,7 @@
     "crates/bistre-core/src/agent/agent_context.rs": 508,
     "crates/bistre-core/src/agent/agent_tools.rs": 722,
     "crates/bistre-core/src/agent/bg_tasks.rs": 797,
-    "crates/bistre-core/src/agent/delegate.rs": 822,
+    "crates/bistre-core/src/agent/delegate.rs": 802,
     "crates/bistre-core/src/agent/tool_batch.rs": 631,
     "crates/bistre-core/src/catalog/registry.rs": 828,
     "crates/bistre-core/src/catalog/registry_parse.rs": 494,

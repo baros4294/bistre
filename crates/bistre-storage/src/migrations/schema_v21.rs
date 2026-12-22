@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use bistre_protocol::BistreResult;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -51,32 +51,23 @@ pub(crate) fn purge_legacy_builtin_prompts(conn: &Connection) -> BistreResult<()
     Ok(())
 }
 
-fn read_kv_opt_tx(tx: &Transaction<'_>, key: &str) -> BistreResult<Option<String>> {
-    tx.query_row(
-        "SELECT value FROM kv_meta WHERE key = ?1",
-        params![key],
-        |r| r.get(0),
-    )
-    .optional()
-    .map_err(map_sqlite_err)
-}
-
 fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreResult<()> {
-    let mut stmt = tx
-        .prepare("SELECT title, body FROM prompt_templates WHERE scope = 'system'")
-        .map_err(map_sqlite_err)?;
-    let mut existing: HashSet<(String, String)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .map_err(map_sqlite_err)?
-        .collect::<Result<_, _>>()
-        .map_err(map_sqlite_err)?;
-    let from_settings = read_kv_opt_tx(tx, KV_APP_SETTINGS_KEY)?.and_then(|s| {
-        let Ok(v) = serde_json::from_str::<Value>(&s) else {
-            return None;
-        };
-        v.get("prompt_presets_json")?.as_str().map(str::to_owned)
-    });
-    let from_legacy = read_kv_opt_tx(tx, LEGACY_PROMPT_PRESETS_KV_KEY)?;
+    let mut existing: HashSet<(String, String)> = crate::query_all(
+        tx,
+        "SELECT title, body FROM prompt_templates WHERE scope = 'system'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?
+    .into_iter()
+    .collect();
+    let from_settings =
+        crate::boot_snapshot::get_kv_meta_on(tx, KV_APP_SETTINGS_KEY)?.and_then(|s| {
+            let Ok(v) = serde_json::from_str::<Value>(&s) else {
+                return None;
+            };
+            v.get("prompt_presets_json")?.as_str().map(str::to_owned)
+        });
+    let from_legacy = crate::boot_snapshot::get_kv_meta_on(tx, LEGACY_PROMPT_PRESETS_KV_KEY)?;
     let mut candidates = Vec::new();
     for raw in [from_settings, from_legacy].into_iter().flatten() {
         let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw.trim()) else {

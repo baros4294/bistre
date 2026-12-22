@@ -206,6 +206,7 @@ fn insert_imported_thread(
             ],
         )
         .map_err(map_sqlite_err)?;
+        crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
         if !node.old_id.is_empty() {
             id_map.insert(node.old_id.as_str(), new_id.clone());
         }
