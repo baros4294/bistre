@@ -678,6 +678,178 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
+    def test_stitch_automerge_gates_on_policy_codeql_and_diff_scoped_mutants(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
+        mutants_wf = (workflows_dir / "mutants.yml").read_text(encoding="utf-8")
+        sync_wf = (workflows_dir / "sync-goldens.yml").read_text(encoding="utf-8")
+
+        self.assertNotIn("actions/checkout", stitch_wf)
+        self.assertNotIn("pull_request_target", stitch_wf)
+        self.assertIn(
+            'workflows: ["CI", "Policy Gate (Lane 2)", "CodeQL", "Mutation Testing (Diff-Scoped)"]',
+            stitch_wf,
+        )
+        self.assertIn("statuses: read", stitch_wf)
+        self.assertIn("github.event.workflow_run.name == 'Policy Gate (Lane 2)'", stitch_wf)
+        self.assertIn('select(.context == "bistre/policy-gate")', stitch_wf)
+        self.assertIn("for wf in ci.yml codeql.yml; do", stitch_wf)
+        self.assertIn("actions/workflows/mutants.yml/runs", stitch_wf)
+
+        mutants_paths = re.findall(r'^\s+-\s+"([^"]+)"', mutants_wf.split("paths:", 1)[1].split("schedule:", 1)[0], re.M)
+        self.assertGreaterEqual(len(mutants_paths), 5)
+        for pattern in mutants_paths:
+            expected_token = pattern[:-2] if pattern.endswith("/**") else pattern
+            self.assertIn(expected_token, stitch_wf)
+
+        self.assertIn('gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"', sync_wf)
+        self.assertIn('gh workflow run policy-gate.yml --repo "$REPO" --ref main -f "pr_number=${pr_number}"', sync_wf)
+
+    def _run_stitch_automerge_script(
+        self,
+        *,
+        event_name: str,
+        workflow_name: str,
+        tested_sha: str,
+        head_sha: str,
+        files: list[dict],
+        policy_state: str | None,
+        ci_run: dict | None,
+        codeql_run: dict | None,
+        mutants_run: dict | None,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        stitch_wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = stitch_wf.index(marker) + len(marker)
+        raw_lines = stitch_wf[start:].splitlines()
+        script = "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            log_path = tmp / "gh.log"
+            fixture = {
+                "head_sha": head_sha,
+                "files": files,
+                "policy_state": policy_state,
+                "ci_run": ci_run,
+                "codeql_run": codeql_run,
+                "mutants_run": mutants_run,
+            }
+            (tmp / "fixture.json").write_text(json.dumps(fixture), encoding="utf-8")
+            fake_gh = tmp / "gh"
+            fake_gh.write_text(
+                f"""#!{sys.executable}
+import json, pathlib, subprocess, sys
+
+args = sys.argv[1:]
+log = pathlib.Path({str(log_path)!r})
+with log.open("a", encoding="utf-8") as fh:
+    fh.write(" ".join(args) + "\\n")
+fx = json.loads(pathlib.Path({str(tmp / "fixture.json")!r}).read_text(encoding="utf-8"))
+head_sha = fx["head_sha"]
+
+def emit(obj, jq_expr=None, slurp=False):
+    raw = json.dumps([obj] if slurp else obj)
+    if jq_expr:
+        p = subprocess.run(["jq", "-r", jq_expr], input=raw, text=True, capture_output=True, check=True)
+        sys.stdout.write(p.stdout)
+    else:
+        sys.stdout.write(raw + "\\n")
+
+if args[:1] == ["api"]:
+    endpoint = args[1]
+    jq_expr = args[args.index("--jq") + 1] if "--jq" in args else None
+    slurp = "--slurp" in args
+    pr_obj = {{
+        "number": 42,
+        "state": "open",
+        "draft": False,
+        "title": "Fix widget layout",
+        "labels": [],
+        "user": {{"login": "google-labs-stitch[bot]"}},
+        "base": {{"ref": "main"}},
+        "head": {{"sha": head_sha, "ref": "stitch/fix", "repo": {{"full_name": "baros4294/bistre"}}}},
+        "mergeable": True,
+        "mergeable_state": "clean",
+    }}
+    if endpoint.startswith("repos/baros4294/bistre/pulls?"):
+        emit([pr_obj], jq_expr, slurp)
+    elif endpoint == f"repos/baros4294/bistre/commits/{{head_sha}}/pulls":
+        emit([pr_obj], jq_expr, slurp)
+    elif endpoint == "repos/baros4294/bistre/pulls/42":
+        emit(pr_obj, jq_expr, slurp)
+    elif endpoint.startswith("repos/baros4294/bistre/pulls/42/commits"):
+        emit([{{"author": {{"login": "google-labs-stitch[bot]"}}}}], jq_expr, slurp)
+    elif endpoint.startswith("repos/baros4294/bistre/pulls/42/files"):
+        emit(fx["files"], jq_expr, slurp)
+    elif endpoint == f"repos/baros4294/bistre/commits/{{head_sha}}/status":
+        statuses = [] if fx["policy_state"] is None else [{{"context": "bistre/policy-gate", "state": fx["policy_state"]}}]
+        emit({{"statuses": statuses}}, jq_expr, slurp)
+    elif "workflows/ci.yml/runs" in endpoint:
+        emit({{"workflow_runs": [] if fx["ci_run"] is None else [fx["ci_run"]]}}, jq_expr, slurp)
+    elif "workflows/codeql.yml/runs" in endpoint:
+        emit({{"workflow_runs": [] if fx["codeql_run"] is None else [fx["codeql_run"]]}}, jq_expr, slurp)
+    elif "workflows/mutants.yml/runs" in endpoint:
+        emit({{"workflow_runs": [] if fx["mutants_run"] is None else [fx["mutants_run"]]}}, jq_expr, slurp)
+    else:
+        raise SystemExit(f"unexpected endpoint: {{endpoint}}")
+elif args[:2] == ["pr", "merge"] or args[:2] == ["workflow", "run"]:
+    sys.exit(0)
+else:
+    raise SystemExit(f"unexpected gh args: {{args}}")
+""",
+                encoding="utf-8",
+            )
+            fake_gh.chmod(0o755)
+            env = {
+                **os.environ,
+                "PATH": f"{tmp}:{os.environ.get('PATH', '')}",
+                "GH_TOKEN": "test-token",
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": event_name,
+                "WORKFLOW_NAME": workflow_name,
+                "TESTED_SHA": tested_sha,
+                "INPUT_PR_NUMBER": "",
+            }
+            proc = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=False)
+            calls = log_path.read_text(encoding="utf-8").splitlines() if log_path.exists() else []
+            return proc, calls
+
+    def test_stitch_automerge_runtime_gates_enforce_policy_codeql_and_mutants(self) -> None:
+        head_sha = "a" * 40
+        main_sha = "b" * 40
+        ok_run = {"created_at": "2026-01-01T00:00:00Z", "status": "completed", "conclusion": "success"}
+        pending_run = {"created_at": "2026-01-01T00:00:00Z", "status": "in_progress", "conclusion": None}
+        docs_files = [{"filename": "docs/STACK.md"}]
+        storage_files = [{"filename": "crates/bistre-storage/src/lib.rs"}]
+
+        cases = [
+            ("policy_failed_blocks", "workflow_run", "CI", head_sha, docs_files, "failure", ok_run, ok_run, None, False, "policy gate status is 'failure'"),
+            ("codeql_pending_blocks", "workflow_run", "CI", head_sha, docs_files, "success", ok_run, pending_run, None, False, "Waiting for codeql.yml to succeed"),
+            ("mutants_scoped_missing_blocks", "workflow_run", "CodeQL", head_sha, storage_files, "success", ok_run, ok_run, None, False, "Waiting for mutants.yml to succeed"),
+            ("mutants_scoped_success_merges", "workflow_run", "Mutation Testing (Diff-Scoped)", head_sha, storage_files, "success", ok_run, ok_run, ok_run, True, "Squash-merged PR #42"),
+            ("docs_only_no_mutants_merges", "workflow_run", "CodeQL", head_sha, docs_files, "success", ok_run, ok_run, None, True, "Squash-merged PR #42"),
+            ("unscoped_existing_mutants_pending_blocks", "workflow_run", "CI", head_sha, docs_files, "success", ok_run, ok_run, pending_run, False, "Waiting for mutants.yml to succeed"),
+            ("policy_gate_trigger_scans_open_prs", "workflow_run", "Policy Gate (Lane 2)", main_sha, docs_files, "success", ok_run, ok_run, None, True, "Squash-merged PR #42"),
+        ]
+        for name, ev, wf, tested, files, pol, ci, cql, mut, expect_merge, expect_log in cases:
+            with self.subTest(case=name):
+                proc, calls = self._run_stitch_automerge_script(
+                    event_name=ev,
+                    workflow_name=wf,
+                    tested_sha=tested,
+                    head_sha=head_sha,
+                    files=files,
+                    policy_state=pol,
+                    ci_run=ci,
+                    codeql_run=cql,
+                    mutants_run=mut,
+                )
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertIn(expect_log, proc.stdout)
+                merged = any(c.startswith("pr merge 42 ") for c in calls)
+                self.assertEqual(merged, expect_merge, msg=f"{name}: stdout={proc.stdout}")
+
     def test_dependabot_metadata_validator_enforces_fail_closed_semver_policy(self) -> None:
         automerge_wf = (REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml").read_text(encoding="utf-8")
         marker = "verdict=\"$(python3 - <<'PY'\n"
