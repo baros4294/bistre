@@ -209,7 +209,7 @@ class EngineSyncPullResult {
 /// Mixin implementing database backup, restore, and snapshot sync RPCs on [FrbBistreEngineGateway].
 mixin FrbSyncRpcMixin {
   Future<void> backupDatabase(String destPath) =>
-      frbRpcRaw('backup_database', [destPath]);
+      frbRpcJson('backup_database', [destPath]);
   Future<EngineRestoreDatabaseResult> restoreDatabase(String srcPath) =>
       frbRpcObj('restore_database', EngineRestoreDatabaseResult.fromJson, [
         srcPath,

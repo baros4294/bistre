@@ -1,7 +1,6 @@
-import 'dart:convert';
-
 import '../../../../bridge/bistre_engine.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
+import '../folio_controller_models.dart';
 
 typedef LiveRunRecord = ({String threadId, String nodeId, String? parentRunId});
 
@@ -21,13 +20,8 @@ const List<String> _approvalTargetKeys = <String>[
 /// (`edit crates/a.rs`), as the engine words finished tools; the tool alone when its
 /// arguments name no target or are not a JSON object.
 String approvalSummary(String toolName, String argumentsJson) {
-  Object? decoded;
-  try {
-    decoded = jsonDecode(argumentsJson);
-  } on FormatException {
-    return toolName;
-  }
-  if (decoded is! Map<String, Object?>) return toolName;
+  final decoded = tryDecodeJsonMap(argumentsJson);
+  if (decoded == null) return toolName;
   for (final key in _approvalTargetKeys) {
     final value = decoded[key];
     if (value is String && value.trim().isNotEmpty) {
@@ -113,14 +107,11 @@ bool isToolActivityEntryTerminal(
   List<ToolActivityEntry>? rows,
   String runId,
   String callId,
-) {
-  if (rows == null) return false;
-  for (final row in rows) {
-    if (row.id == callId &&
-        (runId.isEmpty || row.runId == runId) &&
-        row.status != 'awaiting_approval') {
-      return true;
-    }
-  }
-  return false;
-}
+) =>
+    rows?.any(
+      (r) =>
+          r.id == callId &&
+          (runId.isEmpty || r.runId == runId) &&
+          r.status != 'awaiting_approval',
+    ) ??
+    false;

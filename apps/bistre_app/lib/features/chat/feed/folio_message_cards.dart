@@ -22,9 +22,13 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
     show
+        PickerAnchorSlot,
         buildPassageBranchPager,
         buildPassageMenuEntries,
-        buildPassageSpeakButton;
+        buildPassageMoreActions,
+        buildPassageSpeakButton,
+        passageActionBuilder,
+        regenerateWithModelTrigger;
 
 Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);

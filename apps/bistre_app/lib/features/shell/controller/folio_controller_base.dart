@@ -430,6 +430,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> regenerateFromAssistantNode(
     EngineNode assistantNode, {
     String guidance = '',
+    String? providerId,
+    String? modelId,
   });
   Future<void> updateSearch(String query);
   Future<void> revealNode(String threadId, String nodeId);
