@@ -56,7 +56,7 @@ pub fn prepare_query(query: &str, limit: u32, max: u32) -> Option<(String, Vec<S
 impl StorageHandle {
     /// Full-text searches canonical nodes via SQLite FTS5, returning ranked snippets.
     /// Strips NUL bytes before FTS5 queries and falls back to a bounded scan on
-    /// `SQLITE_CORRUPT_VTAB` (`R2-S5`).
+    /// `SQLITE_CORRUPT_VTAB`.
     pub fn search_nodes(
         &self,
         query: &str,
@@ -424,7 +424,7 @@ pub(crate) fn map_search_hit(
 }
 
 /// About 80 characters around the first case-insensitive match, char-boundary safe and
-/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`) (`A-174`).
+/// immune to Unicode case-fold expansions (e.g. `U+0130` `'İ'` -> `"i\u{0307}"`).
 #[cfg(test)]
 pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
     build_search_snippet(content, needle_lower, false)
