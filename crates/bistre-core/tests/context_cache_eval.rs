@@ -204,8 +204,7 @@ fn extract_prefix(body: &Value) -> Value {
 }
 
 #[tokio::test]
-async fn multi_step_prefix_stays_byte_identical_across_memory_save_and_skill_unload()
--> Result<(), Box<dyn std::error::Error>> {
+async fn multi_step_prefix_stable_across_deltas() -> Result<(), Box<dyn std::error::Error>> {
     for dialect in [
         ProviderDialect::Anthropic,
         ProviderDialect::OpenAi,
@@ -275,8 +274,7 @@ async fn multi_step_prefix_stays_byte_identical_across_memory_save_and_skill_unl
 }
 
 #[tokio::test]
-async fn live_context_prune_fold_chains_tool_result_under_compaction_summary()
--> Result<(), Box<dyn std::error::Error>> {
+async fn live_prune_fold_chains_under_summary() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let frames = sse_tool_then_text(
         ProviderDialect::OpenAi,

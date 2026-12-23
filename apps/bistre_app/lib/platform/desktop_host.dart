@@ -731,15 +731,13 @@ class BistreDesktopHost {
           chimeFile = null;
         }
         if (chimeFile == null) {
-          final tempPath = Directory.systemTemp.path;
+          final tmp = Directory.systemTemp;
           await _runChimeIo(
             'chime_sweep',
-            () => _sweepStaleChimeDirsSync(tempPath),
+            () => _sweepStaleChimeDirsSync(tmp.path),
           );
-          final chimeDir = await Directory.systemTemp.createTemp(
-            _kChimeTempPrefix,
-          );
-          chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
+          final dir = await tmp.createTemp(_kChimeTempPrefix);
+          chimeFile = File('${dir.path}/bistre_calm_chime.wav');
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;
         }

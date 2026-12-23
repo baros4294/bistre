@@ -157,8 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn replay_context_tools_hash_constant_and_opaque_reasoning_preserved()
-    -> Result<(), serde_json::Error> {
+    fn replay_tools_hash_preserves_opaque_reasoning() -> Result<(), serde_json::Error> {
         let tools_step0 = wire_tools_with_deferred_mcp(ProviderDialect::Anthropic, 0);
         let tools_json = serde_json::to_string(&tools_step0)?;
         let ctx0 = ReplayContext::new(
@@ -203,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_single_mcp_deferral_and_stable_context_management() {
+    fn anthropic_single_deferral_stable_context() {
         let anth_tools = wire_tools_with_deferred_mcp(ProviderDialect::Anthropic, 3);
         assert!(anth_tools.iter().any(|t| {
             t.get("type").and_then(Value::as_str) == Some("tool_search_tool_bm25_20251119")
@@ -255,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_chained_interactions_omit_system_instruction() {
+    fn gemini_chained_interactions_omit_system() {
         let history = vec![node("u1", NodeRole::User, "Hello", None)];
         let gem = |prev: Option<&str>, store: bool, cc: Option<&str>| {
             let opts = crate::providers::StreamRequestOptions {
@@ -290,8 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn sixteenth_unread_tool_stays_intact_and_model_rates_drive_cache_ratio()
-    -> Result<(), &'static str> {
+    fn sixteenth_unread_tool_uses_rate_ratio() -> Result<(), &'static str> {
         let big = "x".repeat(4_000);
         let mut history = vec![node("u0", NodeRole::User, "Run 16 tools.", None)];
         for i in 1..=16 {
@@ -350,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn scaled_keep_recent_tokens_and_cache_accounting_without_double_counting() {
+    fn scaled_keep_recent_cache_accounting() {
         assert_eq!(scaled_keep_recent_tokens(None), 15_000);
         assert_eq!(scaled_keep_recent_tokens(Some(8_000)), 2_000);
         assert_eq!(scaled_keep_recent_tokens(Some(200_000)), 25_000);

@@ -479,8 +479,7 @@ async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_con
 }
 
 #[test]
-fn maybe_precompact_only_counts_on_success_and_resets_last_ctx_tokens()
--> Result<(), Box<dyn std::error::Error>> {
+fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error::Error>> {
     // 1. Short history where compact_before_send returns None: compaction_count stays 0.
     let small = StepTestHarness::new(2, 0)?;
     let mut run_small = small.durable_run();

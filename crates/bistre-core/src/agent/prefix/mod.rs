@@ -169,7 +169,7 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
     clippy::too_many_arguments,
     reason = "Forwards completed tool execution metadata to the event bus and fold-parent sync."
 )]
-pub(crate) fn emit_tool_done_and_sync_fold(
+pub(crate) fn emit_tool_done_sync_fold(
     storage: &StorageHandle,
     events_tx: &tokio::sync::broadcast::Sender<crate::EngineEvent>,
     thread_id: &str,

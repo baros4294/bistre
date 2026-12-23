@@ -562,7 +562,7 @@ pub(crate) async fn execute_tool_batch(
                 };
                 let step =
                     settle_step(step_status, json!({ "summary": out.summary, "ok": out.ok }));
-                crate::agent::prefix::emit_tool_done_and_sync_fold(
+                crate::agent::prefix::emit_tool_done_sync_fold(
                     storage,
                     events_tx,
                     thread_id,
