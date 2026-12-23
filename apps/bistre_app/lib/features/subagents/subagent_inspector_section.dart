@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -44,11 +42,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final tree = buildSubagentTree(widget.subagents);
-    final ceilingMicros =
-        widget.controller.settings.walletDailyCeilingMicros ?? 0;
+    final cap = widget.controller.settings.walletDailyCeilingMicros ?? 0;
 
     List<Widget> subtree(BuildContext ctx, SubagentTreeNode n) => [
-      _buildRow(ctx, theme, l10n, n, ceilingMicros),
+      _buildRow(ctx, theme, l10n, n, cap),
       for (final c in n.children) ...subtree(ctx, c),
     ];
 
@@ -82,14 +79,12 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     SubagentTreeNode node,
-    int ceilingMicros,
+    int cap,
   ) {
-    final run = node.run;
-    final statusColor = subagentStatusColor(theme, run.status);
+    final run = node.run, statusColor = subagentStatusColor(theme, run.status);
     final approvals = pendingSubagentApprovalsFor(widget.controller, run);
     final profile = l10n.t(subagentProfileKey(run));
-    final busy = isSubagentBusy(run);
-
+    final depth = run.spawnDepth > 0 ? run.spawnDepth : node.depth + 1;
     return BistreSpacing.only(
       s: (node.depth * 12.0).clamp(0.0, 36.0),
       b: 2,
@@ -107,18 +102,21 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                 subagentStatusDot(statusColor),
                 InkText.label(profile, singleLine: true).exp,
                 InkText.caption(
-                  l10n.t(L10nKey.subagentDepthBadge, {
-                    'depth': run.spawnDepth > 0
-                        ? run.spawnDepth
-                        : node.depth + 1,
-                  }),
+                  l10n.t(L10nKey.subagentDepthBadge, {'depth': depth}),
                   color: theme.inkMuted,
                 ),
               ],
             ),
-            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
+            _buildRowMeta(theme, l10n, run, statusColor, cap),
             for (final ap in approvals)
-              buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
+              buildSubagentApprovalCard(
+                ctx,
+                widget.controller,
+                profile,
+                ap,
+                onInspect: () =>
+                    SubagentOverlayCoordinator.openDrawer(ctx, run),
+              ),
             BistreSpacing.only(t: 4).pad(
               Wrap(
                 spacing: 6,
@@ -130,17 +128,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                     run,
                     conflictFirst: false,
                   ),
-                  buildSubagentControlButton(
-                    l10n,
-                    run,
-                    busy: busy,
-                    onPressed: () => unawaited(
-                      runSubagentControl(
-                        run,
-                        run.isActive ? 'stop' : 'continue',
-                      ),
-                    ),
-                  ),
+                  subagentControlBtn(l10n, run),
                 ],
               ),
             ),
@@ -155,23 +143,24 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     BistreLocalizationController l10n,
     EngineAgentRun run,
     Color statusColor,
-    int ceilingMicros,
+    int cap,
   ) {
     final rtl = l10n.textDirection == TextDirection.rtl;
     final heldByKey = subagentHeldByKey(run.heldBy);
-    final costStr = formatMicrosUsd(
+    final cost = formatMicrosUsd(
       run.costMicros,
       showSubCent: true,
       isolateLtr: rtl,
     );
-    final costLabel = ceilingMicros > 0
+    final costLabel = cap > 0
         ? l10n.t(L10nKey.subagentCostOfCeiling, {
-            'cost': costStr,
-            'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
+            'cost': cost,
+            'limit': formatMicrosUsd(cap, isolateLtr: rtl),
           })
-        : costStr;
-    final preview = run.partialThinkingBuffer.trim().isNotEmpty
-        ? run.partialThinkingBuffer.trim()
+        : cost;
+    final thinking = run.partialThinkingBuffer.trim();
+    final preview = thinking.isNotEmpty
+        ? thinking
         : run.partialTextBuffer.trim();
 
     return Column(

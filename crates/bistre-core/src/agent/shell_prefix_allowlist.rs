@@ -14,22 +14,17 @@ const MAX_PREFIXES_PER_WORKSPACE: usize = 128;
 const MAX_PREFIX_CHARS: usize = 128;
 
 fn canonical_display(path: &Path) -> String {
-    let resolved = match std::fs::canonicalize(path) {
-        Ok(canonical) => normalize_windows_verbatim(canonical),
-        Err(_) => normalize_windows_verbatim(path.to_path_buf()),
-    };
-    resolved.to_string_lossy().into_owned()
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    normalize_windows_verbatim(resolved)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[must_use]
 pub(crate) fn normalize_workspace_key(path: &Path) -> String {
     let raw = canonical_display(path);
     let trimmed = raw.trim_end_matches(['/', '\\']);
-    let base = if trimmed.is_empty() {
-        raw.as_str()
-    } else {
-        trimmed
-    };
+    let base = if trimmed.is_empty() { &raw } else { trimmed };
     if cfg!(windows) {
         base.to_ascii_lowercase()
     } else {
@@ -39,10 +34,8 @@ pub(crate) fn normalize_workspace_key(path: &Path) -> String {
 
 fn sanitize_prefix(raw: &str) -> Option<String> {
     let t = raw.trim();
-    if t.is_empty() || t.len() > MAX_PREFIX_CHARS || t.chars().any(char::is_control) {
-        return None;
-    }
-    Some(t.to_owned())
+    (!t.is_empty() && t.len() <= MAX_PREFIX_CHARS && !t.chars().any(char::is_control))
+        .then(|| t.to_owned())
 }
 
 /// Loads the workspace-scoped shell prefix allowlist from `kv_meta` (fail-closed on corrupt JSON).
@@ -165,12 +158,9 @@ pub(crate) fn resolve_shell_approval_context(
     chat_granted: bool,
 ) -> ShellApprovalContext {
     let direct_shell = (tool_name == "shell")
-        .then(|| {
-            crate::json_str(parsed_args, "command").and_then(|c| {
-                crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws)
-            })
-        })
-        .flatten();
+        .then(|| crate::json_str(parsed_args, "command"))
+        .flatten()
+        .and_then(|c| crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws));
     let shell_needs_interpreter = tool_name == "shell" && direct_shell.is_none();
     let allowlisted_prefix = direct_shell
         .as_ref()
@@ -201,6 +191,13 @@ pub(crate) fn resolve_shell_approval_context(
     }
 }
 
+fn bounded_feedback(feedback: Option<&str>) -> Option<String> {
+    feedback
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|fb| fb.chars().take(2000).collect())
+}
+
 /// Formats a tool rejection message, appending trimmed/bounded user steering feedback when allowed.
 #[must_use]
 pub(crate) fn format_rejection_with_feedback(
@@ -208,15 +205,19 @@ pub(crate) fn format_rejection_with_feedback(
     feedback: Option<&str>,
     allow_feedback: bool,
 ) -> String {
-    if !allow_feedback {
-        return base.to_owned();
+    if allow_feedback && let Some(fb) = bounded_feedback(feedback) {
+        return format!("{base} User feedback: {fb}");
     }
-    match feedback.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(fb) => {
-            let bounded: String = fb.chars().take(2000).collect();
-            format!("{base} User feedback: {bounded}")
-        }
-        None => base.to_owned(),
+    base.to_owned()
+}
+
+/// Appends a clearly delimited, bounded user steering note to an approved tool result.
+#[must_use]
+pub(crate) fn append_approval_feedback(output: String, feedback: Option<&str>) -> String {
+    match bounded_feedback(feedback) {
+        Some(fb) if output.is_empty() => format!("[User steering note]\n{fb}"),
+        Some(fb) => format!("{output}\n\n[User steering note]\n{fb}"),
+        None => output,
     }
 }
 

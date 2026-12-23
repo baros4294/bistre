@@ -9,8 +9,6 @@ pub(crate) use bistre_protocol::semver::{
 };
 use bistre_protocol::{BistreResult, DiagnosticKey};
 
-use crate::platform::civil_date::days_from_civil;
-
 /// Channel-aware update availability check: `"stable"` ignores prereleases while `"beta"` accepts
 /// them, always enforcing strict `SemVer` 2.0 monotonicity.
 pub(crate) fn is_update_available_for_channel(
@@ -78,61 +76,4 @@ pub(crate) fn remove_file_with_sharing_retry_sync(path: &Path) -> std::io::Resul
     })
 }
 
-/// Parses a UTC RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ` or `+00:00`) into Unix milliseconds.
-pub(crate) fn parse_rfc3339_utc_ms(raw: &str) -> Option<i64> {
-    let trimmed = raw.trim();
-    let core = trimmed
-        .strip_suffix('Z')
-        .or_else(|| trimmed.strip_suffix('z'))
-        .or_else(|| trimmed.strip_suffix("+00:00"))
-        .or_else(|| trimmed.strip_suffix("-00:00"))?;
-    let (date_part, time_part) = core.split_once('T').or_else(|| core.split_once('t'))?;
-    let time_whole = time_part.split('.').next()?;
-    let (year, month, day) = parse_ymd(date_part)?;
-    let (hour, minute, second) = parse_hms(time_whole)?;
-    let days = days_from_civil(year, month, day);
-    let secs = days
-        .checked_mul(86_400)?
-        .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))?;
-    secs.checked_mul(1_000)
-}
-
-fn parse_ymd(raw: &str) -> Option<(i64, u32, u32)> {
-    let mut it = raw.split('-');
-    let y: i64 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    let mo: u32 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    let d: u32 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    if it.next().is_some() || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
-        return None;
-    }
-    Some((y, mo, d))
-}
-
-fn parse_hms(raw: &str) -> Option<(u32, u32, u32)> {
-    let mut it = raw.split(':');
-    let h: u32 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    let mi: u32 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    let s: u32 = match it.next()?.parse() {
-        Ok(v) => v,
-        Err(_) => return None,
-    };
-    if it.next().is_some() || h > 23 || mi > 59 || s > 60 {
-        return None;
-    }
-    Some((h, mi, s.min(59)))
-}
+pub(crate) use bistre_protocol::civil_date::parse_rfc3339_utc_ms;

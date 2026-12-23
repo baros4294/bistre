@@ -75,6 +75,17 @@ impl SpendReservation {
         })
     }
 
+    /// Returns the underlying SQLite reservation row ID when still armed.
+    #[must_use]
+    pub(crate) fn reservation_id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// Marks the reservation as settled inside an external SQLite transaction so `Drop` will not release it.
+    pub(crate) fn disarm(&mut self) {
+        self.id = None;
+    }
+
     /// Loads daily/thread spend limits, verifies pricing when capped, and reserves wallet spend.
     /// Pass `Some(MoneyMicros::ZERO)` for `estimate` when unpriced requests are allowed.
     pub(crate) fn reserve_capped(

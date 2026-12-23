@@ -2,11 +2,11 @@
 //! 3-way patch application with clean conflict abort, and bounded worktree GC.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use bistre_protocol::{BistreError, BistreResult, RunStatus};
-use bistre_storage::{AgentRunUpdate, StorageHandle};
+use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
 use super::worktree_overlay::{
@@ -125,33 +125,49 @@ async fn run_git_best_effort(cmd: tokio::process::Command, label: &str) {
     }
 }
 
-async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
-    let mut add = git_cmd(git_exe, worktree);
-    add.args(["add", "-A"]);
-    run_git_best_effort(add, "overlay_add").await;
+async fn run_git_best(git_exe: &Path, repo: &Path, args: &[&str], label: &str) {
+    let mut cmd = git_cmd(git_exe, repo);
+    cmd.args(args);
+    run_git_best_effort(cmd, label).await;
+}
 
-    let mut commit = git_cmd(git_exe, worktree);
-    commit.args([
+async fn run_git_stdout(
+    git_exe: &Path,
+    repo: &Path,
+    args: &[&str],
+    err_detail: &str,
+) -> BistreResult<String> {
+    let mut cmd = git_cmd(git_exe, repo);
+    cmd.args(args);
+    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
+        .await
+        .map_err(|_| wt_err(err_detail))?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
+    const COMMIT_ARGS: &[&str] = &[
         "-c",
         "user.name=bistre-subagent",
         "-c",
         "user.email=subagent@bistre.local",
-    ]);
-    commit.args([
         "commit",
         "--allow-empty",
         "--no-verify",
         "-m",
         "bistre-overlay-base",
-    ]);
-    run_git_best_effort(commit, "overlay_commit").await;
-
-    let mut rev = git_cmd(git_exe, worktree);
-    rev.args(["rev-parse", "HEAD"]);
-    let out = run_bounded(rev, GIT_WORKTREE_TIMEOUT)
-        .await
-        .map_err(|_| wt_err("worktree_base_rev"))?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    ];
+    run_git_best(git_exe, worktree, &["add", "-A"], "overlay_add").await;
+    run_git_best(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
+    Ok(run_git_stdout(
+        git_exe,
+        worktree,
+        &["rev-parse", "HEAD"],
+        "worktree_base_rev",
+    )
+    .await?
+    .trim()
+    .to_owned())
 }
 
 /// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
@@ -170,16 +186,9 @@ pub(crate) async fn apply_worktree_diff(
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
 
     // Stage worker untracked files so `git diff <base>` captures new files too.
-    let mut add_cmd = git_cmd(&git_exe, wt);
-    add_cmd.args(["add", "-A"]);
-    run_git_best_effort(add_cmd, "worktree_stage").await;
-
-    let mut diff_cmd = git_cmd(&git_exe, wt);
-    diff_cmd.args(["diff", "--cached", base]);
-    let diff_out = run_bounded(diff_cmd, GIT_WORKTREE_TIMEOUT)
-        .await
-        .map_err(|_| wt_err("worktree_diff"))?;
-    let unified_diff = String::from_utf8_lossy(&diff_out.stdout).into_owned();
+    run_git_best(&git_exe, wt, &["add", "-A"], "worktree_stage").await;
+    let unified_diff =
+        run_git_stdout(&git_exe, wt, &["diff", "--cached", base], "worktree_diff").await?;
     if unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
@@ -215,16 +224,12 @@ pub(crate) async fn apply_worktree_diff(
 }
 
 fn remove_dir_if_present_sync(target: &Path) -> bool {
-    if std::fs::symlink_metadata(target).is_err() {
-        return true;
-    }
-    match std::fs::remove_dir_all(target) {
-        Ok(()) => true,
-        Err(err) => {
-            tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
-            false
-        }
-    }
+    std::fs::symlink_metadata(target).is_err()
+        || std::fs::remove_dir_all(target)
+            .inspect_err(|err| {
+                tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
+            })
+            .is_ok()
 }
 
 /// Removes one subagent worktree cleanly (`--force --force` + `git worktree prune` + retry).
@@ -238,9 +243,13 @@ pub(crate) async fn cleanup_subagent_worktree(
             .arg(worktree_path);
         run_git_best_effort(rm, "worktree_remove").await;
 
-        let mut prune = git_cmd(&git_exe, source_root);
-        prune.args(["worktree", "prune"]);
-        run_git_best_effort(prune, "worktree_prune").await;
+        run_git_best(
+            &git_exe,
+            source_root,
+            &["worktree", "prune"],
+            "worktree_prune",
+        )
+        .await;
     }
     for attempt in 0..3_u8 {
         let target = worktree_path.to_path_buf();
@@ -267,16 +276,9 @@ pub(crate) async fn gc_expired_subagent_worktrees(
     let protected: HashSet<String> = runs
         .iter()
         .filter(|r| {
-            matches!(
+            !matches!(
                 r.status,
-                RS::Running
-                    | RS::WaitingApproval
-                    | RS::WaitingForTasks
-                    | RS::BackoffWait
-                    | RS::SleepPaused
-                    | RS::IndeterminateHalt
-                    | RS::Stopped
-                    | RS::ConflictPreserved
+                RS::Completed | RS::Incomplete | RS::Failed | RS::Cancelled | RS::Interrupted
             )
         })
         .filter_map(|r| r.worktree_path.clone())
@@ -284,6 +286,23 @@ pub(crate) async fn gc_expired_subagent_worktrees(
 
     crate::off_worker::blocking(move || Ok(gc_expired_worktrees_sync(&wt_dir, &protected, max_age)))
         .await
+}
+
+pub(crate) use super::control::{finish_subagent_worktree, record_subagent_worktree};
+
+/// Spawns bounded boot-time GC for expired subagent worktrees (`24h` TTL) when running inside a
+/// Tokio runtime. Protects active, `Stopped`, and `ConflictPreserved` runs and ignores `cron-worktrees/`.
+pub(crate) fn spawn_startup_worktree_gc(storage: std::sync::Arc<StorageHandle>, data_dir: PathBuf) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move {
+        match gc_expired_subagent_worktrees(&storage, &data_dir, Duration::from_hours(24)).await {
+            Ok(0) => {}
+            Ok(pruned) => tracing::info!(pruned, "pruned expired subagent worktrees on boot"),
+            Err(err) => tracing::warn!(key = err.key.as_key(), "boot subagent worktree GC failed"),
+        }
+    });
 }
 
 fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age: Duration) -> u32 {
@@ -305,49 +324,6 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
         }
     }
     pruned
-}
-
-/// Applies a finished worker's worktree diff (marking conflict-preserved runs) or cleans it up.
-pub(crate) async fn finalize_subagent_worktree(
-    storage: &StorageHandle,
-    sub_run_id: Option<&str>,
-    state: &SubagentWorktreeState,
-    worker_ok: bool,
-) {
-    let src_root = Path::new(&state.source_root);
-    let wt_path = Path::new(&state.worktree_path);
-    let should_cleanup = if worker_ok {
-        match apply_worktree_diff(state).await {
-            Ok(WorktreeApplyOutcome::ConflictPreserved { .. }) => {
-                if let Some(srid) = sub_run_id
-                    && let Err(err) = storage.update_agent_run(
-                        srid.to_owned(),
-                        AgentRunUpdate {
-                            status: Some(RunStatus::ConflictPreserved),
-                            ..AgentRunUpdate::default()
-                        },
-                    )
-                {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        srid,
-                        "mark conflict_preserved failed"
-                    );
-                }
-                false
-            }
-            Ok(_) => true,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                false
-            }
-        }
-    } else {
-        true
-    };
-    if should_cleanup && let Err(err) = cleanup_subagent_worktree(src_root, wt_path).await {
-        tracing::warn!(key = err.key.as_key(), "worktree cleanup failed");
-    }
 }
 
 #[cfg(test)]

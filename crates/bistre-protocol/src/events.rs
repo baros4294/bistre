@@ -191,15 +191,30 @@ pub struct DaemonRpcResponse {
     pub error: Option<BistreError>,
 }
 
-/// One frame of the daemon's event stream. `cursor` is the durable event log position the app
-/// has seen through (a reconnect replays what was logged after it); `event` is `None` for the
-/// initial stream-ready handshake and periodic liveness heartbeats.
+/// One frame of the daemon's event stream. `daemon_epoch` identifies the daemon process instance
+/// monotonically across restarts; `cursor` is the durable event log position the app has seen
+/// through (a reconnect replays what was logged after it); `event` is `None` for the initial
+/// stream-ready handshake and periodic liveness heartbeats.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonEventFrame {
     #[serde(default)]
     pub protocol_version: u32,
+    #[serde(default)]
+    pub daemon_epoch: u64,
     pub cursor: u64,
     pub event: Option<EngineEvent>,
+}
+
+/// Engine event paired with its optional daemon envelope metadata (`daemon_epoch`, `event_seq`).
+/// Preserves monotonic daemon cursor ordering separately from payload fields like
+/// `SubagentMailboxUpdated.seq`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SequencedEngineEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_seq: Option<u64>,
+    pub event: EngineEvent,
 }
 
 /// Batched event union streamed from Rust core to UI / IPC subscribers.
@@ -344,9 +359,25 @@ pub enum EngineEvent {
         thread_id: Option<String>,
         domain: String,
     },
+    /// Forward-compatible fallback for unrecognized event variants from a newer release.
+    #[serde(other)]
+    Unknown,
 }
 
 impl EngineEvent {
+    /// Events whose stream is the content itself and that are never logged to `engine_events_log`:
+    /// they never advance the durable cursor.
+    #[must_use]
+    pub const fn is_streamed_only(&self) -> bool {
+        matches!(
+            self,
+            Self::DeltaBatch { .. }
+                | Self::ThinkingDelta { .. }
+                | Self::ToolExecutionUpdated { .. }
+                | Self::LiveVoiceAudio { .. }
+                | Self::LiveVoiceTranscript { .. }
+        )
+    }
     /// The form kept in the durable event log: ids, states, and counts only. Message
     /// text, thinking, tool arguments and outputs, run buffers, and audio live in their own
     /// tables (or nowhere), so deleting a chat deletes its content; a replay re-reads bodies
@@ -422,7 +453,8 @@ impl EngineEvent {
             | Self::UpdateDownloadProgress { .. }
             | Self::EventStreamRestored
             | Self::SubagentMailboxUpdated { .. }
-            | Self::ContextStateInvalidated { .. } => {}
+            | Self::ContextStateInvalidated { .. }
+            | Self::Unknown => {}
         }
         ev
     }

@@ -128,11 +128,7 @@ pub(crate) async fn run_helpers(
     let host_resources = scheduler::HostResources::probe_live();
     let writer_cap = host_resources.max_concurrent_writer_worktrees(4);
     let _build_env = services.subagent_scheduler.build_env(host_resources);
-    if let Some(note) = services
-        .workspace_env
-        .unavailable_summary(run_id)
-        .as_deref()
-    {
+    if let Some(note) = services.workspace_env.unavailable_summary(run_id) {
         tracing::debug!(run_id, note, "workspace env negative-cache note");
     }
     let tools = ActiveToolCatalog {
@@ -199,7 +195,7 @@ pub(crate) async fn run_helpers(
             let tools_base = tools.clone();
             let writer_sem = writer_semaphore.clone();
             async move {
-                let (res, final_cost) =
+                let (res, final_cost, conflict_preserved) =
                     match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
                         Ok(_writer_permit) => {
                             let mut child_tools = tools_base;
@@ -214,6 +210,12 @@ pub(crate) async fn run_helpers(
                                 )
                                 .await
                             {
+                                worktree::record_subagent_worktree(
+                                    storage,
+                                    srid,
+                                    &state.worktree_path,
+                                );
+                                bistre_storage::fail_point_bail!("subagent_after_worktree_create");
                                 let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                                 child_tools.workspace_root = Some(wt_pb.clone());
                                 child_tools.workspace_roots = vec![wt_pb];
@@ -233,18 +235,15 @@ pub(crate) async fn run_helpers(
                                 index: index + 1,
                             };
                             let res = helper.run(task).await;
-                            if let Some(state) = wt_state {
-                                worktree::finalize_subagent_worktree(
-                                    storage,
-                                    sub_rid.as_deref(),
-                                    &state,
-                                    res.is_ok(),
-                                )
-                                .await;
-                            }
-                            (res, helper.accumulated_cost())
+                            let conflict_preserved = match wt_state {
+                                Some(state) => {
+                                    worktree::finish_subagent_worktree(&state, res.is_ok()).await
+                                }
+                                None => false,
+                            };
+                            (res, helper.accumulated_cost(), conflict_preserved)
                         }
-                        Err(err) => (Err(err), MoneyMicros::ZERO),
+                        Err(err) => (Err(err), MoneyMicros::ZERO, false),
                     };
                 finish_helper_run_record(
                     storage,
@@ -253,6 +252,7 @@ pub(crate) async fn run_helpers(
                     &res,
                     ctx.cancel_flag.load(Ordering::SeqCst),
                     final_cost,
+                    conflict_preserved,
                 );
                 res
             }
@@ -350,6 +350,7 @@ fn launch_background_helpers(
                 &res,
                 cancel_c.load(Ordering::SeqCst),
                 final_cost,
+                false,
             );
             subagent_guard.finish_with_wakeup(CompletedWakeup {
                 kind: WakeupKind::Subagent,
@@ -416,18 +417,27 @@ fn start_helper_run_record(
     Some(id)
 }
 
-fn finish_helper_run_record(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Finalizes subagent run record with explicit cancellation, cost, and conflict-preserved state."
+)]
+pub(crate) fn finish_helper_run_record(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     sub_run_id: Option<&str>,
     res: &BistreResult<String>,
     cancelled: bool,
     cost_micros: MoneyMicros,
+    conflict_preserved: bool,
 ) -> (BackgroundTaskStatus, String) {
     let (bg_status, run_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
-            RunStatus::Completed,
+            if conflict_preserved {
+                RunStatus::ConflictPreserved
+            } else {
+                RunStatus::Completed
+            },
             cap_subagent_summary(s),
             None,
         ),
@@ -628,151 +638,146 @@ impl Helper<'_> {
         let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
         let child_stop = self.services.subagent_registry.register(&child_scope);
         let mut total_cost = MoneyMicros::ZERO;
-        for step in 0..MAX_HELPER_STEPS {
-            if self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst) {
-                crate::agent::subagent::reconcile_stopped_transcript(&mut history, None);
-                self.services.subagent_registry.unregister(&child_scope);
-                return Err(cancelled());
-            }
-            if let Some(sub_id) = self.sub_run_id
-                && let Ok(Some(msg)) = self
-                    .storage
-                    .consume_next_subagent_mailbox(sub_id.to_owned(), i64::from(step))
-            {
-                let steer_node = self.node(NodeRole::User, msg.content, None);
-                self.persist_transcript_node(&steer_node, step);
-                history.push(steer_node);
-                emit(
-                    self.events_tx,
-                    EngineEvent::SubagentMailboxUpdated {
-                        thread_id: self.thread_id.to_owned(),
-                        sub_run_id: sub_id.to_owned(),
-                        seq: msg.seq,
-                        sender: msg.sender,
-                        delivery_mode: msg.delivery_mode,
-                        consumed: true,
-                    },
-                );
-            }
-            // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
-            if history.len() > 24 {
-                let keep_tail = history.split_off(history.len().saturating_sub(10));
-                let summary = compact_subagent_history_summary(&history, self.handoff_ledgers);
-                history = vec![self.node(NodeRole::User, summary, None)];
-                history.extend(keep_tail);
-            }
-            if let Some(sub_id) = self.sub_run_id
-                && let Ok(run) = self.storage.update_agent_run(
-                    sub_id.to_owned(),
-                    AgentRunUpdate {
-                        step_index: Some(step.saturating_add(1)),
-                        cost_micros: Some(total_cost),
-                        ..AgentRunUpdate::default()
-                    },
-                )
-            {
-                emit(self.events_tx, EngineEvent::RunStateChanged { run });
-            }
-            let last = step + 1 == MAX_HELPER_STEPS;
-            let (reservation, estimated_input) = if is_local {
-                (None, 0)
-            } else {
-                let (r, est) = reserve_paid_request(
-                    self.storage,
-                    self.services,
-                    self.thread_id,
-                    provider,
-                    &adv,
+        let res = async {
+            for step in 0..MAX_HELPER_STEPS {
+                if self.ctx.cancel_flag.load(Ordering::SeqCst) || child_stop.load(Ordering::SeqCst) {
+                    crate::agent::subagent::reconcile_stopped_transcript(&mut history, None);
+                    return Err(cancelled());
+                }
+                if let Some(sub_id) = self.sub_run_id
+                    && let Ok(Some(msg)) = self
+                        .storage
+                        .consume_next_subagent_mailbox(sub_id.to_owned(), i64::from(step))
+                {
+                    let steer_node = self.node(NodeRole::User, msg.content, None);
+                    self.persist_transcript_node(&steer_node, step);
+                    history.push(steer_node);
+                    emit(
+                        self.events_tx,
+                        EngineEvent::SubagentMailboxUpdated {
+                            thread_id: self.thread_id.to_owned(),
+                            sub_run_id: sub_id.to_owned(),
+                            seq: msg.seq,
+                            sender: msg.sender,
+                            delivery_mode: msg.delivery_mode,
+                            consumed: true,
+                        },
+                    );
+                }
+                // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
+                if history.len() > 24 {
+                    let keep_tail = history.split_off(history.len().saturating_sub(10));
+                    let summary = compact_subagent_history_summary(&history, self.handoff_ledgers);
+                    history = vec![self.node(NodeRole::User, summary, None)];
+                    history.extend(keep_tail);
+                }
+                if let Some(sub_id) = self.sub_run_id
+                    && let Ok(run) = self.storage.update_agent_run(
+                        sub_id.to_owned(),
+                        AgentRunUpdate {
+                            step_index: Some(step.saturating_add(1)),
+                            cost_micros: Some(total_cost),
+                            ..AgentRunUpdate::default()
+                        },
+                    )
+                {
+                    emit(self.events_tx, EngineEvent::RunStateChanged { run });
+                }
+                let (reservation, estimated_input) = if is_local {
+                    (None, 0)
+                } else {
+                    let (r, est) = reserve_paid_request(
+                        self.storage,
+                        self.services,
+                        self.thread_id,
+                        provider,
+                        &adv,
+                        model,
+                        crate::turn_context::PromptBudget::Prompt(HELPER_PROMPT),
+                        &history,
+                        bistre_protocol::SpendPurpose::Helper,
+                    )
+                    .await?;
+                    (Some(r), est)
+                };
+                // Key KV-cache seed on stable `sub_run_id` rather than `step` so multi-step workers hit cache.
+                let cache_seed = format!("{}:subagent:{}", self.thread_id, child_scope);
+                let replay_ctx = ReplayContext::new(
+                    provider.dialect,
+                    &provider.id,
                     model,
-                    crate::turn_context::PromptBudget::Prompt(HELPER_PROMPT),
+                    HELPER_PROMPT,
+                    &tools_canonical,
+                    Some(&cache_seed),
+                );
+                if step + 1 == MAX_HELPER_STEPS {
+                    history.push(self.node(
+                        NodeRole::User,
+                        "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.".to_owned(),
+                        None,
+                    ));
+                }
+                let options = StreamRequestOptions {
+                    replay_ctx: Some(&replay_ctx),
+                    // Keep tools_wire intact on the final step so KV-cache prefix & ReplayContext stay stable.
+                    tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
+                    allow_insecure_http: adv.allow_insecure_http,
+                    endpoint_path: adv.endpoint_path.as_deref(),
+                    auth_mode: adv.auth_mode,
+                    disable_legacy_fallback: !adv.use_legacy_fallback,
+                    extra_headers: overrides.headers.clone(),
+                    extra_body_fields: overrides.body_fields.clone(),
+                    ..StreamRequestOptions::default()
+                };
+                let helper_gen = GenerationParams {
+                    reasoning_effort: bistre_protocol::ReasoningEffort::Low,
+                    ..GenerationParams::default()
+                };
+                let res = stream_completion_with_options(
+                    &self.services.http,
+                    provider,
+                    self.ctx.keys,
+                    model,
+                    HELPER_PROMPT,
                     &history,
-                    bistre_protocol::SpendPurpose::Helper,
+                    helper_gen,
+                    Some(&self.services.data_dir),
+                    &options,
+                    self.ctx.cancel_flag,
+                    |_| {},
+                    |_| {},
                 )
                 .await?;
-                (Some(r), est)
-            };
-            // Key KV-cache seed on stable `sub_run_id` rather than `step` so multi-step workers hit cache.
-            let cache_seed = format!("{}:subagent:{}", self.thread_id, child_scope);
-            let replay_ctx = ReplayContext::new(
-                provider.dialect,
-                &provider.id,
-                model,
-                HELPER_PROMPT,
-                &tools_canonical,
-                Some(&cache_seed),
-            );
-            if last {
-                history.push(self.node(
-                    NodeRole::User,
-                    "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.".to_owned(),
-                    None,
-                ));
+                if let Some(r) = reservation {
+                    total_cost =
+                        total_cost.saturating_add(self.settle(r, &adv, &res, estimated_input, step)?);
+                }
+                if res.cancelled || child_stop.load(Ordering::SeqCst) {
+                    return Err(cancelled());
+                }
+                if res.tool_calls.is_empty() {
+                    let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
+                    self.persist_transcript_node(&final_node, step.saturating_add(1));
+                    return Ok(res.full_text);
+                }
+                let mut meta = json!({ "tool_calls": res.tool_calls });
+                if !res.reasoning_blocks.is_empty()
+                    && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
+                    && let Some(obj) = meta.as_object_mut()
+                {
+                    obj.insert("reasoning_blocks".to_owned(), blocks);
+                }
+                let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
+                self.persist_transcript_node(&asst_node, step.saturating_add(1));
+                history.push(asst_node);
+                self.append_tool_results(&mut history, res.tool_calls, step.saturating_add(1))
+                    .await;
             }
-            let options = StreamRequestOptions {
-                replay_ctx: Some(&replay_ctx),
-                // Keep tools_wire intact on the final step so KV-cache prefix & ReplayContext stay stable.
-                tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
-                allow_insecure_http: adv.allow_insecure_http,
-                endpoint_path: adv.endpoint_path.as_deref(),
-                auth_mode: adv.auth_mode,
-                disable_legacy_fallback: !adv.use_legacy_fallback,
-                extra_headers: overrides.headers.clone(),
-                extra_body_fields: overrides.body_fields.clone(),
-                ..StreamRequestOptions::default()
-            };
-            let helper_gen = GenerationParams {
-                reasoning_effort: bistre_protocol::ReasoningEffort::Low,
-                ..GenerationParams::default()
-            };
-            let res = stream_completion_with_options(
-                &self.services.http,
-                provider,
-                self.ctx.keys,
-                model,
-                HELPER_PROMPT,
-                &history,
-                helper_gen,
-                Some(&self.services.data_dir),
-                &options,
-                self.ctx.cancel_flag,
-                |_| {},
-                |_| {},
-            )
-            .await?;
-            if let Some(r) = reservation {
-                total_cost =
-                    total_cost.saturating_add(self.settle(r, &adv, &res, estimated_input, step)?);
-            }
-            if res.cancelled || child_stop.load(Ordering::SeqCst) {
-                self.services.subagent_registry.unregister(&child_scope);
-                return Err(cancelled());
-            }
-            if res.tool_calls.is_empty() {
-                let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
-                self.persist_transcript_node(&final_node, step.saturating_add(1));
-                self.services.subagent_registry.unregister(&child_scope);
-                return Ok(res.full_text);
-            }
-            let mut meta = json!({ "tool_calls": res.tool_calls });
-            if !res.reasoning_blocks.is_empty()
-                && let (Some(obj), Ok(blocks)) = (
-                    meta.as_object_mut(),
-                    serde_json::to_value(&res.reasoning_blocks),
-                )
-            {
-                obj.insert("reasoning_blocks".to_owned(), blocks);
-            }
-            let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
-            self.persist_transcript_node(&asst_node, step.saturating_add(1));
-            history.push(asst_node);
-            self.append_tool_results(&mut history, res.tool_calls, step.saturating_add(1))
-                .await;
+            Err(BistreError::with_detail(DiagnosticKey::RunStepLimitReached, "helper"))
         }
+        .await;
         self.services.subagent_registry.unregister(&child_scope);
-        Err(crate::diag_err(
-            DiagnosticKey::RunStepLimitReached,
-            "helper",
-        ))
+        res
     }
 
     async fn append_tool_results(
