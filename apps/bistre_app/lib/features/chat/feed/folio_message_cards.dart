@@ -215,7 +215,6 @@ class StreamingPassageCard extends StatelessWidget {
     this.onOpenLink,
     this.onQuoteThinking,
     this.onToolApproval,
-    this.onApproveScoped,
     this.onRewindCheckpoint,
   });
 
@@ -231,7 +230,6 @@ class StreamingPassageCard extends StatelessWidget {
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onOpenLink, onQuoteThinking;
   final ToolApprovalResponder? onToolApproval;
-  final ScopedToolApprovalCallback? onApproveScoped;
   final ValueChanged<String>? onRewindCheckpoint;
 
   @override
@@ -306,7 +304,6 @@ class StreamingPassageCard extends StatelessWidget {
               onCopyCode: onCopyCode,
               onQuoteThinking: onQuoteThinking,
               onToolApproval: onToolApproval,
-              onApproveScoped: onApproveScoped,
               onRewindCheckpoint: onRewindCheckpoint,
               onOpenLink: onOpenLink ?? controller.openLink,
               onOpenAttachment: controller.openSentAttachment,

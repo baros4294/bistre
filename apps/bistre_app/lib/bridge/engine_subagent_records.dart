@@ -18,6 +18,8 @@ abstract interface class EngineSubagentGateway {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   });
   Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
     required String subRunId,
@@ -41,11 +43,17 @@ mixin FrbSubagentRpcMixin {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   }) => frbRpcBool('respond_tool_approval_scoped', [
     threadId,
     runId,
     callId,
-    normalizeApprovalDecision(decision),
+    <String, Object?>{
+      'decision': normalizeApprovalDecision(decision),
+      'feedback': ?feedback,
+      'save_allowlist': saveAllowlist,
+    },
   ]);
 
   Future<EngineSubagentTranscriptSlice> listSubagentTranscript({

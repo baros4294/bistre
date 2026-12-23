@@ -347,6 +347,8 @@ Future<void> runRespondToolApproval(
             runId: rid,
             callId: callId,
             decision: decision,
+            feedback: fb.isEmpty ? null : fb,
+            saveAllowlist: saveAllowlist,
           )
         : ctrl.gateway.respondToolApproval(
             threadId: tid,
