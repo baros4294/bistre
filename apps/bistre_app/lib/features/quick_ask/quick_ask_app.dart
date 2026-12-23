@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../app/bistre_root_app_shell.dart';
-import '../../design/controls/bistre_interactive.dart';
-import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -46,16 +44,19 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
         _onBoundsChanged,
       );
     }
+    BistreDesktopHost.attachFilesDroppedListener(_onFilesDropped);
   }
 
   @override
   void dispose() {
     widget.folioController.removeListener(_onControllerChanged);
-    if (_isDesktop) {
-      _detachBounds?.call();
-    }
+    _detachBounds?.call();
+    BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     super.dispose();
   }
+
+  void _onFilesDropped(List<String> paths) =>
+      paths.forEach(widget.folioController.attachLocalFile);
 
   void _onControllerChanged() {
     if (_boundsRestored ||
@@ -72,25 +73,21 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
       final raw = await widget.folioController.gateway.getKvMeta(
         kQuickAskBoundsKvKey,
       );
-      final bounds = raw == null
-          ? null
-          : QuickAskWindowBounds.tryParseJson(raw);
-      if (bounds != null) {
-        await BistreQuickAskHost.restoreQuickAskBounds(bounds);
+      if (raw == null ? null : QuickAskWindowBounds.tryParseJson(raw)
+          case final b?) {
+        await BistreQuickAskHost.restoreQuickAskBounds(b);
       }
     } on Object catch (e) {
       debugPrint('[bistre] quick_ask bounds restore skipped: $e');
     }
   }
 
-  void _onBoundsChanged(QuickAskWindowBounds bounds) {
-    unawaited(
-      widget.folioController.gateway.setKvMeta(
-        kQuickAskBoundsKvKey,
-        bounds.toJsonString(),
-      ),
-    );
-  }
+  void _onBoundsChanged(QuickAskWindowBounds bounds) => unawaited(
+    widget.folioController.gateway.setKvMeta(
+      kQuickAskBoundsKvKey,
+      bounds.toJsonString(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => BistreRootAppShell(
@@ -100,33 +97,6 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
     home: QuickAskScreen(controller: widget.folioController),
   );
 }
-
-Widget buildQuickAskAttachmentChip(
-  BistreThemeData theme, {
-  required String name,
-  required VoidCallback onRemove,
-}) => bistrePanel(
-  theme.bgCanvas,
-  radius: BistreRadius.tiny,
-  border: theme.borderHairline,
-  padding: BistreSpacing.xy(8, 3),
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 4,
-    children: [
-      InkText.caption(
-        name,
-        color: theme.inkSecondary,
-        singleLine: true,
-      ).constrain(maxWidth: 160),
-      BistreInteractive(
-        onTap: onRemove,
-        semanticsLabel: name,
-        builder: (_, _, _) => BistreUiIcon.close.glyph(12, theme.inkMuted),
-      ),
-    ],
-  ),
-);
 
 /// Live-region status notice for global Quick Entry shortcut conflicts or
 /// unsupported Linux desktop sessions in Settings > Shortcuts.

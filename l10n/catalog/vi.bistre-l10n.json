@@ -5750,6 +5750,20 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "quick_ask.screenshot_failed": {
+      "message": "Không thể chụp ảnh màn hình.",
+      "context": "Floating Quick Ask mini-window notice when taking a screen capture fails or is cancelled",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.take_screenshot": {
+      "message": "Chụp ảnh màn hình",
+      "context": "Floating Quick Ask mini-window composer button that captures the current screen as an image attachment",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "quick_ask.title": {
       "message": "Hỏi nhanh",
       "context": "Title of the floating Quick Ask mini-window",

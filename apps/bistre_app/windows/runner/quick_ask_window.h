@@ -46,6 +46,8 @@ class QuickAskWindow : public Win32Window {
   std::function<void(const std::string& thread_id)> on_open_in_main_;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
+  HWND file_drop_hwnd_ = nullptr;
+  int suppress_auto_hide_depth_ = 0;
   bool pinned_ = false;
   bool first_frame_ready_ = false;
   bool pending_show_ = false;
