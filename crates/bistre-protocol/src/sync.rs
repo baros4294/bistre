@@ -194,6 +194,25 @@ impl StoredSyncConfig {
                 && !self.last_synced_hash.is_empty()
                 && remote.content_hash != self.last_synced_hash)
     }
+
+    /// Applies non-secret user configuration fields from a [`SyncConfigInput`].
+    pub fn apply_input(&mut self, input: &SyncConfigInput, clean_prefix: String) {
+        self.backend = input.backend;
+        input.endpoint.trim().clone_into(&mut self.endpoint);
+        self.remote_prefix = clean_prefix;
+        input.username.trim().clone_into(&mut self.username);
+        input.bucket.trim().clone_into(&mut self.bucket);
+        input.region.trim().clone_into(&mut self.region);
+        self.include_providers = input.include_providers;
+        self.remember_passphrase = input.remember_passphrase;
+    }
+
+    /// Records the latest synced revision, timestamp, and ciphertext content hash.
+    pub fn record_synced(&mut self, revision: u64, at_ms: i64, content_hash: String) {
+        self.last_synced_revision = revision;
+        self.last_synced_at_ms = at_ms;
+        self.last_synced_hash = content_hash;
+    }
 }
 
 /// Metadata header stored inside encrypted sync ZIP archives (`archive_meta.json`).

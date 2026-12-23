@@ -9,7 +9,7 @@ use crate::http_clients::sync_client;
 use crate::sync::archive::sync_err;
 use crate::sync::backend::{
     SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
-    map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
+    normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::sync::s3_sigv4::sign_s3_headers;
 
@@ -63,18 +63,17 @@ impl S3Backend {
         }
         let clean_region = region.trim();
         let region = if clean_region.is_empty() {
-            "us-east-1".to_owned()
+            "us-east-1"
         } else {
-            clean_region.to_owned()
-        };
-        let prefix = normalize_remote_prefix(remote_prefix)?;
-        let client = sync_client()?;
+            clean_region
+        }
+        .to_owned();
         Ok(Self {
-            client,
+            client: sync_client()?,
             endpoint,
             bucket: clean_bucket.to_owned(),
             region,
-            prefix,
+            prefix: normalize_remote_prefix(remote_prefix)?,
             access_key: clean_access.to_owned(),
             secret_key: Zeroizing::new(secret_key.trim().to_owned()),
         })
@@ -85,9 +84,10 @@ impl S3Backend {
     }
 
     fn object_url(&self, rel_key: &str) -> BistreResult<reqwest::Url> {
-        let joined = join_remote_key(&self.prefix, rel_key)?;
-        let bucket_url = self.bucket_url()?;
-        append_path_segments(&bucket_url, &joined)
+        append_path_segments(
+            &self.bucket_url()?,
+            &join_remote_key(&self.prefix, rel_key)?,
+        )
     }
 
     fn sign(
@@ -119,11 +119,7 @@ impl SyncBackend for S3Backend {
                 .send()
                 .await
                 .map_err(|_| sync_err("s3_connect_failed"))?;
-            let status = resp.status();
-            if status.is_success() {
-                return Ok(());
-            }
-            Err(map_sync_http_status(status, "s3_head_bucket"))
+            check_sync_put_response(resp.status(), "s3_head_bucket")
         })
     }
 

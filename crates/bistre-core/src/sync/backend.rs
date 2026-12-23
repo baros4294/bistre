@@ -9,6 +9,8 @@ use reqwest::StatusCode;
 use crate::BoxFuture;
 use crate::http_clients::read_body_capped;
 use crate::sync::MANIFEST_OBJECT_NAME;
+use crate::sync::archive::sync_err;
+use crate::tool_spill::err_invalid;
 
 /// Port implemented by remote object/file sync adapters (`WebDAV`, S3-compatible).
 pub(crate) trait SyncBackend: Send + Sync {
@@ -39,9 +41,8 @@ pub(crate) trait SyncBackend: Send + Sync {
             else {
                 return Ok(None);
             };
-            let manifest: RemoteSyncManifest = serde_json::from_slice(&raw).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_manifest_invalid")
-            })?;
+            let manifest: RemoteSyncManifest =
+                serde_json::from_slice(&raw).map_err(|_| sync_err("sync_manifest_invalid"))?;
             Ok(Some(manifest))
         })
     }
@@ -50,9 +51,7 @@ pub(crate) trait SyncBackend: Send + Sync {
     fn put_manifest(&self, manifest: &RemoteSyncManifest) -> BoxFuture<'_, BistreResult<()>> {
         let encoded = serde_json::to_vec_pretty(manifest);
         Box::pin(async move {
-            let body = encoded.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_manifest_encode")
-            })?;
+            let body = encoded.map_err(|_| sync_err("sync_manifest_encode"))?;
             self.put_object(MANIFEST_OBJECT_NAME, body, "application/json")
                 .await
         })
@@ -64,15 +63,11 @@ pub(crate) trait SyncBackend: Send + Sync {
 pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(crate::tool_spill::err_invalid("sync_endpoint_empty"));
+        return Err(err_invalid("sync_endpoint_empty"));
     }
-    let parsed = reqwest::Url::parse(trimmed).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-    })?;
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| err_invalid("sync_endpoint_invalid"))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(crate::tool_spill::err_invalid(
-            "sync_endpoint_embedded_creds",
-        ));
+        return Err(err_invalid("sync_endpoint_embedded_creds"));
     }
     match parsed.scheme() {
         "https" => {}
@@ -85,7 +80,7 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
         }
     }
     if parsed.host_str().is_none() {
-        return Err(crate::tool_spill::err_invalid("sync_endpoint_invalid"));
+        return Err(err_invalid("sync_endpoint_invalid"));
     }
     Ok(parsed)
 }
@@ -108,15 +103,11 @@ pub(crate) fn append_path_segments(
 ) -> BistreResult<reqwest::Url> {
     let mut url = base.clone();
     {
-        let mut segs = url.path_segments_mut().map_err(|()| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-        })?;
+        let mut segs = url
+            .path_segments_mut()
+            .map_err(|()| err_invalid("sync_endpoint_invalid"))?;
         segs.pop_if_empty();
-        for seg in joined.split('/') {
-            if !seg.is_empty() {
-                segs.push(seg);
-            }
-        }
+        segs.extend(joined.split('/').filter(|seg| !seg.is_empty()));
     }
     Ok(url)
 }
@@ -127,7 +118,7 @@ pub(crate) async fn read_sync_get_response(
     resp: reqwest::Response,
     max_bytes: usize,
     status_op: &str,
-    read_err_detail: &str,
+    read_err_detail: &'static str,
 ) -> BistreResult<Option<Vec<u8>>> {
     let status = resp.status();
     if status == StatusCode::NOT_FOUND {
@@ -139,8 +130,8 @@ pub(crate) async fn read_sync_get_response(
     let body = read_body_capped(
         resp,
         max_bytes,
-        BistreError::with_detail(DiagnosticKey::SyncFailed, read_err_detail),
-        BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_snapshot_too_large"),
+        sync_err(read_err_detail),
+        sync_err("sync_snapshot_too_large"),
     )
     .await?;
     Ok(Some(body))

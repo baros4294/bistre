@@ -40,10 +40,13 @@ fn load_stored_config(storage: &StorageHandle) -> BistreResult<StoredSyncConfig>
     Ok(cfg)
 }
 
+fn encode_stored_config(cfg: &StoredSyncConfig) -> BistreResult<String> {
+    serde_json::to_string(cfg)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sync_cfg_encode"))
+}
+
 fn save_stored_config(storage: &StorageHandle, cfg: &StoredSyncConfig) -> BistreResult<()> {
-    let encoded = serde_json::to_string(cfg)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sync_cfg_encode"))?;
-    storage.set_kv_meta(KV_SYNC_CONFIG_KEY.to_owned(), encoded)
+    storage.set_kv_meta(KV_SYNC_CONFIG_KEY.to_owned(), encode_stored_config(cfg)?)
 }
 
 fn to_config_view(
@@ -54,6 +57,25 @@ fn to_config_view(
         vault.contains(VAULT_SYNC_SECRET_KEY)?,
         vault.contains(VAULT_SYNC_PASSPHRASE_KEY)?,
     ))
+}
+
+fn update_vault_secret(
+    vault: &LocalSecretVault,
+    key: &str,
+    clear: bool,
+    value: Option<String>,
+    trim: bool,
+) -> BistreResult<()> {
+    if clear {
+        return vault.delete(key);
+    }
+    if let Some(raw) = value {
+        let normalized = Zeroizing::new(if trim { raw.trim().to_owned() } else { raw });
+        if !normalized.is_empty() {
+            vault.put(key, normalized.as_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 /// Returns the current non-secret sync configuration and vault presence flags.
@@ -76,32 +98,22 @@ pub(crate) fn save_sync_config(
         validate_sync_endpoint(&input.endpoint)?;
     }
     let clean_prefix = normalize_remote_prefix(&input.remote_prefix)?;
-    cfg.backend = input.backend;
-    input.endpoint.trim().clone_into(&mut cfg.endpoint);
-    cfg.remote_prefix = clean_prefix;
-    input.username.trim().clone_into(&mut cfg.username);
-    input.bucket.trim().clone_into(&mut cfg.bucket);
-    input.region.trim().clone_into(&mut cfg.region);
-    cfg.include_providers = input.include_providers;
-    cfg.remember_passphrase = input.remember_passphrase;
+    cfg.apply_input(&input, clean_prefix);
 
-    if input.clear_secret {
-        vault.delete(VAULT_SYNC_SECRET_KEY)?;
-    } else if let Some(secret) = input.secret {
-        let clean = Zeroizing::new(secret.trim().to_owned());
-        if !clean.is_empty() {
-            vault.put(VAULT_SYNC_SECRET_KEY, clean.as_bytes())?;
-        }
-    }
-
-    if input.clear_cached_passphrase || !input.remember_passphrase {
-        vault.delete(VAULT_SYNC_PASSPHRASE_KEY)?;
-    } else if let Some(pass) = input.cached_passphrase {
-        let clean = Zeroizing::new(pass);
-        if !clean.is_empty() {
-            vault.put(VAULT_SYNC_PASSPHRASE_KEY, clean.as_bytes())?;
-        }
-    }
+    update_vault_secret(
+        vault,
+        VAULT_SYNC_SECRET_KEY,
+        input.clear_secret,
+        input.secret,
+        true,
+    )?;
+    update_vault_secret(
+        vault,
+        VAULT_SYNC_PASSPHRASE_KEY,
+        input.clear_cached_passphrase || !input.remember_passphrase,
+        input.cached_passphrase,
+        false,
+    )?;
 
     save_stored_config(storage, &cfg)?;
     to_config_view(&cfg, vault)
@@ -142,27 +154,20 @@ fn build_backend(
     let secret = read_vault_string(vault, VAULT_SYNC_SECRET_KEY)?;
     match cfg.backend {
         SyncBackendKind::Disabled => Err(crate::tool_spill::err_invalid("sync_backend_disabled")),
-        SyncBackendKind::WebDav => {
-            let backend = WebDavBackend::new(
-                &cfg.endpoint,
-                &cfg.remote_prefix,
-                &cfg.username,
-                secret.as_deref().map(String::as_str),
-            )?;
-            Ok(Box::new(backend))
-        }
-        SyncBackendKind::S3 => {
-            let secret_str = secret.as_deref().map_or("", String::as_str);
-            let backend = S3Backend::new(
-                &cfg.endpoint,
-                &cfg.bucket,
-                &cfg.region,
-                &cfg.remote_prefix,
-                &cfg.username,
-                secret_str,
-            )?;
-            Ok(Box::new(backend))
-        }
+        SyncBackendKind::WebDav => Ok(Box::new(WebDavBackend::new(
+            &cfg.endpoint,
+            &cfg.remote_prefix,
+            &cfg.username,
+            secret.as_deref().map(String::as_str),
+        )?)),
+        SyncBackendKind::S3 => Ok(Box::new(S3Backend::new(
+            &cfg.endpoint,
+            &cfg.bucket,
+            &cfg.region,
+            &cfg.remote_prefix,
+            &cfg.username,
+            secret.as_deref().map_or("", String::as_str),
+        )?)),
     }
 }
 
@@ -271,9 +276,7 @@ async fn push_with_backend(
         .await?;
     backend.put_manifest(&manifest).await?;
 
-    cfg.last_synced_revision = manifest.revision;
-    cfg.last_synced_at_ms = manifest.timestamp_ms;
-    cfg.last_synced_hash = content_hash;
+    cfg.record_synced(manifest.revision, manifest.timestamp_ms, content_hash);
     save_stored_config(storage, cfg)?;
 
     Ok(SyncPushResult {
@@ -294,21 +297,16 @@ pub(crate) async fn pull_sync_snapshot(
     let cfg = load_stored_config(storage)?;
     let backend = build_backend(&cfg, vault)?;
     let pass = resolve_passphrase(vault, passphrase)?;
-    pull_with_backend(
+    let ctx = SyncContext {
         data_dir,
         storage,
         vault,
-        backend.as_ref(),
-        cfg,
-        pass.as_bytes(),
-    )
-    .await
+    };
+    pull_with_backend(&ctx, backend.as_ref(), cfg, pass.as_bytes()).await
 }
 
 async fn pull_with_backend(
-    data_dir: &Path,
-    storage: &StorageHandle,
-    vault: &LocalSecretVault,
+    ctx: &SyncContext<'_>,
     backend: &dyn SyncBackend,
     mut local_cfg: StoredSyncConfig,
     passphrase: &[u8],
@@ -325,23 +323,23 @@ async fn pull_with_backend(
         .ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, "sync_snapshot_missing")
         })?;
-    let actual_hash = blake3::hash(&ciphertext).to_hex().to_string();
-    if actual_hash != manifest.content_hash {
+    if blake3::hash(&ciphertext).to_hex().as_str() != manifest.content_hash {
         return Err(sync_err("sync_ciphertext_hash_mismatch"));
     }
     let plaintext = decrypt_snapshot(passphrase, &ciphertext)?;
 
     // Preserve this device's sync endpoint/device_id and advance its synced revision
     // inside the staged DB before live swap so failed pulls never clobber local identity.
-    local_cfg.last_synced_revision = manifest.revision;
-    local_cfg.last_synced_at_ms = crate::turn_context::utc_now_unix_ms();
-    local_cfg.last_synced_hash = manifest.content_hash.clone();
-    let encoded_cfg = serde_json::to_string(&local_cfg)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sync_cfg_encode"))?;
+    local_cfg.record_synced(
+        manifest.revision,
+        crate::turn_context::utc_now_unix_ms(),
+        manifest.content_hash.clone(),
+    );
+    let encoded_cfg = encode_stored_config(&local_cfg)?;
     let restore = unpack_sync_archive(
-        data_dir,
-        storage,
-        vault,
+        ctx.data_dir,
+        ctx.storage,
+        ctx.vault,
         plaintext.as_slice(),
         local_cfg.include_providers,
         &[(KV_SYNC_CONFIG_KEY, encoded_cfg.as_str())],

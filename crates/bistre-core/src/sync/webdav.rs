@@ -40,21 +40,16 @@ impl WebDavBackend {
         username: &str,
         password: Option<&str>,
     ) -> BistreResult<Self> {
-        let base_url = validate_sync_endpoint(endpoint)?;
-        let prefix = normalize_remote_prefix(remote_prefix)?;
-        let client = sync_client()?;
-        let auth_header = build_basic_auth(username, password);
         Ok(Self {
-            client,
-            base_url,
-            prefix,
-            auth_header,
+            client: sync_client()?,
+            base_url: validate_sync_endpoint(endpoint)?,
+            prefix: normalize_remote_prefix(remote_prefix)?,
+            auth_header: build_basic_auth(username, password),
         })
     }
 
     fn object_url(&self, rel_key: &str) -> BistreResult<reqwest::Url> {
-        let joined = join_remote_key(&self.prefix, rel_key)?;
-        append_path_segments(&self.base_url, &joined)
+        append_path_segments(&self.base_url, &join_remote_key(&self.prefix, rel_key)?)
     }
 
     fn collection_url(&self, rel_dir: &str) -> BistreResult<reqwest::Url> {
@@ -64,8 +59,7 @@ impl WebDavBackend {
             append_path_segments(&self.base_url, rel_dir)?
         };
         if !url.path().ends_with('/') {
-            let with_slash = format!("{}/", url.path());
-            url.set_path(&with_slash);
+            url.set_path(&format!("{}/", url.path()));
         }
         Ok(url)
     }
@@ -74,14 +68,13 @@ impl WebDavBackend {
         &self,
         builder: reqwest::RequestBuilder,
     ) -> BistreResult<reqwest::RequestBuilder> {
-        if let Some(auth) = &self.auth_header {
-            let val = HeaderValue::from_str(auth.as_str()).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_auth_header_invalid")
-            })?;
-            Ok(builder.header(AUTHORIZATION, val))
-        } else {
-            Ok(builder)
-        }
+        let Some(auth) = &self.auth_header else {
+            return Ok(builder);
+        };
+        let val = HeaderValue::from_str(auth.as_str()).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_auth_header_invalid")
+        })?;
+        Ok(builder.header(AUTHORIZATION, val))
     }
 
     async fn ensure_parent_collections(&self, rel_key: &str) -> BistreResult<()> {
@@ -135,16 +128,15 @@ impl SyncBackend for WebDavBackend {
             }
             // Some minimal WebDAV servers respond 405 to PROPFIND on root; fall back to OPTIONS.
             if status == StatusCode::METHOD_NOT_ALLOWED {
-                let opt_url = self.collection_url("")?;
-                let opt_req = self.apply_auth(self.client.request(Method::OPTIONS, opt_url))?;
+                let opt_req = self.apply_auth(
+                    self.client
+                        .request(Method::OPTIONS, self.collection_url("")?),
+                )?;
                 let opt_resp = opt_req
                     .send()
                     .await
                     .map_err(|_| sync_err("webdav_connect_failed"))?;
-                if opt_resp.status().is_success() {
-                    return Ok(());
-                }
-                return Err(map_sync_http_status(opt_resp.status(), "webdav_options"));
+                return check_sync_put_response(opt_resp.status(), "webdav_options");
             }
             Err(map_sync_http_status(status, "webdav_test"))
         })
