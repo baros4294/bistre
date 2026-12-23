@@ -10,6 +10,7 @@ import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
@@ -228,33 +229,36 @@ void registerTypographyTabularAndScalingTests() {
   testWidgets(
     'inspector and spend breakdown numeric surfaces enable tabularFigures',
     (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: 'New',
+        translateKey: l10n.t,
+      );
       final limitCtrl = TextEditingController();
       final limitFocus = FocusNode();
-      addTearDown(() {
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
         limitCtrl.dispose();
         limitFocus.dispose();
       });
+      await ctrl.bootstrap('memory');
+      await ctrl.updateActiveThreadOverrides(temperatureMilli: 700);
 
       await pumpThemed(
         tester,
         Builder(
           builder: (context) {
             final theme = BistreTheme.of(context);
-            final l10n = BistreLocalizations.of(context);
+            final localizations = BistreLocalizations.of(context);
             return SingleChildScrollView(
               child: Column(
                 children: [
-                  buildInspectorSliderRow(
-                    theme,
-                    label: 'Temperature',
-                    displayValue: '0.70',
-                    value: 0.7,
-                    min: 0,
-                    max: 2,
-                    step: 0.1,
-                    unset: false,
-                    unsetLabel: 'Default',
-                    onChanged: (_) {},
+                  SizedBox(
+                    height: 600,
+                    child: ChatInspectorDrawer(controller: ctrl),
                   ),
                   buildInspectorDisclosure(
                     theme,
@@ -267,12 +271,10 @@ void registerTypographyTabularAndScalingTests() {
                   ),
                   buildInspectorUsageSpend(
                     theme,
-                    l10n,
-                    totalInputTokens: 730,
-                    totalOutputTokens: 342,
-                    totalCostMicros: 4600,
-                    limitController: limitCtrl,
-                    limitFocusNode: limitFocus,
+                    localizations,
+                    (730, 342, 4600),
+                    limitCtrl,
+                    limitFocus,
                     hasActiveLimit: false,
                     limitInvalid: false,
                     onLimitChanged: () {},
@@ -291,7 +293,7 @@ void registerTypographyTabularAndScalingTests() {
           },
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       _expectTabularText(tester, find.text('0.70'));
       _expectTabularText(tester, find.text('2 custom'));

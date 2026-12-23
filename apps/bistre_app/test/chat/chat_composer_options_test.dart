@@ -674,14 +674,9 @@ void main() {
         t,
         find.text(s.t(L10nKey.chatInspectorConversationActions)),
       );
-      await tapVisible(t, find.text(s.t(L10nKey.chatInspectorExportHtml)));
-      expect(
-        (
-          gw.callsTo('exportThread').last.named['format'],
-          saves.last['filterSpec'],
-        ),
-        ('html', '*.html'),
-      );
+      for (final fmt in ChatExportFormat.values) {
+        expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
+      }
       s.controller.openSettings(SettingsTab.updates);
       await t.pumpAndSettle();
       await tapVisible(

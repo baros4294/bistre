@@ -13,48 +13,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../shell/controller/folio_controller.dart';
-
-/// Slider row inside [ChatInspectorDrawer] supporting local preview and single-shot commit.
-Widget buildInspectorSliderRow(
-  BistreThemeData theme, {
-  required String label,
-  required String displayValue,
-  required double value,
-  required double min,
-  required double max,
-  required double step,
-  required bool unset,
-  required String unsetLabel,
-  required ValueChanged<double> onChanged,
-  ValueChanged<double>? onChangeEnd,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    Row(
-      children: [
-        InkText.caption(label, color: theme.inkSecondary).exp,
-        InkText.caption(
-          displayValue,
-          color: theme.accentBrass,
-          tabularFigures: true,
-        ),
-      ],
-    ),
-    BistreSlider(
-      value: value,
-      min: min,
-      max: max,
-      step: step,
-      semanticsLabel: label,
-      unset: unset,
-      valueLabel: unset ? unsetLabel : null,
-      onChanged: onChanged,
-      onChangeEnd: onChangeEnd,
-    ),
-  ],
-);
 
 /// Collapsible disclosure section inside [ChatInspectorDrawer] with optional brass badge.
 Widget buildInspectorDisclosure(
@@ -110,15 +69,40 @@ Widget buildInspectorDisclosure(
   ],
 );
 
+Widget _buildUsageReadout(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  (int, int, int) u,
+) => FolioSurface(
+  tone: FolioTone.canvas,
+  padding: const EdgeInsetsDirectional.all(10),
+  borderRadius: 9,
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 2,
+    children: [
+      InkText.caption(
+        l10n.t(L10nKey.chatTokensMeta, {'input': u.$1, 'output': u.$2}),
+        color: theme.inkSecondary,
+        tabularFigures: true,
+      ),
+      if (u.$3 > 0)
+        InkText.label(
+          formatLocalizedUsd(l10n, u.$3),
+          color: theme.accentBrass,
+          tabularFigures: true,
+        ),
+    ],
+  ),
+);
+
 /// Token/cost readout and per-chat USD spending limit editor inside [ChatInspectorDrawer].
 Widget buildInspectorUsageSpend(
   BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required int totalInputTokens,
-  required int totalOutputTokens,
-  required int totalCostMicros,
-  required TextEditingController limitController,
-  required FocusNode limitFocusNode,
+  BistreLocalizationController l10n,
+  (int, int, int) usage,
+  TextEditingController limitCtrl,
+  FocusNode limitFocus, {
   required bool hasActiveLimit,
   required bool limitInvalid,
   required VoidCallback onLimitChanged,
@@ -131,15 +115,9 @@ Widget buildInspectorUsageSpend(
       l10n.t(L10nKey.chatInspectorUsageSpendLimit),
       isHeader: true,
     ),
-    if (totalInputTokens > 0 || totalOutputTokens > 0) ...[
+    if (usage.$1 > 0 || usage.$2 > 0) ...[
       const SizedBox(height: 8),
-      _buildUsageSummaryCard(
-        theme,
-        l10n,
-        totalInputTokens,
-        totalOutputTokens,
-        totalCostMicros,
-      ),
+      _buildUsageReadout(theme, l10n, usage),
     ],
     const SizedBox(height: 10),
     InkText.caption(
@@ -161,8 +139,8 @@ Widget buildInspectorUsageSpend(
               hasActiveLimit ? 112.0 : 164.0,
             ),
             child: QuillInput(
-              controller: limitController,
-              focusNode: limitFocusNode,
+              controller: limitCtrl,
+              focusNode: limitFocus,
               placeholder: l10n.t(L10nKey.placeholderAmountUsd),
               semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
               errorText: limitInvalid
@@ -192,36 +170,7 @@ Widget buildInspectorUsageSpend(
   ],
 );
 
-Widget _buildUsageSummaryCard(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  int input,
-  int output,
-  int costMicros,
-) => FolioSurface(
-  tone: FolioTone.canvas,
-  padding: const EdgeInsetsDirectional.all(10),
-  borderRadius: 9,
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 2,
-    children: [
-      InkText.caption(
-        l10n.t(L10nKey.chatTokensMeta, {'input': input, 'output': output}),
-        color: theme.inkSecondary,
-        tabularFigures: true,
-      ),
-      if (costMicros > 0)
-        InkText.label(
-          formatLocalizedUsd(l10n, costMicros),
-          color: theme.accentBrass,
-          tabularFigures: true,
-        ),
-    ],
-  ),
-);
-
-/// Maintenance and export actions grouped inside the collapsible `Conversation actions` disclosure.
+/// Maintenance actions grouped inside the collapsible `Conversation actions` disclosure.
 Widget buildInspectorActions(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -229,13 +178,12 @@ Widget buildInspectorActions(
 ) {
   final canMutate =
       !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
-  Widget act(L10nKey k, BistreUiIcon icon, VoidCallback? fn, [Color? color]) =>
-      EngravedButton(
-        label: l10n.t(k),
-        compact: true,
-        leading: icon.glyph(13, color ?? theme.inkPrimary),
-        onPressed: fn,
-      );
+  Widget act(L10nKey k, BistreUiIcon icon, VoidCallback? fn) => EngravedButton(
+    label: l10n.t(k),
+    compact: true,
+    leading: icon.glyph(13, theme.inkSecondary),
+    onPressed: fn,
+  );
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 8,
@@ -246,20 +194,12 @@ Widget buildInspectorActions(
         !controller.isStreaming && controller.visibleBranchNodes.length > 4
             ? () => unawaited(controller.compactActiveThread())
             : null,
-        theme.inkSecondary,
       ),
       act(
         L10nKey.chatInspectorSummarizeNewChat,
         BistreUiIcon.newChat,
         canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-        theme.inkSecondary,
       ),
-      InkText.caption(
-        l10n.t(L10nKey.chatInspectorExportSection),
-        isHeader: true,
-      ),
-      for (final fmt in ChatExportFormat.values)
-        act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
       BistreTwoPressConfirmButton.labeled(
         key: ValueKey<String?>(controller.activeThread?.id),
         label: l10n.t(L10nKey.chatInspectorClearMessages),

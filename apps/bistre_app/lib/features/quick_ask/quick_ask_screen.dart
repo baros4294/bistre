@@ -16,10 +16,6 @@ import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
 import 'quick_ask_app.dart' show buildQuickAskAttachmentChip;
 
-class _QuickAskDismissIntent extends Intent {
-  const _QuickAskDismissIntent();
-}
-
 /// Compact always-on-top Quick Ask mini-window workspace:
 /// - Model selector pill, new chat button, pin toggle, and Open in main window handoff
 /// - Live streaming reply feed backed by [FolioController] and `bistre-core`
@@ -113,16 +109,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     setState(() => _attachingClipboard = true);
     try {
       final ctrl = widget.controller;
-      final readFiles =
-          widget.onReadClipboardAttachments ??
-          BistreDesktopHost.clipboardAttachments;
-      final media = await readFiles();
+      final media =
+          await (widget.onReadClipboardAttachments ??
+              BistreDesktopHost.clipboardAttachments)();
       final before = ctrl.attachments.length;
       for (final path in media.files) {
         ctrl.attachLocalFile(path);
       }
       var attached = ctrl.attachments.length > before;
-      if (!attached && media.png != null && media.png!.isNotEmpty) {
+      if (!attached && (media.png?.isNotEmpty ?? false)) {
         attached = await ctrl.attachInsertedImage(
           mimeType: 'image/png',
           bytes: media.png,
@@ -142,9 +137,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           attached = true;
         }
       }
-      if (!attached && mounted) {
-        ctrl.showToast(L10nKey.quickAskClipboardEmpty);
-      }
+      if (!attached && mounted) ctrl.showToast(L10nKey.quickAskClipboardEmpty);
     } finally {
       if (mounted) {
         setState(() => _attachingClipboard = false);
@@ -164,23 +157,16 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
 
-    return Shortcuts(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.escape): _QuickAskDismissIntent(),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
       },
       child: Actions(
-        actions: <Type, Action<Intent>>{
-          _QuickAskDismissIntent: CallbackAction<_QuickAskDismissIntent>(
-            onInvoke: (_) {
-              _handleEscape();
-              return null;
-            },
-          ),
-        },
+        actions: const <Type, Action<Intent>>{},
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -310,28 +296,27 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   Widget _buildBody(BistreThemeData theme, BistreLocalizationController l10n) {
     final ctrl = widget.controller;
-    if (ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
-      return (const EdgeInsets.symmetric(horizontal: 24))
-          .pad(
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                InkText.title(
-                  l10n.t(L10nKey.quickAskTitle),
-                  textAlign: TextAlign.center,
+    return ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming
+        ? const EdgeInsets.symmetric(horizontal: 24)
+              .pad(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    InkText.title(
+                      l10n.t(L10nKey.quickAskTitle),
+                      textAlign: TextAlign.center,
+                    ),
+                    InkText.caption(
+                      l10n.t(L10nKey.quickAskEmptyHint),
+                      color: theme.inkMuted,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
-                InkText.caption(
-                  l10n.t(L10nKey.quickAskEmptyHint),
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          )
-          .centered;
-    }
-    return FolioMessageFeed(controller: ctrl, onReplyToPassage: _insertQuote);
+              )
+              .centered
+        : FolioMessageFeed(controller: ctrl, onReplyToPassage: _insertQuote);
   }
 
   Widget _buildToastBanner(
@@ -339,16 +324,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
   ) => ListenableBuilder(
     listenable: widget.controller.toast,
-    builder: (context, _) {
-      final toast = widget.controller.toast.value;
-      if (toast == null) return const SizedBox.shrink();
-      return ColoredBox(
-        color: theme.bgSurface,
+    builder: (context, _) => switch (widget.controller.toast.value) {
+      final toast? => bistrePanel(
+        theme.bgSurface,
         child: BistreSpacing.xy(
           12,
           6,
         ).pad(InkText.caption(l10n.t(toast.key), color: theme.inkSecondary)),
-      );
+      ),
+      null => const SizedBox.shrink(),
     },
   );
 
@@ -357,8 +341,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
   ) {
     final ctrl = widget.controller;
-    final attachments = ctrl.attachments;
-    final streaming = ctrl.isStreaming;
+    final attachments = ctrl.attachments, streaming = ctrl.isStreaming;
     return Container(
       padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 10, 10),
       decoration: BoxDecoration(
@@ -414,6 +397,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 streaming ? BistreUiIcon.stop : BistreUiIcon.send,
                 () => unawaited(_submit()),
                 dimension: 32,
+                active: streaming,
                 color: streaming ? theme.statusErr : theme.accentWax,
               ),
             ],

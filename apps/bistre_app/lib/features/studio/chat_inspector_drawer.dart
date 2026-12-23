@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -26,21 +27,19 @@ class ChatInspectorDrawer extends StatefulWidget {
 }
 
 class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
-  final TextEditingController _promptCtrl = TextEditingController();
-  final TextEditingController _chatLimitCtrl = TextEditingController();
-  final FocusNode _promptFocus = FocusNode(), _chatLimitFocus = FocusNode();
-  String? _syncedThreadId;
+  final _promptCtrl = TextEditingController(),
+      _chatLimitCtrl = TextEditingController();
+  final _promptFocus = FocusNode(), _chatLimitFocus = FocusNode();
+  String? _syncedThreadId, _pendingPromptTid, _pendingPromptText;
   int? _syncedChatCap;
-
   bool _chatLimitInvalid = false, _generationOpen = false, _actionsOpen = false;
+  final List<int?> _preview = <int?>[null, null, null];
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
   final Map<String, String> _unsavedPrompt = <String, String>{};
   static const Duration _kPromptSaveDebounce = Duration(milliseconds: 300);
   Timer? _promptDebounce;
-  String? _pendingPromptTid, _pendingPromptText;
-  final List<int?> _preview = <int?>[null, null, null];
 
   @override
   void initState() {
@@ -70,18 +69,13 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     super.dispose();
   }
 
-  static int _numericOverrideCount(EngineThread? t) => t == null
-      ? 0
-      : (t.temperatureMilli != null ? 1 : 0) +
-            (t.maxOutputTokens != null ? 1 : 0) +
-            (t.topPMilli != null ? 1 : 0);
+  static int _numericOverrideCount(EngineThread? t) =>
+      [t?.temperatureMilli, t?.maxOutputTokens, t?.topPMilli].nonNulls.length;
 
   void _flushPendingPrompt() {
     _promptDebounce?.cancel();
-    _promptDebounce = null;
-    final tid = _pendingPromptTid;
-    final raw = _pendingPromptText;
-    _pendingPromptTid = _pendingPromptText = null;
+    final tid = _pendingPromptTid, raw = _pendingPromptText;
+    _promptDebounce = _pendingPromptTid = _pendingPromptText = null;
     if (tid == null || raw == null) return;
     final trimmed = raw.trim();
     unawaited(
@@ -94,21 +88,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   }
 
   void _syncSpendLimitInput({required bool threadChanged}) {
-    final cap = widget.controller.activeChatSpendLimitMicros;
-    final capChanged = cap != _syncedChatCap;
-    if (threadChanged || capChanged) {
+    final cap = widget.controller.activeChatSpendLimitMicros,
+        changed = threadChanged || cap != _syncedChatCap;
+    if (changed) {
       _syncedChatCap = cap;
       _chatLimitInvalid = false;
     }
-    if (threadChanged ||
-        capChanged ||
-        (!_chatLimitFocus.hasFocus && !_chatLimitInvalid)) {
-      final formatted = cap != null
-          ? formatMicrosUsd(cap, includeSymbol: false)
-          : '';
-      if (_chatLimitCtrl.text != formatted &&
-          !isImeComposing(_chatLimitCtrl.value)) {
-        _chatLimitCtrl.text = formatted;
+    if (changed || (!_chatLimitFocus.hasFocus && !_chatLimitInvalid)) {
+      final fmt = cap != null ? formatMicrosUsd(cap, includeSymbol: false) : '';
+      if (_chatLimitCtrl.text != fmt && !isImeComposing(_chatLimitCtrl.value)) {
+        _chatLimitCtrl.text = fmt;
       }
     }
   }
@@ -154,29 +143,27 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     unawaited(widget.controller.setActiveChatSpendLimitMicros(null));
   }
 
-  (int, int, int, int) _usageAndPinned(
-    FolioController ctrl,
-    EngineThread? thread,
-  ) {
-    final summary = ctrl.activeThreadSummary;
-    final match = summary != null && summary.threadId == thread?.id;
-    var totalIn = match ? summary.totalInputTokens : 0;
-    var totalOut = match ? summary.totalOutputTokens : 0;
-    var totalMicros = match ? summary.settledCostMicros : 0;
-    if (totalIn == 0 && totalOut == 0 && totalMicros == 0) {
-      for (final n in ctrl.visibleBranchNodes) {
-        final meta = n.usageMeta;
-        if (meta != null) {
-          totalIn += meta.inputTokens;
-          totalOut += meta.outputTokens;
-          totalMicros += meta.costMicros;
-        }
+  (int, int, int, int) _usageAndPinned(FolioController ctrl, EngineThread? t) {
+    final s = ctrl.activeThreadSummary, ok = s != null && s.threadId == t?.id;
+    var (inTok, outTok, micros) = ok
+        ? (s.totalInputTokens, s.totalOutputTokens, s.settledCostMicros)
+        : (0, 0, 0);
+    if (inTok == 0 && outTok == 0 && micros == 0) {
+      for (final m
+          in ctrl.visibleBranchNodes.map((n) => n.usageMeta).nonNulls) {
+        inTok += m.inputTokens;
+        outTok += m.outputTokens;
+        micros += m.costMicros;
       }
     }
-    final pinnedCount = ctrl.pinnedNodes.isNotEmpty
-        ? ctrl.pinnedNodes.length
-        : (match ? summary.pinnedCount : 0);
-    return (totalIn, totalOut, totalMicros, pinnedCount);
+    return (
+      inTok,
+      outTok,
+      micros,
+      ctrl.pinnedNodes.isNotEmpty
+          ? ctrl.pinnedNodes.length
+          : (ok ? s.pinnedCount : 0),
+    );
   }
 
   Widget _buildGenerationSliders(
@@ -223,34 +210,50 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       spacing: 10,
       children: [
         for (var i = 0; i < specs.length; i++)
-          buildInspectorSliderRow(
-            theme,
-            label: l10n.t(specs[i].$1),
-            displayValue: specs[i].$2 == null
-                ? def
-                : specs[i].$4 == 1.0
-                ? '${specs[i].$2}'
-                : (specs[i].$2! / specs[i].$4).toStringAsFixed(2),
-            value: ((specs[i].$2 ?? specs[i].$3) / specs[i].$4).clamp(
-              specs[i].$5,
-              specs[i].$6,
-            ),
-            min: specs[i].$5,
-            max: specs[i].$6,
-            step: specs[i].$7,
-            unset: specs[i].$2 == null,
-            unsetLabel: def,
-            onChanged: (v) =>
-                setState(() => _preview[i] = (v * specs[i].$4).round()),
-            onChangeEnd: (v) {
-              final next = (v * specs[i].$4).round();
-              setState(() => _preview[i] = next);
-              _commitPreview(
-                specs[i].$8(next),
-                () => _preview[i] == next,
-                () => _preview[i] = null,
-              );
-            },
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  InkText.caption(
+                    l10n.t(specs[i].$1),
+                    color: theme.inkSecondary,
+                  ).exp,
+                  InkText.caption(
+                    specs[i].$2 == null
+                        ? def
+                        : specs[i].$4 == 1.0
+                        ? '${specs[i].$2}'
+                        : (specs[i].$2! / specs[i].$4).toStringAsFixed(2),
+                    color: theme.accentBrass,
+                    tabularFigures: true,
+                  ),
+                ],
+              ),
+              BistreSlider(
+                value: ((specs[i].$2 ?? specs[i].$3) / specs[i].$4).clamp(
+                  specs[i].$5,
+                  specs[i].$6,
+                ),
+                min: specs[i].$5,
+                max: specs[i].$6,
+                step: specs[i].$7,
+                semanticsLabel: l10n.t(specs[i].$1),
+                unset: specs[i].$2 == null,
+                valueLabel: specs[i].$2 == null ? def : null,
+                onChanged: (v) =>
+                    setState(() => _preview[i] = (v * specs[i].$4).round()),
+                onChangeEnd: (v) {
+                  final next = (v * specs[i].$4).round();
+                  setState(() => _preview[i] = next);
+                  _commitPreview(
+                    specs[i].$8(next),
+                    () => _preview[i] == next,
+                    () => _preview[i] = null,
+                  );
+                },
+              ),
+            ],
           ),
         if (thread?.hasAnyOverride == true)
           EngravedButton(
@@ -288,14 +291,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final thread = ctrl.activeThread;
-    final (totalIn, totalOut, totalMicros, pinnedCount) = _usageAndPinned(
-      ctrl,
-      thread,
-    );
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, thread = ctrl.activeThread;
+    final (inTok, outTok, micros, pinnedCount) = _usageAndPinned(ctrl, thread);
     final numericOverrides = _numericOverrideCount(thread);
 
     Widget disc(
@@ -397,11 +396,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       buildInspectorUsageSpend(
                         theme,
                         l10n,
-                        totalInputTokens: totalIn,
-                        totalOutputTokens: totalOut,
-                        totalCostMicros: totalMicros,
-                        limitController: _chatLimitCtrl,
-                        limitFocusNode: _chatLimitFocus,
+                        (inTok, outTok, micros),
+                        _chatLimitCtrl,
+                        _chatLimitFocus,
                         hasActiveLimit: ctrl.activeChatSpendLimitMicros != null,
                         limitInvalid: _chatLimitInvalid,
                         onLimitChanged: () => _chatLimitInvalid
