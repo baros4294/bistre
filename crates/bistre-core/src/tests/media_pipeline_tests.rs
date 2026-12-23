@@ -321,14 +321,34 @@ async fn media_fallback_runs_audio_concurrently_dedups_and_preserves_order()
         Arc::new(AtomicUsize::new(0)),
         Arc::new(AtomicUsize::new(0)),
     );
-    let (c, i, p) = (Arc::clone(&count), Arc::clone(&inf), Arc::clone(&peak));
+    let two_inflight = Arc::new(Notify::new());
+    let (c, i, p, gate) = (
+        Arc::clone(&count),
+        Arc::clone(&inf),
+        Arc::clone(&peak),
+        Arc::clone(&two_inflight),
+    );
     let (base, srv) = spawn_http(move |req| {
-        let (c, i, p) = (Arc::clone(&c), Arc::clone(&i), Arc::clone(&p));
+        let (c, i, p, gate) = (
+            Arc::clone(&c),
+            Arc::clone(&i),
+            Arc::clone(&p),
+            Arc::clone(&gate),
+        );
         async move {
             let cur = i.fetch_add(1, Ordering::SeqCst) + 1;
-            p.fetch_max(cur, Ordering::SeqCst);
+            let seen_peak = p.fetch_max(cur, Ordering::SeqCst).max(cur);
             c.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(160)).await;
+            if seen_peak >= 2 {
+                gate.notify_waiters();
+            } else if tokio::time::timeout(Duration::from_secs(5), gate.notified())
+                .await
+                .is_err()
+            {
+                tracing::debug!(
+                    "audio concurrency barrier timed out waiting for second in-flight request"
+                );
+            }
             i.fetch_sub(1, Ordering::SeqCst);
             let name = extract_name(&req);
             Some(json!({ "text": format!("tr_{name}"), "usage": { "seconds": 2 } }).to_string())
@@ -340,7 +360,6 @@ async fn media_fallback_runs_audio_concurrently_dedups_and_preserves_order()
     let mut history = build_audio_batch_fixture(dir.path())?;
 
     let client = crate::providers::build_http_client()?;
-    let started = Instant::now();
     let outcome = prepare_history_media_fallbacks(
         &storage,
         &client,
@@ -356,7 +375,6 @@ async fn media_fallback_runs_audio_concurrently_dedups_and_preserves_order()
 
     assert!((2..=4).contains(&peak.load(Ordering::SeqCst)));
     assert_eq!(count.load(Ordering::SeqCst), 4);
-    assert!(started.elapsed() < Duration::from_millis(500));
     assert_eq!(outcome.handled_hashes.len(), 4);
     assert_eq!(
         history.first().ok_or("n0")?.content,

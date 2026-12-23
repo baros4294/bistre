@@ -660,7 +660,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
@@ -696,7 +697,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
                     assistantName:
                         ctrl.activeAssistant?.name ??
@@ -773,15 +775,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             if (specialCard != null) {
               return ReadingColumn(key: revealKey, child: specialCard);
             }
-            final idle = !ctrl.isStreaming;
-            final isAst = node.role == 'assistant';
+            final idle = !ctrl.isStreaming, isAst = node.role == 'assistant';
             final hasBody = node.content.trim().isNotEmpty;
             VoidCallback asyncTap(Future<void> Function() fn) =>
                 () => unawaited(fn());
             VoidCallback? whenIdle(Future<void> Function() fn) =>
                 idle ? asyncTap(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             final nodeSources = isAst
                 ? ctrl.groundingFor(node.id)
@@ -816,7 +816,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         prefs: ctrl.uiPrefs,
                         isPinnedContextStart: isPinnedStart,
                         branchInfo: branchInfo,
-                        showBottomDivider: !isLast && isAst,
+                        showBottomDivider: index + 1 != itemCount && isAst,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.

@@ -626,29 +626,7 @@ fn resolved_endpoints_match_the_urls_that_are_called() {
 async fn stream_once(
     script: Vec<crate::test_support::Scripted>,
 ) -> Result<(BistreResult<StreamOutcome>, usize), Box<dyn std::error::Error>> {
-    use crate::test_support::{MockServer, keys, provider, user_turn};
-    let server = MockServer::start(script).await?;
-    let http = build_http_client()?;
-    let profile = provider(
-        ProviderDialect::CustomOpenAi,
-        &format!("{}/v1", server.base()),
-    );
-    let cancel = AtomicBool::new(false);
-    let res = stream_completion(
-        &http,
-        &profile,
-        &keys(&["k"]),
-        "m",
-        "",
-        &user_turn("hello"),
-        GenerationParams::default(),
-        true,
-        &cancel,
-        |_| {},
-    )
-    .await;
-    let seen = server.finish().await.len();
-    Ok((res, seen))
+    crate::test_support::stream_once_with_delta(script, |_| {}).await
 }
 
 /// An HTTP 200 whose body is a plain JSON error fails at once with the provider's
@@ -830,17 +808,20 @@ async fn a_stream_stalled_across_a_resume_ends_when_the_app_comes_back() -> Test
     let script = vec![
         Scripted::sse("data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n").then_hang(),
     ];
-    let resume = tokio::spawn(async {
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        note_app_resumed();
-    });
-    let (res, _) = tokio::time::timeout(Duration::from_secs(10), stream_once(script))
-        .await
-        .map_err(|_| "the stalled stream was still waiting after the resume")??;
-    resume.await?;
+    let mut resumed = false;
+    let (res, _) = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::test_support::stream_once_with_delta(script, |d| {
+            if !resumed && d.contains("half") {
+                resumed = true;
+                note_app_resumed();
+            }
+        }),
+    )
+    .await
+    .map_err(|_| "stalled stream still waiting after resume")??;
     let out = res?;
-    assert_eq!(out.full_text, "half");
-    assert!(out.interrupted);
+    assert!(resumed && out.full_text == "half" && out.interrupted);
     Ok(())
 }
 

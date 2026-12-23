@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -12,6 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
+import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
 enum ChatExportFormat {
@@ -51,11 +53,17 @@ enum ChatExportFormat {
     BistreLocalizationController l10n,
     FolioController ctrl, {
     bool palette = false,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
   }) => unawaited(
     ctrl.exportActiveThreadToFileOrClipboard(
       name,
       saveTitle: l10n.t(palette ? paletteKey : inspectorKey),
       filterLabel: l10n.t(filterKey),
+      branchScope: branchScope,
+      includeThinking: includeThinking,
+      includeTools: includeTools,
     ),
   );
 }
@@ -71,6 +79,12 @@ String formatHeaderTooltip(
         'label': label,
         'shortcut': shortcut.trim(),
       });
+
+typedef _MenuRowCtx = (
+  BistreLocalizationController,
+  bool,
+  void Function({bool immediate}),
+);
 
 /// Adaptive trailing action cluster for the chat header (wide buttons + overflow menu).
 class ChatHeaderActions extends StatelessWidget {
@@ -111,177 +125,154 @@ class ChatHeaderActions extends StatelessWidget {
   static final Widget _menuDivider = BistreSpacing.symV(4)
       .pad(const FolioDivider());
 
-  List<Widget> _buildExportMenuRows(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    void Function({bool immediate}) close,
-  ) => [
-    _menuDivider,
-    BistreSpacing.steb(
-      10,
-      2,
-      10,
-      4,
-    ).pad(InkText.caption(l10n.t(L10nKey.chatInspectorExportSection))),
-    for (final fmt in ChatExportFormat.values)
-      ContextMenuRow(
-        icon: fmt.icon,
-        label: l10n.t(fmt.inspectorKey),
-        onSelected: () {
-          close();
-          fmt.run(l10n, ctrl);
-        },
+  List<(BistreUiIcon, L10nKey, VoidCallback, bool, String?)> _headerTools() => [
+    (
+      BistreUiIcon.search,
+      L10nKey.shellHeaderSearchMessages,
+      onToggleSearch,
+      controller.searchPanelOpen,
+      'search',
+    ),
+    (
+      BistreUiIcon.sliders,
+      L10nKey.chatInspectorTitle,
+      controller.toggleInspector,
+      controller.inspectorOpen,
+      null,
+    ),
+    if (canDockInspector)
+      (
+        BistreUiIcon.bookOpen,
+        L10nKey.paletteSplitView,
+        controller.toggleSplitView,
+        controller.splitViewOpen,
+        null,
       ),
   ];
 
   ContextMenuRow _menuRow(
-    BistreLocalizationController l10n,
-    void Function({bool immediate}) close,
+    _MenuRowCtx ctx,
     BistreUiIcon icon,
     L10nKey key,
-    VoidCallback? action, {
-    String shortcut = '',
+    VoidCallback? fn, {
+    String? sc,
     Widget? trailing,
     bool active = false,
-    bool autofocus = false,
+    bool auto = false,
   }) => ContextMenuRow(
     icon: icon,
-    label: l10n.t(key),
-    shortcut: shortcut,
+    label: ctx.$1.t(key),
+    shortcut: ctx.$2 && sc != null ? controller.shortcutFor(sc) : '',
     trailing: trailing,
     active: active,
-    autofocus: autofocus,
-    onSelected: action == null
+    autofocus: auto,
+    onSelected: fn == null
         ? null
         : () {
-            close();
-            action();
+            ctx.$3();
+            fn();
           },
   );
 
-  List<Widget> _buildThreadMenuRows(
-    BistreLocalizationController l10n,
-    void Function({bool immediate}) close,
-  ) {
-    final ctrl = controller;
-    final thread = ctrl.activeThread;
+  List<Widget> _threadMenuRows(BuildContext hostContext, _MenuRowCtx ctx) {
+    final ctrl = controller, thread = ctrl.activeThread;
+    if (thread == null) return const [];
     final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
-    if (thread == null || (!thread.isPinned && !hasMsg)) return const [];
     final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
-    return <Widget>[
-      _menuDivider,
-      _menuRow(
-        l10n,
-        close,
-        thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
-        () => unawaited(ctrl.togglePinThread(thread.id)),
-        active: thread.isPinned,
-      ),
+    return [
+      if (thread.isPinned || hasMsg) ...[
+        _menuDivider,
+        _menuRow(
+          ctx,
+          thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+          thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
+          () => unawaited(ctrl.togglePinThread(thread.id)),
+          active: thread.isPinned,
+        ),
+      ],
       if (hasMsg) ...[
         _menuRow(
-          l10n,
-          close,
+          ctx,
           BistreUiIcon.refresh,
           L10nKey.threadRegenerateTitle,
           canRegen
               ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
               : null,
         ),
-        ..._buildExportMenuRows(l10n, ctrl, close),
+        _menuDivider,
+        _menuRow(
+          ctx,
+          BistreUiIcon.exportIcon,
+          L10nKey.chatInspectorExportSection,
+          () => unawaited(
+            pushBistreModal(
+              hostContext,
+              (c) => ThreadExportSheet(controller: ctrl, onClose: c),
+            ),
+          ),
+        ),
       ],
     ];
   }
 
   Widget _buildMenuList(
+    BuildContext hostContext,
     BuildContext context,
     void Function({bool immediate}) close,
   ) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final showKeys =
-        !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale;
-    final badge = subagentStudioBadgeSummary(ctrl);
-    String sc(String id) => showKeys ? ctrl.shortcutFor(id) : '';
+    final ctx = (
+      BistreLocalizations.of(context),
+      !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
+      close,
+    );
+    final badge = subagentStudioBadgeSummary(controller);
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _menuRow(
-            l10n,
-            close,
-            BistreUiIcon.search,
-            L10nKey.shellHeaderSearchMessages,
-            onToggleSearch,
-            shortcut: sc('search'),
-            active: ctrl.searchPanelOpen,
-            autofocus: true,
-          ),
-          _menuRow(
-            l10n,
-            close,
-            BistreUiIcon.sliders,
-            L10nKey.chatInspectorTitle,
-            ctrl.toggleInspector,
-            active: ctrl.inspectorOpen,
-          ),
-          if (!isWide)
+          if (!isWide) ...[
+            for (final (i, t) in _headerTools().indexed)
+              _menuRow(
+                ctx,
+                t.$1,
+                t.$2,
+                t.$3,
+                sc: t.$5,
+                active: t.$4,
+                auto: i == 0,
+              ),
             _menuRow(
-              l10n,
-              close,
+              ctx,
               BistreUiIcon.server,
               L10nKey.studioTitle,
-              ctrl.toggleStudioPane,
-              active: ctrl.studioPaneOpen,
+              controller.toggleStudioPane,
+              active: controller.studioPaneOpen,
               trailing: badge.count > 0
-                  ? _studioBadgePill(
-                      BistreTheme.of(context),
-                      badge.count,
-                      badge.attention,
-                    )
+                  ? _studioBadgePill(context, badge)
                   : null,
             ),
+            _menuDivider,
+          ],
           _menuRow(
-            l10n,
-            close,
+            ctx,
             BistreUiIcon.keyboard,
             L10nKey.shortcutPalette,
-            ctrl.toggleCommandPalette,
-            shortcut: sc('palette'),
+            controller.toggleCommandPalette,
+            sc: 'palette',
+            auto: isWide,
           ),
-          ..._buildThreadMenuRows(l10n, close),
+          ..._threadMenuRows(hostContext, ctx),
         ],
-      ),
-    );
-  }
-
-  Widget _buildOverflowTrigger(BistreLocalizationController l10n) {
-    final label = l10n.t(L10nKey.shellHeaderChatActions);
-    return BistreOverflowMenuButton(
-      key: const ValueKey<String>('chat_header_overflow'),
-      semanticsLabel: label,
-      tooltip: formatHeaderTooltip(
-        l10n,
-        label,
-        controller.shortcutFor('palette'),
-      ),
-      dimension: 34,
-      preferredWidth: 268,
-      reduceMotionOverride: controller.reduceMotionOverride,
-      menuBuilder: (_, close) => ListenableBuilder(
-        listenable: controller,
-        builder: (c, _) => _buildMenuList(c, close),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final tabs = ctrl.openTabs.length;
-    final bg = ctrl.backgroundStreamingCount;
+    final l10n = BistreLocalizations.of(context), ctrl = controller;
+    final tabs = ctrl.openTabs.length, bg = ctrl.backgroundStreamingCount;
+    final overflowLabel = l10n.t(L10nKey.shellHeaderChatActions);
     final items = <Widget>[
       if (!isWide && (tabs > 1 || bg > 0)) ...[
         CompactTabBadge(
@@ -303,32 +294,22 @@ class ChatHeaderActions extends StatelessWidget {
           'new_chat',
         ),
       if (isWide) ...[
-        _btn(
-          l10n,
-          BistreUiIcon.search,
-          L10nKey.shellHeaderSearchMessages,
-          onToggleSearch,
-          ctrl.searchPanelOpen,
-          'search',
-        ),
-        _btn(
-          l10n,
-          BistreUiIcon.sliders,
-          L10nKey.chatInspectorTitle,
-          ctrl.toggleInspector,
-          ctrl.inspectorOpen,
-        ),
-        if (canDockInspector)
-          _btn(
-            l10n,
-            BistreUiIcon.bookOpen,
-            L10nKey.paletteSplitView,
-            ctrl.toggleSplitView,
-            ctrl.splitViewOpen,
-          ),
+        for (final t in _headerTools())
+          _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
         _buildStudioButton(context, l10n),
       ],
-      _buildOverflowTrigger(l10n),
+      BistreOverflowMenuButton(
+        key: const ValueKey<String>('chat_header_overflow'),
+        semanticsLabel: overflowLabel,
+        tooltip: overflowLabel,
+        dimension: 34,
+        preferredWidth: 268,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        menuBuilder: (_, close) => ListenableBuilder(
+          listenable: ctrl,
+          builder: (c, _) => _buildMenuList(context, c, close),
+        ),
+      ),
       if (isWide && !sidebarOpen)
         _btn(
           l10n,
@@ -349,55 +330,55 @@ class ChatHeaderActions extends StatelessWidget {
         : Row(mainAxisSize: MainAxisSize.min, children: items);
   }
 
-  Widget _studioBadgePill(BistreThemeData theme, int count, bool attention) =>
-      bistrePanel(
-        attention ? theme.statusWarn : theme.accentBrass,
-        radius: BistreRadius.chip,
-        child: BistreSpacing.xy(5, 1).pad(
-          InkText.caption('$count', color: theme.onAccentWax, singleLine: true),
-        ),
-      );
+  Widget _studioBadgePill(
+    BuildContext context,
+    ({int count, bool attention}) b,
+  ) {
+    final t = BistreTheme.of(context);
+    return bistrePanel(
+      b.attention ? t.statusWarn : t.accentBrass,
+      radius: BistreRadius.chip,
+      child: BistreSpacing.xy(5, 1).pad(
+        InkText.caption('${b.count}', color: t.onAccentWax, singleLine: true),
+      ),
+    );
+  }
 
   Widget _buildStudioButton(
     BuildContext context,
     BistreLocalizationController l10n,
   ) {
-    final badge = subagentStudioBadgeSummary(controller);
+    final b = subagentStudioBadgeSummary(controller);
     final base = l10n.t(L10nKey.studioTitle);
-    final label = badge.count > 0
+    final lbl = b.count > 0
         ? l10n.t(L10nKey.subagentStudioBadgeLabel, {
             'label': base,
-            'count': badge.count,
+            'count': b.count,
           })
         : base;
-    final button = BistreIconButton(
-      key: const ValueKey<String>('chat_header_studio_btn'),
+    final btn = BistreIconButton(
+      key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
       active: controller.studioPaneOpen,
       toggled: controller.studioPaneOpen,
-      semanticsLabel: label,
-      tooltip: label,
+      semanticsLabel: lbl,
+      tooltip: lbl,
       onPressed: controller.toggleStudioPane,
     );
-    if (badge.count == 0) return button;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        button,
-        PositionedDirectional(
-          top: 1,
-          end: 1,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: _studioBadgePill(
-                BistreTheme.of(context),
-                badge.count,
-                badge.attention,
+    return b.count == 0
+        ? btn
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              btn,
+              PositionedDirectional(
+                top: 1,
+                end: 1,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(child: _studioBadgePill(context, b)),
+                ),
               ),
-            ),
-          ),
-        ),
-      ],
-    );
+            ],
+          );
   }
 }
