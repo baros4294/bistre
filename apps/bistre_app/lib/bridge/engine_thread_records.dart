@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -345,24 +342,6 @@ class EnginePowerGuardStatus {
         activeRunCount: jsonInt(m, 'active_run_count'),
       );
 }
-
-/// Shared JSON-RPC call helper for FRB gateway mixins.
-Future<Object?> frbRpcRaw(
-  String method, [
-  List<Object?> params = const [],
-]) async => jsonDecode(
-  await frb.rpcCall(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
-
-/// Shared typed-object JSON-RPC call helper for FRB gateway mixins.
-Future<T> frbRpcObj<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
 
 /// Shared optional typed-object JSON-RPC call helper for FRB gateway mixins.
 Future<T?> frbRpcOpt<T>(
