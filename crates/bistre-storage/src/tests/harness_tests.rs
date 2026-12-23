@@ -399,3 +399,29 @@ fn event_replay_ring_purge_thread_and_clear_drop_matching_entries() {
     ring.clear();
     assert!(ring.read_after(1, 10).is_none());
 }
+
+#[test]
+fn event_replay_ring_read_after_excludes_cursor_boundary() {
+    let ring = crate::harness_recovery::EventReplayRing::default();
+    let mk_record = |cursor: u64| CursorEventRecord {
+        cursor,
+        thread_id: Some("thread-a".to_owned()),
+        event: EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::RunInterrupted,
+            detail_code: Some(format!("ev_{cursor}")),
+        },
+        created_at_ms: i64::try_from(cursor).unwrap_or(0),
+    };
+    ring.push(mk_record(1));
+    ring.push(mk_record(2));
+    ring.push(mk_record(3));
+
+    let cursors = |after: u64| {
+        ring.read_after(after, 10)
+            .map(|items| items.into_iter().map(|r| r.cursor).collect::<Vec<_>>())
+    };
+    assert_eq!(cursors(0), Some(vec![1, 2, 3]));
+    assert_eq!(cursors(1), Some(vec![2, 3]));
+    assert_eq!(cursors(2), Some(vec![3]));
+    assert_eq!(cursors(3), Some(Vec::new()));
+}
