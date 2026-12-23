@@ -2,13 +2,15 @@ import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/android_host_contract.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../../subagents/subagent_models.dart'
+    show hasActiveThreadSubagentActivity, isSubagentToolRef;
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'session_store.dart' show BackgroundTurnBuffer;
+import 'session_store.dart'
+    show BackgroundTurnBuffer, SessionStore, approvalSummary;
 import 'thread_store.dart' show ThreadStore;
 
 mixin FolioRunsMixin on FolioControllerBase {
@@ -187,10 +189,73 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
+  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
     await refreshRunsAndPower();
+  }
+
+  /// Whether the active thread shows delegated subagent runs, tool rows, or wakeup notes.
+  bool activeThreadHasSubagentActivity() =>
+      hasActiveThreadSubagentActivity(this);
+
+  @override
+  void onToolActivityEvent(BistreEvent event) {
+    final (tid, runId, tool, force) = switch (event) {
+      ToolApprovalRequestedEvent()
+          when !session.isToolActivityTerminal(
+            event.threadId,
+            event.runId,
+            event.callId,
+          ) =>
+        (() {
+          recordToolActivity(
+            SessionStore.entryFromApproval(
+              event,
+              approvalSummary(event.toolName, event.argumentsJson),
+            ),
+          );
+          return (event.threadId, event.runId, event.toolName, true);
+        })(),
+      ToolExecutionUpdatedEvent() => (() {
+        if (event.status != 'awaiting_approval') {
+          session.markApprovalResolved(event.runId, event.callId);
+        }
+        recordToolActivity(SessionStore.entryFromExecution(event));
+        if (event.threadId == threadStore.activeThread?.id &&
+            (event.checkpointId?.isNotEmpty ?? false)) {
+          unawaited(refreshCheckpoints());
+        }
+        return (
+          event.threadId,
+          event.runId,
+          event.toolName,
+          event.status != 'running',
+        );
+      })(),
+      _ => (null, null, null, false),
+    };
+    if (tid == threadStore.activeThread?.id &&
+        runId != null &&
+        tool != null &&
+        (isSubagentToolRef(tool.toLowerCase()) ||
+            session.isSubagentRun(runId))) {
+      maybeEnsureSubagentRunsLoaded(forceRefresh: force);
+    }
+  }
+
+  @override
+  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) {
+    if (session.disposed) return;
+    if (forceRefresh) {
+      session.fullAgentRunsLoaded = true;
+      unawaited(refreshRunsAndPower());
+      return;
+    }
+    if (!session.fullAgentRunsLoaded && activeThreadHasSubagentActivity()) {
+      unawaited(ensureAgentRunsLoaded());
+    }
   }
 
   /// Full active-thread, live-run, steering, and approval reconciliation after an IPC
@@ -447,69 +512,4 @@ mixin FolioRunsMixin on FolioControllerBase {
       notify(StoreMask.session);
     });
   }
-
-  AndroidPendingPickerResult? get lastRecoveredPickerResult =>
-      session.lastRecoveredPickerResult;
-
-  void handleSharedText(String text) {
-    final clean = text.trim();
-    if (clean.isEmpty || session.disposed) return;
-    if (session.bootState != BootState.ready) {
-      final prev = session.pendingSharedText;
-      session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
-      return;
-    }
-    insertDraftText(clean);
-  }
-
-  void handlePendingPickerResult(AndroidPendingPickerResult result) {
-    if (session.disposed) return;
-    session.lastRecoveredPickerResult = result;
-    switch (result.kind) {
-      case AndroidHostContract.pickerKindFile:
-        attachLocalFile(result.path);
-      case AndroidHostContract.pickerKindFolder:
-        unawaited(setWorkspaceRootPath(result.path));
-      default:
-        notify(StoreMask.session);
-    }
-  }
-
-  void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
-    if (session.disposed) return;
-    final issues = <AndroidWorkspaceSyncReport>[
-      for (final r in reports)
-        if (r.hasIssue) r,
-    ];
-    if (issues.isEmpty) return;
-    final hasConflict = issues.any((r) => r.conflicts.isNotEmpty);
-    final detail = issues
-        .take(4)
-        .map(
-          (r) => r.conflicts.isNotEmpty
-              ? '${r.mirrorPath}: ${r.conflicts.map((c) => '${c.path} (${c.reason})').join(', ')}'
-              : '${r.mirrorPath}: ${r.error ?? ''}',
-        )
-        .join(' | ');
-    session.setDiagnosticFor(
-      null,
-      hasConflict ? 'diag.sync.conflict' : 'diag.sync.failed',
-      detail: detail,
-    );
-    notify(StoreMask.sessionComposer);
-  }
-}
-
-/// Notifies voice listeners and refreshes the Android foreground service when
-/// microphone or media-playback requirements change.
-void syncAndroidVoiceService(FolioControllerBase ctrl) {
-  ctrl.voiceState.value++;
-  final m = ctrl.media;
-  final live = m.liveVoiceSessionId != null || m.liveVoiceConnecting;
-  final flags =
-      ((m.dictatingActive || live) ? 1 : 0) |
-      ((m.speakingNodeId != null || live) ? 2 : 0);
-  if (flags == ctrl.session.lastAndroidVoiceFlags) return;
-  ctrl.session.lastAndroidVoiceFlags = flags;
-  if (BistrePowerGuardHost.isAndroid) unawaited(ctrl.syncAndroidService());
 }

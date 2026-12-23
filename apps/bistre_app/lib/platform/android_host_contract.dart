@@ -190,16 +190,6 @@ class BistreAndroidHostCallbacks {
     }
   }
 
-  static VoidCallback _attach<T>(
-    Set<void Function(T)> listeners,
-    void Function(T) cb,
-    VoidCallback? ensureHandler,
-  ) {
-    listeners.add(cb);
-    ensureHandler?.call();
-    return () => listeners.remove(cb);
-  }
-
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
       case AndroidHostContract.callbackSharedText:
@@ -226,18 +216,18 @@ class BistreAndroidHostCallbacks {
     void Function(AndroidPendingPickerResult)? onPendingPicker,
     VoidCallback? ensureHandler,
   }) {
-    final detach = <VoidCallback>[
-      if (onSharedText != null)
-        _attach(_sharedTextListeners, onSharedText, ensureHandler),
-      if (onWorkspaceSync != null)
-        _attach(_workspaceSyncListeners, onWorkspaceSync, ensureHandler),
-      if (onPendingPicker != null)
-        _attach(_pendingPickerListeners, onPendingPicker, ensureHandler),
-    ];
+    if (onSharedText != null) _sharedTextListeners.add(onSharedText);
+    if (onWorkspaceSync != null) _workspaceSyncListeners.add(onWorkspaceSync);
+    if (onPendingPicker != null) _pendingPickerListeners.add(onPendingPicker);
+    if (onSharedText != null ||
+        onWorkspaceSync != null ||
+        onPendingPicker != null) {
+      ensureHandler?.call();
+    }
     return () {
-      for (final fn in detach) {
-        fn();
-      }
+      _sharedTextListeners.remove(onSharedText);
+      _workspaceSyncListeners.remove(onWorkspaceSync);
+      _pendingPickerListeners.remove(onPendingPicker);
     };
   }
 
