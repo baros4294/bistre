@@ -90,11 +90,7 @@ class _MathFolioViewState extends State<MathFolioView> {
       excludeSemantics: true,
       child: Directionality(
         textDirection: TextDirection.ltr,
-        child: _MathExprWidget(
-          nodes: nodes,
-          style: mathStyle,
-          hairlineColor: theme.inkSecondary,
-        ),
+        child: _buildMathExpr(nodes, mathStyle, theme.inkSecondary),
       ),
     );
 
@@ -106,11 +102,11 @@ class _MathFolioViewState extends State<MathFolioView> {
       border: theme.borderHairline,
       child: BistreSpacing.steb(14, 12, 10, 12).pad(
         Row(
+          spacing: 8,
           children: [
             FocusableHorizontalScroller(
               child: BistreSpacing.symV(4).pad(rendered),
             ).exp,
-            const SizedBox(width: 8),
             BistreCopyIconButton(
               color: theme.inkMuted,
               copiedColor: theme.statusOk,
@@ -124,117 +120,100 @@ class _MathFolioViewState extends State<MathFolioView> {
   }
 }
 
-class _MathExprWidget extends StatelessWidget {
-  const _MathExprWidget({
-    required this.nodes,
-    required this.style,
-    required this.hairlineColor,
-  });
+Widget _buildMathExpr(
+  List<MathNode> nodes,
+  TextStyle style,
+  Color hairlineColor,
+) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [for (final n in nodes) _buildMathNode(n, style, hairlineColor)],
+);
 
-  final List<MathNode> nodes;
-  final TextStyle style;
-  final Color hairlineColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final n in nodes) _buildNode(n)],
-    );
-  }
-
-  static const String _radicalGlyph = '√',
-      _openBracketGlyph = '[',
-      _closeBracketGlyph = ']';
-
-  Widget _buildNode(MathNode node) {
-    final rawFontSize = style.fontSize ?? 16.0;
-    final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
-    double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
-    Widget child(List<MathNode> list, double factor) => _MathExprWidget(
-      nodes: list,
+Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
+  final rawFontSize = style.fontSize ?? 16.0;
+  final fontSize = rawFontSize.isFinite ? rawFontSize.clamp(6.0, 72.0) : 16.0;
+  double scaled(double factor) => (fontSize * factor).clamp(6.0, 72.0);
+  Widget child(List<MathNode> list, double factor) => _buildMathExpr(
+    list,
+    style.copyWith(fontSize: scaled(factor)),
+    hairlineColor,
+  );
+  Widget glyph(String text, double factor) => Text.rich(
+    TextSpan(
+      text: text,
       style: style.copyWith(fontSize: scaled(factor)),
-      hairlineColor: hairlineColor,
-    );
-    Widget glyph(String text, double factor) => Text.rich(
-      TextSpan(
-        text: text,
-        style: style.copyWith(fontSize: scaled(factor)),
+    ),
+  );
+  return switch (node) {
+    MathTextNode(:final text) => Text.rich(TextSpan(text: text, style: style)),
+    MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
+      MathFractionBox(
+        barColor: hairlineColor,
+        numerator: child(num, 0.84),
+        denominator: child(den, 0.84),
       ),
-    );
-    return switch (node) {
-      MathTextNode(:final text) => Text.rich(
-        TextSpan(text: text, style: style),
-      ),
-      MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
-        MathFractionBox(
-          barColor: hairlineColor,
-          numerator: child(num, 0.84),
-          denominator: child(den, 0.84),
-        ),
-      ),
-      MathSqrtNode(:final body) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          glyph(_radicalGlyph, 1.08),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
-            ),
-            child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
+    ),
+    MathSqrtNode(:final body) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        glyph('√', 1.08),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
           ),
-        ],
-      ),
-      MathScriptNode(:final base, :final sup, :final sub) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildNode(base),
+          child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
+        ),
+      ],
+    ),
+    MathScriptNode(:final base, :final sup, :final sub) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildMathNode(base, style, hairlineColor),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (sup != null)
+              Transform.translate(
+                offset: Offset(0, -fontSize * 0.18),
+                child: child(sup, 0.68),
+              ),
+            if (sub != null)
+              Transform.translate(
+                offset: Offset(0, fontSize * 0.14),
+                child: child(sub, 0.68),
+              ),
+          ],
+        ),
+      ],
+    ),
+    MathMatrixNode(:final rows) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        glyph('[', 1.45),
+        BistreSpacing.sym(4).pad(
           Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (sup != null)
-                Transform.translate(
-                  offset: Offset(0, -fontSize * 0.18),
-                  child: child(sup, 0.68),
-                ),
-              if (sub != null)
-                Transform.translate(
-                  offset: Offset(0, fontSize * 0.14),
-                  child: child(sub, 0.68),
+              for (final row in rows)
+                BistreSpacing.symV(2).pad(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var c = 0; c < row.length; c++) ...[
+                        if (c > 0) const SizedBox(width: 12),
+                        child(row[c], 0.92),
+                      ],
+                    ],
+                  ),
                 ),
             ],
           ),
-        ],
-      ),
-      MathMatrixNode(:final rows) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          glyph(_openBracketGlyph, 1.45),
-          BistreSpacing.sym(4).pad(
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final row in rows)
-                  BistreSpacing.symV(2).pad(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var c = 0; c < row.length; c++) ...[
-                          if (c > 0) const SizedBox(width: 12),
-                          child(row[c], 0.92),
-                        ],
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          glyph(_closeBracketGlyph, 1.45),
-        ],
-      ),
-    };
-  }
+        ),
+        glyph(']', 1.45),
+      ],
+    ),
+  };
 }
 
 const int _kMaxMathDepth = 16;

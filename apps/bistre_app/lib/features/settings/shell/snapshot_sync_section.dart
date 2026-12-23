@@ -269,6 +269,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
         children: [
           InkText.caption(
             l10n.t(L10nKey.settingsSyncConflictBanner, {
@@ -277,7 +278,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             }),
             color: theme.statusWarn,
           ),
-          const SizedBox(height: 10),
           BistreActionBar(
             breakpoint: 480,
             primary: EngravedButton(
@@ -383,7 +383,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         ),
         if (_backend != 'disabled') ...[
           _buildFields(l10n, cfg),
-          SettingsToggleRow(
+          settingsToggleRow(
             label: l10n.t(L10nKey.settingsSyncRememberPassphrase),
             value: _rememberPassphrase,
             reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -392,7 +392,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               _dirty = true;
             }),
           ),
-          SettingsToggleRow(
+          settingsToggleRow(
             label: l10n.t(L10nKey.settingsSyncIncludeProviders),
             description: l10n.t(L10nKey.settingsSyncIncludeProvidersHint),
             value: _includeProviders,

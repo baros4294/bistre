@@ -11,6 +11,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, buildSubagentWakeupNote;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
@@ -19,40 +21,30 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
-    show PassageBranchPager, buildPassageMenuEntries;
+    show buildPassageBranchPager, buildPassageMenuEntries;
 
-class PinnedContextBanner extends StatelessWidget {
-  const PinnedContextBanner({super.key, required this.onClear});
-
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.only(t: 4, b: 6).pad(
-      Row(
-        spacing: 6,
-        children: [
-          const Expanded(child: FolioDivider()),
-          const SizedBox(width: 4),
-          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
-          InkText.caption(
-            l10n.t(L10nKey.chatPinnedContextBanner),
-            color: theme.accentBrass,
-          ),
-          bistreCloseButton(
-            l10n.t(L10nKey.threadUnpin),
-            onClear,
-            size: 11,
-            dimension: 24,
-          ),
-          const SizedBox(width: 4),
-          const Expanded(child: FolioDivider()),
-        ],
-      ),
-    );
-  }
+Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  return BistreSpacing.only(t: 4, b: 6).pad(
+    Row(
+      spacing: 6,
+      children: [
+        const Expanded(child: FolioDivider()),
+        const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
+        InkText.caption(
+          l10n.t(L10nKey.chatPinnedContextBanner),
+          color: theme.accentBrass,
+        ),
+        bistreCloseButton(
+          l10n.t(L10nKey.threadUnpin),
+          onClear,
+          size: 11,
+          dimension: 24,
+        ),
+        const Expanded(child: FolioDivider()),
+      ],
+    ),
+  );
 }
 
 /// A summary standing in for earlier messages. The user can correct it (Edit) or bring the
@@ -198,167 +190,147 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
   }
 }
 
-class StreamingPassageCard extends StatelessWidget {
-  const StreamingPassageCard({
-    super.key,
-    required this.controller,
-    required this.assistantName,
-    required this.provider,
-    required this.modelId,
-    this.committedSteps = const [],
-    this.committedDurationMs = 0,
-    this.hasSignature = false,
-    this.toolActivities = const [],
-    required this.layoutMode,
-    this.prefs = const UiDisplayPrefs(),
-    required this.reduceMotionOverride,
-    required this.onCopyCode,
-    this.onOpenLink,
-    this.onQuoteThinking,
-    this.onToolApproval,
-    this.onApproveScoped,
-    this.onRewindCheckpoint,
-  });
-
-  final FolioController controller;
-  final String assistantName, modelId;
-  final EngineProvider? provider;
-  final List<TurnTimelineStep> committedSteps;
-  final int committedDurationMs;
-  final bool hasSignature, reduceMotionOverride;
-  final List<ToolActivityEntry> toolActivities;
-  final FolioLayoutMode layoutMode;
-  final UiDisplayPrefs prefs;
-  final ValueChanged<String> onCopyCode;
-  final ValueChanged<String>? onOpenLink, onQuoteThinking;
-  final ToolApprovalResponder? onToolApproval;
-  final ScopedToolApprovalCallback? onApproveScoped;
-  final ValueChanged<String>? onRewindCheckpoint;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    // Hidden tool cards never hide a question: approvals always show.
-    final combinedSteps = <TurnTimelineStep>[
-      ...committedSteps,
-      for (final e in toolActivities)
-        if (prefs.showToolCards || e.status == 'awaiting_approval')
-          ToolTimelineStep(entry: e),
-    ];
-    final phone = isPhoneWidth(context);
-    final staticHeaderPrefix = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s8,
-      children: [
-        providerLabIcon(provider, modelId: modelId, size: 15),
-        InkText.label(
-          assistantName,
-          color: theme.inkPrimary,
-          singleLine: true,
-        ).flexible,
-        FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-      ],
-    );
-    final staticHeaderRow = Row(
-      spacing: BistreSpacing.s12,
-      children: [
-        Flexible(flex: 0, child: staticHeaderPrefix),
-        InlineLiveRunStatus(controller: controller).exp,
-      ],
-    );
-    final liveStatusWidget = InlineLiveRunStatus(
-      controller: controller,
-      compactMetaOnly: true,
-    );
-    return ValueListenableBuilder(
-      valueListenable: controller.liveTurn,
-      child: staticHeaderRow,
-      builder: (context, turn, cachedHeaderRow) {
-        final hasText = turn?.hasText ?? false;
-        final hasLiveThinking =
-            prefs.showThinkingCards && (turn?.hasThinking ?? false);
-        final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
-        final liveThinking = hasLiveThinking && liveThinkingRope == null
-            ? turn!.thinking
-            : '';
-        final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
-        final headerRow = hasActivity
-            ? Row(children: [staticHeaderPrefix.flexible])
-            : cachedHeaderRow!;
-        final contentChildren = <Widget>[
-          if (hasActivity)
-            UnifiedThinkingToolDrawer(
-              steps: combinedSteps,
-              liveThinking: liveThinking,
-              liveThinkingRope: liveThinkingRope,
-              liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
-              liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
-              totalDurationMs: committedDurationMs,
-              isStreaming: true,
-              hasSignature: hasSignature,
-              autoCollapse: prefs.autoCollapseThinking,
-              renderMath: prefs.renderMathFormulas,
-              foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-              reduceMotionOverride: reduceMotionOverride,
-              liveStatusWidget: liveStatusWidget,
-              peekFadeColor: layoutMode == FolioLayoutMode.bubbles
-                  ? theme.bgElevated
-                  : theme.bgCanvas,
-              onCopyCode: onCopyCode,
-              onQuoteThinking: onQuoteThinking,
-              onToolApproval: onToolApproval,
-              onApproveScoped: onApproveScoped,
-              onRewindCheckpoint: onRewindCheckpoint,
-              onOpenLink: onOpenLink ?? controller.openLink,
-              onOpenAttachment: controller.openSentAttachment,
-              attachmentPathResolver: controller.sentAttachmentPath,
-            ),
-          if (hasText)
-            MarkdownFolioView(
-              markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
-              streamRope: turn?.textRope,
-              streamId: turn?.nodeId,
-              streamVersion: turn?.textVersion ?? 0,
-              onCopyCode: onCopyCode,
-              onOpenLink: onOpenLink ?? controller.openLink,
-              renderMath: prefs.renderMathFormulas,
-              foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-              isStreaming: true,
-            ),
-        ];
-        final isBubbles = layoutMode == FolioLayoutMode.bubbles;
-        final contentCol = contentChildren.isEmpty
-            ? null
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
-                children: contentChildren,
-              );
-        final body = contentCol == null
-            ? null
-            : isBubbles
-            ? FolioSurface(
-                tone: FolioTone.elevated,
-                padding: EdgeInsetsDirectional.all(
-                  phone ? BistreSpacing.s12 : BistreSpacing.s16,
-                ),
-                borderRadius: 14,
-                boxShadow: theme.cardShadow,
-                child: contentCol,
-              )
-            : contentCol;
-        return BistreSpacing.symV(
-          isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
-        ).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: isBubbles ? BistreSpacing.s8 : 10,
-            children: [headerRow, ?body],
+Widget buildStreamingPassageCard(
+  BuildContext context, {
+  required FolioController controller,
+  required String assistantName,
+  required EngineProvider? provider,
+  required String modelId,
+  List<TurnTimelineStep> committedSteps = const [],
+  int committedDurationMs = 0,
+  bool hasSignature = false,
+  List<ToolActivityEntry> toolActivities = const [],
+  required FolioLayoutMode layoutMode,
+  UiDisplayPrefs prefs = const UiDisplayPrefs(),
+  required bool reduceMotionOverride,
+  required ValueChanged<String> onCopyCode,
+  ValueChanged<String>? onOpenLink,
+  ValueChanged<String>? onQuoteThinking,
+  ToolApprovalResponder? onToolApproval,
+  ScopedToolApprovalCallback? onApproveScoped,
+  ValueChanged<String>? onRewindCheckpoint,
+}) {
+  final theme = BistreTheme.of(context);
+  // Hidden tool cards never hide a question: approvals always show.
+  final combinedSteps = <TurnTimelineStep>[
+    ...committedSteps,
+    for (final e in toolActivities)
+      if (prefs.showToolCards || e.status == 'awaiting_approval')
+        ToolTimelineStep(entry: e),
+  ];
+  final phone = isPhoneWidth(context);
+  final staticHeaderPrefix = Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: BistreSpacing.s8,
+    children: [
+      providerLabIcon(provider, modelId: modelId, size: 15),
+      InkText.label(
+        assistantName,
+        color: theme.inkPrimary,
+        singleLine: true,
+      ).flexible,
+      FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
+    ],
+  );
+  final staticHeaderRow = Row(
+    spacing: BistreSpacing.s12,
+    children: [
+      Flexible(flex: 0, child: staticHeaderPrefix),
+      InlineLiveRunStatus(controller: controller).exp,
+    ],
+  );
+  final liveStatusWidget = InlineLiveRunStatus(
+    controller: controller,
+    compactMetaOnly: true,
+  );
+  return ValueListenableBuilder(
+    valueListenable: controller.liveTurn,
+    child: staticHeaderRow,
+    builder: (context, turn, cachedHeaderRow) {
+      final hasText = turn?.hasText ?? false;
+      final hasLiveThinking =
+          prefs.showThinkingCards && (turn?.hasThinking ?? false);
+      final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
+      final liveThinking = hasLiveThinking && liveThinkingRope == null
+          ? turn!.thinking
+          : '';
+      final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
+      final headerRow = hasActivity
+          ? Row(children: [staticHeaderPrefix.flexible])
+          : cachedHeaderRow!;
+      final contentChildren = <Widget>[
+        if (hasActivity)
+          UnifiedThinkingToolDrawer(
+            steps: combinedSteps,
+            liveThinking: liveThinking,
+            liveThinkingRope: liveThinkingRope,
+            liveThinkingVersion: hasLiveThinking ? turn!.thinkingVersion : 0,
+            liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
+            totalDurationMs: committedDurationMs,
+            isStreaming: true,
+            hasSignature: hasSignature,
+            autoCollapse: prefs.autoCollapseThinking,
+            renderMath: prefs.renderMathFormulas,
+            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+            reduceMotionOverride: reduceMotionOverride,
+            liveStatusWidget: liveStatusWidget,
+            peekFadeColor: layoutMode == FolioLayoutMode.bubbles
+                ? theme.bgElevated
+                : theme.bgCanvas,
+            onCopyCode: onCopyCode,
+            onQuoteThinking: onQuoteThinking,
+            onToolApproval: onToolApproval,
+            onApproveScoped: onApproveScoped,
+            onRewindCheckpoint: onRewindCheckpoint,
+            onOpenLink: onOpenLink ?? controller.openLink,
+            onOpenAttachment: controller.openSentAttachment,
+            attachmentPathResolver: controller.sentAttachmentPath,
           ),
-        );
-      },
-    );
-  }
+        if (hasText)
+          MarkdownFolioView(
+            markdown: turn?.textRope == null ? (turn?.text ?? '') : '',
+            streamRope: turn?.textRope,
+            streamId: turn?.nodeId,
+            streamVersion: turn?.textVersion ?? 0,
+            onCopyCode: onCopyCode,
+            onOpenLink: onOpenLink ?? controller.openLink,
+            renderMath: prefs.renderMathFormulas,
+            foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+            isStreaming: true,
+          ),
+      ];
+      final isBubbles = layoutMode == FolioLayoutMode.bubbles;
+      final contentCol = contentChildren.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: contentChildren,
+            );
+      final body = contentCol == null
+          ? null
+          : isBubbles
+          ? FolioSurface(
+              tone: FolioTone.elevated,
+              padding: EdgeInsetsDirectional.all(
+                phone ? BistreSpacing.s12 : BistreSpacing.s16,
+              ),
+              borderRadius: 14,
+              boxShadow: theme.cardShadow,
+              child: contentCol,
+            )
+          : contentCol;
+      return BistreSpacing.symV(
+        isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
+      ).pad(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: isBubbles ? BistreSpacing.s8 : 10,
+          children: [headerRow, ?body],
+        ),
+      );
+    },
+  );
 }
 
 /// Centers one feed item inside the reading measure while the scroll surface stays full width.
@@ -423,14 +395,23 @@ class GoalCheckNote extends StatelessWidget {
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
 class BackgroundTaskWakeupNote extends StatelessWidget {
-  const BackgroundTaskWakeupNote({super.key});
+  const BackgroundTaskWakeupNote({super.key, this.node});
+
+  final EngineNode? node;
 
   @override
-  Widget build(BuildContext context) => _feedSystemNote(
-    context,
-    BistreUiIcon.terminal,
-    L10nKey.chatBgTaskWakeupNote,
-  );
+  Widget build(BuildContext context) {
+    final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
+    if (ctrl != null) {
+      final sub = buildSubagentWakeupNote(context, ctrl, node!);
+      if (sub != null) return sub;
+    }
+    return _feedSystemNote(
+      context,
+      BistreUiIcon.terminal,
+      L10nKey.chatBgTaskWakeupNote,
+    );
+  }
 }
 
 Widget _feedSystemNote(

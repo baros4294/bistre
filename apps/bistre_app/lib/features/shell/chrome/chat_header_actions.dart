@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
 import 'thread_export_sheet.dart';
@@ -147,13 +148,6 @@ class ChatHeaderActions extends StatelessWidget {
         controller.splitViewOpen,
         null,
       ),
-    (
-      BistreUiIcon.server,
-      L10nKey.studioTitle,
-      controller.toggleStudioPane,
-      controller.studioPaneOpen,
-      null,
-    ),
   ];
 
   ContextMenuRow _menuRow(
@@ -162,12 +156,14 @@ class ChatHeaderActions extends StatelessWidget {
     L10nKey key,
     VoidCallback? fn, {
     String? sc,
+    Widget? trailing,
     bool active = false,
     bool auto = false,
   }) => ContextMenuRow(
     icon: icon,
     label: ctx.$1.t(key),
     shortcut: ctx.$2 && sc != null ? controller.shortcutFor(sc) : '',
+    trailing: trailing,
     active: active,
     autofocus: auto,
     onSelected: fn == null
@@ -229,6 +225,7 @@ class ChatHeaderActions extends StatelessWidget {
       !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
       close,
     );
+    final badge = subagentStudioBadgeSummary(controller);
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -245,6 +242,20 @@ class ChatHeaderActions extends StatelessWidget {
                 active: t.$4,
                 auto: i == 0,
               ),
+            _menuRow(
+              ctx,
+              BistreUiIcon.server,
+              L10nKey.studioTitle,
+              controller.toggleStudioPane,
+              active: controller.studioPaneOpen,
+              trailing: badge.count > 0
+                  ? _studioBadgePill(
+                      BistreTheme.of(context),
+                      badge.count,
+                      badge.attention,
+                    )
+                  : null,
+            ),
             _menuDivider,
           ],
           _menuRow(
@@ -286,9 +297,11 @@ class ChatHeaderActions extends StatelessWidget {
           null,
           'new_chat',
         ),
-      if (isWide)
+      if (isWide) ...[
         for (final t in _headerTools())
           _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
+        _buildStudioButton(context, l10n),
+      ],
       BistreOverflowMenuButton(
         key: const ValueKey<String>('chat_header_overflow'),
         semanticsLabel: overflowLabel,
@@ -319,5 +332,58 @@ class ChatHeaderActions extends StatelessWidget {
             children: items,
           )
         : Row(mainAxisSize: MainAxisSize.min, children: items);
+  }
+
+  Widget _studioBadgePill(BistreThemeData theme, int count, bool attention) =>
+      bistrePanel(
+        attention ? theme.statusWarn : theme.accentBrass,
+        radius: BistreRadius.chip,
+        child: BistreSpacing.xy(5, 1).pad(
+          InkText.caption('$count', color: theme.onAccentWax, singleLine: true),
+        ),
+      );
+
+  Widget _buildStudioButton(
+    BuildContext context,
+    BistreLocalizationController l10n,
+  ) {
+    final b = subagentStudioBadgeSummary(controller);
+    final base = l10n.t(L10nKey.studioTitle);
+    final lbl = b.count > 0
+        ? l10n.t(L10nKey.subagentStudioBadgeLabel, {
+            'label': base,
+            'count': b.count,
+          })
+        : base;
+    final btn = BistreIconButton(
+      key: const ValueKey('chat_header_studio_btn'),
+      icon: BistreUiIcon.server,
+      active: controller.studioPaneOpen,
+      toggled: controller.studioPaneOpen,
+      semanticsLabel: lbl,
+      tooltip: lbl,
+      onPressed: controller.toggleStudioPane,
+    );
+    return b.count == 0
+        ? btn
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              btn,
+              PositionedDirectional(
+                top: 1,
+                end: 1,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: _studioBadgePill(
+                      BistreTheme.of(context),
+                      b.count,
+                      b.attention,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
   }
 }

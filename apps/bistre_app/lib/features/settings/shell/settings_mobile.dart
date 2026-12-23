@@ -21,7 +21,7 @@ import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show disposeNotifiers;
-import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
@@ -172,9 +172,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
     final rootHeading = Row(
       mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
+      spacing: BistreSpacing.s8,
       children: [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
-        const SizedBox(width: BistreSpacing.s8),
         SettingsPageHeader(
           title: l10n.t(L10nKey.settingsTitle),
           role: InkTextRole.titleMedium,
@@ -221,7 +221,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               if (pageEntry != null && stackTitle)
                 _pageTitle(theme, l10n, pageEntry),
               if (page == null)
-                SettingsSearchField(
+                buildSettingsSearchField(
+                  l10n,
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
@@ -349,9 +350,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     BistreLocalizationController l10n,
     (SettingsTab, L10nKey, BistreUiIcon) entry,
   ) => Row(
+    spacing: BistreSpacing.s8,
     children: [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
-      const SizedBox(width: BistreSpacing.s8),
       SettingsPageHeader(
         title: l10n.t(entry.$2),
         role: InkTextRole.labelStrong,

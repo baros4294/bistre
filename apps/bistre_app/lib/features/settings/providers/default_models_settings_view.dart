@@ -156,7 +156,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required DefaultModelsConfig Function(String pid) patchProvider,
       required DefaultModelsConfig Function(String mid) patchModel,
     }) => <Widget>[
-      SettingsToggleRow(
+      settingsToggleRow(
         label: l10n.t(L10nKey.settingsDefaultModelsFollowGlobal),
         description: followGlobal ? inherited : null,
         value: followGlobal,
@@ -164,7 +164,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         onChanged: (v) => _patch(patchFollow(v)),
       ),
       if (!followGlobal)
-        DefaultModelSlotRow(
+        buildDefaultModelSlotRow(
+          l10n,
           controller: ctrl,
           providers: providers,
           selectedProviderId: providerId,
@@ -191,7 +192,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       title: l10n.t(titleKey),
       subtitle: subtitleKey == null ? null : l10n.t(subtitleKey),
       children: [
-        DefaultModelSlotRow(
+        buildDefaultModelSlotRow(
+          l10n,
           controller: ctrl,
           providers: providers,
           dropdownKey: dropdownKey,

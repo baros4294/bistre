@@ -127,49 +127,39 @@ class BistreSettingsSection extends StatelessWidget {
 ///
 /// Builds only rows currently within the viewport + `cacheExtent`, painting one shared card
 /// background, hairline outline, and shadow via `DecoratedSliver`.
-class SliverSettingsSection extends StatelessWidget {
-  const SliverSettingsSection({
-    super.key,
-    this.title = '',
-    this.subtitle,
-    required this.itemCount,
-    required this.itemBuilder,
-  });
-
-  final String title;
-  final String? subtitle;
-  final int itemCount;
-  final IndexedWidgetBuilder itemBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SliverMainAxisGroup(
-      slivers: [
-        if (title.isNotEmpty)
-          SliverToBoxAdapter(
-            child: BistreSpacing.only(b: BistreSpacing.s12)
-                .pad(_buildSectionHeading(theme, title, subtitle)),
-          ),
-        DecoratedSliver(
-          decoration: BoxDecoration(
-            color: theme.bgElevated,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.borderHairline),
-            boxShadow: theme.cardShadow,
-          ),
-          sliver: SliverPadding(
-            padding: const EdgeInsetsDirectional.all(1),
-            sliver: SliverList.separated(
-              itemCount: itemCount,
-              separatorBuilder: (_, _) => const FolioDivider(),
-              itemBuilder: itemBuilder,
-            ),
+Widget buildSliverSettingsSection(
+  BuildContext context, {
+  String title = '',
+  String? subtitle,
+  required int itemCount,
+  required IndexedWidgetBuilder itemBuilder,
+}) {
+  final theme = BistreTheme.of(context);
+  return SliverMainAxisGroup(
+    slivers: [
+      if (title.isNotEmpty)
+        SliverToBoxAdapter(
+          child: BistreSpacing.only(b: BistreSpacing.s12)
+              .pad(_buildSectionHeading(theme, title, subtitle)),
+        ),
+      DecoratedSliver(
+        decoration: BoxDecoration(
+          color: theme.bgElevated,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: theme.borderHairline),
+          boxShadow: theme.cardShadow,
+        ),
+        sliver: SliverPadding(
+          padding: const EdgeInsetsDirectional.all(1),
+          sliver: SliverList.separated(
+            itemCount: itemCount,
+            separatorBuilder: (_, _) => const FolioDivider(),
+            itemBuilder: itemBuilder,
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 /// Clean standardized row inside a `BistreSettingsSection` or `SliverSettingsSection`.
@@ -250,9 +240,9 @@ class BistreStatusNote extends StatelessWidget {
     final iconColor = color ?? theme.statusOk;
     return Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 5,
       children: [
         BistreIcon(icon, size: 13, color: iconColor),
-        const SizedBox(width: 5),
         InkText.caption(
           label,
           color: theme.inkSecondary,
@@ -304,11 +294,8 @@ class BistreActionBar extends StatelessWidget {
             for (var i = 0; i < secondary.length; i += 2)
               if (i + 1 < secondary.length)
                 Row(
-                  children: [
-                    secondary[i].exp,
-                    SizedBox(width: spacing),
-                    secondary[i + 1].exp,
-                  ],
+                  spacing: spacing,
+                  children: [secondary[i].exp, secondary[i + 1].exp],
                 )
               else
                 secondary[i],
@@ -316,12 +303,8 @@ class BistreActionBar extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < rows.length; i++) ...[
-              if (i > 0) SizedBox(height: spacing),
-              rows[i],
-            ],
-          ],
+          spacing: spacing,
+          children: rows,
         );
       },
     );

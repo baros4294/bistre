@@ -14,7 +14,7 @@ import '../../platform/desktop_host.dart';
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
-import 'quick_ask_app.dart' show QuickAskAttachmentChip;
+import 'quick_ask_app.dart' show buildQuickAskAttachmentChip;
 
 /// Compact always-on-top Quick Ask mini-window workspace:
 /// - Model selector pill, new chat button, pin toggle, and Open in main window handoff
@@ -375,7 +375,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               runSpacing: 6,
               children: [
                 for (final att in attachments)
-                  QuickAskAttachmentChip(
+                  buildQuickAskAttachmentChip(
+                    theme,
                     name: att.name,
                     onRemove: () => ctrl.removeAttachment(att.id),
                   ),

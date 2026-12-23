@@ -88,6 +88,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
       label: label,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: BistreSpacing.s4,
         children: [
           SizedBox(
             width: textScaledWidth(context, 68),
@@ -102,7 +103,6 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
               onSubmitted: _applyBox,
             ),
           ),
-          const SizedBox(width: BistreSpacing.s4),
           InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
             color: theme.inkSecondary,
@@ -139,7 +139,7 @@ class HistoryLimitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
-    return SettingsDropdownRow<int>(
+    return settingsDropdownRow<int>(
       anchorKey: 'providers.history_limit',
       dropdownKey: const ValueKey<String>('history_limit_dropdown'),
       label: l10n.t(L10nKey.settingsHistoryLimit),

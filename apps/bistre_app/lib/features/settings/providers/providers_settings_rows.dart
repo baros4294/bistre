@@ -189,6 +189,7 @@ class ProviderIconRow extends StatelessWidget {
           ? picker
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 Wrap(
                   spacing: 6,
@@ -207,7 +208,6 @@ class ProviderIconRow extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 picker,
               ],
             ),
@@ -364,7 +364,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               focusNode: _focus[0],
               placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
             ),
-            SettingsDropdownRow(
+            settingsDropdownRow(
               dropdownKey: const ValueKey('provider_add_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _dialect,
@@ -446,7 +446,7 @@ List<Widget> buildProviderFooterActions({
   required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
   if (provider.hasApiKey)
-    SettingsToggleRow(
+    settingsToggleRow(
       label: l10n.t(L10nKey.providerShareWithKey),
       description: l10n.t(L10nKey.providerShareWithKeyHint),
       value: shareWithKey,

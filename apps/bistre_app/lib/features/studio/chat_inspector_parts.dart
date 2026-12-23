@@ -15,293 +15,235 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 
-/// Slider row inside [ChatInspectorDrawer] supporting local preview (`onChanged`)
-/// and single-shot commit (`onChangeEnd`).
-class InspectorSliderRow extends StatelessWidget {
-  const InspectorSliderRow({
-    super.key,
-    required this.label,
-    required this.displayValue,
-    required this.value,
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.unset,
-    required this.unsetLabel,
-    required this.onChanged,
-    this.onChangeEnd,
-  });
-
-  final String label, displayValue, unsetLabel;
-  final double value, min, max, step;
-  final bool unset;
-  final ValueChanged<double> onChanged;
-  final ValueChanged<double>? onChangeEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+/// Slider row inside [ChatInspectorDrawer] supporting local preview and single-shot commit.
+Widget buildInspectorSliderRow(
+  BistreThemeData theme, {
+  required String label,
+  required String displayValue,
+  required double value,
+  required double min,
+  required double max,
+  required double step,
+  required bool unset,
+  required String unsetLabel,
+  required ValueChanged<double> onChanged,
+  ValueChanged<double>? onChangeEnd,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Row(
       children: [
-        Row(
-          children: [
-            InkText.caption(label, color: theme.inkSecondary).exp,
-            InkText.caption(displayValue, color: theme.accentBrass),
-          ],
-        ),
-        BistreSlider(
-          value: value,
-          min: min,
-          max: max,
-          step: step,
-          semanticsLabel: label,
-          unset: unset,
-          valueLabel: unset ? unsetLabel : null,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd,
-        ),
-      ],
-    );
-  }
-}
-
-/// Collapsible disclosure section inside [ChatInspectorDrawer] with an optional
-/// trailing brass badge (e.g. active custom override count).
-class InspectorDisclosureSection extends StatelessWidget {
-  const InspectorDisclosureSection({
-    super.key,
-    required this.label,
-    required this.open,
-    required this.reduceMotionOverride,
-    required this.onToggle,
-    required this.child,
-    this.badge,
-  });
-
-  final String label;
-  final String? badge;
-  final bool open, reduceMotionOverride;
-  final VoidCallback onToggle;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        BistreInteractive(
-          semanticsLabel: label,
-          expanded: open,
-          onTap: onToggle,
-          builder: (_, hovered, _) => bistrePanel(
-            hovered ? theme.hoverTint : null,
-            radius: BistreRadius.control,
-            child: BistreSpacing.xy(4, 8).pad(
-              Row(
-                children: [
-                  InkText.label(
-                    label,
-                    color: theme.inkPrimary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ).exp,
-                  if (badge != null) ...[
-                    const SizedBox(width: 8),
-                    InkText.caption(
-                      badge!,
-                      color: theme.accentBrass,
-                      maxLines: 1,
-                    ),
-                  ],
-                  const SizedBox(width: 6),
-                  (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                      .glyph(12, theme.inkMuted),
-                ],
-              ),
-            ),
-          ),
-        ),
-        DisclosureReveal(
-          open: open,
-          reduceMotionOverride: reduceMotionOverride,
-          child: BistreSpacing.only(t: 10, b: 6).pad(child),
-        ),
-      ],
-    );
-  }
-}
-
-/// Token/cost readout and per-chat USD spending limit editor inside
-/// [ChatInspectorDrawer].
-class InspectorUsageSpendSection extends StatelessWidget {
-  const InspectorUsageSpendSection({
-    super.key,
-    required this.totalInputTokens,
-    required this.totalOutputTokens,
-    required this.totalCostMicros,
-    required this.limitController,
-    required this.limitFocusNode,
-    required this.hasActiveLimit,
-    required this.limitInvalid,
-    required this.onLimitChanged,
-    required this.onApplyLimit,
-    required this.onRemoveLimit,
-  });
-
-  final int totalInputTokens, totalOutputTokens, totalCostMicros;
-  final TextEditingController limitController;
-  final FocusNode limitFocusNode;
-  final bool hasActiveLimit, limitInvalid;
-  final VoidCallback onLimitChanged, onApplyLimit, onRemoveLimit;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final hasUsage = totalInputTokens > 0 || totalOutputTokens > 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkText.caption(
-          l10n.t(L10nKey.chatInspectorUsageSpendLimit),
-          isHeader: true,
-        ),
-        if (hasUsage) ...[
-          const SizedBox(height: 8),
-          FolioSurface(
-            tone: FolioTone.canvas,
-            padding: const EdgeInsetsDirectional.all(10),
-            borderRadius: 9,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
-              children: [
-                InkText.caption(
-                  l10n.t(L10nKey.chatTokensMeta, {
-                    'input': totalInputTokens,
-                    'output': totalOutputTokens,
-                  }),
-                  color: theme.inkSecondary,
-                ),
-                if (totalCostMicros > 0)
-                  InkText.label(
-                    formatLocalizedUsd(l10n, totalCostMicros),
-                    color: theme.accentBrass,
-                  ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        InkText.caption(
-          l10n.t(L10nKey.settingsBudgetChatLimit),
-          color: theme.inkSecondary,
-        ),
-        const SizedBox(height: 6),
-        _buildLimitInput(l10n),
-      ],
-    );
-  }
-
-  Widget _buildLimitInput(BistreLocalizationController l10n) => LayoutBuilder(
-    builder: (context, constraints) => Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: limitInvalid
-          ? WrapCrossAlignment.start
-          : WrapCrossAlignment.center,
-      children: [
-        SizedBox(
-          width: math.min(constraints.maxWidth, hasActiveLimit ? 112.0 : 164.0),
-          child: QuillInput(
-            controller: limitController,
-            focusNode: limitFocusNode,
-            placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-            semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-            errorText: limitInvalid
-                ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
-                : null,
-            maxLines: 1,
-            compact: true,
-            submitOnEnter: false,
-            onChanged: (_) => onLimitChanged(),
-            onSubmitted: onApplyLimit,
-          ),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-          compact: true,
-          onPressed: onApplyLimit,
-        ),
-        if (hasActiveLimit)
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsProfileAvatarClear),
-            compact: true,
-            onPressed: onRemoveLimit,
-          ),
+        InkText.caption(label, color: theme.inkSecondary).exp,
+        InkText.caption(displayValue, color: theme.accentBrass),
       ],
     ),
+    BistreSlider(
+      value: value,
+      min: min,
+      max: max,
+      step: step,
+      semanticsLabel: label,
+      unset: unset,
+      valueLabel: unset ? unsetLabel : null,
+      onChanged: onChanged,
+      onChangeEnd: onChangeEnd,
+    ),
+  ],
+);
+
+/// Collapsible disclosure section inside [ChatInspectorDrawer] with optional brass badge.
+Widget buildInspectorDisclosure(
+  BistreThemeData theme, {
+  required String label,
+  required bool open,
+  required bool reduceMotionOverride,
+  required VoidCallback onToggle,
+  required Widget child,
+  String? badge,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    BistreInteractive(
+      semanticsLabel: label,
+      expanded: open,
+      onTap: onToggle,
+      builder: (_, hovered, _) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: BistreSpacing.xy(4, 8).pad(
+          Row(
+            spacing: 6,
+            children: [
+              InkText.label(
+                label,
+                color: theme.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ).exp,
+              if (badge != null)
+                InkText.caption(badge, color: theme.accentBrass, maxLines: 1),
+              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+                12,
+                theme.inkMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    DisclosureReveal(
+      open: open,
+      reduceMotionOverride: reduceMotionOverride,
+      child: BistreSpacing.only(t: 10, b: 6).pad(child),
+    ),
+  ],
+);
+
+Widget _buildUsageReadout(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  int totalIn,
+  int totalOut,
+  int totalMicros,
+) => FolioSurface(
+  tone: FolioTone.canvas,
+  padding: const EdgeInsetsDirectional.all(10),
+  borderRadius: 9,
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 2,
+    children: [
+      InkText.caption(
+        l10n.t(L10nKey.chatTokensMeta, {'input': totalIn, 'output': totalOut}),
+        color: theme.inkSecondary,
+      ),
+      if (totalMicros > 0)
+        InkText.label(
+          formatLocalizedUsd(l10n, totalMicros),
+          color: theme.accentBrass,
+        ),
+    ],
+  ),
+);
+
+/// Token/cost readout and per-chat USD spending limit editor inside [ChatInspectorDrawer].
+Widget buildInspectorUsageSpend(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  (int, int, int) usage,
+  TextEditingController limitCtrl,
+  FocusNode limitFocus, {
+  required bool hasActiveLimit,
+  required bool limitInvalid,
+  required VoidCallback onLimitChanged,
+  required VoidCallback onApplyLimit,
+  required VoidCallback onRemoveLimit,
+}) {
+  final (totalIn, totalOut, totalMicros) = usage;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      InkText.caption(
+        l10n.t(L10nKey.chatInspectorUsageSpendLimit),
+        isHeader: true,
+      ),
+      if (totalIn > 0 || totalOut > 0)
+        _buildUsageReadout(theme, l10n, totalIn, totalOut, totalMicros),
+      InkText.caption(
+        l10n.t(L10nKey.settingsBudgetChatLimit),
+        color: theme.inkSecondary,
+      ),
+      LayoutBuilder(
+        builder: (_, constraints) => Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: limitInvalid
+              ? WrapCrossAlignment.start
+              : WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: math.min(
+                constraints.maxWidth,
+                hasActiveLimit ? 112.0 : 164.0,
+              ),
+              child: QuillInput(
+                controller: limitCtrl,
+                focusNode: limitFocus,
+                placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+                semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
+                errorText: limitInvalid
+                    ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+                    : null,
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                onChanged: (_) => onLimitChanged(),
+                onSubmitted: onApplyLimit,
+              ),
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+              compact: true,
+              onPressed: onApplyLimit,
+            ),
+            if (hasActiveLimit)
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsProfileAvatarClear),
+                compact: true,
+                onPressed: onRemoveLimit,
+              ),
+          ],
+        ),
+      ),
+    ],
   );
 }
 
-/// Maintenance and export actions grouped inside the collapsible
-/// `Conversation actions` disclosure in [ChatInspectorDrawer].
-class InspectorActionsSection extends StatelessWidget {
-  const InspectorActionsSection({super.key, required this.controller});
-
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final canMutate =
-        !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.chatCompactAction),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.document,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed:
-              !controller.isStreaming &&
-                  controller.visibleBranchNodes.length > 4
-              ? () => unawaited(controller.compactActiveThread())
-              : null,
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.chatInspectorSummarizeNewChat),
-          compact: true,
-          leading: BistreIcon(
-            BistreUiIcon.newChat,
-            size: 13,
-            color: theme.inkSecondary,
-          ),
-          onPressed: canMutate
-              ? () => unawaited(controller.summarizeIntoNewChat())
-              : null,
-        ),
-        // Clearing cannot be undone: the first press asks, the second clears.
-        BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String?>(controller.activeThread?.id),
-          label: l10n.t(L10nKey.chatInspectorClearMessages),
-          confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
-          icon: BistreUiIcon.trash,
-          iconSize: 13,
-          enabled: canMutate,
-          onConfirmed: () => unawaited(controller.clearActiveMessages()),
-        ),
-      ],
-    );
-  }
+/// Maintenance actions grouped inside the collapsible `Conversation actions` disclosure.
+Widget buildInspectorActions(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController controller,
+) {
+  final canMutate =
+      !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
+  Widget act(L10nKey k, BistreUiIcon icon, VoidCallback? fn, [Color? color]) =>
+      EngravedButton(
+        label: l10n.t(k),
+        compact: true,
+        leading: icon.glyph(13, color ?? theme.inkPrimary),
+        onPressed: fn,
+      );
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      act(
+        L10nKey.chatCompactAction,
+        BistreUiIcon.document,
+        !controller.isStreaming && controller.visibleBranchNodes.length > 4
+            ? () => unawaited(controller.compactActiveThread())
+            : null,
+        theme.inkSecondary,
+      ),
+      act(
+        L10nKey.chatInspectorSummarizeNewChat,
+        BistreUiIcon.newChat,
+        canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
+        theme.inkSecondary,
+      ),
+      BistreTwoPressConfirmButton.labeled(
+        key: ValueKey<String?>(controller.activeThread?.id),
+        label: l10n.t(L10nKey.chatInspectorClearMessages),
+        confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
+        icon: BistreUiIcon.trash,
+        iconSize: 13,
+        enabled: canMutate,
+        onConfirmed: () => unawaited(controller.clearActiveMessages()),
+      ),
+    ],
+  );
 }
 
 /// Project assignment dropdown shown in [ChatInspectorDrawer].

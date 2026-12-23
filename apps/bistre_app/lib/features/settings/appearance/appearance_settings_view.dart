@@ -259,7 +259,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               ),
               sliver: SliverList.list(
                 children: [
-                  SettingsSubTabBar<AppearanceSubTab>(
+                  buildSettingsSubTabBar<AppearanceSubTab>(
+                    context,
                     keyPrefix: 'appearance',
                     options: kAppearanceSubTabs,
                     selected: subTab,
@@ -403,7 +404,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       BistreSettingsSection(
         title: tr(L10nKey.settingsAppearanceThemeSection),
         children: [
-          SettingsDropdownRow<String>(
+          settingsDropdownRow<String>(
             anchorKey: 'appearance.theme',
             dropdownKey: const ValueKey('appearance_theme_dropdown'),
             label: tr(L10nKey.settingsAppearanceTheme),
@@ -435,6 +436,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             label: tr(L10nKey.settingsAppearanceAccent),
             bottom: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
                 Wrap(
                   spacing: 8,
@@ -452,7 +454,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -511,7 +512,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
           ),
           AppearanceThemeCustomizer(controller: ctrl),
-          SettingsDropdownRow<String>(
+          settingsDropdownRow<String>(
             anchorKey: 'appearance.layout',
             dropdownKey: const ValueKey('appearance_layout_dropdown'),
             label: tr(L10nKey.settingsAppearanceLayout),
@@ -522,7 +523,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               ('bubbles', L10nKey.shellLayoutBubbles, BistreUiIcon.bubbles),
             ]),
           ),
-          SettingsDropdownRow<String>(
+          settingsDropdownRow<String>(
             anchorKey: 'appearance.code_wrap',
             dropdownKey: const ValueKey('appearance_code_wrap_dropdown'),
             label: tr(L10nKey.settingsAppearanceCodeWrap),
@@ -535,14 +536,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               ('off', L10nKey.settingsAppearanceCodeWrapOff),
             ]),
           ),
-          SettingsToggleRow(
+          settingsToggleRow(
             anchorKey: 'appearance.show_tokens',
             label: tr(L10nKey.settingsAppearanceShowTokens),
             value: s.showTokenMetrics,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (v) => _patchSettings(s.copyWith(showTokenMetrics: v)),
           ),
-          SettingsDropdownRow<bool>(
+          settingsDropdownRow<bool>(
             anchorKey: 'appearance.motion',
             dropdownKey: const ValueKey('appearance_motion_dropdown'),
             label: tr(L10nKey.settingsAppearanceMotion),
@@ -554,7 +555,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               (true, L10nKey.settingsAppearanceMotionReduced),
             ]),
           ),
-          SettingsToggleRow(
+          settingsToggleRow(
             anchorKey: 'appearance.enter_sends',
             label: tr(L10nKey.settingsAppearanceEnterSends),
             description: s.sendOnEnter
@@ -573,12 +574,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
         child: BistreSpacing.xy(4, 10).pad(
           Row(
+            spacing: BistreSpacing.s8,
             children: [
               (_moreDisplayOpen
                       ? BistreUiIcon.chevronDown
                       : BistreUiIcon.chevronEnd)
                   .glyph(13, theme.inkMuted),
-              const SizedBox(width: BistreSpacing.s8),
               InkText.label(
                 tr(L10nKey.settingsAppearanceMoreOptions),
                 color: theme.inkSecondary,
@@ -595,15 +596,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t;
-    final avatar = ctrl.profileAvatarPath;
+    final tr = l10n.t, avatar = ctrl.profileAvatarPath;
     return [
       BistreSettingsSection(
         title: tr(L10nKey.settingsProfileSection),
         children: [
           LayoutBuilder(
             builder: (context, constraints) {
-              final nameField = QuillInput(
+              final stack =
+                  constraints.maxWidth / textScaleOf(context) <
+                  BistreBreakpoints.compactPane;
+              final nameInput = QuillInput(
                 controller: _fields.ctrls[1],
                 focusNode: _fields.focus[1],
                 placeholder: tr(L10nKey.settingsProfileName),
@@ -612,20 +615,17 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                 compact: true,
                 onSubmitted: _commitName,
               );
-              final stackField =
-                  (constraints.maxWidth / textScaleOf(context)) <
-                  BistreBreakpoints.compactPane;
               return BistreSettingRow(
                 anchorKey: 'appearance.profile_name',
                 label: tr(L10nKey.settingsProfileName),
                 description: tr(L10nKey.settingsProfileNameHint),
-                trailing: stackField
+                trailing: stack
                     ? null
-                    : SizedBox(
-                        width: textScaledWidth(context, 220),
-                        child: nameField,
+                    : nameInput.constrain(
+                        minWidth: textScaledWidth(context, 220),
+                        maxWidth: textScaledWidth(context, 220),
                       ),
-                bottom: stackField ? nameField : null,
+                bottom: stack ? nameInput : null,
               );
             },
           ),

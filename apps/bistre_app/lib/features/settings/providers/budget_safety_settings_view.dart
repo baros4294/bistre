@@ -176,7 +176,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
-                SettingsToggleRow(
+                settingsToggleRow(
                   anchorKey: 'trust.unlimited',
                   label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
                   value: isUnlimited,
@@ -214,9 +214,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                     bottom: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
                         _buildDailyLimitInput(context, l10n),
-                        const SizedBox(height: 10),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
@@ -259,7 +259,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               anchorKey: 'trust.prices',
               title: l10n.t(L10nKey.settingsPricesHeading),
               children: [
-                SettingsToggleRow(
+                settingsToggleRow(
                   anchorKey: 'trust.prices_auto_refresh',
                   label: l10n.t(L10nKey.settingsPricesAutoRefresh),
                   description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
@@ -304,7 +304,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                         (v) => s.copyWith(maskWindowTitleAndNotifications: v),
                       ),
                     ])
-                  SettingsToggleRow(
+                  settingsToggleRow(
                     anchorKey: anchorKey,
                     label: l10n.t(labelKey),
                     description: l10n.t(hintKey),
@@ -318,7 +318,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
-                SettingsDropdownRow(
+                settingsDropdownRow(
                   anchorKey: 'trust.preset',
                   dropdownKey: const ValueKey('safety_tool_access_dropdown'),
                   label: l10n.t(L10nKey.settingsTrustPresetRowLabel),

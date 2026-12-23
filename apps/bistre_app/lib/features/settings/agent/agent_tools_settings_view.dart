@@ -248,7 +248,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: BistreSpacing.s16,
               children: [
-                SettingsSubTabBar<AgentSubTab>(
+                buildSettingsSubTabBar<AgentSubTab>(
+                  context,
                   keyPrefix: 'agent',
                   options: kAgentSubTabs,
                   selected: subTab,
@@ -279,7 +280,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       BistreSettingsSection(
         title: tr(L10nKey.chatPersistentMode),
         children: [
-          SettingsToggleRow(
+          settingsToggleRow(
             anchorKey: 'agent.persistent_mode',
             label: tr(L10nKey.settingsAgentPersistentMode),
             description: tr(L10nKey.settingsAgentPersistentModeHint),
@@ -421,7 +422,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       ),
       ShellPrefixAllowlistCard(controller: ctrl),
       if (ctrl.workspaceHooks case final hooks?)
-        WorkspaceHooksCard(
+        buildWorkspaceHooksCard(
+          l10n,
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
@@ -457,15 +459,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   label: tr(L10nKey.settingsAgentMcpRegistryOpen),
                   compact: true,
                   expanded: _registryOpen,
-                  trailing: BistreIcon(
-                    _registryOpen
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    size: 11,
-                    color: _registryOpen
-                        ? theme.accentBrass
-                        : theme.inkSecondary,
-                  ),
+                  trailing:
+                      (_registryOpen
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown)
+                          .glyph(
+                            11,
+                            _registryOpen
+                                ? theme.accentBrass
+                                : theme.inkSecondary,
+                          ),
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
@@ -606,7 +609,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 (bool v) => s.copyWith(windowsKeepAwakeOnBattery: v),
               ),
           ])
-            SettingsToggleRow(
+            settingsToggleRow(
               anchorKey: anc,
               label: tr(lbl),
               description: dsc == null ? null : tr(dsc),
@@ -614,7 +617,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               reduceMotionOverride: ctrl.reduceMotionOverride,
               onChanged: (v) => patch(fn(v)),
             ),
-          SettingsDropdownRow<String>(
+          settingsDropdownRow<String>(
             anchorKey: 'agent.unattended_policy',
             dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
             label: tr(L10nKey.settingsSleepUnattendedPolicy),
@@ -628,7 +631,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
           if (!(Platform.isLinux &&
               (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
-            SettingsToggleRow(
+            settingsToggleRow(
               key: const ValueKey('agent_phone_use_row'),
               anchorKey: isAndroid ? 'agent.phone_use' : 'agent.computer_use',
               label: tr(

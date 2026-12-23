@@ -74,6 +74,7 @@ class BistreModalDialog extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: BistreSpacing.s12,
                   children: [
                     Row(
                       spacing: BistreSpacing.s8,
@@ -94,16 +95,9 @@ class BistreModalDialog extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: BistreSpacing.s12),
-                    if (showDivider) ...[
-                      const FolioDivider(),
-                      const SizedBox(height: BistreSpacing.s12),
-                    ],
+                    if (showDivider) const FolioDivider(),
                     child.flexible,
-                    if (footer != null) ...[
-                      const SizedBox(height: BistreSpacing.s12),
-                      footer!,
-                    ],
+                    if (footer != null) footer!,
                   ],
                 ),
               ).constrain(
