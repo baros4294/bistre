@@ -1,5 +1,4 @@
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 String normalizeApprovalDecision(String raw) =>
     switch (raw.trim().toLowerCase()) {
