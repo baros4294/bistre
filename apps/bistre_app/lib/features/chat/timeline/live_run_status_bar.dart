@@ -226,6 +226,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                 ? label
                 : Row(
                     mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
                     children: [
                       SizedBox.square(
                         dimension: 6,
@@ -236,7 +237,6 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
                       label.flexible,
                     ],
                   );
