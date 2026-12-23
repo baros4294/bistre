@@ -1,8 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/layout/label_control_layout.dart'
+    show BistreMultiChildRenderBox, MultiChildBoxParentData;
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -359,21 +360,12 @@ class _CodeChunkStack extends MultiChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     _RenderCodeChunkStack renderObject,
-  ) {
-    renderObject
-      ..completedCount = completedCount
-      ..textScaler = textScaler;
-  }
+  ) => renderObject.update(completedCount, textScaler);
 }
-
-class _CodeChunkParentData extends ContainerBoxParentData<RenderBox> {}
 
 /// Vertical code-chunk stack that caches prefix geometry across monotonically appended
 /// completed chunks, reducing steady-state streaming `performLayout` from O(chunks) to O(1).
-class _RenderCodeChunkStack extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _CodeChunkParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _CodeChunkParentData> {
+class _RenderCodeChunkStack extends BistreMultiChildRenderBox {
   _RenderCodeChunkStack({
     required int completedCount,
     required TextScaler textScaler,
@@ -387,17 +379,13 @@ class _RenderCodeChunkStack extends RenderBox
   RenderBox? _lastPrefixChild;
   double _cachedPrefixHeight = 0, _cachedPrefixMaxWidth = 0;
 
-  set completedCount(int value) {
-    if (_completedCount == value) return;
-    if (value < _cachedPrefixCount) _invalidatePrefix();
-    _completedCount = value;
-    markNeedsLayout();
-  }
-
-  set textScaler(TextScaler value) {
-    if (_textScaler == value) return;
-    _textScaler = value;
-    _invalidatePrefix();
+  void update(int completedCount, TextScaler textScaler) {
+    if (_completedCount == completedCount && _textScaler == textScaler) return;
+    if (completedCount < _cachedPrefixCount || _textScaler != textScaler) {
+      _invalidatePrefix();
+    }
+    _completedCount = completedCount;
+    _textScaler = textScaler;
     markNeedsLayout();
   }
 
@@ -406,13 +394,6 @@ class _RenderCodeChunkStack extends RenderBox
     _lastPrefixChild = null;
     _cachedPrefixHeight = 0;
     _cachedPrefixMaxWidth = 0;
-  }
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _CodeChunkParentData) {
-      child.parentData = _CodeChunkParentData();
-    }
   }
 
   @override
@@ -451,7 +432,7 @@ class _RenderCodeChunkStack extends RenderBox
     }
     while (child != null) {
       child.layout(childConstraints, parentUsesSize: true);
-      (child.parentData! as _CodeChunkParentData).offset = Offset(0, y);
+      (child.parentData! as MultiChildBoxParentData).offset = Offset(0, y);
       y += child.size.height;
       maxW = math.max(maxW, child.size.width);
       index++;
@@ -466,14 +447,6 @@ class _RenderCodeChunkStack extends RenderBox
     _lastConstraints = childConstraints;
     size = constraints.constrain(Size(maxW, y));
   }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
 }
 
 class CodeSvgPreviewSlot extends StatelessWidget {
