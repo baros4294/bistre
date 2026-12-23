@@ -12,9 +12,10 @@ use uuid::Uuid;
 use crate::catalog_repo::{normalize_topic, upsert_assistant_on};
 use crate::harness::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
 use crate::project_repo::upsert_workspace_on;
+use crate::thread_repo::exec_cached;
 use crate::{
     DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, KV_APP_SETTINGS_KEY, StorageHandle, clamp_settings,
-    map_sqlite_err, now_unix_ms, upsert_kv_meta_on,
+    now_unix_ms, upsert_kv_meta_on,
 };
 
 /// One message node prepared for transactional archive import.
@@ -132,7 +133,7 @@ impl StorageHandle {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         let now = now_unix_ms();
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
             for asst in &input.assistants {
@@ -141,7 +142,7 @@ impl StorageHandle {
             apply_projects(tx, &input.projects, now)?;
             apply_memories(tx, &input.memories, now)?;
             apply_cron_jobs(tx, &input.cron_jobs)?;
-            Ok(input.settings)
+            Ok(input.settings.clone())
         })
     }
 }
@@ -162,10 +163,9 @@ fn insert_imported_thread(
         Some(bundle.topic.as_str())
     });
     let thread_id = Uuid::now_v7().to_string();
-    tx.execute(
-        "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned,
-             active_head_node_id, created_at_ms, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?8)",
+    exec_cached(
+        tx,
+        "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?8)",
         params![
             &thread_id,
             DEFAULT_WORKSPACE_ID,
@@ -174,10 +174,9 @@ fn insert_imported_thread(
             topic,
             DEFAULT_ASSISTANT_ID,
             i64::from(bundle.is_pinned),
-            now,
+            now
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
 
     let ordered_indices = toposort_imported_nodes(&bundle.nodes)?;
     let mut id_map: HashMap<&str, String> = HashMap::with_capacity(bundle.nodes.len());
@@ -192,9 +191,9 @@ fn insert_imported_thread(
             .as_deref()
             .and_then(|old| id_map.get(old))
             .cloned();
-        tx.execute(
-            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        exec_cached(
+            tx,
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 &new_id,
                 &thread_id,
@@ -202,10 +201,9 @@ fn insert_imported_thread(
                 node.role.as_str(),
                 &node.content,
                 node.provider_meta_json.as_deref(),
-                now,
+                now
             ],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
         crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
         if !node.old_id.is_empty() {
             id_map.insert(node.old_id.as_str(), new_id.clone());
@@ -218,11 +216,11 @@ fn insert_imported_thread(
         .and_then(|old| id_map.get(old).cloned())
         .or(last_inserted_id);
     if let Some(head) = head_id {
-        tx.execute(
+        exec_cached(
+            tx,
             "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
             params![head, now, &thread_id],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
     Ok(())
 }
@@ -233,8 +231,7 @@ fn apply_kv_mutations(
     deletes: &[String],
 ) -> BistreResult<()> {
     for key in deletes {
-        tx.execute("DELETE FROM kv_meta WHERE key = ?1", [key])
-            .map_err(map_sqlite_err)?;
+        exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
     }
     for (key, value) in sets {
         if key.trim().is_empty() {
