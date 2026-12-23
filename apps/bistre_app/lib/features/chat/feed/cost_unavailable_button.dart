@@ -57,7 +57,7 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
       preferredWidth: 280,
       alignStart: false,
       preferAbove: true,
-      borderRadius: 10,
+      borderRadius: BistreRadius.r10,
       verticalGap: 6,
       child: Column(
         mainAxisSize: MainAxisSize.min,
