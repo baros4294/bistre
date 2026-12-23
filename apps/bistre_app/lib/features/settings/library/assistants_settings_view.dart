@@ -222,9 +222,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     _selectedId = null;
     _creating = true;
     _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
-    for (final c in _fields.ctrls) {
-      c.clear();
-    }
+    _fields.clear();
     _iconSlug = _defaultProviderId = '';
     _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;
@@ -581,9 +579,10 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               BistreSettingRow(
                 anchorKey: 'assistants.presets',
                 label: l10n.t(L10nKey.settingsPresetsLabel),
-                bottom: PromptPresetsRow(
-                  controller: ctrl,
-                  prompt: _ctrl(_AssistantField.prompt),
+                bottom: buildPromptPresetsRow(
+                  context,
+                  ctrl,
+                  _ctrl(_AssistantField.prompt),
                 ),
               ),
               SettingsInputRow(
@@ -658,9 +657,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
                 errorText: _maxTokensError
                     ? l10n.t(L10nKey.settingsModelInvalidLimit)
                     : null,
-                onChanged: (_) => setState(() {
-                  if (_maxTokensError) _maxTokensError = false;
-                }),
+                onChanged: (_) => _maxTokensError
+                    ? setState(() => _maxTokensError = false)
+                    : null,
               ),
               _milliSliderRow(
                 l10n,
@@ -677,16 +676,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           ],
         ),
         if (!widget.inlineModal) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          AssistantToolsSection(
+          buildAssistantToolsSection(
+            l10n,
             value: _toolConfig,
             globalTrustPreset: ctrl.settings.trustPreset,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          const SizedBox(height: BistreSpacing.s8),
-          BistreSpacing.symV(BistreSpacing.s8)
-              .pad(_buildActionBar(theme, l10n, ctrl)),
+          BistreSpacing.only(b: 8).pad(_buildActionBar(theme, l10n, ctrl)),
         ],
       ],
     );

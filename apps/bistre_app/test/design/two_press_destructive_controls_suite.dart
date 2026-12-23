@@ -208,7 +208,9 @@ void main() {
         t,
         SizedBox(
           width: 340,
-          child: PromptPresetsRow(controller: c, prompt: promptCtrl),
+          child: Builder(
+            builder: (ctx) => buildPromptPresetsRow(ctx, c, promptCtrl),
+          ),
         ),
         size: const Size(390, 640),
         textScale: 2.0,

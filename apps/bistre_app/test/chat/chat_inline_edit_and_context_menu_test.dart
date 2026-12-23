@@ -510,7 +510,6 @@ void main() {
                 ),
                 BistreTwoPressConfirmButton.icon(
                   key: const Key('btn_a'),
-                  icon: BistreUiIcon.trash,
                   semanticsLabel: 'Remove alpha',
                   confirmLabel: 'Confirm alpha',
                   armTimeout: const Duration(milliseconds: 250),

@@ -61,11 +61,9 @@ pub(crate) fn dedup_node_ids<'a>(node_ids: &[&'a str]) -> Vec<&'a str> {
 impl StorageHandle {
     /// Fetches a single DAG node by `(thread_id, node_id)` using the unique index on `nodes(id)`.
     pub fn get_node(&self, thread_id: &str, node_id: &str) -> BistreResult<Option<NodeRecord>> {
-        let conn = self.open_reader()?;
         crate::query_opt(
-            &conn,
-            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms
-             FROM nodes WHERE id = ?1 AND thread_id = ?2",
+            &*self.open_reader()?,
+            "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE id = ?1 AND thread_id = ?2",
             params![node_id, thread_id],
             map_node_row,
         )
@@ -88,22 +86,27 @@ impl StorageHandle {
         if unique_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let conn = self.open_reader()?;
         let sql = node_roles_lookup_sql(unique_ids.len());
         let bind_vals = std::iter::once(thread_id).chain(unique_ids);
-        let pairs = crate::query_all(&conn, &sql, params_from_iter(bind_vals), |row| {
-            let role_raw: String = row.get(1)?;
-            Ok((row.get::<_, String>(0)?, NodeRole::parse(&role_raw)))
-        })?;
+        let pairs = crate::query_all(
+            &*self.open_reader()?,
+            &sql,
+            params_from_iter(bind_vals),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    NodeRole::parse(&row.get::<_, String>(1)?),
+                ))
+            },
+        )?;
         Ok(pairs.into_iter().collect())
     }
 
     /// Lists raw `provider_meta_json` strings for nodes in `thread_id` that carry attachments,
     /// skipping `content` and non-attachment rows.
     pub fn list_thread_attachment_meta_jsons(&self, thread_id: &str) -> BistreResult<Vec<String>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             schema_v20::LIST_THREAD_ATTACHMENT_META_SQL,
             [thread_id],
             |r| r.get(0),

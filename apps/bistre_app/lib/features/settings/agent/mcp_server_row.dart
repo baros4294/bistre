@@ -170,9 +170,9 @@ class _McpServerRowState extends State<McpServerRow> {
     return LabelControlLayout(
       label: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 2,
         children: [
           InkText(s.name, role: InkTextRole.labelStrong),
-          const SizedBox(height: 2),
           InkText.caption(
             l10n.joinMeta([
               s.transport.toUpperCase(),
@@ -205,7 +205,6 @@ class _McpServerRowState extends State<McpServerRow> {
           ),
           BistreTwoPressConfirmButton.icon(
             key: ValueKey<String>('mcp_remove_${s.id}'),
-            icon: BistreUiIcon.trash,
             semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
               'name': s.name,
             }),

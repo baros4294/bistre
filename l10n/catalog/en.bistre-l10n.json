@@ -11917,6 +11917,53 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "subagent.other_chats.title": {
+      "message": "Helpers in other chats",
+      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.strip.header": {
+      "message": "Helpers in this chat · {count} active",
+      "context": "Header of the collapsible inline helper strip docked above the chat composer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "subagent.studio.badge_label": {
+      "message": "{label} · {count} active",
+      "context": "Accessible label for the Studio header button when active or pending helpers exist",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Studio"
+        },
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "subagent.wakeup.finished": {
+      "message": "Helper finished · {name}",
+      "context": "Quiet feed note when a delegated helper completes and wakes the main chat",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Explore (read-only)"
+        }
+      }
+    },
     "thread.cancel": {
       "message": "Cancel",
       "context": "Cancel action",

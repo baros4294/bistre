@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -55,17 +54,11 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   bool _keyInvalid = false;
   bool _valInvalid = false;
 
-  void _clearFields() {
-    for (final c in _fields.ctrls) {
-      c.clear();
-    }
-  }
-
   @override
   void didUpdateWidget(covariant McpEnvEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.server.id != widget.server.id) {
-      _clearFields();
+      _fields.clear();
       _editing = _keyInvalid = _valInvalid = false;
     }
   }
@@ -104,7 +97,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       widget.server.copyWith(env: {...widget.server.env, key: value}),
     );
     if (!mounted) return;
-    _clearFields();
+    _fields.clear();
     _fields.focus[0].requestFocus();
   }
 
@@ -112,10 +105,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     widget.controller,
     widget.server.copyWith(
       env: {key: ''},
-      envSecretKeys: [
-        for (final k in widget.server.envSecretKeys)
-          if (k != key) k,
-      ],
+      envSecretKeys: widget.server.envSecretKeys
+          .where((k) => k != key)
+          .toList(),
     ),
   );
 
@@ -153,8 +145,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
           label: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
           control: BistreTwoPressConfirmButton.icon(
             key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
-            icon: BistreUiIcon.trash,
-            iconSize: 14,
             dimension: 40,
             semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
               'name': key,
@@ -177,7 +167,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
       EngravedButton(
         label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
         onPressed: () {
-          _clearFields();
+          _fields.clear();
           setState(() => _editing = _keyInvalid = _valInvalid = false);
         },
       ),

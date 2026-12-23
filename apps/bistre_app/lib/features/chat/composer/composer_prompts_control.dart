@@ -375,13 +375,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         L10nKey.composerPromptsDuplicate,
         () => unawaited(c.duplicatePromptTemplate(p)),
       ),
-      if (!p.isBuiltin)
-        _rowAction(
-          l10n,
-          BistreUiIcon.edit,
-          L10nKey.composerPromptsEdit,
-          () => _openEditor(editing: p),
-        ),
       if (p.isBuiltin)
         _rowAction(
           l10n,
@@ -392,16 +385,22 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           () =>
               unawaited(c.setPromptTemplateHidden(p.id, isHidden: !p.isHidden)),
         )
-      else
+      else ...[
+        _rowAction(
+          l10n,
+          BistreUiIcon.edit,
+          L10nKey.composerPromptsEdit,
+          () => _openEditor(editing: p),
+        ),
         BistreTwoPressConfirmButton.icon(
           key: ValueKey('prompt_delete_${p.id}'),
-          icon: BistreUiIcon.trash,
           iconSize: 12,
           dimension: 26,
           semanticsLabel: l10n.t(L10nKey.threadDelete),
           confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
           onConfirmed: () => unawaited(c.deletePromptTemplate(p.id)),
         ),
+      ],
     ];
   }
 }
