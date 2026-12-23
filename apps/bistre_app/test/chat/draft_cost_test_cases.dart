@@ -195,15 +195,18 @@ void registerDraftCostTests() {
       for (final keyName in const ['spend_export_csv', 'spend_export_json']) {
         final prevId = ctrl.toast.value?.id;
         await tester.tap(find.byKey(ValueKey<String>(keyName)));
-        final sw = Stopwatch()..start();
-        while (sw.elapsed < const Duration(seconds: 5)) {
+        final watch = Stopwatch()..start();
+        while (watch.elapsed < const Duration(seconds: 5)) {
           await tester.pump();
           final m = ctrl.toast.value;
-          if (m != null && m.id != prevId && m.key == L10nKey.toastExported) {
-            break;
-          }
-          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          if (m != null && m.id != prevId) break;
+          await tester.runAsync(() {
+            final tick = Completer<void>();
+            Timer(const Duration(milliseconds: 5), tick.complete);
+            return tick.future;
+          });
         }
+        expect(ctrl.toast.value?.id, isNot(prevId));
         expect(ctrl.toast.value?.key, L10nKey.toastExported);
         await tester.pumpAndSettle();
       }
