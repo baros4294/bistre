@@ -100,15 +100,13 @@ fn has_blocked_flag(argv: &[&str], long_flags: &str, short_flags: &[char]) -> bo
 }
 
 fn has_long_flag_or_abbrev(arg: &str, blocked_longs: &str, allowed_exact: &[&str]) -> bool {
-    has_flag_prefix(arg, blocked_longs)
-        || arg.split('=').next().is_some_and(|name| {
-            name.starts_with("--")
-                && name.len() > 2
-                && !allowed_exact.contains(&name)
-                && blocked_longs
-                    .split_ascii_whitespace()
-                    .any(|b| b.starts_with(name))
-        })
+    let name = arg.split('=').next().unwrap_or(arg);
+    name.starts_with("--")
+        && name.len() > 2
+        && !allowed_exact.contains(&name)
+        && blocked_longs
+            .split_ascii_whitespace()
+            .any(|b| b.starts_with(name))
 }
 
 fn has_dangerous_git_arg(argv: &[&str]) -> bool {
@@ -289,20 +287,10 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
 }
 
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
+    const LONG: &str = "property target logger filelogger dl output artifacts-path";
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
-        let is_long = |s| {
-            matches!(
-                s,
-                "property"
-                    | "target"
-                    | "logger"
-                    | "filelogger"
-                    | "dl"
-                    | "output"
-                    | "artifacts-path"
-            )
-        };
+        let is_long = |n: &str| LONG.split_ascii_whitespace().any(|f| f == n);
         if let Some(r) = lower.strip_prefix("--") {
             is_long(r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
