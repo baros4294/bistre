@@ -3,8 +3,11 @@ import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
+import 'package:bistre_app/features/settings/library/assistants_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +15,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/ota_fixtures.dart' show kStdioLocalFilesMcp, openSettingsTab;
+import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'labeled_semantics_cases.dart';
@@ -192,6 +197,67 @@ void registerSettingsControlSemanticsTests() {
           expect(labels, contains(expectedGit));
           expect(labels, contains(expectedCargo));
         }
+      });
+    },
+  );
+
+  testWidgets(
+    'Inline delete confirmation protects assistants and MCP servers',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..assistants.add(
+          const EngineAssistant(
+            id: 'helper',
+            name: 'Helper',
+            roleSubtitle: '',
+            systemPrompt: '',
+            defaultMode: 'chat',
+            badgeCode: 'HP',
+            isBuiltin: false,
+            createdAtMs: 2,
+          ),
+        );
+      gw.on<void>(
+        'deleteAssistant',
+        (c) => gw.assistants.removeWhere((a) => a.id == c.arg(0)),
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        Finder btn(Finder root, L10nKey k) => find.descendant(
+          of: root,
+          matching: find.widgetWithText(EngravedButton, s.t(k)),
+        );
+        await c.addMcpServer(kStdioLocalFilesMcp);
+        await openSettingsTab(t, c, SettingsTab.assistants);
+        final n = c.assistants.length, av = find.byType(AssistantsSettingsView);
+        final del = btn(av, L10nKey.settingsAssistantsDeleteAction);
+        await t.ensureVisible(del);
+        await t.pumpAndSettle();
+        final r1 = await exerciseEscapeAndConfirm(
+          t,
+          del,
+          btn(av, L10nKey.settingsAssistantsDeleteConfirm),
+          () => expect(c.assistants.length, n),
+        );
+        expect((r1, c.assistants.length), ((true, false), n - 1));
+        await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
+        final ag = find.byType(AgentToolsSettingsView);
+        final mcpDel = find.descendant(
+          of: ag,
+          matching: iconButtonByLabel(
+            s.l10n.t(L10nKey.settingsAgentMcpRemove, {
+              'name': kStdioLocalFilesMcp.name,
+            }),
+          ),
+        );
+        await scrollSettingsTo(t, mcpDel);
+        final r2 = await exerciseEscapeAndConfirm(
+          t,
+          mcpDel,
+          btn(ag, L10nKey.settingsAgentMcpRemoveConfirm),
+          () => expect(c.mcpServers.length, 1),
+        );
+        expect((r2, c.mcpServers.length), ((true, false), 0));
       });
     },
   );

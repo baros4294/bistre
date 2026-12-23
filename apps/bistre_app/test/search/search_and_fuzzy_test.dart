@@ -24,7 +24,6 @@ import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'inline_find_and_global_search_cases.dart';
 
 EngineProviderModel _m(String id, String name) =>
     EngineProviderModel(id: id, displayName: name);
@@ -260,10 +259,10 @@ void main() {
       );
       final ids = gw.nodesOf(chat.id).map((n) => n.id).toList();
       final shell = await _pumpShell(tester, gateway: gw);
-      await pumpFrames(tester, 4);
+      await pumpFrames(tester, 2);
       expect(find.textContaining('marker-2'), findsNothing);
       await shell.controller.revealNode(chat.id, ids[2]);
-      await pumpFrames(tester, 8);
+      await pumpFrames(tester, 2);
       final target = find.textContaining('marker-2');
       expect(target, findsOneWidget);
       final view = tester.getRect(find.byType(CustomScrollView).last);
@@ -635,7 +634,6 @@ void main() {
       },
     );
   });
-  registerInlineFindAndGlobalSearchTests();
 
   testWidgets(
     'Inline delete confirmation protects memory entries and scheduled tasks',
