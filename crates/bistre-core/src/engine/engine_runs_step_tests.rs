@@ -199,7 +199,7 @@ impl StepTestHarness {
             disable_chain_next_step: false,
             resume_paused: false,
             last_workspace_root: None,
-            frozen_system_prompt: None,
+            frozen_prefix: super::prefix::FrozenPrefixState::default(),
             tool_batch_history: VecDeque::new(),
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
             last_wal_backpressure_warn: Mutex::new(None),
@@ -327,7 +327,10 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
     let act_tokens = crate::compaction::estimate_tokens_for_text(&step1.effective_system_prompt);
     assert_eq!(read_counters().append_agent_prompt, 1);
     assert_eq!(
-        run.frozen_system_prompt.as_ref().map(|(m, _, t)| (*m, *t)),
+        run.frozen_prefix
+            .system_prompt
+            .as_ref()
+            .map(|(m, _, t)| (*m, *t)),
         Some((ThreadMode::Act, act_tokens))
     );
 
@@ -349,7 +352,10 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
     assert_eq!(read_counters().append_agent_prompt, 1);
     assert_ne!(step3.effective_system_prompt, step1.effective_system_prompt);
     assert_eq!(
-        run.frozen_system_prompt.as_ref().map(|(m, _, t)| (*m, *t)),
+        run.frozen_prefix
+            .system_prompt
+            .as_ref()
+            .map(|(m, _, t)| (*m, *t)),
         Some((ThreadMode::Plan, plan_tokens))
     );
     Ok(())
@@ -470,5 +476,55 @@ async fn step_token_estimate_matches_fresh_bpe_across_goal_dynamic_tools_and_con
         step_cont.estimated_input_tokens,
         fresh_total_tokens(&step_cont)
     );
+    Ok(())
+}
+
+#[test]
+fn maybe_precompact_counts_success_resets_ctx() -> Result<(), Box<dyn std::error::Error>> {
+    // 1. Short history where compact_before_send returns None: compaction_count stays 0.
+    let small = StepTestHarness::new(2, 0)?;
+    let mut run_small = small.durable_run();
+    run_small.last_ctx_tokens = 120_000;
+    assert!(!run_small.maybe_precompact(Some(128_000), 120_000));
+    assert_eq!(run_small.compaction_count, 0);
+    assert_eq!(run_small.last_compaction_step, None);
+    assert_eq!(run_small.last_ctx_tokens, 120_000);
+
+    // 2. Large history where compact_before_send succeeds: count increments and last_ctx_tokens resets.
+    let large = StepTestHarness::new(40, 0)?;
+    for idx in 0..20 {
+        let content = format!("Turn {idx} payload: {}", "z".repeat(1_200));
+        let u = large.storage.append_node(
+            large.thread_id.clone(),
+            Some(
+                large
+                    .storage
+                    .get_thread(&large.thread_id)?
+                    .and_then(|t| t.active_head_node_id)
+                    .unwrap_or_else(|| large.leaf_id.clone()),
+            ),
+            NodeRole::User,
+            content.clone(),
+            None,
+        )?;
+        large.storage.append_node(
+            large.thread_id.clone(),
+            Some(u.id),
+            NodeRole::Assistant,
+            content,
+            None,
+        )?;
+    }
+    let mut run_large = large.durable_run();
+    run_large.current_parent_id = large
+        .storage
+        .get_thread(&large.thread_id)?
+        .and_then(|t| t.active_head_node_id)
+        .ok_or("missing head")?;
+    run_large.last_ctx_tokens = 120_000;
+    assert!(run_large.maybe_precompact(Some(32_000), 30_000));
+    assert_eq!(run_large.compaction_count, 1);
+    assert_eq!(run_large.last_compaction_step, Some(0));
+    assert_eq!(run_large.last_ctx_tokens, 0);
     Ok(())
 }

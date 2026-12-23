@@ -1,6 +1,7 @@
 //! What each run step sends (history, system prompt, user name), clocks, the paid-request
 //! reservation, and the run loop bookkeeping: auto compaction, queued follow-ups, final state.
 
+pub(crate) mod cache_metrics;
 mod history_projection;
 
 use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
@@ -12,14 +13,15 @@ use crate::{
     ToolRiskTier, UNIX_EPOCH, Uuid, broadcast, compaction, providers,
 };
 use bistre_protocol::{BistreResult, UsageMetrics};
-#[cfg(test)]
-pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
-    TurnHistoryOptions, append_ephemeral_goal_reminder, build_frozen_system_prompt,
-    has_goal_chain_drift, history_has_client_filter, history_open_permitted, is_human_user_turn,
-    load_thread_mode, load_turn_context, project_turn_history, project_turn_history_with_mode,
-    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
+    build_frozen_system_prompt, compact_before_send, has_goal_chain_drift,
+    history_has_client_filter, history_open_permitted, is_ephemeral_trailing_context,
+    is_human_user_turn, load_thread_mode, load_turn_context, project_turn_history,
+    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
+#[cfg(test)]
+pub(crate) use history_projection::{project_turn_history_with_options, scaled_keep_recent_tokens};
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
 /// branch token estimate (system prompt plus active branch history).
@@ -423,33 +425,6 @@ pub(crate) fn near_context_limit(storage: &StorageHandle, tokens: u64, ctx_limit
     )
 }
 
-/// Condenses the branch ending at `parent_id` before the next request and returns the summary
-/// id the run continues from, or `None` when it could not (the request is sent as it is).
-pub(crate) fn compact_before_send(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    parent_id: &str,
-) -> Option<String> {
-    let branch = warn_err(
-        storage.list_branch(thread_id, parent_id),
-        "proactive compaction list_nodes failed",
-    )?;
-    let created = compaction::create_hierarchical_compaction(
-        storage,
-        thread_id,
-        &branch,
-        compaction::DEFAULT_KEEP_RECENT_TOKENS,
-        None,
-    )
-    .or_else(|_| compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None));
-    let summary = warn_err(created, "proactive compaction skipped")?;
-    let id = summary.id.clone();
-    let ev = EngineEvent::NodeCommitted { node: summary };
-    emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-    Some(id)
-}
-
 /// What the run does after a reply: go on with the follow-up the user queued meanwhile, stop,
 /// or stop as failed (with the key, when one applies).
 pub(crate) enum Steering {
@@ -588,14 +563,14 @@ pub(crate) fn continue_with_bg_wakeups(
         "run_id": run_id,
     })
     .to_string();
-    let run = RunTurn {
+    RunTurn {
         storage,
         events_tx,
         thread_id,
         run_id,
         total_cost,
-    };
-    run.continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
+    }
+    .continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
 }
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).

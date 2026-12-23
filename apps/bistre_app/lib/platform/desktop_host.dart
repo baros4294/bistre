@@ -684,9 +684,8 @@ class BistreDesktopHost {
 
   static void _deleteChimeDirSync(String dirPath) {
     final dir = Directory(dirPath);
-    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath)) {
+    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath))
       dir.deleteSync(recursive: true);
-    }
   }
 
   static void _sweepStaleChimeDirsSync(String tempPath) {

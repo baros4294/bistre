@@ -107,10 +107,13 @@ Widget buildRewindTurnRow(
   VoidCallback? onTap,
 ) {
   final accent = selected ? t.accentBrass : t.inkMuted;
+  final filesLabel = entry.fileCount > 0
+      ? l.t(L10nKey.rewindFilesCount, {'count': '${entry.fileCount}'})
+      : null;
   return BistreSpacing.only(b: 4).pad(
     BistreInteractive(
       onTap: onTap,
-      semanticsLabel: entry.summary,
+      semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
       selected: selected,
       builder: (_, hov, _) => bistrePanel(
         selected
@@ -128,13 +131,8 @@ Widget buildRewindTurnRow(
                 color: selected ? t.inkPrimary : t.inkSecondary,
                 singleLine: true,
               ).exp,
-              if (entry.fileCount > 0)
-                InkText.caption(
-                  l.t(L10nKey.rewindFilesCount, {
-                    'count': '${entry.fileCount}',
-                  }),
-                  color: accent,
-                ),
+              if (filesLabel != null)
+                InkText.caption(filesLabel, color: accent),
             ],
           ),
         ),
