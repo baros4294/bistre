@@ -63,7 +63,9 @@ Future<void> _waitAttachments(
   ctrl.addListener(onChanged);
   try {
     onChanged();
-    for (var step = 0; step < 200 && !ready.isCompleted; step++) {
+    final deadline = Stopwatch()..start();
+    while (!ready.isCompleted &&
+        deadline.elapsed < const Duration(seconds: 5)) {
       await t.runAsync(
         () => Future.any<void>([ready.future, Future<void>(() {})]),
       );

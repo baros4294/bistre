@@ -114,11 +114,14 @@ class PassageItem extends StatefulWidget {
 }
 
 class _PassageItemState extends State<PassageItem>
-    with AutomaticKeepAliveClientMixin<PassageItem>, CopiedFeedbackMixin {
+    with
+        AutomaticKeepAliveClientMixin<PassageItem>,
+        InlineEditCardMixin<PassageItem>,
+        CopiedFeedbackMixin {
   bool _hovered = false, _focused = false, _actionFocusWithin = false;
 
   /// Touch screens have no hover: a tap on the message shows or hides its actions.
-  bool _revealed = false, _editing = false, _saving = false;
+  bool _revealed = false;
   bool _moreActionsOpen = false;
 
   /// A long message you sent shows its start until opened (`kLongMessageChars`).
@@ -126,29 +129,10 @@ class _PassageItemState extends State<PassageItem>
 
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
-  final TextEditingController _editCtrl = TextEditingController();
-  final FocusNode _editFocus = FocusNode();
-
-  @override
-  void dispose() {
-    _editCtrl.dispose();
-    _editFocus.dispose();
-    super.dispose();
-  }
 
   void _copyMessage() {
     widget.onCopy();
     flashCopied();
-  }
-
-  /// An open inline edit keeps its card alive, so scrolling it out of view (with the
-  /// focus elsewhere) never throws the half-written text away.
-  @override
-  bool get wantKeepAlive => _editing;
-
-  void _setEditing(bool editing) {
-    setState(() => _editing = editing);
-    updateKeepAlive();
   }
 
   void _handleSaveCode(String code, String language) =>
@@ -156,27 +140,13 @@ class _PassageItemState extends State<PassageItem>
 
   static void _noopLink(String _) {}
 
-  void _startEdit() {
-    _editCtrl.text = widget.node.content;
-    _setEditing(true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _editFocus.requestFocus();
-    });
-  }
+  void _startEdit() => beginEdit(widget.node.content);
 
   Future<void> _submitEdit() async {
-    if (_saving) return;
     final cb = widget.node.role == 'assistant'
         ? widget.onEditReply
         : widget.onEditResend;
-    if (cb == null) return;
-    setState(() => _saving = true);
-    try {
-      final ok = await cb(_editCtrl.text);
-      if (ok && mounted) _setEditing(false);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    if (cb != null) await runSaveEdit(cb);
   }
 
   @override
@@ -196,7 +166,7 @@ class _PassageItemState extends State<PassageItem>
     final usage = isAssistant ? widget.node.usageMeta : null;
     final actionBar = _buildActionBar(theme, l10n, isAssistant);
 
-    final readBody = _editing
+    final readBody = editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,7 +288,7 @@ class _PassageItemState extends State<PassageItem>
             ],
           );
     // A left-out message stays readable, muted via theme tokens (zero `Opacity` saveLayer).
-    final contentBody = widget.isExcluded && !_editing
+    final contentBody = widget.isExcluded && !editing
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: BistreSpacing.s4,
@@ -455,7 +425,7 @@ class _PassageItemState extends State<PassageItem>
       onShowHoverHighlight: (v) => setState(() => _hovered = v),
       onShowFocusHighlight: (v) => setState(() => _focused = v),
       child: ContextMenuRegion(
-        entries: _editing
+        entries: editing
             ? const <ContextMenuEntry>[]
             : buildPassageMenuEntries(
                 w: widget,
@@ -482,8 +452,8 @@ class _PassageItemState extends State<PassageItem>
     spacing: 8,
     children: [
       QuillInput(
-        controller: _editCtrl,
-        focusNode: _editFocus,
+        controller: editCtrl,
+        focusNode: editFocus,
         placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
         semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
         maxLines: 6,
@@ -499,7 +469,7 @@ class _PassageItemState extends State<PassageItem>
           EngravedButton(
             label: l10n.t(L10nKey.threadCancel),
             compact: true,
-            onPressed: () => _setEditing(false),
+            onPressed: () => setEditing(false),
           ),
           EngravedButton(
             label: l10n.t(
@@ -509,7 +479,7 @@ class _PassageItemState extends State<PassageItem>
             ),
             primary: true,
             compact: true,
-            onPressed: _saving ? null : () => unawaited(_submitEdit()),
+            onPressed: saving ? null : () => unawaited(_submitEdit()),
           ),
         ],
       ),
@@ -672,7 +642,7 @@ class _PassageItemState extends State<PassageItem>
     bool isAssistant,
   ) {
     if ((isAssistant && !widget.prefs.collapseLongMessages) ||
-        _editing ||
+        editing ||
         widget.node.content.length <= kLongMessageChars) {
       return message;
     }
@@ -743,7 +713,7 @@ class _PassageItemState extends State<PassageItem>
         _hovered ||
         _focused ||
         _actionFocusWithin ||
-        _editing ||
+        editing ||
         _revealed ||
         widget.showActionsAtRest;
 
@@ -771,7 +741,7 @@ class _PassageItemState extends State<PassageItem>
             ),
             const SizedBox(width: 6),
           ],
-          if (!isAssistant && widget.onEditResend != null && !_editing)
+          if (!isAssistant && widget.onEditResend != null && !editing)
             ?_actionBtn(
               BistreUiIcon.edit,
               L10nKey.chatActionEdit,
@@ -843,7 +813,7 @@ class _PassageItemState extends State<PassageItem>
         widget.onReply,
         size: 14,
       ),
-    if (!_editing) ...[
+    if (!editing) ...[
       ?_actionBtn(
         widget.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
         widget.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
