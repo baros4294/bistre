@@ -153,7 +153,7 @@ fn version_sync_checks_linux_metainfo_release_version() -> Result<(), String> {
 }
 
 #[test]
-fn version_sync_checks_readme_badges_urls_and_policy_strings() -> Result<(), String> {
+fn version_sync_checks_readme_version_strings() -> Result<(), String> {
     let tmp = make_tmp_dir("ver_sync_readme")?;
     atomic_write_bytes(
         &tmp.join("Cargo.toml"),

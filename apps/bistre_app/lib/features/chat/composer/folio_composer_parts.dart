@@ -318,6 +318,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
             ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
             ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
             ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+            ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
             ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
             if (idle && nodes.any((n) => n.role == 'user'))
               ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),

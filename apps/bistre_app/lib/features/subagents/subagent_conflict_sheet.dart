@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_two_press_confirm.dart';
-import '../../design/controls/focusable_horizontal_scroller.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -13,6 +12,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller_base.dart';
 import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
@@ -98,7 +98,11 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     );
 
     return BistreModalDialog(
-      title: l10n.t(L10nKey.subagentConflictTitle),
+      title: l10n.t(
+        widget.details.isReviewPending
+            ? L10nKey.subagentReviewTitle
+            : L10nKey.subagentConflictTitle,
+      ),
       closeLabel: l10n.t(L10nKey.shellClose),
       debugLabel: 'subagent_conflict_sheet',
       registerInPopoverRegistry: true,
@@ -122,7 +126,18 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               spacing: 12,
               children: [
                 _metaBlock(theme, l10n, files),
-                _diffBlock(theme, l10n, diff),
+                if (diff.isEmpty)
+                  InkText.compact(
+                    l10n.t(L10nKey.subagentConflictNoDiff),
+                    color: theme.inkMuted,
+                  )
+                else
+                  ToolDiffViewer(
+                    diffText: diff,
+                    callId: 'wt_${widget.details.subRunId}',
+                    maxHeight: 340,
+                    horizontalScroll: true,
+                  ),
               ],
             ),
           ).flexible,
@@ -242,56 +257,5 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           ),
       ],
     );
-  }
-
-  Widget _diffBlock(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String diff,
-  ) => diff.isEmpty
-      ? InkText.compact(
-          l10n.t(L10nKey.subagentConflictNoDiff),
-          color: theme.inkMuted,
-        )
-      : Directionality(
-          textDirection: TextDirection.ltr,
-          child: subagentSurfaceBox(
-            theme,
-            padding: EdgeInsets.zero,
-            child: FocusableHorizontalScroller(
-              fadeColor: theme.bgSurface,
-              padding: const EdgeInsetsDirectional.all(10),
-              borderRadius: BistreRadius.control,
-              child: IntrinsicWidth(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final line in diff.split('\n')) _diffLine(theme, line),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-
-  Widget _diffLine(BistreThemeData theme, String line) {
-    final added = line.startsWith('+') && !line.startsWith('+++');
-    final removed = line.startsWith('-') && !line.startsWith('---');
-    final fg = added
-        ? theme.statusOk
-        : removed
-        ? theme.statusErr
-        : line.startsWith('@@')
-        ? theme.accentBrass
-        : theme.inkPrimary;
-    final text = InkText(
-      bidiIsolateLtr(line),
-      role: InkTextRole.codeBlock,
-      softWrap: false,
-      color: fg,
-    );
-    return added || removed
-        ? ColoredBox(color: fg.withValues(alpha: 0.08), child: text)
-        : text;
   }
 }

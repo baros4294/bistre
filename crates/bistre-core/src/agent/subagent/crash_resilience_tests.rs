@@ -81,7 +81,7 @@ async fn subagent_crash_leaked_worktree_prunes_while_conflict_preserved_survives
         &Ok("diff conflicted".to_owned()),
         false,
         MoneyMicros::ZERO,
-        true,
+        Some(RunStatus::ConflictPreserved),
     );
     assert_eq!(bg_status, bistre_protocol::BackgroundTaskStatus::Completed);
 
