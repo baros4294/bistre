@@ -206,7 +206,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     final raw = await readFileStringCapped(File(filePath), kMaxImportJsonBytes);
     final count = await gateway.importThreadsJson(raw);
     threadStore.threads = withoutPendingDeletes(await gateway.listThreads());
-    await refreshHealthAndStorageStats(this);
+    await refreshStorageHealth(this);
     showToast(L10nKey.toastImported);
     notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
     return count;

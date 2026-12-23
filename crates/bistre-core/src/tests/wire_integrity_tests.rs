@@ -21,7 +21,7 @@ use crate::request_body::{
     ANTHROPIC_CODE_EXECUTION, ANTHROPIC_WEB_FETCH, is_verified_protocol_date,
     validate_protocol_version_headers,
 };
-use crate::tool_call_ids::{OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, heal_and_dedup_tool_calls_filtered};
+use crate::tool_call_ids::{OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, sanitize_tool_calls_filtered};
 use crate::wire_history::build_openai_compat_messages_with_opts;
 use crate::wire_parse::{merge_usage_of_frame, thinking_delta_of_frame};
 use crate::wire_stream::StreamState;
@@ -208,7 +208,7 @@ fn xml_tool_healing_skips_markdown_fences_and_checks_exact_tool_names() {
         "<function_call>{\"name\":\"read_extra\",\"arguments\":{\"path\":\"wrong.rs\"}}</function_call>\n",
         "<function_call>{\"name\":\"read\",\"arguments\":{\"path\":\"real.rs\"}}</function_call>"
     );
-    let (calls, cleaned) = heal_and_dedup_tool_calls_filtered(Vec::new(), text, Some(&allowed));
+    let (calls, cleaned) = sanitize_tool_calls_filtered(Vec::new(), text, Some(&allowed));
     assert_eq!(calls.len(), 1);
     assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
     assert_eq!(
