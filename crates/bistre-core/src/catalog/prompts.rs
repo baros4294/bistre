@@ -8,6 +8,7 @@ use bistre_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, InProcessEngine};
 
 /// Maximum number of stored prompt templates in one local library.
@@ -30,24 +31,20 @@ struct PromptLibraryBundle {
     prompts: Vec<PromptTemplateRecord>,
 }
 
-fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
-}
-
 fn non_empty_id(id: &str) -> BistreResult<String> {
     let clean = id.trim();
     (!clean.is_empty())
         .then(|| clean.to_owned())
-        .ok_or_else(|| invalid("prompt_id_empty"))
+        .ok_or_else(|| err_invalid("prompt_id_empty"))
 }
 
 fn validate_prompt(mut p: PromptTemplateRecord) -> BistreResult<PromptTemplateRecord> {
     let (title, body) = (p.title.trim(), p.body.trim());
     if title.is_empty() || title.chars().count() > MAX_PROMPT_TITLE_CHARS {
-        return Err(invalid("prompt_title_length"));
+        return Err(err_invalid("prompt_title_length"));
     }
     if body.is_empty() || body.chars().count() > MAX_PROMPT_BODY_CHARS {
-        return Err(invalid("prompt_body_length"));
+        return Err(err_invalid("prompt_body_length"));
     }
     let mut seen = HashSet::new();
     p.tags = p
@@ -114,12 +111,12 @@ pub(crate) async fn dispatch_prompt_rpc(
     match method {
         "list_prompt_templates" => {
             let (scope, include_hidden) =
-                serde_json::from_value(params).map_err(|_| invalid("rpc_params"))?;
+                serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))?;
             serde_json::to_value(engine.list_prompt_templates(scope, include_hidden).await?)
                 .map_err(enc)
         }
         "prompt_library_command" => {
-            let (cmd,) = serde_json::from_value(params).map_err(|_| invalid("rpc_params"))?;
+            let (cmd,) = serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))?;
             serde_json::to_value(engine.prompt_library_command(cmd).await?).map_err(enc)
         }
         _ => crate::tools::engine_ops::dispatch_rewind_rpc(engine, method, params).await,
@@ -127,13 +124,8 @@ pub(crate) async fn dispatch_prompt_rpc(
 }
 
 impl InProcessEngine {
-    /// Lists prompt templates, optionally filtered by `scope` and hidden state.
-    pub fn list_prompt_templates(
-        &self,
-        scope: Option<PromptScope>,
-        include_hidden: bool,
-    ) -> BoxFuture<'_, BistreResult<Vec<PromptTemplateRecord>>> {
-        Box::pin(async move { self.storage.list_prompt_templates(scope, include_hidden) })
+    crate::engine::engine_impl::async_methods! {
+        self.list_prompt_templates(scope: Option<PromptScope>, include_hidden: bool) -> Vec<PromptTemplateRecord> => self.storage.list_prompt_templates(scope, include_hidden);
     }
 
     /// Executes a typed prompt library mutation or JSON transfer command.
@@ -150,7 +142,7 @@ impl InProcessEngine {
                         && self.storage.list_prompt_templates(None, true)?.len()
                             >= MAX_PROMPT_TEMPLATES
                     {
-                        return Err(invalid("too_many_prompt_templates"));
+                        return Err(err_invalid("too_many_prompt_templates"));
                     }
                     self.storage
                         .save_prompt_template(p)
@@ -191,22 +183,22 @@ impl InProcessEngine {
 
     fn import_prompts_json_sync(&self, raw_json: &str) -> BistreResult<u32> {
         if raw_json.len() > MAX_PROMPT_IMPORT_BYTES {
-            return Err(invalid("prompt_import_too_large"));
+            return Err(err_invalid("prompt_import_too_large"));
         }
         let entries: Vec<PromptTemplateRecord> =
             match serde_json::from_str::<PromptLibraryBundle>(raw_json) {
                 Ok(b) if (1..=PROMPT_EXPORT_FORMAT_VERSION).contains(&b.format_version) => {
                     b.prompts
                 }
-                Ok(_) => return Err(invalid("prompt_import_unsupported_version")),
+                Ok(_) => return Err(err_invalid("prompt_import_unsupported_version")),
                 Err(_) => serde_json::from_str(raw_json)
-                    .map_err(|_| invalid("prompt_import_invalid_json"))?,
+                    .map_err(|_| err_invalid("prompt_import_invalid_json"))?,
             };
         if entries.len()
             > MAX_PROMPT_TEMPLATES
                 .saturating_sub(self.storage.list_prompt_templates(None, true)?.len())
         {
-            return Err(invalid("too_many_prompt_templates"));
+            return Err(err_invalid("too_many_prompt_templates"));
         }
         let validated = entries
             .into_iter()

@@ -36,7 +36,7 @@ macro_rules! async_methods {
         })*
     };
 }
-pub(super) use async_methods;
+pub(crate) use async_methods;
 
 impl InProcessEngine {
     async_methods! {
@@ -184,7 +184,7 @@ impl InProcessEngine {
         })
     }
 
-    fn store_provider_keys(
+    pub(crate) fn store_provider_keys(
         &self,
         id: &str,
         raw_key: &str,
