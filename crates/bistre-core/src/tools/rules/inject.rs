@@ -122,7 +122,7 @@ fn extract_touched_paths<'a>(
 ) -> Option<(&'a Path, Vec<String>)> {
     let primary = roots.first()?;
     let resolve = |raw: &'a str| {
-        crate::agent_context::resolve_root_and_path(roots, raw).unwrap_or((primary, raw))
+        crate::agent_context::resolve_workspace_path(roots, raw).unwrap_or((primary, raw))
     };
     match tool_name {
         "read" | "edit" | "write" | "fs_write" | "fs_multi_edit" => {

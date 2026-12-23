@@ -1,4 +1,4 @@
-# ADR-0008: Two-Track `minisign`-Signed Silent OTA, Direct GitHub Distribution
+# ADR-0008: Two-Track `minisign`-Signed Silent OTA Distribution
 
 - Status: Accepted (Amended: Direct GitHub Distribution Only)
 - Deciders: Bistre Principal Architecture
