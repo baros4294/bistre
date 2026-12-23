@@ -142,20 +142,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         subRunId: _subRunId,
       );
       if (!mounted || seq != _indexRequestSeq) return;
-      setState(() {
-        _indexState = slice.indexRows.isEmpty
+      setState(
+        () => _indexState = slice.indexRows.isEmpty
             ? const AsyncPanelState.empty()
-            : AsyncPanelState.ready(slice.indexRows);
-      });
+            : AsyncPanelState.ready(slice.indexRows),
+      );
     } catch (e) {
       if (!mounted || seq != _indexRequestSeq) return;
       if (!quiet || _indexState.dataOrNull == null) {
-        setState(
-          () => _indexState = AsyncPanelState.error(
-            e,
-            message: subagentDiagKey(e).key,
-          ),
-        );
+        final msg = subagentDiagKey(e).key;
+        setState(() => _indexState = AsyncPanelState.error(e, message: msg));
       }
     } finally {
       _finishIndexRequest(seq);

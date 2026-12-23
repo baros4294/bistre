@@ -6,8 +6,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/composer/composer_tools_control.dart'
-    show trustPresetDescriptionKey;
+import '../../chat/composer/composer_tools_control.dart';
 import '../../shell/controller/assistant_tool_config.dart';
 import '../shell/settings_rows.dart';
 
@@ -34,11 +33,11 @@ Widget buildAssistantToolsSection(
   final enabled = value.hasCustomOverrides;
   final effectivePreset =
       value.trustPreset ?? normalizeTrustPreset(globalTrustPreset);
-  final webMode = value.webSearchEndpoint == null
-      ? 'global'
-      : value.webSearchEndpoint!.trim().isEmpty
-      ? 'off'
-      : 'auto';
+  final webMode = switch (value.webSearchEndpoint?.trim()) {
+    null => 'global',
+    '' => 'off',
+    _ => 'auto',
+  };
   final toolPermOpts = settingsDropdownOptions(l10n, const [
     ('global', L10nKey.settingsAssistantToolsInherit),
     ('ask', L10nKey.settingsAgentPermAsk),
@@ -57,11 +56,7 @@ Widget buildAssistantToolsSection(
         reduceMotionOverride: reduceMotionOverride,
         onChanged: (on) => onChanged(
           on
-              ? value.copyWith(
-                  trustPreset:
-                      value.trustPreset ??
-                      normalizeTrustPreset(globalTrustPreset),
-                )
+              ? value.copyWith(trustPreset: effectivePreset)
               : AssistantToolConfig.empty,
         ),
       ),
@@ -78,20 +73,18 @@ Widget buildAssistantToolsSection(
           dropdownKey: const ValueKey('assistant_web_search_dropdown'),
           label: l10n.t(L10nKey.chatToolsWebSearch),
           selected: webMode,
-          onSelected: (next) {
-            if (next == 'global') {
-              onChanged(value.copyWith(webSearchEndpoint: null));
-            } else if (next == 'off') {
-              onChanged(value.copyWith(webSearchEndpoint: ''));
-            } else {
-              final lift = effectivePreset == 'off'
-                  ? 'guided_craft'
-                  : value.trustPreset;
-              onChanged(
-                value.copyWith(webSearchEndpoint: 'auto', trustPreset: lift),
-              );
-            }
-          },
+          onSelected: (next) => onChanged(
+            next == 'auto'
+                ? value.copyWith(
+                    webSearchEndpoint: 'auto',
+                    trustPreset: effectivePreset == 'off'
+                        ? 'guided_craft'
+                        : value.trustPreset,
+                  )
+                : value.copyWith(
+                    webSearchEndpoint: next == 'global' ? null : '',
+                  ),
+          ),
           options: settingsDropdownOptions(l10n, const [
             ('global', L10nKey.settingsAssistantToolsInherit),
             ('off', L10nKey.settingsAgentPermOff),
@@ -103,15 +96,12 @@ Widget buildAssistantToolsSection(
             dropdownKey: ValueKey('assistant_tool_perm_dropdown_$toolKey'),
             label: l10n.t(labelKey),
             selected: value.toolPermissions[toolKey] ?? 'global',
-            onSelected: (next) {
-              final nextMap = Map<String, String>.from(value.toolPermissions);
-              if (next == 'global') {
-                nextMap.remove(toolKey);
-              } else {
-                nextMap[toolKey] = next;
-              }
-              onChanged(value.copyWith(toolPermissions: nextMap));
-            },
+            onSelected: (next) => onChanged(
+              value.copyWith(
+                toolPermissions: {...value.toolPermissions, toolKey: next}
+                  ..removeWhere((k, _) => k == toolKey && next == 'global'),
+              ),
+            ),
             options: toolPermOpts,
           ),
         BistreSpacing.steb(16, 4, 16, 12).pad(

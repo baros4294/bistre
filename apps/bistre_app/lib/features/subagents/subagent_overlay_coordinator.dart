@@ -336,14 +336,10 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
     final ctrl = widget.controller, id = effectiveSubRunId(run);
-    var unifiedDiff = '';
-    var filesChanged = const <String>[];
-    var worktreePath = run.worktreePath;
+    var (diff, files, wt) = ('', const <String>[], run.worktreePath);
     try {
-      final preview = await ctrl.gateway.previewSubagentWorktree(id);
-      unifiedDiff = preview.unifiedDiff;
-      filesChanged = preview.filesChanged;
-      worktreePath = preview.worktreePath ?? worktreePath;
+      final p = await ctrl.gateway.previewSubagentWorktree(id);
+      (diff, files, wt) = (p.unifiedDiff, p.filesChanged, p.worktreePath ?? wt);
     } catch (e) {
       ctrl.noteNonFatal('subagent_worktree_preview', e);
     }
@@ -354,14 +350,14 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
         run: run,
         details: SubagentConflictDetails(
           subRunId: id,
-          unifiedDiff: unifiedDiff,
-          filesChanged: filesChanged.isNotEmpty
-              ? filesChanged
-              : parseChangedFilesFromDiff(unifiedDiff),
+          unifiedDiff: diff,
+          filesChanged: files.isNotEmpty
+              ? files
+              : parseChangedFilesFromDiff(diff),
           testStatus: l10n.t(
             subagentStopReasonKey(run.stopReason ?? run.status),
           ),
-          worktreePath: worktreePath,
+          worktreePath: wt,
           isReviewPending: run.isReviewPending,
         ),
         resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),

@@ -12,12 +12,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../timeline/committed_tool_steps.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
-import 'folio_message_cards.dart'
-    show
-        BackgroundTaskWakeupNote,
-        CompactionSummaryCard,
-        GoalCheckNote,
-        ReadingColumn;
+import 'folio_message_cards.dart';
 import 'provider_quick_setup_card.dart';
 
 /// Quiet empty-chat desk resting gently above the centered composer, or the inline
@@ -30,17 +25,11 @@ Widget buildFolioWelcomeDesk(
   final l10n = BistreLocalizations.of(context);
   final isPhone = isPhoneWidth(context);
   final needsSetup = !controller.hasConfiguredProvider;
+  final topPad = isPhone ? 16.0 : (needsSetup ? 32.0 : 24.0);
   return LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
       controller: scrollController,
-      padding: BistreSpacing.steb(
-        0,
-        needsSetup
-            ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
-            : (isPhone ? BistreSpacing.s16 : BistreSpacing.s24),
-        0,
-        BistreSpacing.s24,
-      ),
+      padding: BistreSpacing.only(t: topPad, b: 24),
       child:
           ReadingColumn(
                 child: Column(
@@ -49,12 +38,7 @@ Widget buildFolioWelcomeDesk(
                   spacing: BistreSpacing.s24,
                   children: [
                     RubricMark(
-                      padding: BistreSpacing.steb(
-                        BistreSpacing.s12,
-                        BistreSpacing.s4,
-                        BistreSpacing.s8,
-                        BistreSpacing.s4,
-                      ),
+                      padding: BistreSpacing.steb(12, 4, 8, 4),
                       child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
                     ),
                     if (needsSetup)
@@ -72,7 +56,7 @@ Widget buildFolioWelcomeDesk(
                     : AlignmentDirectional.bottomCenter,
               )
               .constrain(
-                minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
+                minHeight: (constraints.maxHeight - 32).clamp(
                   0.0,
                   double.infinity,
                 ),
@@ -93,8 +77,7 @@ Widget? buildSpecialFeedCard({
   required ValueChanged<String> onReplyToPassage,
   required ValueChanged<String> onRewindCheckpoint,
 }) {
-  final asked = askUserQuestionOf(visibleNodes, nodeIndex);
-  if (asked != null) {
+  if (askUserQuestionOf(visibleNodes, nodeIndex) case final asked?) {
     return AskUserCard(
       question: asked,
       onAnswer: nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming

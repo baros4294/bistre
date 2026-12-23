@@ -201,12 +201,10 @@ List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
 L10nKey subagentProfileKey(EngineAgentRun run) {
   final m = run.mode.toLowerCase();
   if (m.contains('verif')) return L10nKey.subagentProfileVerifier;
-  if (m.contains('explor') || m == 'plan')
-    return L10nKey.subagentProfileExplore;
-  final hasWorktree =
+  final hasWt =
       (run.worktreePath?.isNotEmpty ?? false) ||
       (run.worktreeOwner?.isNotEmpty ?? false);
-  return m.contains('work') || hasWorktree
+  return !m.contains('explor') && m != 'plan' && (m.contains('work') || hasWt)
       ? L10nKey.subagentProfileWorker
       : L10nKey.subagentProfileExplore;
 }
