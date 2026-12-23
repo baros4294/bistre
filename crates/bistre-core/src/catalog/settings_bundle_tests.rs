@@ -219,29 +219,73 @@ fn v2_export_omits_web_tools_enabled_and_import_strips_legacy_key()
 }
 
 #[test]
-fn v2_import_rejects_unknown_agent_field() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_import_accepts_unknown_fields_while_guarding_version_and_safety()
+-> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
-    let mut bundle = serde_json::to_value(SettingsBundleV2 {
-        version: BUNDLE_VERSION,
-        settings: storage.load_settings()?,
-        ..SettingsBundleV2::default()
-    })?;
-    let agent_obj = bundle
-        .get_mut("agent")
-        .and_then(Value::as_object_mut)
-        .ok_or("missing agent object")?;
-    agent_obj.insert(
-        "web_tools_enabled".to_owned(),
-        Value::String("true".to_owned()),
-    );
-    agent_obj.insert("unexpected_agent_flag".to_owned(), Value::Bool(true));
+    let mut cur = storage.load_settings()?;
+    cur.trust_preset = TrustPreset::Strict;
+    storage.save_settings(cur.clone())?;
 
-    let err = import_settings_json(&storage, &bundle.to_string(), true)
+    let mut bundle = serde_json::json!({
+        "version": BUNDLE_VERSION,
+        "future_top_level_flag": true,
+        "settings": cur,
+        "agent": {
+            "web_search": "duckduckgo",
+            "future_agent_flag": true
+        },
+        "assistants": [{
+            "id": "custom_fc",
+            "name": "Forward",
+            "role_subtitle": "",
+            "system_prompt": "",
+            "default_mode": "act",
+            "badge_code": "FW",
+            "icon_slug": "",
+            "default_provider_id": "",
+            "default_model_id": "",
+            "is_builtin": false,
+            "created_at_ms": 1,
+            "future_assistant_meta": "ignored"
+        }],
+        "app_skills": [{
+            "slug": "future-skill",
+            "skill_md": "---\nname: future-skill\ndescription: Test\n---\nBody.",
+            "future_skill_flag": 1
+        }]
+    });
+    assert!(import_settings_json(&storage, &bundle.to_string(), true).is_ok());
+    assert_eq!(
+        storage.get_kv_meta("agent.web_search")?.as_deref(),
+        Some("duckduckgo")
+    );
+
+    // Unsupported version must still fail closed.
+    let mut bad_ver = bundle.clone();
+    if let Some(obj) = bad_ver.as_object_mut() {
+        obj.insert("version".to_owned(), Value::from(99_u32));
+    }
+    let err = import_settings_json(&storage, &bad_ver.to_string(), true)
         .err()
-        .ok_or("expected unknown field error")?;
+        .ok_or("expected unsupported version error")?;
     assert_eq!(err.key, DiagnosticKey::InvalidInput);
-    assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("import_unsupported_version")
+    );
+
+    // Unsafe safety loosening must still fail closed without allow_loosening.
+    if let Some(settings_obj) = bundle.get_mut("settings").and_then(Value::as_object_mut) {
+        settings_obj.insert(
+            "trust_preset".to_owned(),
+            Value::String("unchained_sandbox".to_owned()),
+        );
+    }
+    let loose_err = import_settings_json(&storage, &bundle.to_string(), false)
+        .err()
+        .ok_or("expected safety loosening error")?;
+    assert_eq!(loose_err.key, DiagnosticKey::ImportLoosensSafety);
     Ok(())
 }
 

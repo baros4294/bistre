@@ -24,6 +24,11 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "rg --search-zip p src",
         "rg --file=.env p",
         "rg -f.env p",
+        "rg -if.env .",
+        "rg -Ff.env .",
+        "rg -if../outside .",
+        "rg -if/etc/hosts .",
+        "rg -ig../outside .",
         "rg --glob=../outside p",
         "rg --iglob=/etc/hosts p",
         r"rg p C:\Windows\win.ini",
@@ -32,6 +37,8 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "git diff --no-index a.txt /dev/null",
         "git diff --no-ind a.txt /dev/null",
         "git grep --no-index p .env",
+        "git grep -if../outside",
+        "git grep -if.env",
         "git diff -- .env",
         "git diff -- ../outside.txt",
         "git diff -- /etc/hosts",
@@ -40,10 +47,14 @@ fn scoped_shell_confines_paths_and_symlinks() {
     }
     for cmd in [
         "rg HELLO_WORKSPACE_LINE src/hello.txt",
+        "rg -in foo src/main.rs",
+        "rg -C3 foo src/main.rs",
         "rg foo/bar src/main.rs",
         "rg a.b src/main.rs",
         "git diff src/hello.txt",
         "git diff --no-color src/hello.txt",
+        "git diff -U3 src/hello.txt",
+        "git log -n10",
         "git grep HELLO_WORKSPACE_LINE",
         "fd -H pattern src",
     ] {
@@ -53,45 +64,208 @@ fn scoped_shell_confines_paths_and_symlinks() {
 
 #[test]
 fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
-    for path in [
-        ".env",
-        "/home/user/.env.local",
-        "~/.aws/credentials",
-        "~/.ssh/config",
-        ".npmrc",
-        ".netrc",
-        "config/credentials.json",
-        "certs/server.pem",
-        "private.key",
-    ] {
+    let risk = |cmd: &str| classify_tool_risk("shell", &json!({ "command": cmd }));
+    for path in ".env /home/user/.env.local ~/.aws/credentials ~/.ssh/config .npmrc .netrc \
+        config/credentials.json certs/server.pem private.key"
+        .split_ascii_whitespace()
+    {
         let cmd = format!("cat {path}");
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(&cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg --file=.env p",
+        "rg -if.env .",
+        "rg -Ff.env .",
+        r#"rg -if".env" ."#,
+        "rg -if'.env' .",
+        "git grep -if.env",
+        "grep -if.env .",
         "git diff --no-index .env /dev/null",
         "cat <.env",
     ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg HELLO src/hello.txt",
+        "rg -in foo src/main.rs",
+        "rg -C3 foo src/main.rs",
+        "git log -n10",
+        "fd -H pattern src",
         "git diff src/hello.txt",
         "cargo test a::b",
         "echo ok >/dev/null",
     ] {
+        assert_eq!(risk(cmd), ToolRiskTier::Tier2ExternalSideEffect, "{cmd}");
+    }
+}
+
+const SCOPED_TOOL_PREFIXES: &[&str] = &[
+    "cargo check",
+    "rustc main.rs",
+    "rustup show",
+    "flutter test",
+    "dart analyze",
+    "git status",
+    "just test",
+    "npm test",
+    "pnpm test",
+    "yarn test",
+    "pytest tests",
+    "go build",
+    "dotnet build",
+    "gradle test",
+    "gradlew test",
+    "make all",
+    "cmake build",
+    "rg pattern",
+    "fd pattern",
+];
+
+#[test]
+fn all_19_scoped_tools_block_escape_flags_and_attached_values() {
+    let unsafe_tails = [
+        "-o ../out",
+        "-o../out",
+        "--target-dir=../out",
+        "@args.txt",
+        "../outside",
+        "/etc/hosts",
+        r"C:\Windows\win.ini",
+        "~/.ssh/config",
+        ".env",
+    ];
+    for prefix in SCOPED_TOOL_PREFIXES {
+        for tail in unsafe_tails {
+            let cmd = format!("{prefix} {tail}");
+            assert_eq!(parse_direct_invocation_syntax(&cmd, false), None, "{cmd}");
+            assert_eq!(parse_direct_invocation_syntax(&cmd, true), None, "{cmd}");
+        }
+    }
+    for blocked in [
+        "rustc main.rs -o out.bin",
+        "rustc main.rs --out-dir=out",
+        "rustc main.rs --extern foo=bar.rlib",
+        "rustc main.rs -Z unstable-options",
+        "rustc main.rs --emit=link",
+        "rustc main.rs --dep-info=out.d",
+        "cargo check --target-dir out",
+        "cargo check --manifest-path Cargo.toml",
+        "cargo check --out-dir out",
+        "cargo check --artifact-dir out",
+        "cargo check --lockfile-path Cargo.lock",
+        "cargo check --target x86_64-unknown-linux-gnu",
+        "npm test --prefix sub",
+        "pnpm test -C sub",
+        "yarn test --cwd sub",
+        "npm test --dir sub",
+        "npm test --cache sub",
+        "gradle test -p sub",
+        "gradle test -g sub",
+        "gradlew test -c settings.gradle",
+        "gradlew test --include-build sub",
+        "pytest tests --basetemp tmpdir",
+        "pytest tests --junitxml out.xml",
+        "pytest tests --log-file out.log",
+        "pytest tests --cache-clear",
+        "dotnet build -o out",
+        "dotnet build --output=out",
+        "dotnet build --artifacts-path out",
+        "cmake build -S src",
+        "cmake build -B build",
+        "just test -d sub",
+        "just test --working-directory sub",
+        "flutter test -d chrome",
+        "dart pub get -C sub",
+        "flutter pub get --directory sub",
+        "pytest ../outside/test_foo.py::test_bar",
+        "pytest tests/test_foo.py:stream",
+        "gradle C:test",
+        "gradle file:stream",
+        "go vet ../outside/...",
+    ] {
         assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier2ExternalSideEffect,
-            "{cmd}"
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
         );
+    }
+}
+
+#[test]
+fn unified_confinement_preserves_benign_tool_selectors() {
+    for benign in [
+        "cargo test a::b",
+        "cargo test my_mod::tests::case_1",
+        "go vet ./...",
+        "go test ./pkg/...",
+        "git diff src/hello.txt",
+        "dotnet build -c Release -v minimal",
+        "pytest tests/test_foo.py::test_bar",
+        "pytest tests/test_foo.py::TestSuite::test_bar",
+        "gradle :app:test",
+        "gradlew :app:testDebugUnitTest",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, false).is_some(),
+            "{benign}"
+        );
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 64,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x5E11_F1A6),
+        failure_persistence: None,
+        ..proptest::test_runner::Config::default()
+    })]
+
+    #[test]
+    fn bundled_short_flags_with_secret_or_traversal_paths_fail_closed(prefix in "[a-zA-Z]{1,5}") {
+        for secret in [".env", ".env.local", "id_rsa", "credentials.json", "server.pem", ".ssh/config"] {
+            for cmd in [format!("rg -{prefix}{secret} ."), format!("git grep -{prefix}{secret}")] {
+                let tier = classify_tool_risk("shell", &json!({ "command": cmd }));
+                proptest::prop_assert_eq!(tier, ToolRiskTier::Tier3Blocked);
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
+        }
+        for trav in ["../outside", "../bistre_canary.txt", "/etc/hosts", "~/.ssh/config"] {
+            for cmd in [format!("rg -{prefix}{trav} ."), format!("git grep -{prefix}{trav}")] {
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
+        }
+    }
+
+    #[test]
+    fn proptest_scoped_tools_reject_unsafe_payloads_in_any_position(
+        prefix in proptest::sample::select(SCOPED_TOOL_PREFIXES),
+        payload in proptest::sample::select(vec![
+            "../outside",
+            "/etc/hosts",
+            r"C:\Windows\win.ini",
+            "~/.ssh/config",
+            ".env",
+            "@argfile",
+        ]),
+        form in 0_u8..4,
+        insert_before in proptest::bool::ANY,
+    ) {
+        let token = match form {
+            0 => payload.to_owned(),
+            1 => format!("-o {payload}"),
+            2 => format!("-o{payload}"),
+            _ => format!("--target-dir={payload}"),
+        };
+        let cmd = if insert_before {
+            format!("{prefix} {token} safe_arg")
+        } else {
+            format!("{prefix} safe_arg {token}")
+        };
+        proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None, "{}", cmd);
+        proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, true), None, "{}", cmd);
     }
 }

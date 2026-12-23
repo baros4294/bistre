@@ -82,16 +82,46 @@ impl BatchFixture {
             provider,
         })
     }
+
+    async fn run_batch(
+        &self,
+        run_id: &str,
+        calls: &[StoredToolCall],
+        policy: &RunApprovalPolicy,
+    ) -> Result<crate::agent::tool_batch::ToolBatchOutcome, Box<dyn std::error::Error>> {
+        let wake = Arc::new(Notify::new());
+        let services = self.engine.stream_services(&wake)?;
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let keys = KeyRing::default();
+        let mut step_seq = 0_u32;
+        Ok(execute_tool_batch(
+            &self.engine.storage,
+            &services,
+            &self.engine.events_tx,
+            &cancel_flag,
+            &self.catalog,
+            &self.thread_id,
+            run_id,
+            &self.assistant_node_id,
+            &mut step_seq,
+            calls,
+            &HelperContext {
+                provider: &self.provider,
+                keys: &keys,
+                model: "test-chat-model",
+                cancel_flag: &cancel_flag,
+            },
+            policy,
+            None,
+        )
+        .await)
+    }
 }
 
 #[tokio::test]
 async fn five_replay_safe_tools_execute_ten_sqlite_commits()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
-    let wake = Arc::new(Notify::new());
-    let services = fx.engine.stream_services(&wake)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    let keys = KeyRing::default();
     let mut rx = fx.engine.events_tx.subscribe();
     let calls: Vec<StoredToolCall> = (1..=5)
         .map(|idx| StoredToolCall {
@@ -101,29 +131,10 @@ async fn five_replay_safe_tools_execute_ten_sqlite_commits()
             thought_signature: None,
         })
         .collect();
-    let mut step_seq = 0_u32;
     let commits_before = fx.engine.storage.write_commit_count();
-    let outcome = execute_tool_batch(
-        &fx.engine.storage,
-        &services,
-        &fx.engine.events_tx,
-        &cancel_flag,
-        &fx.catalog,
-        &fx.thread_id,
-        &fx.run_id,
-        &fx.assistant_node_id,
-        &mut step_seq,
-        &calls,
-        &HelperContext {
-            provider: &fx.provider,
-            keys: &keys,
-            model: "test-chat-model",
-            cancel_flag: &cancel_flag,
-        },
-        &RunApprovalPolicy::INTERACTIVE,
-        None,
-    )
-    .await;
+    let outcome = fx
+        .run_batch(&fx.run_id, &calls, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
     let commits_used = fx.engine.storage.write_commit_count() - commits_before;
 
     assert_eq!(commits_used, 10);
@@ -154,10 +165,6 @@ async fn five_replay_safe_tools_execute_ten_sqlite_commits()
 async fn pre_dispatch_failure_is_fail_closed_for_non_idempotent_and_fail_open_for_replay_safe()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
-    let wake = Arc::new(Notify::new());
-    let services = fx.engine.stream_services(&wake)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    let keys = KeyRing::default();
     let calls = vec![
         StoredToolCall {
             call_id: "call_edit".to_owned(),
@@ -177,32 +184,17 @@ async fn pre_dispatch_failure_is_fail_closed_for_non_idempotent_and_fail_open_fo
             thought_signature: None,
         },
     ];
-    let mut step_seq = 0_u32;
     // Pass a nonexistent run_id so `commit_tool_pre_dispatch` fails with a real SQLite FK error.
-    let outcome = execute_tool_batch(
-        &fx.engine.storage,
-        &services,
-        &fx.engine.events_tx,
-        &cancel_flag,
-        &fx.catalog,
-        &fx.thread_id,
-        "nonexistent_run_id",
-        &fx.assistant_node_id,
-        &mut step_seq,
-        &calls,
-        &HelperContext {
-            provider: &fx.provider,
-            keys: &keys,
-            model: "test-chat-model",
-            cancel_flag: &cancel_flag,
-        },
-        &RunApprovalPolicy {
-            policy: UnattendedPolicy::SandboxWorktreeAuto,
-            sandbox: Some(fx.ws.clone()),
-        },
-        None,
-    )
-    .await;
+    let outcome = fx
+        .run_batch(
+            "nonexistent_run_id",
+            &calls,
+            &RunApprovalPolicy {
+                policy: UnattendedPolicy::SandboxWorktreeAuto,
+                sandbox: Some(fx.ws.clone()),
+            },
+        )
+        .await?;
 
     assert!(outcome.any_succeeded);
     let disk_contents = std::fs::read_to_string(fx.ws.join("file_1.txt"))?;
@@ -233,39 +225,16 @@ async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
         &hooks_dir.join("hooks.json"),
         br#"{"PreToolUse":[{"matcher":"*","command":"exit 1"}]}"#,
     )?;
-    let wake = Arc::new(Notify::new());
-    let services = fx.engine.stream_services(&wake)?;
-    let cancel_flag = Arc::new(AtomicBool::new(false));
-    let keys = KeyRing::default();
     let calls = vec![StoredToolCall {
         call_id: "call_blocked".to_owned(),
         name: "read".to_owned(),
         arguments_json: json!({ "path": "file_1.txt" }).to_string(),
         thought_signature: None,
     }];
-    let mut step_seq = 0_u32;
     let commits_before = fx.engine.storage.write_commit_count();
-    let outcome = execute_tool_batch(
-        &fx.engine.storage,
-        &services,
-        &fx.engine.events_tx,
-        &cancel_flag,
-        &fx.catalog,
-        &fx.thread_id,
-        &fx.run_id,
-        &fx.assistant_node_id,
-        &mut step_seq,
-        &calls,
-        &HelperContext {
-            provider: &fx.provider,
-            keys: &keys,
-            model: "test-chat-model",
-            cancel_flag: &cancel_flag,
-        },
-        &RunApprovalPolicy::INTERACTIVE,
-        None,
-    )
-    .await;
+    let outcome = fx
+        .run_batch(&fx.run_id, &calls, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
     let commits_used = fx.engine.storage.write_commit_count() - commits_before;
 
     assert_eq!(commits_used, 1);
@@ -276,4 +245,145 @@ async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
     let intents = fx.engine.storage.list_tool_execution_intents(&fx.run_id)?;
     assert_eq!(intents, []);
     Ok(())
+}
+
+async fn run_interactive_edit_with_decision(
+    decision_payload: serde_json::Value,
+    call_id: &str,
+) -> Result<(crate::agent::tool_batch::ToolBatchOutcome, String), Box<dyn std::error::Error>> {
+    let fx = BatchFixture::open()?;
+    let mut rx = fx.engine.events_tx.subscribe();
+    let engine = Arc::clone(&fx.engine);
+    let responder = tokio::spawn(async move {
+        while let Ok(ev) = rx.recv().await {
+            if let EngineEvent::ToolApprovalRequested {
+                thread_id,
+                run_id,
+                call_id,
+                ..
+            } = ev
+            {
+                return crate::engine::engine_rpc::dispatch_engine_rpc(
+                    engine.as_ref(),
+                    "respond_tool_approval_scoped",
+                    json!([thread_id, run_id, call_id, decision_payload]),
+                )
+                .await;
+            }
+        }
+        Err(bistre_protocol::BistreError::new(
+            bistre_protocol::DiagnosticKey::InternalError,
+        ))
+    });
+    let calls = vec![StoredToolCall {
+        call_id: call_id.to_owned(),
+        name: "write".to_owned(),
+        arguments_json: json!({
+            "path": format!("{call_id}.txt"),
+            "content": "updated file content\n"
+        })
+        .to_string(),
+        thought_signature: None,
+    }];
+    let outcome = fx
+        .run_batch(&fx.run_id, &calls, &RunApprovalPolicy::INTERACTIVE)
+        .await?;
+    assert_eq!(responder.await??, json!(true));
+    let tool_content = fx
+        .engine
+        .storage
+        .list_nodes(&fx.thread_id)?
+        .into_iter()
+        .find(|n| n.role == NodeRole::Tool)
+        .map(|n| n.content)
+        .ok_or("missing committed tool node")?;
+    Ok((outcome, tool_content))
+}
+
+#[tokio::test]
+async fn approval_feedback_is_delivered_on_approve_once_and_approve_for_thread()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (decision, note) in [
+        ("approve_once", "Check edge cases next"),
+        ("approve_for_thread", "Keep tests minimal"),
+    ] {
+        let (outcome, content) = run_interactive_edit_with_decision(
+            json!({
+                "decision": decision,
+                "feedback": format!("  {note}  "),
+                "save_allowlist": false
+            }),
+            &format!("call_{decision}"),
+        )
+        .await?;
+        assert!(outcome.any_succeeded);
+        assert!(content.contains("[User steering note]\n"));
+        assert!(content.contains(note));
+    }
+    let (legacy_outcome, legacy_content) =
+        run_interactive_edit_with_decision(json!("approve_once"), "call_legacy").await?;
+    assert!(legacy_outcome.any_succeeded);
+    assert!(!legacy_content.contains("[User steering note]"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejection_feedback_is_delivered_on_deny_and_stop() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (deny_out, deny_content) = run_interactive_edit_with_decision(
+        json!({
+            "decision": "deny",
+            "feedback": "Use a smaller diff instead",
+            "save_allowlist": false
+        }),
+        "call_deny",
+    )
+    .await?;
+    assert!(deny_out.all_failed);
+    assert!(!deny_out.cancelled);
+    assert!(deny_content.contains("Tool execution denied by user."));
+    assert!(deny_content.contains("User feedback: Use a smaller diff instead"));
+
+    let (stop_out, stop_content) = run_interactive_edit_with_decision(
+        json!({
+            "decision": "stop",
+            "feedback": "Pausing to review manually",
+            "save_allowlist": false
+        }),
+        "call_stop",
+    )
+    .await?;
+    assert!(stop_out.all_failed);
+    assert!(stop_out.cancelled);
+    assert!(stop_content.contains("Run stopped by user at this tool call."));
+    assert!(stop_content.contains("User feedback: Pausing to review manually"));
+    Ok(())
+}
+
+#[test]
+fn append_approval_feedback_handles_empty_and_non_empty_output() {
+    use crate::agent::shell_prefix_allowlist::append_approval_feedback;
+    assert_eq!(
+        append_approval_feedback(String::new(), Some("  focus on tests  ")),
+        "[User steering note]\nfocus on tests"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), Some("  keep going  ")),
+        "command ok\n\n[User steering note]\nkeep going"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), Some("   \n\t ")),
+        "command ok"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), None),
+        "command ok"
+    );
+    assert_eq!(append_approval_feedback(String::new(), None), "");
+    let long_note = "a".repeat(2500);
+    let expected_bounded = format!("[User steering note]\n{}", "a".repeat(2000));
+    assert_eq!(
+        append_approval_feedback(String::new(), Some(&long_note)),
+        expected_bounded
+    );
 }

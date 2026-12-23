@@ -364,6 +364,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   Future<void> reconcileLiveRuns();
   Future<void> reconcileAfterReconnect();
   Future<void> syncAndroidService();
+  void attachLocalFile(String path, {String? threadId, String? displayName});
   void swapLiveTurnFor(String? previousThreadId, String nextThreadId);
   void onRunStarted(String threadId, String nodeId);
   void onStepCommitted(EngineNode node);

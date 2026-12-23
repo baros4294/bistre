@@ -331,6 +331,12 @@ fn direct_shell_allowlist_blocks_bypass_flags_and_permits_benign_invocations() {
         "git grep --open-files-in-pager=echo README",
         "git grep -Oecho README",
         "git grep -nO echo README",
+        "git grep -if../bistre_marker.txt",
+        "git grep -if.env",
+        "rg -if.env .",
+        "rg -Ff.env .",
+        "rg -if../bistre_canary.txt .",
+        "rg -ig../bistre_canary.txt .",
         "make all -fevil.mk",
         "pytest tests -cevil.ini",
         "pytest tests -oarg=1",
@@ -456,7 +462,21 @@ fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
         "go build -race -ldflags=-extld=/path/to/canary ./...",
         "go vet -C /outside ./...",
         "go build -o /outside/bin ./...",
+        "rustc main.rs @args.txt",
+        "rustc main.rs -o ../bistre_canary_out",
+        "cargo check --offline --target-dir ../bistre_canary_target",
+        "cargo check --manifest-path ../Cargo.toml",
+        "npm test --prefix ../outside",
+        "pnpm test -C ../outside",
+        "gradle test -p ../outside",
+        "gradle test -g ../outside",
+        "pytest tests --basetemp ../outside",
+        "pytest tests --junitxml ../outside.xml",
+        "go build ../outside",
+        "dotnet build -o ../outside",
     ] {
+        assert_eq!(parse_direct_invocation_syntax(cmd, false), None, "{cmd}");
+        assert_eq!(parse_direct_invocation_syntax(cmd, true), None, "{cmd}");
         assert!(
             shell_exec::resolve_direct_shell_invocation(cmd, Some(ws)).is_none(),
             "{cmd}"
