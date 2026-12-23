@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, SubagentTranscriptSlice, lock_or_recover,
+    SubagentControlResult, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -84,10 +84,11 @@ pub(crate) fn reconcile_stopped_transcript(
     let Some(last) = history.last_mut().filter(|n| n.role == NodeRole::Assistant) else {
         return;
     };
-    let Some(raw_meta) = last.provider_meta_json.as_deref() else {
-        return;
-    };
-    let Ok(mut meta) = serde_json::from_str::<Value>(raw_meta) else {
+    let Some(Ok(mut meta)) = last
+        .provider_meta_json
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+    else {
         return;
     };
     let Some(calls) = meta
@@ -196,14 +197,9 @@ pub(crate) fn control_subagent(
                 req.max_chars,
             )?;
             let msg = format!("inspected {} transcript entries", slice.total_entries);
-            Ok(control_result(
-                run,
-                req.action,
-                true,
-                None,
-                msg,
-                Some(slice),
-            ))
+            let mut res = ok_result(run, req.action, None, msg);
+            res.inspect = Some(slice);
+            Ok(res)
         }
         SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
         SubagentControlAction::Continue => ctx.continue_run(run, req),
@@ -219,24 +215,22 @@ struct ControlCtx<'a> {
     actor: ControlActor<'a>,
 }
 
-fn control_result(
+fn ok_result(
     run: AgentRunRecord,
     action: SubagentControlAction,
-    ok: bool,
     mailbox_seq: Option<i64>,
     message: String,
-    inspect: Option<SubagentTranscriptSlice>,
 ) -> SubagentControlResult {
     SubagentControlResult {
         sub_run_id: run.id,
         action,
-        ok,
+        ok: true,
         status: run.status,
         held_by: run.held_by,
         stop_reason: run.stop_reason,
         mailbox_seq,
         message,
-        inspect,
+        inspect: None,
     }
 }
 
@@ -291,13 +285,11 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
-        Ok(control_result(
+        Ok(ok_result(
             updated,
             SubagentControlAction::Stop,
-            true,
             None,
             reason,
-            None,
         ))
     }
 
@@ -309,8 +301,14 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::Parent { .. })
             && run.held_by.as_deref() == Some("user")
         {
-            let msg = "held_by_user: awaiting user continue".to_owned();
-            return Ok(control_result(run, req.action, false, None, msg, None));
+            let mut res = ok_result(
+                run,
+                req.action,
+                None,
+                "held_by_user: awaiting user continue".to_owned(),
+            );
+            res.ok = false;
+            return Ok(res);
         }
         let seq = trimmed_message(req)
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
@@ -324,14 +322,7 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
-        Ok(control_result(
-            updated,
-            req.action,
-            true,
-            seq,
-            "continued".to_owned(),
-            None,
-        ))
+        Ok(ok_result(updated, req.action, seq, "continued".to_owned()))
     }
 
     fn steer(
@@ -350,13 +341,11 @@ impl ControlCtx<'_> {
         if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
-        Ok(control_result(
+        Ok(ok_result(
             run,
             req.action,
-            true,
             Some(seq),
             format!("queued ({mode})"),
-            None,
         ))
     }
 }
@@ -382,4 +371,51 @@ fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunReco
             overflow_path: None,
         },
     );
+}
+
+/// Persists a newly created subagent worktree path/owner onto its `agent_runs` row so boot
+/// recovery and GC can find and prune leaked worktrees even if the process crashes immediately.
+pub(crate) fn record_subagent_worktree(
+    storage: &StorageHandle,
+    sub_run_id: &str,
+    worktree_path: &str,
+) {
+    crate::events::note_write(
+        "subagent_worktree_path",
+        storage.update_agent_run(
+            sub_run_id.to_owned(),
+            AgentRunUpdate {
+                worktree_path: Some(Some(worktree_path.to_owned())),
+                worktree_owner: Some(Some("subagent".to_owned())),
+                ..AgentRunUpdate::default()
+            },
+        ),
+    );
+}
+
+/// Applies a subagent worktree diff on success (returning `true` when conflicts are preserved)
+/// or cleans up the worktree on clean apply / failure.
+pub(crate) async fn finish_subagent_worktree(
+    state: &super::worktree::SubagentWorktreeState,
+    succeeded: bool,
+) -> bool {
+    if succeeded {
+        match super::worktree::apply_worktree_diff(state).await {
+            Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => return true,
+            Ok(_) => {}
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
+                return false;
+            }
+        }
+    }
+    if let Err(err) = super::worktree::cleanup_subagent_worktree(
+        std::path::Path::new(&state.source_root),
+        std::path::Path::new(&state.worktree_path),
+    )
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), succeeded, "worktree cleanup failed");
+    }
+    false
 }

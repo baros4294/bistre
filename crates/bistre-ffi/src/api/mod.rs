@@ -20,7 +20,7 @@ mod stream;
 pub(crate) use projection::{project_agent_run_json, project_node_json, project_ui_response};
 pub(crate) use stream::pump_event_stream;
 #[cfg(test)]
-pub(crate) use stream::{buffer_deltas_with, flush_pending_with};
+pub(crate) use stream::{buffer_deltas_with, encode_event_frame, flush_pending_with};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.

@@ -211,7 +211,6 @@ Widget buildStreamingPassageCard(
   ValueChanged<String>? onOpenLink,
   ValueChanged<String>? onQuoteThinking,
   ToolApprovalResponder? onToolApproval,
-  ScopedToolApprovalCallback? onApproveScoped,
   ValueChanged<String>? onRewindCheckpoint,
 }) {
   final theme = BistreTheme.of(context);
@@ -284,7 +283,6 @@ Widget buildStreamingPassageCard(
             onCopyCode: onCopyCode,
             onQuoteThinking: onQuoteThinking,
             onToolApproval: onToolApproval,
-            onApproveScoped: onApproveScoped,
             onRewindCheckpoint: onRewindCheckpoint,
             onOpenLink: onOpenLink ?? controller.openLink,
             onOpenAttachment: controller.openSentAttachment,

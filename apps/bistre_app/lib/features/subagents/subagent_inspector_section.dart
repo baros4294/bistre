@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -44,11 +42,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final tree = buildSubagentTree(widget.subagents);
-    final ceilingMicros =
-        widget.controller.settings.walletDailyCeilingMicros ?? 0;
+    final cap = widget.controller.settings.walletDailyCeilingMicros ?? 0;
 
     List<Widget> subtree(BuildContext ctx, SubagentTreeNode n) => [
-      _buildRow(ctx, theme, l10n, n, ceilingMicros),
+      _buildRow(ctx, theme, l10n, n, cap),
       for (final c in n.children) ...subtree(ctx, c),
     ];
 
@@ -82,7 +79,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     BistreThemeData t,
     BistreLocalizationController l,
     SubagentTreeNode node,
-    int ceilingMicros,
+    int cap,
   ) {
     final r = node.run, c = subagentStatusColor(t, r.status);
     final profile = l.t(subagentProfileKey(r));
@@ -107,9 +104,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                 ),
               ],
             ),
-            _buildRowMeta(t, l, r, c, ceilingMicros),
+            _buildRowMeta(t, l, r, c, cap),
             for (final ap in pendingSubagentApprovalsFor(widget.controller, r))
-              buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
+              buildSubagentApprovalCard(
+                ctx,
+                widget.controller,
+                profile,
+                ap,
+                onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, r),
+              ),
             BistreSpacing.only(t: 4).pad(
               Wrap(
                 spacing: 6,
@@ -121,14 +124,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                     r,
                     conflictFirst: false,
                   ),
-                  buildSubagentControlButton(
-                    l,
-                    r,
-                    busy: isSubagentBusy(r),
-                    onPressed: () => unawaited(
-                      runSubagentControl(r, r.isActive ? 'stop' : 'continue'),
-                    ),
-                  ),
+                  subagentControlBtn(l, r),
                 ],
               ),
             ),
@@ -143,7 +139,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     BistreLocalizationController l,
     EngineAgentRun r,
     Color statusColor,
-    int ceilingMicros,
+    int cap,
   ) {
     final rtl = l.textDirection == TextDirection.rtl;
     final costStr = formatMicrosUsd(
@@ -151,10 +147,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
       showSubCent: true,
       isolateLtr: rtl,
     );
-    final costLabel = ceilingMicros > 0
+    final costLabel = cap > 0
         ? l.t(L10nKey.subagentCostOfCeiling, {
             'cost': costStr,
-            'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
+            'limit': formatMicrosUsd(cap, isolateLtr: rtl),
           })
         : costStr;
     final p0 = r.partialThinkingBuffer.trim();
