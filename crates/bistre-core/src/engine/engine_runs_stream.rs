@@ -416,11 +416,7 @@ impl DurableRun<'_> {
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        let disp = crate::continuation::RunDisposition::classify(
-            self.cancelled,
-            self.failed_key.clone(),
-            self.incomplete_reason,
-        );
+        let completion = self.current_atomic_completion();
         drop(self.commit_reply_if_nonempty(
             Some(step),
             request_id,
@@ -428,11 +424,7 @@ impl DurableRun<'_> {
             self.any_cost_known,
             &mut partial,
             true,
-            Some(crate::run_commit::atomic_completion(
-                &disp,
-                self.step_index,
-                self.total_cost,
-            )),
+            Some(completion),
             None,
         ));
         self.reset_turn_wal();

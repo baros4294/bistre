@@ -81,12 +81,12 @@ impl DurableRun<'_> {
             pending_wallet,
         );
         self.reset_turn_wal();
-        StreamOkOutcome::Done {
+        StreamOkOutcome::Done(
             committed_assistant_id,
             pending_tool_calls,
             paused_turn,
             abnormal_stop,
-        }
+        )
     }
 
     pub(super) fn emit_diagnostic(&self, key: DiagnosticKey, detail_code: Option<String>) {
@@ -233,20 +233,17 @@ impl DurableRun<'_> {
             );
         }
         let u = &res.usage;
-        let has_billed_usage = [
-            u.input_tokens,
-            u.output_tokens,
-            u.reasoning_tokens,
-            u.cached_input_tokens,
-            u.cache_creation_input_tokens,
-            u.cache_creation_1h_input_tokens,
-            u.output_image_tokens,
-            u.output_audio_tokens,
-            u.web_searches,
-            u.code_sessions,
-        ]
-        .into_iter()
-        .any(|n| n > 0);
+        let has_billed_usage = (u.input_tokens
+            | u.output_tokens
+            | u.reasoning_tokens
+            | u.cached_input_tokens
+            | u.cache_creation_input_tokens
+            | u.cache_creation_1h_input_tokens
+            | u.output_image_tokens
+            | u.output_audio_tokens
+            | u.web_searches
+            | u.code_sessions)
+            > 0;
         if has_billed_usage
             || res.dispatched
             || !res.full_text.trim().is_empty()
@@ -254,15 +251,16 @@ impl DurableRun<'_> {
             || !res.tool_calls.is_empty()
             || !res.media.is_empty()
         {
+            let settle_status = if res.cancelled {
+                "cancelled"
+            } else {
+                "settled"
+            };
             return Some(crate::run_commit::PendingWalletSettlement {
                 reservation: step.reservation.take(),
                 request_id: request_id.to_owned(),
                 usage: res.usage,
-                settle_status: if res.cancelled {
-                    "cancelled"
-                } else {
-                    "settled"
-                },
+                settle_status,
             });
         }
         None
@@ -270,16 +268,12 @@ impl DurableRun<'_> {
 
     fn settle_pending_wallet(&self, wallet: Option<crate::run_commit::PendingWalletSettlement>) {
         if let Some(w) = wallet {
-            crate::run_commit::settle_chat_spend(
+            w.settle(
                 self.storage,
                 self.events_tx,
-                w.reservation,
                 self.thread_id,
                 &self.provider.id,
                 self.model,
-                &w.request_id,
-                &w.usage,
-                w.settle_status,
             );
         }
     }

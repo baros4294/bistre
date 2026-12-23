@@ -146,24 +146,19 @@ async fn run_git_stdout(
 }
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
+    const COMMIT_ARGS: &[&str] = &[
+        "-c",
+        "user.name=bistre-subagent",
+        "-c",
+        "user.email=subagent@bistre.local",
+        "commit",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        "bistre-overlay-base",
+    ];
     run_git_best(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_best(
-        git_exe,
-        worktree,
-        &[
-            "-c",
-            "user.name=bistre-subagent",
-            "-c",
-            "user.email=subagent@bistre.local",
-            "commit",
-            "--allow-empty",
-            "--no-verify",
-            "-m",
-            "bistre-overlay-base",
-        ],
-        "overlay_commit",
-    )
-    .await;
+    run_git_best(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
     Ok(run_git_stdout(
         git_exe,
         worktree,
@@ -229,16 +224,12 @@ pub(crate) async fn apply_worktree_diff(
 }
 
 fn remove_dir_if_present_sync(target: &Path) -> bool {
-    if std::fs::symlink_metadata(target).is_err() {
-        return true;
-    }
-    match std::fs::remove_dir_all(target) {
-        Ok(()) => true,
-        Err(err) => {
-            tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
-            false
-        }
-    }
+    std::fs::symlink_metadata(target).is_err()
+        || std::fs::remove_dir_all(target)
+            .inspect_err(|err| {
+                tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
+            })
+            .is_ok()
 }
 
 /// Removes one subagent worktree cleanly (`--force --force` + `git worktree prune` + retry).
@@ -285,16 +276,9 @@ pub(crate) async fn gc_expired_subagent_worktrees(
     let protected: HashSet<String> = runs
         .iter()
         .filter(|r| {
-            matches!(
+            !matches!(
                 r.status,
-                RS::Running
-                    | RS::WaitingApproval
-                    | RS::WaitingForTasks
-                    | RS::BackoffWait
-                    | RS::SleepPaused
-                    | RS::IndeterminateHalt
-                    | RS::Stopped
-                    | RS::ConflictPreserved
+                RS::Completed | RS::Incomplete | RS::Failed | RS::Cancelled | RS::Interrupted
             )
         })
         .filter_map(|r| r.worktree_path.clone())
@@ -314,13 +298,9 @@ pub(crate) fn spawn_startup_worktree_gc(storage: std::sync::Arc<StorageHandle>, 
     };
     handle.spawn(async move {
         match gc_expired_subagent_worktrees(&storage, &data_dir, Duration::from_hours(24)).await {
-            Ok(pruned) if pruned > 0 => {
-                tracing::info!(pruned, "pruned expired subagent worktrees on boot");
-            }
-            Ok(_) => {}
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "boot subagent worktree GC failed");
-            }
+            Ok(0) => {}
+            Ok(pruned) => tracing::info!(pruned, "pruned expired subagent worktrees on boot"),
+            Err(err) => tracing::warn!(key = err.key.as_key(), "boot subagent worktree GC failed"),
         }
     });
 }

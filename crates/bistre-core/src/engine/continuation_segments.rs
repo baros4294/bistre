@@ -75,10 +75,8 @@ pub(crate) fn materialize_continuation_turns(
         | ContinuationTier::Tier0TransportResume { .. }
         | ContinuationTier::GeminiContinuationToken { .. }
         | ContinuationTier::Stop => None,
-        ContinuationTier::Tier1AServerChain {
-            previous_id,
-            resume_prompt,
-        } => {
+        ContinuationTier::Tier1AServerChain { resume_prompt, .. }
+        | ContinuationTier::Tier1BCStatelessReplay { resume_prompt } => {
             append_segments_to_history(
                 history,
                 thread_id,
@@ -87,21 +85,13 @@ pub(crate) fn materialize_continuation_turns(
                 fallback_origin,
                 now_ms,
             );
-            Some(ChainPlan {
-                previous_id: previous_id.clone(),
-                first_new_index: history.len().saturating_sub(1),
-            })
-        }
-        ContinuationTier::Tier1BCStatelessReplay { resume_prompt } => {
-            append_segments_to_history(
-                history,
-                thread_id,
-                acc,
-                resume_prompt,
-                fallback_origin,
-                now_ms,
-            );
-            None
+            match &plan.tier {
+                ContinuationTier::Tier1AServerChain { previous_id, .. } => Some(ChainPlan {
+                    previous_id: previous_id.clone(),
+                    first_new_index: history.len().saturating_sub(1),
+                }),
+                _ => None,
+            }
         }
         ContinuationTier::Tier1DUnsignedCarryover {
             thought_notes,
@@ -120,33 +110,43 @@ pub(crate) fn materialize_continuation_turns(
     }
 }
 
+fn push_synthetic_node(
+    history: &mut Vec<NodeRecord>,
+    thread_id: &str,
+    id: String,
+    role: NodeRole,
+    (content, provider_meta_json): (String, Option<String>),
+    created_at_ms: i64,
+) {
+    let parent_id = history.last().map(|n| n.id.clone());
+    history.push(NodeRecord {
+        id,
+        thread_id: thread_id.to_owned(),
+        parent_id,
+        role,
+        content,
+        provider_meta_json,
+        created_at_ms,
+    });
+}
+
 fn push_synthetic_pair(
     history: &mut Vec<NodeRecord>,
     thread_id: &str,
     (asst_id, user_id): (String, String),
-    (asst_content, asst_meta): (String, Option<String>),
+    asst: (String, Option<String>),
     user_content: String,
     ts: i64,
 ) {
-    let parent_id = history.last().map(|n| n.id.clone());
-    history.push(NodeRecord {
-        id: asst_id.clone(),
-        thread_id: thread_id.to_owned(),
-        parent_id,
-        role: NodeRole::Assistant,
-        content: asst_content,
-        provider_meta_json: asst_meta,
-        created_at_ms: ts,
-    });
-    history.push(NodeRecord {
-        id: user_id,
-        thread_id: thread_id.to_owned(),
-        parent_id: Some(asst_id),
-        role: NodeRole::User,
-        content: user_content,
-        provider_meta_json: None,
-        created_at_ms: ts,
-    });
+    push_synthetic_node(history, thread_id, asst_id, NodeRole::Assistant, asst, ts);
+    push_synthetic_node(
+        history,
+        thread_id,
+        user_id,
+        NodeRole::User,
+        (user_content, None),
+        ts,
+    );
 }
 
 fn append_tier1d_carryover_turns(
@@ -201,18 +201,8 @@ fn append_segments_to_history(
     now_ms: i64,
 ) {
     let segs: Vec<ContinuationSegment> = if acc.continuation_segments.is_empty() {
-        vec![ContinuationSegment {
-            raw_text: acc.full_text.clone(),
-            reasoning_blocks: acc.reasoning_blocks.clone(),
-            origin: acc.origin.clone().or_else(|| Some(fallback_origin.clone())),
-            resume_prompt: None,
-            placeholder_assistant: None,
-            thinking_text: (!acc.thinking_text.trim().is_empty())
-                .then(|| acc.thinking_text.clone()),
-            replay_reasoning_content: false,
-            prune_resume_on_commit: false,
-            created_at_ms: now_ms,
-        }]
+        let origin = acc.origin.clone().or_else(|| Some(fallback_origin.clone()));
+        vec![raw_segment_from_outcome(acc, origin, now_ms)]
     } else {
         acc.continuation_segments.clone()
     };
@@ -365,11 +355,10 @@ pub(crate) fn prune_segments_for_commit(segments: &mut Vec<ContinuationSegment>)
 }
 
 fn parse_raw_meta_object(raw: Option<&str>) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let text = raw?;
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(text) else {
-        return None;
-    };
-    val.as_object().cloned()
+    match serde_json::from_str::<serde_json::Value>(raw?) {
+        Ok(val) => val.as_object().cloned(),
+        Err(_) => None,
+    }
 }
 
 fn expand_single_assistant_segments(
@@ -391,40 +380,37 @@ fn expand_single_assistant_segments(
         } else {
             node.created_at_ms
         };
-        let content = if !seg.raw_text.is_empty() {
-            seg.raw_text.clone()
-        } else if let Some(ph) = seg.placeholder_assistant.as_deref() {
-            ph.to_owned()
+        let content = if seg.raw_text.is_empty() {
+            seg.placeholder_assistant.clone().unwrap_or_default()
         } else {
-            String::new()
+            seg.raw_text.clone()
         };
         let seg_meta = segment_node_meta(
             seg,
             meta.origin.as_ref(),
             is_last.then_some(raw_extra.as_ref()).flatten(),
         );
-        expanded.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: node.thread_id.clone(),
-            parent_id: expanded.last().map(|p| p.id.clone()),
-            role: NodeRole::Assistant,
-            content,
-            provider_meta_json: seg_meta,
-            created_at_ms: ts,
-        });
+        push_synthetic_node(
+            expanded,
+            &node.thread_id,
+            asst_id,
+            NodeRole::Assistant,
+            (content, seg_meta),
+            ts,
+        );
         if !is_last {
-            expanded.push(NodeRecord {
-                id: format!("{}:resume:{seg_i}", node.id),
-                thread_id: node.thread_id.clone(),
-                parent_id: Some(asst_id),
-                role: NodeRole::User,
-                content: seg
-                    .resume_prompt
-                    .clone()
-                    .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned()),
-                provider_meta_json: None,
-                created_at_ms: ts,
-            });
+            let resume = seg
+                .resume_prompt
+                .clone()
+                .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned());
+            push_synthetic_node(
+                expanded,
+                &node.thread_id,
+                format!("{}:resume:{seg_i}", node.id),
+                NodeRole::User,
+                (resume, None),
+                ts,
+            );
         }
     }
 }

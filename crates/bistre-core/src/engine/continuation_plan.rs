@@ -91,16 +91,16 @@ pub(crate) struct ContinuationInputs<'a> {
 #[must_use]
 pub(crate) fn has_signed_reasoning(blocks: &[ReasoningBlock]) -> bool {
     blocks.iter().any(|b| match b {
-        ReasoningBlock::AnthropicThinking { signature, .. } => !signature.is_empty(),
-        ReasoningBlock::AnthropicRedactedThinking { data } => !data.is_empty(),
-        ReasoningBlock::AnthropicCompaction { content } => !content.is_empty(),
-        ReasoningBlock::OpenAiReasoning {
-            encrypted_content, ..
-        } => !encrypted_content.is_empty(),
-        ReasoningBlock::GeminiThought {
-            signature: Some(sig),
+        ReasoningBlock::AnthropicThinking { signature: s, .. }
+        | ReasoningBlock::AnthropicRedactedThinking { data: s }
+        | ReasoningBlock::AnthropicCompaction { content: s }
+        | ReasoningBlock::OpenAiReasoning {
+            encrypted_content: s,
             ..
-        } => !sig.is_empty(),
+        }
+        | ReasoningBlock::GeminiThought {
+            signature: Some(s), ..
+        } => !s.is_empty(),
         ReasoningBlock::OpenRouterDetails { details } => !details.is_empty(),
         _ => false,
     })
@@ -250,28 +250,22 @@ fn plan_tier1d(inputs: &ContinuationInputs<'_>) -> ContinuationTier {
 pub(crate) fn stream_outcome_from_seed(
     seed: ContinuationSeed,
 ) -> (StreamOutcome, String, IncompleteReason) {
-    let source_node_id = seed.source_node_id;
-    let reason = seed.reason;
     let provider_response_id = seed
         .server_state
         .as_ref()
         .and_then(|ss| ss.response_id.clone().or_else(|| ss.interaction_id.clone()));
-    let finish = match reason {
+    let finish = match seed.reason {
         IncompleteReason::LengthTruncated => Some(FinishKind::Length),
         IncompleteReason::ContextWindowExceeded => Some(FinishKind::ContextWindowExceeded),
         IncompleteReason::StreamInterrupted | IncompleteReason::ThinkingOnlyStop => None,
     };
-    let interrupted = matches!(
-        reason,
-        IncompleteReason::StreamInterrupted | IncompleteReason::ThinkingOnlyStop
-    );
     let outcome = StreamOutcome {
         full_text: seed.partial_text,
         thinking_text: seed.thinking_text,
         reasoning_blocks: seed.reasoning_blocks,
         tool_calls: seed.tool_calls,
         provider_response_id,
-        interrupted,
+        interrupted: finish.is_none(),
         finish,
         usage: seed.usage,
         continuation_segments: seed.continuation_segments,
@@ -279,10 +273,24 @@ pub(crate) fn stream_outcome_from_seed(
         store_enabled: seed.store_enabled,
         ..StreamOutcome::default()
     };
-    (outcome, source_node_id, reason)
+    (outcome, seed.source_node_id, seed.reason)
 }
 
 impl super::engine_runs::DurableRun<'_> {
+    pub(super) fn current_atomic_completion(&self) -> bistre_storage::AtomicRunCompletion {
+        let disp = crate::continuation::RunDisposition::classify(
+            self.cancelled,
+            self.failed_key.clone(),
+            self.incomplete_reason,
+        );
+        bistre_storage::AtomicRunCompletion {
+            status: disp.run_status(),
+            step_index: self.step_index,
+            cost_micros: self.total_cost,
+            error_key: disp.error_key(),
+        }
+    }
+
     pub(super) fn terminal_completion_for_step(
         &self,
         step: &super::engine_runs::PreparedStep,
@@ -307,19 +315,7 @@ impl super::engine_runs::DurableRun<'_> {
                 && (!self.persistent_mode
                     || abnormal_stop
                     || crate::goal::tools_wire_has_goal_complete(&step.tools_wire)));
-        if !will_stop {
-            return None;
-        }
-        let disp = crate::continuation::RunDisposition::classify(
-            self.cancelled,
-            self.failed_key.clone(),
-            self.incomplete_reason,
-        );
-        Some(crate::run_commit::atomic_completion(
-            &disp,
-            self.step_index,
-            self.total_cost,
-        ))
+        will_stop.then(|| self.current_atomic_completion())
     }
 
     pub(super) async fn finalize(mut self) -> (String, bool) {
@@ -327,16 +323,10 @@ impl super::engine_runs::DurableRun<'_> {
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
             partial.interrupted = true;
-            let pre_disp = crate::continuation::RunDisposition::classify(
-                self.cancelled,
-                self.failed_key.clone(),
-                self.incomplete_reason,
-            );
             let request_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
             let elapsed_ms =
                 i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
-            let completion =
-                crate::run_commit::atomic_completion(&pre_disp, self.step_index, self.total_cost);
+            let completion = self.current_atomic_completion();
             drop(self.commit_reply_if_nonempty(
                 None,
                 &request_id,

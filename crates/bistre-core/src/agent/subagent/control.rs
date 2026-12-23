@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, SubagentTranscriptSlice, lock_or_recover,
+    SubagentControlResult, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -197,14 +197,9 @@ pub(crate) fn control_subagent(
                 req.max_chars,
             )?;
             let msg = format!("inspected {} transcript entries", slice.total_entries);
-            Ok(control_result(
-                run,
-                req.action,
-                true,
-                None,
-                msg,
-                Some(slice),
-            ))
+            let mut res = ok_result(run, req.action, None, msg);
+            res.inspect = Some(slice);
+            Ok(res)
         }
         SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
         SubagentControlAction::Continue => ctx.continue_run(run, req),
@@ -220,24 +215,22 @@ struct ControlCtx<'a> {
     actor: ControlActor<'a>,
 }
 
-fn control_result(
+fn ok_result(
     run: AgentRunRecord,
     action: SubagentControlAction,
-    ok: bool,
     mailbox_seq: Option<i64>,
     message: String,
-    inspect: Option<SubagentTranscriptSlice>,
 ) -> SubagentControlResult {
     SubagentControlResult {
         sub_run_id: run.id,
         action,
-        ok,
+        ok: true,
         status: run.status,
         held_by: run.held_by,
         stop_reason: run.stop_reason,
         mailbox_seq,
         message,
-        inspect,
+        inspect: None,
     }
 }
 
@@ -292,13 +285,11 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
-        Ok(control_result(
+        Ok(ok_result(
             updated,
             SubagentControlAction::Stop,
-            true,
             None,
             reason,
-            None,
         ))
     }
 
@@ -310,8 +301,14 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::Parent { .. })
             && run.held_by.as_deref() == Some("user")
         {
-            let msg = "held_by_user: awaiting user continue".to_owned();
-            return Ok(control_result(run, req.action, false, None, msg, None));
+            let mut res = ok_result(
+                run,
+                req.action,
+                None,
+                "held_by_user: awaiting user continue".to_owned(),
+            );
+            res.ok = false;
+            return Ok(res);
         }
         let seq = trimmed_message(req)
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
@@ -325,14 +322,7 @@ impl ControlCtx<'_> {
                 ..AgentRunUpdate::default()
             },
         )?;
-        Ok(control_result(
-            updated,
-            req.action,
-            true,
-            seq,
-            "continued".to_owned(),
-            None,
-        ))
+        Ok(ok_result(updated, req.action, seq, "continued".to_owned()))
     }
 
     fn steer(
@@ -351,13 +341,11 @@ impl ControlCtx<'_> {
         if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
-        Ok(control_result(
+        Ok(ok_result(
             run,
             req.action,
-            true,
             Some(seq),
             format!("queued ({mode})"),
-            None,
         ))
     }
 }

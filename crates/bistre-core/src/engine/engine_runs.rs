@@ -53,12 +53,7 @@ pub(super) enum StepPrep {
 
 pub(super) enum StreamOkOutcome {
     ContinueLoop,
-    Done {
-        committed_assistant_id: Option<String>,
-        pending_tool_calls: Vec<StoredToolCall>,
-        paused_turn: bool,
-        abnormal_stop: bool,
-    },
+    Done(Option<String>, Vec<StoredToolCall>, bool, bool),
 }
 
 pub(super) enum StreamErrOutcome {
@@ -160,17 +155,9 @@ impl DurableRun<'_> {
                     .await
                 {
                     StreamOkOutcome::ContinueLoop => continue,
-                    StreamOkOutcome::Done {
-                        committed_assistant_id,
-                        pending_tool_calls,
-                        paused_turn,
-                        abnormal_stop,
-                    } => (
-                        committed_assistant_id,
-                        pending_tool_calls,
-                        paused_turn,
-                        abnormal_stop,
-                    ),
+                    StreamOkOutcome::Done(cid, tools, paused, abnormal) => {
+                        (cid, tools, paused, abnormal)
+                    }
                 },
                 Err(err) => match self
                     .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
@@ -313,13 +300,9 @@ impl DurableRun<'_> {
             self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
-            self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-            emit(
-                self.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::InternalError,
-                    detail_code: Some("tool_failure_breaker".to_owned()),
-                },
+            self.emit_fatal(
+                BistreError::with_detail(DiagnosticKey::InternalError, "tool_failure_breaker"),
+                None,
             );
             return false;
         }

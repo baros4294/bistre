@@ -59,6 +59,40 @@ impl PendingWalletSettlement {
             },
         }
     }
+
+    pub(crate) fn settle(
+        self,
+        storage: &StorageHandle,
+        events_tx: &broadcast::Sender<EngineEvent>,
+        thread_id: &str,
+        provider_id: &str,
+        model: &str,
+    ) {
+        let u = self.usage;
+        let recorded = match self.reservation {
+            Some(r) => r.settle_for_request(
+                Some(self.request_id),
+                u.estimated_cost_micros,
+                u.input_tokens,
+                u.output_tokens,
+                self.settle_status.to_owned(),
+            ),
+            None => storage.record_wallet_entry_with_usage(
+                Some(thread_id.to_owned()),
+                provider_id.to_owned(),
+                model.to_owned(),
+                u.estimated_cost_micros,
+                u.input_tokens,
+                u.output_tokens,
+                self.settle_status.to_owned(),
+                SpendPurpose::Chat,
+            ),
+        };
+        if let Err(err) = recorded {
+            tracing::error!(key = err.key.as_key(), "wallet spend record failed");
+            emit_err_diag(events_tx, err);
+        }
+    }
 }
 
 /// Parameters for committing a streamed assistant reply node.
@@ -185,13 +219,7 @@ fn insert_optional_meta_fields(
                     ));
                 }
             }
-            Err(err) => emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            ),
+            Err(err) => emit_err_diag(args.events_tx, err),
         }
     }
     if !res.grounding.is_empty() {
@@ -214,12 +242,7 @@ fn insert_optional_meta_fields(
     Ok(written_media)
 }
 
-fn record_commit_error(
-    events_tx: &broadcast::Sender<EngineEvent>,
-    failed_key: &mut Option<String>,
-    err: BistreError,
-) {
-    *failed_key = Some(err.key.as_key().to_owned());
+fn emit_err_diag(events_tx: &broadcast::Sender<EngineEvent>, err: BistreError) {
     emit(
         events_tx,
         EngineEvent::DiagnosticRaised {
@@ -227,6 +250,15 @@ fn record_commit_error(
             detail_code: err.detail_code,
         },
     );
+}
+
+fn record_commit_error(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    failed_key: &mut Option<String>,
+    err: BistreError,
+) {
+    *failed_key = Some(err.key.as_key().to_owned());
+    emit_err_diag(events_tx, err);
 }
 
 /// Persists a completed or partial assistant reply, WAL cleanup, optional terminal run status,
@@ -307,67 +339,5 @@ pub(crate) fn fallback_origin(
         model_id: model.to_owned(),
         system_hash,
         tools_hash,
-    }
-}
-
-/// Builds an [`AtomicRunCompletion`] from a classified [`crate::continuation::RunDisposition`].
-pub(crate) fn atomic_completion(
-    disp: &crate::continuation::RunDisposition,
-    step_index: u32,
-    cost_micros: bistre_protocol::MoneyMicros,
-) -> AtomicRunCompletion {
-    AtomicRunCompletion {
-        status: disp.run_status(),
-        step_index,
-        cost_micros,
-        error_key: disp.error_key(),
-    }
-}
-
-/// Settles Wallet Shield spend for a chat request, falling back to direct ledger recording when
-/// no reservation was held (loopback/free models).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Direct wallet settlement inputs without allocating a wrapper."
-)]
-pub(crate) fn settle_chat_spend(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    reservation: Option<SpendReservation>,
-    thread_id: &str,
-    provider_id: &str,
-    model: &str,
-    request_id: &str,
-    usage: &UsageMetrics,
-    settle_status: &str,
-) {
-    let recorded = match reservation {
-        Some(r) => r.settle_for_request(
-            Some(request_id.to_owned()),
-            usage.estimated_cost_micros,
-            usage.input_tokens,
-            usage.output_tokens,
-            settle_status.to_owned(),
-        ),
-        None => storage.record_wallet_entry_with_usage(
-            Some(thread_id.to_owned()),
-            provider_id.to_owned(),
-            model.to_owned(),
-            usage.estimated_cost_micros,
-            usage.input_tokens,
-            usage.output_tokens,
-            settle_status.to_owned(),
-            SpendPurpose::Chat,
-        ),
-    };
-    if let Err(err) = recorded {
-        tracing::error!(key = err.key.as_key(), "wallet spend record failed");
-        emit(
-            events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: err.detail_code,
-            },
-        );
     }
 }
