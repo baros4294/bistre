@@ -2,6 +2,7 @@ import 'dart:ui' show Color;
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
+import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
@@ -165,7 +166,6 @@ class SubagentConflictDetails {
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
 List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
-  if (subagents.isEmpty) return const [];
   final sorted = List.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
   final byId = {for (final r in sorted) r.id: r};
@@ -199,20 +199,17 @@ List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
 
 /// Maps a subagent's mode / isolation fields to its plain-word profile label.
 L10nKey subagentProfileKey(EngineAgentRun run) {
-  final lower = run.mode.toLowerCase();
-  if (lower.contains('verif')) return L10nKey.subagentProfileVerifier;
-  if (lower.contains('explor') || lower == 'plan') {
-    return L10nKey.subagentProfileExplore;
-  }
-  return lower.contains('work') ||
-          (run.worktreePath?.isNotEmpty ?? false) ||
-          (run.worktreeOwner?.isNotEmpty ?? false)
+  final m = run.mode.toLowerCase();
+  if (m.contains('verif')) return L10nKey.subagentProfileVerifier;
+  final hasWt =
+      (run.worktreePath?.isNotEmpty ?? false) ||
+      (run.worktreeOwner?.isNotEmpty ?? false);
+  return !m.contains('explor') && m != 'plan' && (m.contains('work') || hasWt)
       ? L10nKey.subagentProfileWorker
       : L10nKey.subagentProfileExplore;
 }
 
-/// Maps all 7 subagent lifecycle states to localized labels.
-L10nKey subagentStatusKey(String status) => switch (status.toLowerCase()) {
+L10nKey? _tryStatusKey(String lower) => switch (lower) {
   'running' ||
   'waiting_for_tasks' ||
   'backoff_wait' ||
@@ -226,8 +223,13 @@ L10nKey subagentStatusKey(String status) => switch (status.toLowerCase()) {
   'completed' => L10nKey.subagentStatusCompleted,
   'review_pending' => L10nKey.subagentStatusReviewPending,
   'conflict_preserved' => L10nKey.subagentStatusConflictPreserved,
-  _ => L10nKey.subagentStatusFailed,
+  'failed' => L10nKey.subagentStatusFailed,
+  _ => null,
 };
+
+/// Maps all 7 subagent lifecycle states to localized labels.
+L10nKey subagentStatusKey(String status) =>
+    _tryStatusKey(status.toLowerCase()) ?? L10nKey.subagentStatusFailed;
 
 Color _statusColorForKey(BistreThemeData theme, L10nKey key) => switch (key) {
   L10nKey.subagentStatusRunning ||
@@ -253,11 +255,8 @@ L10nKey subagentStepStatusKey(bool errorFlag, String status) => errorFlag
       };
 
 /// Maps a transcript step row's error flag and status to a semantic color.
-Color subagentStepStatusColor(
-  BistreThemeData theme,
-  bool errorFlag,
-  String status,
-) => _statusColorForKey(theme, subagentStepStatusKey(errorFlag, status));
+Color subagentStepStatusColor(BistreThemeData t, bool err, String status) =>
+    _statusColorForKey(t, subagentStepStatusKey(err, status));
 
 L10nKey? subagentHeldByKey(String? heldBy) =>
     switch (heldBy?.trim().toLowerCase()) {
@@ -265,6 +264,65 @@ L10nKey? subagentHeldByKey(String? heldBy) =>
       'orchestrator' || 'parent' => L10nKey.subagentHeldByOrchestrator,
       _ => null,
     };
+
+L10nKey? _tryControlKey(String norm) =>
+    norm == 'held_by_user' || norm.startsWith('held_by_user:')
+    ? L10nKey.subagentControlHeldByUser
+    : switch (norm) {
+        'stopped_by_user' => L10nKey.subagentControlStoppedByUser,
+        'stopped_by_parent' => L10nKey.subagentControlStoppedByParent,
+        'continued' => L10nKey.subagentControlContinued,
+        'queued (next_step)' => L10nKey.subagentControlQueuedNextStep,
+        'queued (interrupt)' => L10nKey.subagentControlQueuedInterrupt,
+        _ => null,
+      };
+
+/// Maps a Rust subagent control response message to a localized [L10nKey].
+L10nKey subagentControlMessageKey(String raw) =>
+    _tryControlKey(raw.trim().toLowerCase()) ?? L10nKey.subagentControlUpdated;
+
+/// Maps a Rust transcript index `event_type` to a localized [L10nKey].
+L10nKey subagentEventTypeKey(String eventType) =>
+    switch (eventType.trim().toLowerCase()) {
+      'tool_result' => L10nKey.subagentEventToolResult,
+      'tool_call' => L10nKey.subagentEventToolCall,
+      'assistant' => L10nKey.subagentEventAssistant,
+      'user' => L10nKey.subagentEventUser,
+      'system' => L10nKey.subagentEventSystem,
+      'compaction_summary' => L10nKey.subagentEventCompactionSummary,
+      _ => L10nKey.subagentEventStep,
+    };
+
+L10nKey? _tryStopReasonKey(String? raw) => switch (raw?.trim().toLowerCase()) {
+  null || '' => null,
+  'daemon_restart' => L10nKey.subagentStopReasonDaemonRestart,
+  'worktree_discarded' => L10nKey.subagentStopReasonWorktreeDiscarded,
+  final n => _tryControlKey(n) ?? _tryStatusKey(n),
+};
+
+/// Maps a subagent stop reason or status to a localized [L10nKey].
+L10nKey subagentStopReasonKey(String? raw) =>
+    _tryStopReasonKey(raw) ?? L10nKey.subagentStopReasonUnknown;
+
+/// Maps a worktree conflict apply failure message to a localized [L10nKey].
+L10nKey subagentConflictApplyFailureKey(String raw) =>
+    L10nKey.byKey[raw.trim()] ??
+    _tryStopReasonKey(raw) ??
+    L10nKey.subagentConflictApplyFailed;
+
+/// Resolves a conflict sheet check status string to localized copy.
+String localizeSubagentCheckStatus(BistreLocalizationController l, String raw) {
+  final t = raw.trim();
+  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?) return l.t(k);
+  return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
+      ? l.t(L10nKey.subagentStopReasonUnknown)
+      : t;
+}
+
+/// Resolves a caught error's diagnostic key through [L10nKey.byKey].
+L10nKey subagentDiagKey(Object error) =>
+    L10nKey.byKey[FolioControllerBase.extractDiagKey(error).trim()] ??
+    L10nKey.diagInternalError;
 
 String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
   final endMs = run.isActive ? now.millisecondsSinceEpoch : run.updatedAtMs;

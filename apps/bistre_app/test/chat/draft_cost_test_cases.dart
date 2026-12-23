@@ -207,7 +207,7 @@ void registerDraftCostTests() {
           });
         }
         expect(ctrl.toast.value?.id, isNot(prevId));
-        expect(ctrl.toast.value?.key, L10nKey.toastExported);
+        expect(ctrl.toast.value?.key, L10nKey.toastLedgerExported);
         await tester.pumpAndSettle();
       }
       expect(fmts, const ['csv', 'json']);

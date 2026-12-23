@@ -115,7 +115,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       filterSpec: '*.json',
       op: 'prompt_export_file',
       write: (path) => File(path).writeAsString(raw),
-      okKey: L10nKey.toastExported,
+      okKey: L10nKey.toastPromptsExported,
       okTone: ToastTone.ok,
     );
   });
@@ -441,7 +441,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           iconSize: 12,
           dimension: 26,
           enabled: !busy,
-          semanticsLabel: l10n.t(L10nKey.threadDelete),
+          semanticsLabel: l10n.t(L10nKey.composerPromptsDelete),
           confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
           onConfirmed: () =>
               guard(() => ctrl.deletePromptTemplate(p.id))?.call(),
