@@ -19,6 +19,7 @@ import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
 import 'l10n/l10n_keys.g.dart';
+import 'platform/android_host_contract.dart';
 import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
@@ -261,6 +262,8 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
   }
 
+  VoidCallback? _detachAndroidHost;
+
   @override
   void initState() {
     super.initState();
@@ -273,6 +276,18 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     BistreDesktopHost.attachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    final ctrl = widget.folioController;
+    _detachAndroidHost = BistreAndroidHostCallbacks.attachAll(
+      onSharedText: ctrl.handleSharedText,
+      onWorkspaceSync: ctrl.handleWorkspaceSyncResult,
+      onPendingPicker: ctrl.handlePendingPickerResult,
+      ensureHandler: BistreDesktopHost.ensureChannelHandler,
+    );
+    unawaited(
+      BistreAndroidHostCallbacks.consumePendingSharedText().then((shared) {
+        if (mounted && shared != null) ctrl.handleSharedText(shared);
+      }),
+    );
   }
 
   @override
@@ -285,6 +300,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
     }
     BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     BistreDesktopHost.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
+    _detachAndroidHost?.call();
     super.dispose();
   }
 

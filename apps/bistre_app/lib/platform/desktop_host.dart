@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
@@ -64,7 +65,7 @@ class BistreDesktopHost {
 
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
-    _ensureChannelHandler();
+    ensureChannelHandler();
     return () => listeners.remove(callback);
   }
 
@@ -103,17 +104,17 @@ class BistreDesktopHost {
           _notify(_windowBoundsListeners, b);
         }
       default:
-        BistreQuickAskHost.handleHostCall(call);
+        if (!BistreAndroidHostCallbacks.handleHostCall(call)) {
+          BistreQuickAskHost.handleHostCall(call);
+        }
     }
   }
-
-  static void ensureChannelHandler() => _ensureChannelHandler();
 
   static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
   static bool get _isWinOrAndroid => Platform.isWindows || Platform.isAndroid;
   static bool get _isSupportedHost => _isDesktop || Platform.isAndroid;
 
-  static void _ensureChannelHandler() {
+  static void ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
     if (_channelHandlerAttached || !_isSupportedHost) return;
     _channelHandlerAttached = true;
@@ -141,16 +142,13 @@ class BistreDesktopHost {
     String method, {
     Object? args,
     required T fallback,
-  }) async {
-    try {
-      return await _channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException catch (e) {
-      _logNonFatal(method, e);
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
-  }
+  }) => invokeHostChannel<T>(
+    _channel,
+    method,
+    fallback,
+    args: args,
+    onPlatformError: (e) => _logNonFatal(method, e),
+  );
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
       _invoke<bool>(method, args: args, fallback: false);

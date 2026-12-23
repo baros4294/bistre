@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
 /// Native desktop host bridge for the dedicated floating Quick Ask mini-window
@@ -53,14 +54,14 @@ class BistreQuickAskHost {
       return (await debugInvokeOverride!(method, args)) as T;
     }
     if (!_isDesktop) return fallback;
-    try {
-      return await _channel.invokeMethod<T>(method, args) ?? fallback;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal quick_ask.$method: $e');
-      return fallback;
-    } on MissingPluginException {
-      return fallback;
-    }
+    return invokeHostChannel<T>(
+      _channel,
+      method,
+      fallback,
+      args: args,
+      onPlatformError: (e) =>
+          debugPrint('[bistre] non-fatal quick_ask.$method: $e'),
+    );
   }
 
   static Future<bool> _invokeDesktop(String m, [Map<String, Object?>? a]) =>
