@@ -310,46 +310,37 @@ class EngineBootSnapshot {
   final List<EngineCheckpoint> activeCheckpoints;
   final int eventCursor;
 
-  static EngineBootSnapshot fromJson(Map<String, Object?> m) {
-    final healthMap = m['health'];
-    final settingsMap = m['settings'];
-    return EngineBootSnapshot(
-      health: healthMap is Map<String, Object?>
-          ? EngineHealth.fromJson(healthMap)
-          : const EngineHealth(
-              coreVersion: '',
-              schemaVersion: 0,
-              walModeActive: true,
-              threadCount: 0,
-              nodeCount: 0,
-              activeRuns: 0,
-              statusKey: 'ok',
-            ),
-      settings: settingsMap is Map<String, Object?>
-          ? EngineSettings.fromJson(settingsMap)
-          : const EngineSettings(),
-      providers: jsonMapList(m['providers'], EngineProvider.fromJson),
-      assistants: jsonMapList(m['assistants'], EngineAssistant.fromJson),
-      threads: jsonMapList(m['threads'], EngineThread.fromJson),
-      uiPrefsJson: m['ui_prefs_json'] as String?,
-      defaultModelsJson: m['default_models_json'] as String?,
-      activeThreadId: m['active_thread_id'] as String?,
-      activeNodes: jsonMapList(m['active_nodes'], EngineNode.fromJson),
-      activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
-      activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
-      activePendingSteering: jsonMapList(
-        m['active_pending_steering'],
-        EngineSteeringMessage.fromJson,
-      ),
-      activeContextStartPin: m['active_context_start_pin'] as String?,
-      activeCheckpoints: jsonMapList(
-        m['active_checkpoints'],
-        EngineCheckpoint.fromJson,
-      ),
-      activeDraft: m['active_draft'] as String?,
-      eventCursor: jsonInt(m, 'event_cursor'),
-    );
-  }
+  static EngineBootSnapshot fromJson(Map<String, Object?> m) =>
+      EngineBootSnapshot(
+        health: EngineHealth.fromJson(
+          m['health'] is Map<String, Object?>
+              ? m['health']! as Map<String, Object?>
+              : const {'wal_mode_active': true, 'status_key': 'ok'},
+        ),
+        settings: m['settings'] is Map<String, Object?>
+            ? EngineSettings.fromJson(m['settings']! as Map<String, Object?>)
+            : const EngineSettings(),
+        providers: jsonMapList(m['providers'], EngineProvider.fromJson),
+        assistants: jsonMapList(m['assistants'], EngineAssistant.fromJson),
+        threads: jsonMapList(m['threads'], EngineThread.fromJson),
+        uiPrefsJson: m['ui_prefs_json'] as String?,
+        defaultModelsJson: m['default_models_json'] as String?,
+        activeThreadId: m['active_thread_id'] as String?,
+        activeNodes: jsonMapList(m['active_nodes'], EngineNode.fromJson),
+        activeHasEarlierNodes: jsonBool(m, 'active_has_earlier_nodes'),
+        activeThreadSpendMicros: jsonOptInt(m, 'active_thread_spend_micros'),
+        activePendingSteering: jsonMapList(
+          m['active_pending_steering'],
+          EngineSteeringMessage.fromJson,
+        ),
+        activeContextStartPin: m['active_context_start_pin'] as String?,
+        activeCheckpoints: jsonMapList(
+          m['active_checkpoints'],
+          EngineCheckpoint.fromJson,
+        ),
+        activeDraft: m['active_draft'] as String?,
+        eventCursor: jsonInt(m, 'event_cursor'),
+      );
 }
 
 /// Coalesced text delta slice targeting one assistant node inside a `delta_batch` event.
