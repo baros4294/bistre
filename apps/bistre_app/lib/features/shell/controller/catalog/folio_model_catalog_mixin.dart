@@ -115,7 +115,7 @@ mixin FolioModelCatalogMixin on FolioControllerBase {
   }
 
   @override
-  Future<void> refreshPricesAndCatalogs() async {
+  Future<void> refreshCatalogPrices() async {
     await gateway.refreshPrices();
     await refreshCachedModelCatalogs();
   }

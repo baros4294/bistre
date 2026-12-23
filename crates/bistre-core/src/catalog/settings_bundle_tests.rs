@@ -290,7 +290,7 @@ fn v2_import_accepts_unknown_fields_while_guarding_version_and_safety()
 }
 
 #[test]
-fn v2_export_and_import_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error>> {
+fn v2_bundle_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     let favs = serde_json::json!([

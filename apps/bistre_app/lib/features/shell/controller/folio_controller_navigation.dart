@@ -37,7 +37,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   /// Starts a public price-list refresh now (Settings -> Safety & Budget) and updates cached
   /// provider model metadata without re-fetching provider `/models` endpoints.
-  Future<void> refreshPrices() => guardVoid(refreshPricesAndCatalogs);
+  Future<void> refreshPrices() => guardVoid(refreshCatalogPrices);
 
   Future<void> _commitFont(
     bool mono,

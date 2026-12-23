@@ -176,8 +176,7 @@ proptest! {
 }
 
 #[test]
-fn projects_changed_detects_single_field_edits_and_new_entries()
--> Result<(), Box<dyn std::error::Error>> {
+fn projects_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("projects_guard.sqlite"))?;
     let base = storage.save_project(ProjectRecord {
@@ -206,8 +205,7 @@ fn projects_changed_detects_single_field_edits_and_new_entries()
 }
 
 #[test]
-fn memories_changed_detects_single_field_edits_and_new_entries()
--> Result<(), Box<dyn std::error::Error>> {
+fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("memories_guard.sqlite"))?;
     let base = storage.upsert_memory_entry(
@@ -242,8 +240,7 @@ fn memories_changed_detects_single_field_edits_and_new_entries()
 }
 
 #[test]
-fn mcp_servers_changed_detects_single_field_edits_and_new_entries()
--> Result<(), Box<dyn std::error::Error>> {
+fn mcp_servers_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mcp_guard.sqlite"))?;
     let base = McpServerConfig {
@@ -297,8 +294,7 @@ fn mcp_servers_changed_detects_single_field_edits_and_new_entries()
 }
 
 #[test]
-fn schedules_changed_detects_enable_transitions_and_single_field_edits()
--> Result<(), Box<dyn std::error::Error>> {
+fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("schedules_guard.sqlite"))?;
     let enabled_job = storage.upsert_cron_job(CronJobRecord {

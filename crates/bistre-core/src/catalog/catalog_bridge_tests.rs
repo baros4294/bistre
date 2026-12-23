@@ -30,7 +30,7 @@ fn sample_catalog_entry(id: &str) -> CatalogEntry {
 }
 
 #[test]
-fn provider_model_info_defaults_missing_catalog_to_none() -> TestResult {
+fn provider_model_info_defaults_catalog_none() -> TestResult {
     let legacy_json = r#"{"id":"test-chat-model","display_name":"Test Chat"}"#;
     let decoded: ProviderModelInfo = serde_json::from_str(legacy_json)?;
     assert_eq!(decoded.id, "test-chat-model");
@@ -40,7 +40,7 @@ fn provider_model_info_defaults_missing_catalog_to_none() -> TestResult {
 }
 
 #[tokio::test]
-async fn fetch_provider_models_enriches_catalog_and_omits_unknown() -> TestResult {
+async fn fetch_provider_models_enriches_known_catalog() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine
@@ -101,7 +101,7 @@ async fn fetch_provider_models_enriches_catalog_and_omits_unknown() -> TestResul
 }
 
 #[tokio::test]
-async fn resolve_provider_model_catalog_batches_offline_with_auto_refresh_off() -> TestResult {
+async fn resolve_model_catalog_batches_offline() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let mut settings = engine.load_settings().await?;
@@ -133,7 +133,7 @@ async fn resolve_provider_model_catalog_batches_offline_with_auto_refresh_off() 
 }
 
 #[tokio::test]
-async fn delete_provider_prunes_orphaned_favorites_and_recents() -> TestResult {
+async fn delete_provider_prunes_orphaned_prefs() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let custom = engine
