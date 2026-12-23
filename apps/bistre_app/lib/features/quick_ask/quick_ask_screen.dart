@@ -11,12 +11,12 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
+import '../chat/composer/composer_asides.dart' show buildComposerAttachmentChip;
 import '../chat/composer/composer_notice.dart';
 import '../chat/composer/folio_composer_parts.dart' show ComposerBackoffNotice;
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
-import 'quick_ask_composer.dart';
 
 /// Compact always-on-top Quick Ask mini-window workspace:
 /// - Model selector pill, new chat button, pin toggle, and Open in main window handoff
@@ -80,13 +80,14 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     if (mounted) _composerFocus.requestFocus();
   }
 
-  void _handleEscape() {
-    if (AnchoredPopoverRegistry.dismissTop()) return;
+  Object? _handleEscape() {
+    if (AnchoredPopoverRegistry.dismissTop()) return null;
     if (_modelPopoverCtrl.isShowing) {
       _modelPopoverCtrl.hide();
     } else if (!_pinned) {
       unawaited(BistreQuickAskHost.hideQuickAskWindow());
     }
+    return null;
   }
 
   Future<void> _togglePin() async {
@@ -106,15 +107,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   Future<void> _submit() async {
     final ctrl = widget.controller;
-    if (ctrl.isStreaming) {
-      await ctrl.cancelStreaming();
-      return;
-    }
+    if (ctrl.isStreaming) return ctrl.cancelStreaming();
     final text = _textController.text.trim();
     if (text.isEmpty && ctrl.attachments.isEmpty) return;
     _textController.clear();
-    final sent = await ctrl.submitPassage(text);
-    if (!sent && mounted && _textController.text.isEmpty) {
+    if (!await ctrl.submitPassage(text) &&
+        mounted &&
+        _textController.text.isEmpty) {
       _textController.text = text;
     }
   }
@@ -132,6 +131,15 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     }
   }
 
+  Future<bool> _attachPng(String prefix, Uint8List? png) async =>
+      png != null &&
+      png.isNotEmpty &&
+      await widget.controller.attachInsertedImage(
+        mimeType: 'image/png',
+        bytes: png,
+        imageFileName: '${prefix}_${DateTime.now().millisecondsSinceEpoch}',
+      );
+
   Future<void> _attachFromClipboard() => _runAttachmentAction(() async {
     final ctrl = widget.controller;
     final media =
@@ -140,13 +148,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     final before = ctrl.attachments.length;
     media.files.forEach(ctrl.attachLocalFile);
     var attached = ctrl.attachments.length > before;
-    if (!attached && media.png != null && media.png!.isNotEmpty) {
-      attached = await ctrl.attachInsertedImage(
-        mimeType: 'image/png',
-        bytes: media.png,
-        imageFileName: 'clipboard_${DateTime.now().millisecondsSinceEpoch}',
-      );
-    }
+    if (!attached) attached = await _attachPng('clipboard', media.png);
     if (!attached) {
       final text = widget.onReadClipboardText != null
           ? await widget.onReadClipboardText!()
@@ -173,19 +175,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   );
 
   Future<void> _captureScreenshot() => _runAttachmentAction(() async {
-    final ctrl = widget.controller;
     final png =
         await (widget.onCaptureScreenshot ??
             BistreQuickAskHost.captureQuickAskScreenshot)();
-    final attached =
-        png != null &&
-        png.isNotEmpty &&
-        await ctrl.attachInsertedImage(
-          mimeType: 'image/png',
-          bytes: png,
-          imageFileName: 'screenshot_${DateTime.now().millisecondsSinceEpoch}',
-        );
-    if (!attached && mounted) ctrl.showToast(L10nKey.quickAskScreenshotFailed);
+    if (!await _attachPng('screenshot', png) && mounted) {
+      widget.controller.showToast(L10nKey.quickAskScreenshotFailed);
+    }
   });
 
   void _insertQuote(String passage) {
@@ -205,38 +200,33 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
       },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        child: bistrePanel(
-          theme.bgCanvas,
-          child: ListenableBuilder(
-            listenable: ctrl,
-            builder: (_, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(theme, l10n, ctrl),
-                _buildBody(theme, l10n, ctrl).exp,
-                _buildToastBanner(theme, l10n, ctrl),
-                _buildNotices(ctrl),
-                buildQuickAskComposer(
-                  theme,
-                  l10n,
-                  ctrl,
-                  textController: _textController,
-                  focusNode: _composerFocus,
-                  onPick: _guard(
-                    () => _pickLocalFile(l10n.t(L10nKey.composerAttachFile)),
-                  ),
-                  onClip: _guard(_attachFromClipboard),
-                  onShot: _guard(_captureScreenshot),
-                  onSubmit: () => unawaited(_submit()),
-                ),
-              ],
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) => _handleEscape(),
+          ),
+        },
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          child: bistrePanel(
+            theme.bgCanvas,
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (_, _) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(theme, l10n, ctrl),
+                  _buildBody(theme, l10n, ctrl).exp,
+                  _buildToastBanner(theme, l10n, ctrl),
+                  _buildNotices(ctrl),
+                  _buildComposer(theme, l10n, ctrl),
+                ],
+              ),
             ),
           ),
         ),
@@ -302,18 +292,18 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               : l10n.t(L10nKey.quickAskTitle),
         ).exp,
         const SizedBox(width: 6),
-        quickAskIconButton(
+        _iconButton(
           BistreUiIcon.newChat,
           l10n.t(L10nKey.sidebarNewFolio),
           () => unawaited(_startNewChat()),
         ),
-        quickAskIconButton(
+        _iconButton(
           _pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
           l10n.t(_pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
           () => unawaited(_togglePin()),
           pinned: _pinned,
         ),
-        quickAskIconButton(
+        _iconButton(
           BistreUiIcon.exportIcon,
           l10n.t(L10nKey.quickAskOpenInMain),
           () => unawaited(_openInMain()),
@@ -394,5 +384,100 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               ),
             ),
           ).constrain(maxHeight: 132);
+  }
+
+  Widget _iconButton(
+    BistreUiIcon icon,
+    String label,
+    VoidCallback? onPressed, {
+    bool pinned = false,
+    Color? color,
+  }) => BistreIconButton(
+    icon: icon,
+    dimension: 30,
+    size: 15,
+    active: pinned,
+    selected: pinned,
+    color: color,
+    semanticsLabel: label,
+    onPressed: onPressed,
+  );
+
+  Widget _buildComposer(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final attachments = ctrl.attachments;
+    final streaming = ctrl.isStreaming;
+    final attachLabel = l10n.t(L10nKey.composerAttachFile);
+    Widget guardedBtn(BistreUiIcon i, L10nKey k, Future<void> Function() fn) =>
+        _iconButton(i, l10n.t(k), _guard(fn));
+    return Container(
+      padding: BistreSpacing.xy(10, 6),
+      decoration: BoxDecoration(
+        color: theme.bgSurface,
+        border: Border(top: BorderSide(color: theme.borderHairline)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          if (attachments.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final att in attachments)
+                    buildComposerAttachmentChip(theme, l10n, ctrl, att),
+                ],
+              ),
+            ),
+          QuillInput(
+            controller: _textController,
+            focusNode: _composerFocus,
+            placeholder: l10n.t(L10nKey.quickAskPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.quickAskTitle),
+            maxLines: 4,
+            compact: true,
+            submitOnEnter: ctrl.sendOnEnter,
+            onSubmitted: () => unawaited(_submit()),
+          ),
+          Row(
+            spacing: 6,
+            children: [
+              guardedBtn(
+                BistreUiIcon.paperclip,
+                L10nKey.composerAttachFile,
+                () => _pickLocalFile(attachLabel),
+              ),
+              guardedBtn(
+                BistreUiIcon.copy,
+                L10nKey.quickAskAttachClipboard,
+                _attachFromClipboard,
+              ),
+              guardedBtn(
+                BistreUiIcon.eye,
+                L10nKey.quickAskTakeScreenshot,
+                _captureScreenshot,
+              ),
+              const Spacer(),
+              _iconButton(
+                streaming ? BistreUiIcon.stop : BistreUiIcon.send,
+                l10n.t(
+                  streaming
+                      ? L10nKey.chatActionStop
+                      : L10nKey.shellComposerSend,
+                ),
+                () => unawaited(_submit()),
+                color: streaming ? theme.statusErr : theme.accentWax,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }

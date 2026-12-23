@@ -62,12 +62,9 @@ class BistreQuickAskHost {
     }
   }
 
-  static Future<bool> _invokeBool(String m, [Map<String, Object?>? a]) =>
-      _invoke<bool>(m, args: a, fallback: false);
-
   static Future<bool> _invokeDesktop(String m, [Map<String, Object?>? a]) =>
       (debugInvokeOverride != null || _isDesktop)
-      ? _invokeBool(m, a)
+      ? _invoke<bool>(m, args: a, fallback: false)
       : Future.value(false);
 
   static Map<String, Object?> _activationArgs(String? t) => {
@@ -157,9 +154,7 @@ class BistreQuickAskHost {
   }
 
   static Future<void> restoreQuickAskBounds(QuickAskWindowBounds bounds) =>
-      !_isDesktop
-      ? Future<void>.value()
-      : _invokeBool('setQuickAskBounds', bounds.toHostMap());
+      _invokeDesktop('setQuickAskBounds', bounds.toHostMap());
 
   /// Reads the live Linux global hotkey status reported by `bistre-daemon` in `kv_meta`.
   /// Returns `null` if the daemon has not reported status yet or the bridge is unavailable.
@@ -232,15 +227,13 @@ class BistreQuickAskHost {
     required String open,
     required String quit,
   }) async {
-    final labels = jsonEncode({
-      'quickAsk': quickAsk,
-      'open': open,
-      'quit': quit,
-    });
     try {
       await core.rpcCall(
         method: 'set_kv_meta',
-        paramsJson: jsonEncode(['settings.tray_labels', labels]),
+        paramsJson: jsonEncode([
+          'settings.tray_labels',
+          jsonEncode({'quickAsk': quickAsk, 'open': open, 'quit': quit}),
+        ]),
       );
     } on Object catch (e) {
       debugPrint('[bistre] non-fatal linux_tray_labels: $e');
@@ -254,12 +247,12 @@ class BistreQuickAskHost {
   }) async {
     switch (action) {
       case 'open' when Platform.isLinux:
-        await _invokeBool('presentWindow', _activationArgs(activationToken));
+        await _invokeDesktop('presentWindow', _activationArgs(activationToken));
       case 'quick_ask':
         await showQuickAskWindow(activationToken: activationToken);
       case 'quit' when Platform.isLinux:
         await BistreDesktopHost.cleanupChimeTempFiles();
-        await _invokeBool('quitWindow');
+        await _invokeDesktop('quitWindow');
     }
   }
 
