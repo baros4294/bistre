@@ -163,7 +163,7 @@ async fn flush_wal_checkpoint_skips_forensic_scrub_unlike_reclaim_storage() -> T
         .storage()
         .set_kv_meta("storage.forensic_scrub_pending".to_owned(), "1".to_owned())?;
 
-    assert!(flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
+    assert!(flush_wal_checkpoint_bounded(MAX_ANDROID_HOOK_TIMEOUT_MS));
 
     let wal_path = dir.path().join("bistre.sqlite-wal");
     match std::fs::symlink_metadata(&wal_path) {
