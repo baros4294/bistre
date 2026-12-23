@@ -18,7 +18,7 @@ use crate::subagents::cap_subagent_summary;
 #[derive(Clone, Copy)]
 pub(crate) struct HelperFinishMeta {
     pub(crate) cancelled: bool,
-    pub(crate) conflict_preserved: bool,
+    pub(crate) status_override: Option<RunStatus>,
     pub(crate) cost_micros: MoneyMicros,
 }
 
@@ -29,14 +29,10 @@ pub(crate) fn finish_helper_run_record(
     res: &BistreResult<String>,
     meta: HelperFinishMeta,
 ) -> (BackgroundTaskStatus, String) {
-    let (bg_status, run_status, summary_text, err_key) = match res {
+    let (bg_status, default_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
-            if meta.conflict_preserved {
-                RunStatus::ConflictPreserved
-            } else {
-                RunStatus::Completed
-            },
+            RunStatus::Completed,
             cap_subagent_summary(s),
             None,
         ),
@@ -53,6 +49,7 @@ pub(crate) fn finish_helper_run_record(
             Some(err.key.as_key().to_owned()),
         ),
     };
+    let run_status = meta.status_override.unwrap_or(default_status);
     if let Some(id) = sub_run_id {
         let patch = AgentRunUpdate {
             status: Some(run_status),

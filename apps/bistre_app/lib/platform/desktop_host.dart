@@ -711,9 +711,7 @@ class BistreDesktopHost {
     final wav = CalmChime.wavBytes();
     if (_isWinOrAndroid) {
       await playWavBytes(wav);
-      return;
-    }
-    if (Platform.isLinux) {
+    } else if (Platform.isLinux) {
       try {
         if (await core.linuxPlayWavBytes(wavBytes: wav)) return;
       } on Object catch (e) {
@@ -729,14 +727,12 @@ class BistreDesktopHost {
           chimeFile = null;
         }
         if (chimeFile == null) {
-          final tempPath = Directory.systemTemp.path;
+          final sysTemp = Directory.systemTemp;
           await _runChimeIo(
             'chime_sweep',
-            () => _sweepStaleChimeDirsSync(tempPath),
+            () => _sweepStaleChimeDirsSync(sysTemp.path),
           );
-          final chimeDir = await Directory.systemTemp.createTemp(
-            _kChimeTempPrefix,
-          );
+          final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
           chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;

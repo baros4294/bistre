@@ -214,7 +214,7 @@ pub(crate) async fn run_helpers(
             let tools_base = tools.clone();
             let writer_sem = writer_semaphore.clone();
             async move {
-                let (res, final_cost, conflict_preserved) =
+                let (res, final_cost, status_override) =
                     match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
                         Ok(_writer_permit) => {
                             let mut child_tools = tools_base;
@@ -254,15 +254,15 @@ pub(crate) async fn run_helpers(
                                 index: index + 1,
                             };
                             let res = helper.run(task).await;
-                            let conflict_preserved = match wt_state {
+                            let status_override = match wt_state.as_ref() {
                                 Some(state) => {
-                                    worktree::finish_subagent_worktree(&state, res.is_ok()).await
+                                    worktree::finish_subagent_worktree(state, res.is_ok()).await
                                 }
-                                None => false,
+                                None => None,
                             };
-                            (res, helper.accumulated_cost(), conflict_preserved)
+                            (res, helper.accumulated_cost(), status_override)
                         }
-                        Err(err) => (Err(err), MoneyMicros::ZERO, false),
+                        Err(err) => (Err(err), MoneyMicros::ZERO, None),
                     };
                 finish_helper_run_record(
                     storage,
@@ -271,7 +271,7 @@ pub(crate) async fn run_helpers(
                     &res,
                     HelperFinishMeta {
                         cancelled: ctx.cancel_flag.load(Ordering::SeqCst),
-                        conflict_preserved,
+                        status_override,
                         cost_micros: final_cost,
                     },
                 );
@@ -305,7 +305,6 @@ fn delegate_tool_output(
     )
     .with_duration(started)
 }
-
 #[expect(
     clippy::too_many_arguments,
     reason = "Clones immutable run context into detached background helper tasks."
@@ -371,7 +370,7 @@ fn launch_background_helpers(
                 &res,
                 HelperFinishMeta {
                     cancelled: cancel_c.load(Ordering::SeqCst),
-                    conflict_preserved: false,
+                    status_override: None,
                     cost_micros: final_cost,
                 },
             );

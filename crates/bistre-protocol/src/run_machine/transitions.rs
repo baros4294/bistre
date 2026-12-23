@@ -98,6 +98,15 @@ pub fn validate_run_status_transition(
             to,
             S::Running | S::Interrupted | S::Failed | S::Cancelled | S::Stopped
         ),
+        S::ReviewPending => matches!(
+            to,
+            S::ReviewPending
+                | S::ConflictPreserved
+                | S::Completed
+                | S::Failed
+                | S::Cancelled
+                | S::Stopped
+        ),
         S::ConflictPreserved => {
             matches!(
                 to,
