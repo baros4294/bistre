@@ -132,11 +132,24 @@ pub(crate) fn recover_interrupted_on_boot(
             },
         );
     }));
-    if let Err(err) = crate::durability::recover_interrupted_runs(storage, events_tx) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "boot recovery of interrupted agent runs failed"
-        );
+    match crate::durability::recover_interrupted_runs(storage, events_tx) {
+        Ok(report) => {
+            let now_ms = turn_context::utc_now_unix_ms();
+            if let Err(err) = crate::engine::run_machine::recovery::consume_boot_recovery_report(
+                storage, events_tx, report, now_ms,
+            ) {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "consuming boot recovery report failed"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "boot recovery of interrupted agent runs failed"
+            );
+        }
     }
 }
 

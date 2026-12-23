@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "scenario": "crash_and_power_recovery",
+  "model": "test-chat-model",
+  "initial_clock_ms": 1700004000000,
+  "boot_recovery": {
+    "safe_tool_name": "read",
+    "safe_call_id": "boot-read-1",
+    "unsafe_tool_name": "edit",
+    "unsafe_call_id": "boot-edit-1"
+  },
+  "power_recovery": {
+    "non_idempotent_tool_name": "edit",
+    "non_idempotent_call_id": "pwr-edit-1",
+    "expected_edit_status": "indeterminate_halt"
+  }
+}

@@ -6,127 +6,38 @@
 //! 3. Tier 1A (server chaining) before Tier 1B/1C (stateless lossless replay) before Tier 1D (unsigned).
 
 use bistre_protocol::ProviderDialect;
+#[cfg(test)]
+pub(crate) use bistre_protocol::run_machine::continuation_types::MAX_UNSIGNED_CARRYOVER_CHARS;
+pub(crate) use bistre_protocol::run_machine::continuation_types::{
+    MAX_TIER1D_CLEAN_RETRIES, MIN_UNSIGNED_CARRYOVER_CHARS, PLACEHOLDER_ASSISTANT_TEXT,
+    RESUME_PROMPT_INTERRUPTED, RESUME_PROMPT_THINKING_SIGNED, has_signed_reasoning,
+    resume_prompt_for, tier1d_carryover_budget_chars,
+};
+pub(crate) use bistre_protocol::run_machine::{ContinuationPlan, ContinuationTier};
 
 use crate::continuation::{ContinuationSeed, IncompleteReason, extract_thought_tail};
 use crate::finish::FinishKind;
 use crate::providers::StreamOutcome;
-use crate::replay_policy::ReasoningBlock;
-
-/// Minimum unsigned thinking characters before carrying notes forward instead of a clean retry.
-pub(crate) const MIN_UNSIGNED_CARRYOVER_CHARS: usize = 1_500;
-/// Hard ceiling on unsigned thinking carryover characters (Tier 1D).
-pub(crate) const MAX_UNSIGNED_CARRYOVER_CHARS: usize = 32_000;
-/// Maximum clean full-effort retries for transient short (`< 1_500` chars) thinking-only EOFs.
-pub(crate) const MAX_TIER1D_CLEAN_RETRIES: u32 = 2;
-
-pub(crate) const PLACEHOLDER_ASSISTANT_TEXT: &str = "[Thinking interrupted before visible answer.]";
-pub(crate) const RESUME_PROMPT_LENGTH: &str = "Your previous response hit the output length limit. Continue directly from where you stopped without repeating any text already written.";
-pub(crate) const RESUME_PROMPT_INTERRUPTED: &str = "Your previous response stream was interrupted before finishing. Continue directly from the exact cutoff without repeating any text already written.";
-pub(crate) const RESUME_PROMPT_THINKING_SIGNED: &str = "Your previous response stopped after reasoning and before emitting the visible answer. Continue directly and write the complete final response now.";
-
-/// Selected continuation strategy for an incomplete turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ContinuationTier {
-    /// Tier 0: Native transport stream resumption (`GET /responses/{id}` / `GET /interactions/{id}`),
-    /// gated strictly on `store_enabled == true` and evaluated BEFORE `acc.tool_calls.is_empty()`.
-    Tier0TransportResume {
-        server_id: String,
-        last_sequence_number: Option<u64>,
-        last_event_id: Option<String>,
-    },
-    /// Explicit Gemini `REQUIRES_CONTINUATION` / `continuationToken` hop.
-    GeminiContinuationToken {
-        token: String,
-        previous_interaction_id: Option<String>,
-    },
-    /// Tier 1A: Server-side chaining (`previous_response_id` / `previous_interaction_id`),
-    /// gated on `store_enabled == true && acc.tool_calls.is_empty()`. Takes precedence over Tier 1C.
-    Tier1AServerChain {
-        previous_id: String,
-        resume_prompt: String,
-    },
-    /// Tier 1B / 1C: Stateless lossless replay using per-hop `continuation_segments`.
-    Tier1BCStatelessReplay { resume_prompt: String },
-    /// Tier 1D (`< 1_500` chars unsigned thinking): clean full-effort retry on untouched history.
-    Tier1DCleanRetry,
-    /// Tier 1D (`>= 1_500` chars unsigned thinking): bounded carryover preserving byte-identical user prefix.
-    Tier1DUnsignedCarryover {
-        thought_notes: String,
-        attach_to_assistant_reasoning: bool,
-    },
-    /// Do not continue (completed, cancelled, cap reached, context overflow, or completed tool calls).
-    Stop,
-}
-
-/// Complete continuation decision computed BEFORE `chain_plan_guarded`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ContinuationPlan {
-    pub(crate) tier: ContinuationTier,
-    pub(crate) reason: IncompleteReason,
-    pub(crate) hop_index: u32,
-}
 
 /// Immutable inputs for [`plan_continuation`].
 #[expect(
     clippy::struct_excessive_bools,
     reason = "Explicit protocol gating flags keep tier selection auditably stateless."
 )]
-pub(crate) struct ContinuationInputs<'a> {
-    pub(crate) dialect: ProviderDialect,
-    pub(crate) is_openrouter: bool,
-    pub(crate) store_enabled: bool,
-    pub(crate) background_long_decode: bool,
-    pub(crate) acc: &'a StreamOutcome,
-    pub(crate) reason: IncompleteReason,
-    pub(crate) auto_continue_count: u32,
-    pub(crate) max_auto_continuations: u32,
-    pub(crate) short_retry_count: u32,
-    pub(crate) remaining_context_tokens: Option<u64>,
-    pub(crate) can_use_server_chain: bool,
-    pub(crate) server_id: Option<&'a str>,
-}
-
-/// Returns `true` when `blocks` contains at least one valid cryptographic/signed reasoning block
-/// (including Anthropic empty-thinking-string blocks carrying a non-empty signature).
-#[must_use]
-pub(crate) fn has_signed_reasoning(blocks: &[ReasoningBlock]) -> bool {
-    blocks.iter().any(|b| match b {
-        ReasoningBlock::AnthropicThinking { signature: s, .. }
-        | ReasoningBlock::AnthropicRedactedThinking { data: s }
-        | ReasoningBlock::AnthropicCompaction { content: s }
-        | ReasoningBlock::OpenAiReasoning {
-            encrypted_content: s,
-            ..
-        }
-        | ReasoningBlock::GeminiThought {
-            signature: Some(s), ..
-        } => !s.is_empty(),
-        ReasoningBlock::OpenRouterDetails { details } => !details.is_empty(),
-        _ => false,
-    })
-}
-
-/// Computes the exact synthetic user resume prompt for `reason` and whether visible text arrived.
-#[must_use]
-pub(crate) fn resume_prompt_for(reason: IncompleteReason, has_visible_text: bool) -> String {
-    if !has_visible_text {
-        return RESUME_PROMPT_THINKING_SIGNED.to_owned();
-    }
-    match reason {
-        IncompleteReason::LengthTruncated => RESUME_PROMPT_LENGTH.to_owned(),
-        _ => RESUME_PROMPT_INTERRUPTED.to_owned(),
-    }
-}
-
-/// Computes the dynamic Tier-1D unsigned carryover budget:
-/// `min(32_000 chars, 25% of remaining headroom tokens * 4 chars/token)`.
-#[must_use]
-pub(crate) fn tier1d_carryover_budget_chars(remaining_context_tokens: Option<u64>) -> usize {
-    remaining_context_tokens.map_or(MAX_UNSIGNED_CARRYOVER_CHARS, |rem| {
-        let quarter_tokens = rem / 4;
-        let chars = usize::try_from(quarter_tokens.saturating_mul(4)).unwrap_or(usize::MAX);
-        chars.min(MAX_UNSIGNED_CARRYOVER_CHARS)
-    })
+#[derive(Debug)]
+pub struct ContinuationInputs<'a> {
+    pub dialect: ProviderDialect,
+    pub is_openrouter: bool,
+    pub store_enabled: bool,
+    pub background_long_decode: bool,
+    pub acc: &'a StreamOutcome,
+    pub reason: IncompleteReason,
+    pub auto_continue_count: u32,
+    pub max_auto_continuations: u32,
+    pub short_retry_count: u32,
+    pub remaining_context_tokens: Option<u64>,
+    pub can_use_server_chain: bool,
+    pub server_id: Option<&'a str>,
 }
 
 /// Evaluates the continuation tier hierarchy with strict gating.
