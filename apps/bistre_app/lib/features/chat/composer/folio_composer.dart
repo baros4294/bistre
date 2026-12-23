@@ -314,25 +314,21 @@ class _FolioComposerState extends State<FolioComposer> {
       final items = _buildTriggerItems(l10n);
       if (items.isEmpty) return const SizedBox.shrink();
       final safeIdx = _triggerSelectedIndex.clamp(0, items.length - 1);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ComposerTriggerMenu(
-            title: l10n.t(
-              _triggerPrefix == '/'
-                  ? L10nKey.composerSlashTitle
-                  : L10nKey.composerMentionTitle,
-            ),
-            items: items,
-            selectedIndex: safeIdx,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onHoverIndex: (idx) => setState(() => _triggerSelectedIndex = idx),
-            onSelect: (item) => _applyTriggerOption(item.token),
+      return bistreColumn([
+        ComposerTriggerMenu(
+          title: l10n.t(
+            _triggerPrefix == '/'
+                ? L10nKey.composerSlashTitle
+                : L10nKey.composerMentionTitle,
           ),
-          const FolioDivider(),
-        ],
-      );
+          items: items,
+          selectedIndex: safeIdx,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onHoverIndex: (idx) => setState(() => _triggerSelectedIndex = idx),
+          onSelect: (item) => _applyTriggerOption(item.token),
+        ),
+        const FolioDivider(),
+      ]);
     },
   );
 
@@ -616,75 +612,65 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
         boxShadow: theme.floatingShadow,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (ctrl.pendingSteering.isNotEmpty)
-            buildComposerSteeringBanner(context, ctrl),
-          if (quote != null)
-            buildComposerQuoteBanner(
-              context,
-              quote: quote,
-              onClear: ctrl.clearQuote,
-            ),
-          if (_triggerPrefix.isNotEmpty) _buildTriggerSection(l10n, ctrl),
-          if (ctrl.attachments.isNotEmpty) ...[
-            BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final att in ctrl.attachments)
-                    buildComposerAttachmentChip(
-                      theme,
-                      l10n,
-                      ctrl,
-                      att,
-                    ).constrain(maxWidth: chipMaxW),
-                ],
-              ),
-            ),
-            const FolioDivider(),
-          ],
-          BistreSpacing.steb(
-            compact ? 10 : BistreSpacing.s16,
-            compact ? 8 : 12,
-            compact ? 10 : BistreSpacing.s16,
-            compact ? 8 : BistreSpacing.s8,
-          ).pad(
-            compact
-                ? _buildCompactRow(
-                    context,
+      child: bistreColumn([
+        if (ctrl.pendingSteering.isNotEmpty)
+          buildComposerSteeringBanner(context, ctrl),
+        if (quote != null)
+          buildComposerQuoteBanner(
+            context,
+            quote: quote,
+            onClear: ctrl.clearQuote,
+          ),
+        if (_triggerPrefix.isNotEmpty) _buildTriggerSection(l10n, ctrl),
+        if (ctrl.attachments.isNotEmpty) ...[
+          BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final att in ctrl.attachments)
+                  buildComposerAttachmentChip(
                     theme,
                     l10n,
-                    composerField,
-                    gaugeFor,
-                  )
-                : composerField,
-          ),
-          if (compact)
-            _buildCompactTray(theme, l10n, baseLeading, gaugeFor)
-          else
-            BistreSpacing.steb(10, 0, 10, 10).pad(
-              ComposerToolbar(
-                // The model decides which chips show (Thinking, Format). Streaming
-                // stays out of the key so starting a reply never bounces the toolbar
-                // back through form 0 -> 1 -> 2 across the first streaming frames.
-                measureKey: (
-                  scale,
-                  l10n.activeLocale,
-                  info?.writesText,
-                  info?.reasoning,
-                  info?.hasMediaChoices,
-                ),
-                gauge: gaugeFor,
-                leading: leadingFor,
-                trailing: trailingFor,
-              ),
+                    ctrl,
+                    att,
+                  ).constrain(maxWidth: chipMaxW),
+              ],
             ),
+          ),
+          const FolioDivider(),
         ],
-      ),
+        BistreSpacing.steb(
+          compact ? 10 : BistreSpacing.s16,
+          compact ? 8 : 12,
+          compact ? 10 : BistreSpacing.s16,
+          compact ? 8 : BistreSpacing.s8,
+        ).pad(
+          compact
+              ? _buildCompactRow(context, theme, l10n, composerField, gaugeFor)
+              : composerField,
+        ),
+        if (compact)
+          _buildCompactTray(theme, l10n, baseLeading, gaugeFor)
+        else
+          BistreSpacing.steb(10, 0, 10, 10).pad(
+            ComposerToolbar(
+              // The model decides which chips show (Thinking, Format). Streaming
+              // stays out of the key so starting a reply never bounces the toolbar
+              // back through form 0 -> 1 -> 2 across the first streaming frames.
+              measureKey: (
+                scale,
+                l10n.activeLocale,
+                info?.writesText,
+                info?.reasoning,
+                info?.hasMediaChoices,
+              ),
+              gauge: gaugeFor,
+              leading: leadingFor,
+              trailing: trailingFor,
+            ),
+          ),
+      ]),
     );
     final outerPad = BistreSpacing.steb(
       BistreSpacing.s24,
@@ -701,27 +687,21 @@ class _FolioComposerState extends State<FolioComposer> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: readingWidth),
         child: outerPad.pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final banner in <Widget>[
-                if (ctrl.backoffRetryAt != null)
-                  ComposerBackoffNotice(
-                    retryAt: ctrl.backoffRetryAt!,
-                    attempt: ctrl.backoffAttempt,
-                    reasonDetail: ctrl.retryReasonDetail,
-                    onRetryNow: () => unawaited(ctrl.retryNow()),
-                  ),
-                if (ComposerAsides.shows(ctrl))
-                  ComposerAsides(controller: ctrl),
-                if (ComposerNotice.shows(ctrl))
-                  ComposerNotice(controller: ctrl),
-              ])
-                BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
-              sheet,
-            ],
-          ),
+          bistreColumn([
+            for (final banner in <Widget>[
+              if (ctrl.backoffRetryAt != null)
+                ComposerBackoffNotice(
+                  retryAt: ctrl.backoffRetryAt!,
+                  attempt: ctrl.backoffAttempt,
+                  reasonDetail: ctrl.retryReasonDetail,
+                  onRetryNow: () => unawaited(ctrl.retryNow()),
+                ),
+              if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
+              if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),
+            ])
+              BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
+            sheet,
+          ]),
         ),
       ).centered,
     );

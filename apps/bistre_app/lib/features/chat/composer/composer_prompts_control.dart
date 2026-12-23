@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -48,9 +49,43 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   static const String _kTransferKey = '\x00transfer';
+  final Map<int, GlobalKey> _rowKeys = {};
+  final Set<String> _busy = <String>{};
   String? _selectedTag;
   bool _showHidden = false;
-  final Set<String> _busy = <String>{};
+  int _highlightedIndex = 0;
+
+  void _selectPrompt(EnginePromptTemplate prompt) {
+    _popover.hide();
+    widget.onSelectPrompt(prompt);
+  }
+
+  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
+    _popover.hide();
+    widget.onOpenEditor(editing: editing, initialBody: initialBody);
+  }
+
+  void _setFilter(VoidCallback fn) => setState(() {
+    fn();
+    _highlightedIndex = 0;
+  });
+
+  KeyEventResult _handlePopoverKey(KeyEvent event, int itemCount, int safeIdx) {
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: safeIdx,
+      itemCount: itemCount,
+      composingValue: _searchCtrl.value,
+    );
+    if (next == null) return KeyEventResult.ignored;
+    setState(() => _highlightedIndex = next);
+    BistreListboxScroll.revealKeyedItem(
+      context,
+      _rowKeys[next],
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
@@ -103,11 +138,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     }
   });
 
-  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
-    _popover.hide();
-    widget.onOpenEditor(editing: editing, initialBody: initialBody);
-  }
-
   Widget _compactBtn(
     BistreLocalizationController l10n,
     String id,
@@ -137,6 +167,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           560.0,
         ),
         reduceMotionOverride: ctrl.reduceMotionOverride,
+        restoreFocusOnlyIfUnclaimed: true,
         child: ListenableBuilder(
           listenable: ctrl.catalog,
           builder: (c, _) => _buildPopoverBody(c),
@@ -151,8 +182,15 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         expanded: isOpen,
         semanticsLabel: l10n.t(L10nKey.composerPromptsButton),
         onPressed: () {
+          final opening = !_popover.isShowing;
           unawaited(ctrl.ensurePromptsLoaded());
           _popover.toggle();
+          if (opening) {
+            setState(() => _highlightedIndex = 0);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _popover.isShowing) _searchFocus.requestFocus();
+            });
+          }
         },
       ),
     );
@@ -172,40 +210,55 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
             promptMatchesQuery(p, query))
           p,
     ];
-    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
-
-    return Column(
-      key: const Key('composer_prompts_popover'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          spacing: BistreSpacing.s8,
-          children: [
-            QuillInput(
-              key: const Key('composer_prompts_search_input'),
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              maxLines: 1,
-              semanticsLabel: searchLabel,
-              placeholder: searchLabel,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: () {},
-            ).exp,
-            _compactBtn(l10n, 'new', L10nKey.composerPromptsNew, _openEditor),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        if (tags.isNotEmpty || hasHidden) ...[
-          _buildTagBar(l10n, tags, activeTag, hasHidden),
-          const SizedBox(height: BistreSpacing.s8),
+    final safeIdx = filtered.isEmpty
+        ? 0
+        : _highlightedIndex.clamp(0, filtered.length - 1);
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch),
+        noUser = allUser.isEmpty;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _handlePopoverKey(e, filtered.length, safeIdx),
+      child: Column(
+        key: const Key('composer_prompts_popover'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: BistreSpacing.s8,
+        children: [
+          Row(
+            spacing: BistreSpacing.s8,
+            children: [
+              QuillInput(
+                key: const Key('composer_prompts_search_input'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                maxLines: 1,
+                semanticsLabel: searchLabel,
+                placeholder: searchLabel,
+                onChanged: (_) => _setFilter(() {}),
+                onSubmitted: () {
+                  if (filtered.isNotEmpty) _selectPrompt(filtered[safeIdx]);
+                },
+              ).exp,
+              _compactBtn(l10n, 'new', L10nKey.composerPromptsNew, _openEditor),
+            ],
+          ),
+          if (tags.isNotEmpty || hasHidden)
+            _buildTagBar(l10n, tags, activeTag, hasHidden),
+          const FolioDivider(),
+          BistreListboxLiveAnnouncement(
+            announcement: filtered.isEmpty ? '' : filtered[safeIdx].title,
+          ),
+          _buildPromptList(context, l10n, filtered, safeIdx, noUser).flexible,
+          const FolioDivider(),
+          _buildFooter(l10n, draft),
+          InkText.caption(
+            l10n.t(L10nKey.composerPromptsNavHint),
+            key: const Key('composer_prompts_nav_hint'),
+            color: BistreTheme.of(context).inkMuted,
+          ),
         ],
-        const FolioDivider(),
-        _buildPromptList(context, l10n, filtered, allUser.isEmpty).flexible,
-        const FolioDivider(),
-        const SizedBox(height: BistreSpacing.s8),
-        _buildFooter(l10n, draft),
-      ],
+      ),
     );
   }
 
@@ -214,33 +267,30 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<String> tags,
     String? activeTag,
     bool hasHidden,
-  ) {
-    Widget chip(String l, bool sel, VoidCallback onSel) =>
-        InkChip(label: l, selected: sel, onSelected: onSel);
-    return Wrap(
-      spacing: BistreSpacing.s4,
-      runSpacing: BistreSpacing.s4,
-      children: [
-        chip(
-          l10n.t(L10nKey.composerPromptsAllTags),
-          activeTag == null,
-          () => setState(() => _selectedTag = null),
+  ) => Wrap(
+    spacing: BistreSpacing.s4,
+    runSpacing: BistreSpacing.s4,
+    children: [
+      InkChip(
+        label: l10n.t(L10nKey.composerPromptsAllTags),
+        selected: activeTag == null,
+        onSelected: () => _setFilter(() => _selectedTag = null),
+      ),
+      for (final tag in tags)
+        InkChip(
+          label: tag,
+          selected: activeTag == tag,
+          onSelected: () =>
+              _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
         ),
-        for (final tag in tags)
-          chip(
-            tag,
-            activeTag == tag,
-            () => setState(() => _selectedTag = activeTag == tag ? null : tag),
-          ),
-        if (hasHidden)
-          chip(
-            l10n.t(L10nKey.composerPromptsShowHidden),
-            _showHidden,
-            () => setState(() => _showHidden = !_showHidden),
-          ),
-      ],
-    );
-  }
+      if (hasHidden)
+        InkChip(
+          label: l10n.t(L10nKey.composerPromptsShowHidden),
+          selected: _showHidden,
+          onSelected: () => _setFilter(() => _showHidden = !_showHidden),
+        ),
+    ],
+  );
 
   Widget _buildFooter(BistreLocalizationController l10n, String draft) {
     final busy = _busy.contains(_kTransferKey);
@@ -266,6 +316,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BuildContext context,
     BistreLocalizationController l10n,
     List<EnginePromptTemplate> filtered,
+    int safeIdx,
     bool libraryEmpty,
   ) {
     final ctrl = widget.controller;
@@ -285,11 +336,10 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     return ScrollEdgeFade.singleChild(
       fadeColor: BistreTheme.of(context).bgElevated,
       padding: BistreSpacing.symV(4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final p in filtered) _buildRow(context, l10n, p)],
-      ),
+      child: bistreColumn([
+        for (var i = 0; i < filtered.length; i++)
+          _buildRow(context, l10n, filtered[i], i, i == safeIdx),
+      ]),
     );
   }
 
@@ -297,6 +347,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BuildContext context,
     BistreLocalizationController l10n,
     EnginePromptTemplate p,
+    int index,
+    bool highlighted,
   ) {
     final theme = BistreTheme.of(context), muted = theme.inkMuted;
     final vc = extractPromptVariables(p.body).length;
@@ -305,35 +357,42 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final badge = vc > 0
         ? l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc})
         : null;
+    final bar = BorderSide(color: theme.accentBrass, width: 3);
     return LabelControlLayout(
+      key: _rowKeys.putIfAbsent(index, GlobalKey.new),
       gap: 4,
       stackGap: 4,
       minLabelWidth: 100,
       label: BistreInteractive(
-        onTap: () {
-          _popover.hide();
-          widget.onSelectPrompt(p);
-        },
+        onTap: () => _selectPrompt(p),
+        selected: highlighted,
         semanticsLabel: joinSemanticsLabel(p.title, badge, sub),
-        builder: (_, hovered, _) => bistrePanel(
-          hovered ? theme.hoverTint : null,
-          radius: BistreRadius.control,
-          child: BistreSpacing.sym(8, 6).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  spacing: 6,
-                  children: [
-                    InkText.label(p.title, color: tc, singleLine: true).exp,
-                    if (badge != null)
-                      InkText.caption(badge, color: theme.accentBrass),
-                  ],
-                ),
-                if (sub.isNotEmpty)
-                  InkText.caption(sub, color: muted, singleLine: true),
-              ],
+        builder: (_, hovered, _) => ClipRRect(
+          borderRadius: BistreRadius.control,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: highlighted
+                  ? theme.selectionFill
+                  : (hovered ? theme.hoverTint : null),
+              border: highlighted ? BorderDirectional(start: bar) : null,
+            ),
+            child: BistreSpacing.sym(8, 6).pad(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    spacing: 6,
+                    children: [
+                      InkText.label(p.title, color: tc, singleLine: true).exp,
+                      if (badge != null)
+                        InkText.caption(badge, color: theme.accentBrass),
+                    ],
+                  ),
+                  if (sub.isNotEmpty)
+                    InkText.caption(sub, color: muted, singleLine: true),
+                ],
+              ),
             ),
           ),
         ),
@@ -361,14 +420,12 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       semanticsLabel: l10n.t(k),
       onPressed: fn,
     );
-    final dupFn = guard(() => ctrl.duplicatePromptTemplate(p));
-    final editFn = busy ? null : () => _openEditor(editing: p);
-    final hidFn = guard(
-      () => ctrl.setPromptTemplateHidden(p.id, isHidden: !hid),
-    );
-    final hidKey = hid
-        ? L10nKey.composerPromptsUnhide
-        : L10nKey.composerPromptsHide;
+    final dupFn = guard(() => ctrl.duplicatePromptTemplate(p)),
+        editFn = busy ? null : () => _openEditor(editing: p),
+        hidFn = guard(() => ctrl.setPromptTemplateHidden(p.id, isHidden: !hid)),
+        hidKey = hid
+            ? L10nKey.composerPromptsUnhide
+            : L10nKey.composerPromptsHide;
     return [
       act(BistreUiIcon.copy, L10nKey.composerPromptsDuplicate, dupFn),
       if (p.isBuiltin)
@@ -382,9 +439,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           enabled: !busy,
           semanticsLabel: l10n.t(L10nKey.threadDelete),
           confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
-          onConfirmed: () => unawaited(
-            _guardBusy(p.id, () => ctrl.deletePromptTemplate(p.id)),
-          ),
+          onConfirmed: () =>
+              guard(() => ctrl.deletePromptTemplate(p.id))?.call(),
         ),
       ],
     ];

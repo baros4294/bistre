@@ -102,11 +102,9 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     super.dispose();
   }
 
-  bool _isKnownPreset(String norm) {
-    if (norm == 'adaptive') return true;
-    final lower = norm.toLowerCase();
-    return kThinkingSliderStops.any((s) => s.$1 == lower);
-  }
+  bool _isKnownPreset(String norm) =>
+      norm == 'adaptive' ||
+      kThinkingSliderStops.any((s) => s.$1 == norm.toLowerCase());
 
   void _syncCustomFieldFromValue(String raw) {
     if (isImeComposing(_customCtrl.value)) return;

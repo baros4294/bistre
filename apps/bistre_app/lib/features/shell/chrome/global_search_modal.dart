@@ -290,42 +290,34 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,
       emptyBuilder: (_) => note(emptyLabel),
-      builder: (_, hits) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BistreLiveStatus.text(
-            _panelState.isRefreshing
-                ? l10n.t(L10nKey.asyncPanelLoading)
-                : l10n.t(L10nKey.shellSearchResults, {'count': hits.length}),
-            color: theme.inkMuted,
-            padding: BistreSpacing.steb(14, 6, 14, 2),
-          ),
-          ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgElevated,
-            controller: scrollCtrl,
-            padding: BistreSpacing.steb(8, 4, 8, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < hits.length; i++)
-                  GlobalSearchHitCard(
-                    key: itemKeys.putIfAbsent(i, GlobalKey.new),
-                    controller: widget.controller,
-                    hit: hits[i],
-                    isSelected: i == clampedIndex,
-                    use24Hour: use24Hour,
-                    onHoverEnter: () {
-                      if (selectedIndex != i) setState(() => selectedIndex = i);
-                    },
-                    onTap: () => _activateHit(hits[i]),
-                  ),
-              ],
-            ),
-          ).flexible,
-        ],
-      ),
+      builder: (_, hits) => bistreColumn([
+        BistreLiveStatus.text(
+          _panelState.isRefreshing
+              ? l10n.t(L10nKey.asyncPanelLoading)
+              : l10n.t(L10nKey.shellSearchResults, {'count': hits.length}),
+          color: theme.inkMuted,
+          padding: BistreSpacing.steb(14, 6, 14, 2),
+        ),
+        ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgElevated,
+          controller: scrollCtrl,
+          padding: BistreSpacing.steb(8, 4, 8, 10),
+          child: bistreColumn([
+            for (var i = 0; i < hits.length; i++)
+              GlobalSearchHitCard(
+                key: itemKeys.putIfAbsent(i, GlobalKey.new),
+                controller: widget.controller,
+                hit: hits[i],
+                isSelected: i == clampedIndex,
+                use24Hour: use24Hour,
+                onHoverEnter: () {
+                  if (selectedIndex != i) setState(() => selectedIndex = i);
+                },
+                onTap: () => _activateHit(hits[i]),
+              ),
+          ]),
+        ).flexible,
+      ]),
     );
   }
 }

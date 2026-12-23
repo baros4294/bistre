@@ -128,104 +128,89 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           customBorderRadius: sheetRadius,
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
           boxShadow: theme.floatingShadow,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s12,
-            children: [
-              // Keep the close button pinned to the top-end corner at every width.
-              Row(
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+          child: bistreColumn([
+            // Keep the close button pinned to the top-end corner at every width.
+            Row(
+              children: [
+                const BistreIcon.accent(BistreUiIcon.chat, size: 17),
+                const SizedBox(width: BistreSpacing.s8),
+                InkText(
+                  l10n.joinMeta(headingParts),
+                  role: InkTextRole.titleMedium,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  isHeader: true,
+                ).exp,
+                if (inlineActions) ...[
                   const SizedBox(width: BistreSpacing.s8),
-                  InkText(
-                    l10n.joinMeta(headingParts),
-                    role: InkTextRole.titleMedium,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    isHeader: true,
-                  ).exp,
-                  if (inlineActions) ...[
-                    const SizedBox(width: BistreSpacing.s8),
-                    if (closeEmptyButton != null) ...[
-                      closeEmptyButton,
-                      const SizedBox(width: BistreSpacing.s4),
-                    ],
-                    newTabButton,
+                  if (closeEmptyButton != null) ...[
+                    closeEmptyButton,
                     const SizedBox(width: BistreSpacing.s4),
                   ],
-                  bistreCloseButton(
-                    l10n.t(L10nKey.shellTabsCloseOverview),
-                    widget.onClose,
-                    size: 15,
-                    dimension: 34,
-                  ),
+                  newTabButton,
+                  const SizedBox(width: BistreSpacing.s4),
                 ],
+                bistreCloseButton(
+                  l10n.t(L10nKey.shellTabsCloseOverview),
+                  widget.onClose,
+                  size: 15,
+                  dimension: 34,
+                ),
+              ],
+            ),
+            if (!inlineActions)
+              Wrap(
+                spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [newTabButton, ?closeEmptyButton],
               ),
-              if (!inlineActions)
-                Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [newTabButton, ?closeEmptyButton],
-                ),
-              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
-                QuillInput(
-                  controller: _filterCtrl,
-                  focusNode: _filterFocus,
-                  placeholder: l10n.t(L10nKey.shellTabsFilterPlaceholder),
-                  semanticsLabel: l10n.t(L10nKey.shellTabsFilterPlaceholder),
-                  maxLines: 1,
-                  compact: true,
-                  submitOnEnter: false,
-                  onSubmitted: () {
-                    if (filtered.isNotEmpty) {
-                      final first = filtered.first;
-                      widget.onClose();
-                      unawaited(ctrl.selectThread(first.id));
-                    }
-                  },
-                  onChanged: (_) => setState(() {}),
-                ),
-              const FolioDivider(),
-              if (filtered.isEmpty)
-                BistreLiveStatus.text(
-                  l10n.t(L10nKey.shellTabsNoMatches),
-                  role: InkTextRole.bodyCompact,
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.center,
-                  padding: BistreSpacing.xy(0, BistreSpacing.s24),
-                  debounce: BistreLiveStatus.defaultDebounce,
-                )
-              else
-                ScrollEdgeFade.singleChild(
-                  fadeColor: theme.bgElevated,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: BistreSpacing.s8,
-                    children: [
-                      for (final row in rows)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: BistreSpacing.s8,
-                          children: [
-                            for (final tab in row)
-                              _tabCard(
-                                theme,
-                                l10n,
-                                tab,
-                                tab.id == activeId,
-                              ).exp,
-                            if (columns == 2 && row.length == 1)
-                              const SizedBox.shrink().exp,
-                          ],
-                        ),
-                    ],
-                  ),
-                ).flexible,
-            ],
-          ),
+            if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
+              QuillInput(
+                controller: _filterCtrl,
+                focusNode: _filterFocus,
+                placeholder: l10n.t(L10nKey.shellTabsFilterPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.shellTabsFilterPlaceholder),
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                onSubmitted: () {
+                  if (filtered.isNotEmpty) {
+                    final first = filtered.first;
+                    widget.onClose();
+                    unawaited(ctrl.selectThread(first.id));
+                  }
+                },
+                onChanged: (_) => setState(() {}),
+              ),
+            const FolioDivider(),
+            if (filtered.isEmpty)
+              BistreLiveStatus.text(
+                l10n.t(L10nKey.shellTabsNoMatches),
+                role: InkTextRole.bodyCompact,
+                color: theme.inkMuted,
+                textAlign: TextAlign.center,
+                padding: BistreSpacing.xy(0, BistreSpacing.s24),
+                debounce: BistreLiveStatus.defaultDebounce,
+              )
+            else
+              ScrollEdgeFade.singleChild(
+                fadeColor: theme.bgElevated,
+                child: bistreColumn([
+                  for (final row in rows)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: BistreSpacing.s8,
+                      children: [
+                        for (final tab in row)
+                          _tabCard(theme, l10n, tab, tab.id == activeId).exp,
+                        if (columns == 2 && row.length == 1)
+                          const SizedBox.shrink().exp,
+                      ],
+                    ),
+                ], spacing: BistreSpacing.s8),
+              ).flexible,
+          ], spacing: BistreSpacing.s12),
         ).constrain(maxWidth: modalMaxW, maxHeight: modalMaxH),
       ),
     );
