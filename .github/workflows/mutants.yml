@@ -16,7 +16,7 @@ on:
       - "crates/bistre-crypto/src/fs_confinement.rs"
       - "crates/bistre-crypto/src/snapshot_cipher.rs"
       - "crates/bistre-crypto/src/pipe_identity.rs"
-      - "crates/bistre-crypto/src/pipe_identity_win32.rs"
+      - "crates/bistre-crypto/src/*_win32.rs"
       - "crates/bistre-ipc-client/src/framing.rs"
       - "crates/bistre-core/src/ota/ota_manifest.rs"
       - "crates/bistre-core/src/ota/ota_verify.rs"
@@ -265,7 +265,7 @@ jobs:
             -- --profile ci --fail-fast
 
   detect-windows-diff:
-    name: Detect Windows pipe_identity diff
+    name: Detect Windows bistre-crypto diff
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -278,7 +278,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check for Windows pipe_identity changes
+      - name: Check for Windows bistre-crypto changes
         id: detect
         shell: bash
         env:
@@ -288,20 +288,20 @@ jobs:
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- \
-              crates/bistre-crypto/src/pipe_identity.rs \
-              crates/bistre-crypto/src/pipe_identity_win32.rs)"
+              'crates/bistre-crypto/src/pipe_identity.rs' \
+              'crates/bistre-crypto/src/*_win32.rs')"
             if [ -n "$changed" ]; then
               echo "run_windows=true" >> "$GITHUB_OUTPUT"
-              echo "Windows pipe_identity diff detected:"
+              echo "Windows bistre-crypto diff detected:"
               echo "$changed"
               exit 0
             fi
           fi
           echo "run_windows=false" >> "$GITHUB_OUTPUT"
-          echo "No Windows pipe_identity diff detected."
+          echo "No Windows bistre-crypto diff detected."
 
   cargo-mutants-windows:
-    name: cargo-mutants (Windows pipe_identity)
+    name: cargo-mutants (Windows bistre-crypto)
     needs: [detect-windows-diff]
     if: >-
       !failure() && !cancelled() &&
@@ -330,7 +330,7 @@ jobs:
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-mutants@26.2.0,cargo-nextest@0.9.152
-      - name: Run cargo-mutants on Windows-only pipe_identity.rs
+      - name: Run cargo-mutants on Windows bistre-crypto modules
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -340,14 +340,14 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             win_paths=(
-              crates/bistre-crypto/src/pipe_identity.rs
-              crates/bistre-crypto/src/pipe_identity_win32.rs
+              'crates/bistre-crypto/src/pipe_identity.rs'
+              'crates/bistre-crypto/src/*_win32.rs'
             )
             diff_file="$(mktemp "${RUNNER_TEMP:-/tmp}/mutants-windows-XXXXXX.diff")"
             trap 'rm -f "$diff_file"' EXIT
             git diff "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}" > "$diff_file"
             if [ ! -s "$diff_file" ]; then
-              echo "No Windows pipe_identity Rust diff to mutate."
+              echo "No Windows bistre-crypto Rust diff to mutate."
               exit 0
             fi
             cargo mutants --in-diff "$diff_file" \
@@ -361,5 +361,6 @@ jobs:
               --test-tool nextest --timeout 90 \
               -p bistre-crypto \
               --file 'crates/bistre-crypto/src/pipe_identity.rs' \
+              --file 'crates/bistre-crypto/src/*_win32.rs' \
               -- --profile ci --fail-fast
           fi

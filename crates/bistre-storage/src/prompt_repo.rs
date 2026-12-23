@@ -75,7 +75,10 @@ impl StorageHandle {
         let tags_json = encode_tags(&record.tags)?;
         self.write_tx(move |tx| {
             if query_is_builtin(tx, &record.id)? == Some(1) {
-                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "builtin_prompt_read_only"));
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "builtin_prompt_read_only",
+                ));
             }
             let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
