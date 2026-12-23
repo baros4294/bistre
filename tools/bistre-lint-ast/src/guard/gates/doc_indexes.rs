@@ -13,6 +13,10 @@ lazy_re!(
     RE_PATH_SPAN,
     r"`((?:docs|crates|apps|tools|l10n|scripts|\.github|\.agents)/[A-Za-z0-9_./\-]+)`"
 );
+lazy_re!(RE_BARE_SOURCE_FILE, r"`([A-Za-z0-9_.\-]+\.(?:dart|rs))`");
+
+/// Docs temporarily deferred from bare-filename enforcement while PR #189 owns them.
+const BARE_FILENAME_DEFERRED_DOCS: &[&str] = &["docs/specs/08-sepia-book-ui.md"];
 lazy_re!(RE_SKILL_FM, r"(?s)^---\n(.*?)\n---");
 lazy_re!(RE_LINT_RULE_NAME, r"'(bistre_[a-z0-9_]+)'");
 lazy_re!(
@@ -24,7 +28,11 @@ lazy_re!(
     r#"(?:^|[\s`'"(\t])just\s+([a-z][a-z0-9_-]*)\b"#
 );
 
-pub(crate) fn check_doc_paths_and_indexes(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub(crate) fn check_doc_paths_and_indexes(
+    repo_root: &Path,
+    files: &[String],
+    findings: &mut Vec<Finding>,
+) {
     let Some(agents_text) = read_string_opt(&repo_root.join("AGENTS.md")) else {
         findings.push(Finding::error(
             "AGENTS.md",
@@ -60,6 +68,7 @@ pub(crate) fn check_doc_paths_and_indexes(repo_root: &Path, findings: &mut Vec<F
     }
     let skill_docs = check_skills_frontmatter(repo_root, findings);
     check_backtick_paths(repo_root, &skill_docs, findings);
+    check_bare_source_filenames(repo_root, files, findings);
     check_readme_boilerplate(repo_root, findings);
     check_bistre_lints_registration(repo_root, findings);
     check_just_recipe_parity(repo_root, findings);
@@ -361,4 +370,72 @@ fn is_symbolic_or_build_path(path: &str) -> bool {
         || path.contains('}')
         || path.contains("/build/")
         || path.starts_with("target/")
+}
+
+fn check_bare_source_filenames(repo_root: &Path, files: &[String], findings: &mut Vec<Finding>) {
+    let Some(re) = RE_BARE_SOURCE_FILE.as_ref() else {
+        return;
+    };
+    let live_basenames: BTreeSet<&str> = files
+        .iter()
+        .filter_map(|rel| Path::new(rel).file_name().and_then(|s| s.to_str()))
+        .collect();
+    if live_basenames.is_empty() {
+        return;
+    }
+    for rel in files {
+        if !(rel.starts_with("docs/specs/") || rel.starts_with("docs/adr/"))
+            || !has_ext_ci(rel, "md")
+            || BARE_FILENAME_DEFERRED_DOCS.contains(&rel.as_str())
+        {
+            continue;
+        }
+        let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        if rel.starts_with("docs/adr/") && is_superseded_adr(&text) {
+            continue;
+        }
+        check_bare_filenames_in_doc(rel, &text, re, &live_basenames, findings);
+    }
+}
+
+fn is_superseded_adr(text: &str) -> bool {
+    text.lines()
+        .take(10)
+        .any(|line| line.trim_start().starts_with("- Status:") && line.contains("Superseded"))
+}
+
+fn check_bare_filenames_in_doc(
+    rel: &str,
+    text: &str,
+    re: &regex::Regex,
+    live_basenames: &BTreeSet<&str>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut in_fence = false;
+    for (idx, line) in text.split('\n').enumerate() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        for caps in re.captures_iter(line) {
+            let name = caps.get(1).map_or("", |m| m.as_str());
+            if name.is_empty() || is_symbolic_or_build_path(name) {
+                continue;
+            }
+            if !live_basenames.contains(name) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "doc-path",
+                    format!("references nonexistent bare source filename `{name}`"),
+                    "Update or remove the stale backticked filename so it matches a live file.",
+                ));
+            }
+        }
+    }
 }

@@ -1,9 +1,10 @@
-//! Unit tests for the native spec-parity guard gate (`guard/gates/spec_parity.rs`).
+//! Unit tests for the unified native spec-parity guard gate (`guard/gates/spec_parity/`),
+//! covering Specs 00–04 (including merged `spec_sync` AST checks).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::guard::fs_util::atomic_write_bytes;
+use crate::guard::fs_util::{atomic_write_bytes, list_workspace_files};
 use crate::guard::gates::spec_parity::check_spec_parity;
 
 fn repo_root_from_manifest() -> PathBuf {
@@ -27,12 +28,106 @@ fn rm_dir(dir: &Path) {
     }
 }
 
+const FIXTURE_CORE_LIB: &str = concat!(
+    "pub(crate) mod agent;\n",
+    "pub mod mcp;\n",
+    "pub(crate) mod sync;\n",
+    "#[cfg(test)]\n",
+    "mod tests;\n",
+);
+
+const FIXTURE_FFI_API: &str = concat!(
+    "#[frb(sync)]\n",
+    "pub fn alpha_json() -> String { String::new() }\n",
+    "#[frb(sync)]\n",
+    "pub fn beta_json() -> String { String::new() }\n",
+    "#[frb]\n",
+    "pub async fn async_call() {}\n",
+);
+
+const FIXTURE_STORAGE_LIB: &str = "const KV_APP_SETTINGS_KEY: &str = \"app_settings_v1\";\n";
+
+const FIXTURE_DURABILITY: &str = concat!(
+    "pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {\n",
+    "    set_pragma(conn, \"busy_timeout\", 5000_i64)?;\n",
+    "    set_pragma(conn, \"foreign_keys\", \"ON\")?;\n",
+    "    match role {\n",
+    "        ConnectionRole::ReadWrite => {\n",
+    "            set_pragma(conn, \"journal_mode\", \"WAL\")?;\n",
+    "            set_pragma(conn, \"recursive_triggers\", \"ON\")?;\n",
+    "            set_pragma(conn, \"cache_size\", -8000_i64)?;\n",
+    "        }\n",
+    "        ConnectionRole::ReadOnly => {\n",
+    "            set_pragma(conn, \"query_only\", \"ON\")?;\n",
+    "            set_pragma(conn, \"cache_size\", -2000_i64)?;\n",
+    "        }\n",
+    "    }\n",
+    "    Ok(())\n",
+    "}\n",
+);
+
+const FIXTURE_SCHEMA: &str = concat!(
+    "pub(crate) const SCHEMA_V9_PERF_INDEXES_SQL: &str = \"",
+    "CREATE INDEX IF NOT EXISTS idx_nodes_thread_rowid ON nodes (thread_id, rowid); ",
+    "CREATE INDEX IF NOT EXISTS idx_wallet_ledger_job ON wallet_ledger (job_id) WHERE job_id IS NOT NULL;",
+    "\";\n",
+);
+
+const FIXTURE_SPEC00: &str = concat!(
+    "# Spec 00\n",
+    "- `bistre-core`: organized into 3 domain modules (`agent/`, `mcp/`, `sync/`), exports `pub mod mcp`.\n",
+    "- `bistre-ffi`: 2 sync metadata helpers (`alpha_json`, `beta_json`).\n",
+    "| MCP (`mcp_schema` deferral past 6 direct tools) | Implemented | `agent_tools.rs` |\n",
+);
+
+const FIXTURE_SPEC01: &str = concat!(
+    "# Spec 01\n",
+    "- Required PRAGMAs:\n",
+    "  - `PRAGMA busy_timeout = 5000;`\n",
+    "  - `PRAGMA foreign_keys = ON;`\n",
+    "  - `PRAGMA journal_mode = WAL;`\n",
+    "  - `PRAGMA recursive_triggers = ON;`\n",
+    "  - `PRAGMA cache_size = -8000;`\n",
+    "- `kv_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`: (`app_settings_v1`).\n",
+    "## 6. Schema v9 Performance Indexes (`SCHEMA_V9_PERF_INDEXES_SQL`)\n",
+    "- `idx_nodes_thread_rowid ON nodes (thread_id, rowid)`\n",
+    "- `idx_wallet_ledger_job ON wallet_ledger (job_id) WHERE job_id IS NOT NULL`\n",
+);
+
 fn seed_matching_fixture(root: &Path) -> Result<(), String> {
     seed_matching_sources(root)?;
     seed_matching_specs(root)
 }
 
 fn seed_matching_sources(root: &Path) -> Result<(), String> {
+    seed_matching_ast_sources(root)?;
+    seed_matching_runtime_sources(root)
+}
+
+fn seed_matching_ast_sources(root: &Path) -> Result<(), String> {
+    atomic_write_bytes(
+        &root.join("crates/bistre-core/src/lib.rs"),
+        FIXTURE_CORE_LIB.as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &root.join("crates/bistre-ffi/src/api/mod.rs"),
+        FIXTURE_FFI_API.as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &root.join("crates/bistre-storage/src/lib.rs"),
+        FIXTURE_STORAGE_LIB.as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &root.join("crates/bistre-storage/src/durability.rs"),
+        FIXTURE_DURABILITY.as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &root.join("crates/bistre-storage/src/schema.rs"),
+        FIXTURE_SCHEMA.as_bytes(),
+    )
+}
+
+fn seed_matching_runtime_sources(root: &Path) -> Result<(), String> {
     atomic_write_bytes(
         &root.join("crates/bistre-core/src/providers/idle_timeout.rs"),
         concat!(
@@ -105,7 +200,11 @@ fn seed_matching_sources(root: &Path) -> Result<(), String> {
 fn seed_matching_specs(root: &Path) -> Result<(), String> {
     atomic_write_bytes(
         &root.join("docs/specs/00-architecture.md"),
-        b"| MCP (`mcp_schema` deferral past 6 direct tools) | Implemented | `agent_tools.rs` |\n",
+        FIXTURE_SPEC00.as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &root.join("docs/specs/01-canonical-history-and-storage.md"),
+        FIXTURE_SPEC01.as_bytes(),
     )?;
     atomic_write_bytes(
         &root.join("docs/specs/02-providers-wire-and-self-healing.md"),
@@ -132,8 +231,10 @@ fn seed_matching_specs(root: &Path) -> Result<(), String> {
 
 #[test]
 fn spec_parity_passes_on_live_repo_and_matching_fixture() -> Result<(), String> {
+    let root = repo_root_from_manifest();
+    let live_files = list_workspace_files(&root);
     let mut live_findings = Vec::new();
-    check_spec_parity(&repo_root_from_manifest(), &mut live_findings);
+    check_spec_parity(&root, &live_files, &mut live_findings);
     assert!(
         live_findings.is_empty(),
         "live repo should have zero spec-parity findings, got: {live_findings:?}"
@@ -142,11 +243,124 @@ fn spec_parity_passes_on_live_repo_and_matching_fixture() -> Result<(), String> 
     let tmp = make_tmp_dir("matching")?;
     seed_matching_fixture(&tmp)?;
     let mut fixture_findings = Vec::new();
-    check_spec_parity(&tmp, &mut fixture_findings);
+    check_spec_parity(&tmp, &[], &mut fixture_findings);
     assert!(
         fixture_findings.is_empty(),
         "matching fixture should pass, got: {fixture_findings:?}"
     );
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn spec_parity_detects_spec00_and_spec01_ast_drift() -> Result<(), String> {
+    let tmp = make_tmp_dir("spec00_01_drift")?;
+    seed_matching_fixture(&tmp)?;
+
+    atomic_write_bytes(
+        &tmp.join("docs/specs/00-architecture.md"),
+        concat!(
+            "# Spec 00\n",
+            "- `bistre-core`: organized into 2 domain modules (`agent/`, `mcp/`).\n",
+            "- `bistre-ffi`: 1 sync metadata helpers (`alpha_json`).\n",
+            "| MCP (`mcp_schema` deferral past 6 direct tools) | Implemented | `agent_tools.rs` |\n",
+        )
+        .as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &tmp.join("docs/specs/01-canonical-history-and-storage.md"),
+        concat!(
+            "# Spec 01\n",
+            "- Required PRAGMAs:\n",
+            "  - `PRAGMA busy_timeout = 5000;`\n",
+            "  - `PRAGMA foreign_keys = ON;`\n",
+            "  - `PRAGMA journal_mode = WAL;`\n",
+            "- `kv_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`: (`app.settings.v1`).\n",
+            "## 6. Schema v9 Performance Indexes (`SCHEMA_V9_PERF_INDEXES_SQL`)\n",
+            "- `idx_nodes_thread_rowid ON nodes (thread_id, id)`\n",
+        )
+        .as_bytes(),
+    )?;
+
+    let mut findings = Vec::new();
+    check_spec_parity(&tmp, &[], &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("domain modules"))
+    );
+    assert!(findings.iter().any(|f| f.message.contains("`sync/`")));
+    assert!(findings.iter().any(|f| f.message.contains("pub mod mcp")));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("FFI sync helper"))
+    );
+    assert!(findings.iter().any(|f| f.message.contains("`beta_json`")));
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("KV_APP_SETTINGS_KEY"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("PRAGMA recursive_triggers = ON"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("PRAGMA cache_size = -8000"))
+    );
+    assert!(findings.iter().any(|f| {
+        f.message
+            .contains("idx_nodes_thread_rowid ON nodes (thread_id, rowid)")
+    }));
+
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn spec_parity_rejects_removed_symbols_in_spec00_and_spec01() -> Result<(), String> {
+    let tmp = make_tmp_dir("removed_syms")?;
+    seed_matching_fixture(&tmp)?;
+
+    atomic_write_bytes(
+        &tmp.join("docs/specs/00-architecture.md"),
+        format!("{FIXTURE_SPEC00}- Uses `ResilientDesktopEngine`.\n").as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &tmp.join("docs/specs/01-canonical-history-and-storage.md"),
+        format!(
+            "{FIXTURE_SPEC01}## 5. Expand (`SCHEMA_V8_EXPAND_SQL`)\n## 9. Repair (`apply_v13_wallet_purpose_repair`) via `run_tx_migration`\n"
+        )
+        .as_bytes(),
+    )?;
+
+    let mut findings = Vec::new();
+    check_spec_parity(&tmp, &[], &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("ResilientDesktopEngine"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("run_tx_migration"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("SCHEMA_V8_EXPAND_SQL"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("apply_v13_wallet_purpose_repair"))
+    );
+
     rm_dir(&tmp);
     Ok(())
 }
@@ -184,7 +398,7 @@ fn spec_parity_flags_mutated_runtime_constants() -> Result<(), String> {
     )?;
 
     let mut findings = Vec::new();
-    check_spec_parity(&tmp, &mut findings);
+    check_spec_parity(&tmp, &[], &mut findings);
 
     assert!(
         findings
@@ -276,7 +490,7 @@ fn spec_parity_flags_mutated_tier0_tools_manifest_and_removed_idents() -> Result
     )?;
 
     let mut findings = Vec::new();
-    check_spec_parity(&tmp, &mut findings);
+    check_spec_parity(&tmp, &[], &mut findings);
 
     assert!(
         findings
