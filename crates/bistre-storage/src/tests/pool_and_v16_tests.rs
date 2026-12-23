@@ -52,6 +52,33 @@ fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
     Ok(())
 }
 
+fn seed_v15_chunks_fixture(db_path: &Path, thread_id: &str, run_id: &str) -> TestResult {
+    build_legacy_schema_fixture(db_path, 15)?;
+    let conn = open_writer_connection(db_path, false)?;
+    let pre_ddl: String = conn.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_chunks'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(pre_ddl.to_ascii_uppercase().contains("WITHOUT ROWID"));
+    conn.execute(
+        "INSERT INTO threads (id, workspace_id, title, mode, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, 'Migrate', 'act', 100, 100)",
+        rusqlite::params![thread_id, DEFAULT_WORKSPACE_ID],
+    )?;
+    conn.execute(
+        "INSERT INTO agent_runs (id, thread_id, mode, status, last_heartbeat_ms, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, 'act', 'running', 100, 100, 100)",
+        rusqlite::params![run_id, thread_id],
+    )?;
+    conn.execute(
+        "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
+         VALUES (?1, 'text', 0, 'preserved-', 100), (?1, 'text', 1, 'chunk-v15', 101)",
+        rusqlite::params![run_id],
+    )?;
+    Ok(())
+}
+
 /// Explicit `v15 -> v16` fixture migration test: verifies all 5 covering indexes (including
 /// `A-018` `wallet_ledger(thread_id, cost_micros)`), rowid-backed `agent_run_chunks` preserving
 /// existing rows, guarded FTS5 `UPDATE` triggers, idempotency, and `v17` downgrade rejection.
@@ -59,39 +86,26 @@ fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
 fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("v15_fixture.sqlite");
-    let (thread_id, run_id) = {
-        let storage = StorageHandle::open(&db_path)?;
-        let thread = storage.create_thread(None, "Migrate", ThreadMode::Act, None, None)?;
-        let run = storage.create_agent_run(CreateAgentRunParams {
-            thread_id: thread.id.clone(),
-            parent_run_id: None,
-            root_node_id: None,
-            mode: ThreadMode::Act,
-            max_steps: 4,
-            unattended_policy: UnattendedPolicy::default(),
-            worktree_path: None,
-        })?;
-        storage.append_agent_run_chunks(vec![StagedChunkWrite {
-            run_id: run.id.clone(),
-            kind: ChunkKind::Text,
-            seq: 1,
-            payload: "preserved-chunk-v15".to_owned(),
-        }])?;
-        storage.shutdown()?;
-        (thread.id, run.id)
-    };
+    let thread_id = "thread-v15-genuine".to_owned();
+    let run_id = "run-v15-genuine".to_owned();
+    seed_v15_chunks_fixture(&db_path, &thread_id, &run_id)?;
 
-    // Simulate a genuine v15 database (drop v16 indexes, stamp user_version = 15).
+    // Inject a failpoint mid-migration (after v15->v16, before v16->v17) and verify full rollback.
+    {
+        let mut fp = failpoints::FailpointScope::new();
+        fp.arm_once_current_thread("migration_between_steps", failpoints::FailAction::Error, 1);
+        assert!(StorageHandle::open(&db_path).is_err());
+    }
     {
         let conn = open_writer_connection(&db_path, false)?;
-        conn.execute_batch(
-            "DROP INDEX IF EXISTS idx_wallet_ledger_thread_cost;
-             DROP INDEX IF EXISTS idx_wallet_ledger_created_cost;
-             DROP INDEX IF EXISTS idx_agent_runs_updated;
-             DROP INDEX IF EXISTS idx_bg_tasks_started;
-             DROP INDEX IF EXISTS idx_memory_entries_pinned_updated;
-             PRAGMA user_version = 15;",
+        let ver: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(ver, 15);
+        let rolled_ddl: String = conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_run_chunks'",
+            [],
+            |r| r.get(0),
         )?;
+        assert!(rolled_ddl.to_ascii_uppercase().contains("WITHOUT ROWID"));
     }
 
     let upgraded = StorageHandle::open(&db_path)?;

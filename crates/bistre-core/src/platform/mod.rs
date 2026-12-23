@@ -1,5 +1,5 @@
 pub(crate) mod archive_validate;
-pub(crate) mod civil_date;
+pub(crate) use bistre_protocol::civil_date;
 pub(crate) mod contained_child;
 pub mod data_wipe;
 pub mod desktop_helpers;
