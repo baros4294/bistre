@@ -59,23 +59,13 @@ impl StorageHandle {
     ) -> BistreResult<Vec<BackgroundTaskRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
-        if let Some(tid) = thread_id {
-            crate::query_all(
-                &conn,
-                &format!(
-                    "{BG_TASK_SELECT} WHERE thread_id = ?1 ORDER BY started_at_ms DESC LIMIT ?2"
-                ),
-                params![tid, capped],
-                map_row,
-            )
-        } else {
-            crate::query_all(
-                &conn,
-                &format!("{BG_TASK_SELECT} ORDER BY started_at_ms DESC LIMIT ?1"),
-                params![capped],
-                map_row,
-            )
-        }
+        let mut q = crate::search::SqlQuery::new(format!("{BG_TASK_SELECT} WHERE 1=1"));
+        q.opt(
+            " AND thread_id = ?",
+            thread_id.map(|t| rusqlite::types::Value::Text(t.into())),
+        );
+        q.int(" ORDER BY started_at_ms DESC LIMIT ?", capped);
+        q.query(&conn, map_row)
     }
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.
