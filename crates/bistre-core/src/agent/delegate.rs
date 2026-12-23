@@ -198,7 +198,7 @@ pub(crate) async fn run_helpers(
                 let writer_sem = writer_semaphore.clone();
                 let use_wt = spec.use_worktree;
                 async move {
-                    let (outcome, conflict) =
+                    let (outcome, status_override) =
                         match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
                             Ok(_permit) => {
                                 let child_ctx = HelperContext {
@@ -230,7 +230,7 @@ pub(crate) async fn run_helpers(
                                     child_stopped: false,
                                     total_cost: MoneyMicros::ZERO,
                                 },
-                                false,
+                                None,
                             ),
                         };
                     finish_helper_run_record(
@@ -240,7 +240,7 @@ pub(crate) async fn run_helpers(
                         &outcome.result,
                         ctx.cancel_flag.load(Ordering::SeqCst),
                         outcome.child_stopped,
-                        conflict,
+                        status_override,
                         outcome.total_cost,
                     );
                     outcome.result
@@ -273,7 +273,6 @@ fn delegate_tool_output(
     )
     .with_duration(started)
 }
-
 struct BgHelperJob {
     env: SubagentResumeEnv,
     cfg: HelperConfig,
@@ -304,7 +303,7 @@ async fn run_background_helper_task(job: BgHelperJob) {
         job.use_worktree,
         job.task.as_str(),
     );
-    let (outcome, conflict) = run_worktree_helper_task(
+    let (outcome, status_override) = run_worktree_helper_task(
         &e.storage,
         &e.services,
         &e.events_tx,
@@ -321,7 +320,7 @@ async fn run_background_helper_task(job: BgHelperJob) {
         &outcome.result,
         p_cancel,
         outcome.child_stopped,
-        conflict,
+        status_override,
         outcome.total_cost,
     );
     let wakeup_id = job
@@ -332,7 +331,6 @@ async fn run_background_helper_task(job: BgHelperJob) {
             wakeup_id, job.label, status, h_started, summary,
         ));
 }
-
 fn launch_background_helpers(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -442,7 +440,7 @@ pub(crate) fn start_helper_run_record(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit terminal status attribution preserving Stopped and ConflictPreserved states."
+    reason = "Explicit terminal status attribution preserving Stopped, ReviewPending, and ConflictPreserved states."
 )]
 pub(crate) fn finish_helper_run_record(
     storage: &StorageHandle,
@@ -451,7 +449,7 @@ pub(crate) fn finish_helper_run_record(
     res: &BistreResult<String>,
     parent_cancelled: bool,
     child_stopped: bool,
-    conflict_preserved: bool,
+    status_override: Option<RunStatus>,
     cost_micros: MoneyMicros,
 ) -> (BackgroundTaskStatus, String) {
     use BackgroundTaskStatus as B;
@@ -467,32 +465,40 @@ pub(crate) fn finish_helper_run_record(
             None
         }
     });
-    let (bg_status, run_status, summary_text, err_key) =
-        if conflict_preserved || existing == Some(R::ConflictPreserved) {
-            let summary = match res {
-                Ok(s) => cap_subagent_summary(s),
-                Err(err) => format!("Conflict preserved: {err}"),
-            };
-            (B::Completed, R::ConflictPreserved, summary, None)
-        } else if child_stopped || existing == Some(R::Stopped) {
-            (B::Killed, R::Stopped, "Stopped".to_owned(), None)
-        } else {
-            match res {
-                Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
-                Err(err) if parent_cancelled => (
-                    B::Killed,
-                    R::Cancelled,
-                    format!("Cancelled: {err}"),
-                    Some(err.key.as_key().to_owned()),
-                ),
-                Err(err) => (
-                    B::Failed,
-                    R::Failed,
-                    format!("Helper failed: {err}"),
-                    Some(err.key.as_key().to_owned()),
-                ),
-            }
+    let (bg_status, run_status, summary_text, err_key) = if status_override
+        == Some(R::ConflictPreserved)
+        || existing == Some(R::ConflictPreserved)
+    {
+        let summary = match res {
+            Ok(s) => cap_subagent_summary(s),
+            Err(err) => format!("Conflict preserved: {err}"),
         };
+        (B::Completed, R::ConflictPreserved, summary, None)
+    } else if child_stopped || existing == Some(R::Stopped) {
+        (B::Killed, R::Stopped, "Stopped".to_owned(), None)
+    } else if let Some(override_status) = status_override {
+        let summary = match res {
+            Ok(s) => cap_subagent_summary(s),
+            Err(err) => format!("Helper finished: {err}"),
+        };
+        (B::Completed, override_status, summary, None)
+    } else {
+        match res {
+            Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
+            Err(err) if parent_cancelled => (
+                B::Killed,
+                R::Cancelled,
+                format!("Cancelled: {err}"),
+                Some(err.key.as_key().to_owned()),
+            ),
+            Err(err) => (
+                B::Failed,
+                R::Failed,
+                format!("Helper failed: {err}"),
+                Some(err.key.as_key().to_owned()),
+            ),
+        }
+    };
     if let Some(id) = sub_run_id {
         persist_run_state(
             storage,

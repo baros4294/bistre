@@ -259,6 +259,16 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
       '     Ok(())\n'
       ' }';
   gw.on<String>('getSubagentConflictDiff', (_) => conflictDiff);
+  gw.on<EngineWorktreePreviewResult>(
+    'previewSubagentWorktree',
+    (c) => EngineWorktreePreviewResult(
+      subRunId: (c.arg(0) as String?) ?? 'sub-verify-2',
+      status: 'conflict_preserved',
+      unifiedDiff: conflictDiff,
+      filesChanged: const <String>['crates/bistre-storage/src/wal.rs'],
+      worktreePath: '/tmp/bistre-wt-verify',
+    ),
+  );
   gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
     final subRunId = (c.named['subRunId'] as String?) ?? 'sub-worker-1';
     final mode = (c.named['mode'] as String?) ?? 'slice';

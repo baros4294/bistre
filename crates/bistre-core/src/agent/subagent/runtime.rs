@@ -26,7 +26,7 @@ use crate::agent::subagent::profiles::{
 use crate::agent::subagent::runner::Helper;
 use crate::agent::subagent::scheduler::{EnvProbeStatus, HostResources};
 use crate::agent::subagent::worktree::{
-    SubagentWorktreeState, WorktreeApplyOutcome, apply_worktree_diff, cleanup_subagent_worktree,
+    SubagentWorktreeState, WorktreeApplyOutcome, check_worktree_diff, cleanup_subagent_worktree,
     prepare_overlay_worktree,
 };
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
@@ -200,7 +200,8 @@ pub(crate) async fn prepare_child_worktree_session(
     Some(state)
 }
 
-/// Applies or cleans up a child's isolated worktree after execution.
+/// Evaluates a finished child worktree: retains it as `ReviewPending` or `ConflictPreserved`
+/// when changes exist, or cleans it up automatically on failure or empty diff.
 pub(crate) async fn finalize_child_worktree_session(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -208,19 +209,17 @@ pub(crate) async fn finalize_child_worktree_session(
     state: Option<&SubagentWorktreeState>,
     run_ok: bool,
     child_stopped: bool,
-) -> bool {
-    let Some(state) = state.filter(|_| !child_stopped) else {
-        return false;
-    };
+) -> Option<RunStatus> {
+    let state = state.filter(|_| !child_stopped)?;
     let (src, wt) = (
         Path::new(&state.source_root),
         Path::new(&state.worktree_path),
     );
     if !run_ok {
         note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
-        return false;
+        return None;
     }
-    match apply_worktree_diff(state).await {
+    match check_worktree_diff(state).await {
         Ok(WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. }) => {
             if let Some(srid) = sub_run_id {
                 let p = AgentRunUpdate {
@@ -230,9 +229,22 @@ pub(crate) async fn finalize_child_worktree_session(
                 };
                 persist_run_state(storage, events_tx, srid, p, "mark_conflict_preserved");
             }
-            true
+            Some(RunStatus::ConflictPreserved)
         }
-        Ok(WorktreeApplyOutcome::Clean { .. } | WorktreeApplyOutcome::NoChanges) => {
+        Ok(WorktreeApplyOutcome::Clean { .. }) => {
+            if let Some(srid) = sub_run_id {
+                let p = AgentRunUpdate {
+                    conflict_diff: Some(None),
+                    ..AgentRunUpdate::default()
+                };
+                note_write(
+                    "clear_conflict_diff",
+                    storage.update_agent_run(srid.to_owned(), p),
+                );
+            }
+            Some(RunStatus::ReviewPending)
+        }
+        Ok(WorktreeApplyOutcome::NoChanges) => {
             note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
             if let Some(srid) = sub_run_id {
                 let p = AgentRunUpdate {
@@ -244,16 +256,16 @@ pub(crate) async fn finalize_child_worktree_session(
                     storage.update_agent_run(srid.to_owned(), p),
                 );
             }
-            false
+            None
         }
         Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-            false
+            tracing::warn!(key = err.key.as_key(), "worktree diff check failed");
+            None
         }
     }
 }
 
-/// Runs one fresh helper task inside an optional isolated worktree and returns `(outcome, conflict)`.
+/// Runs one fresh helper task inside an optional isolated worktree and returns `(outcome, status_override)`.
 pub(crate) async fn run_worktree_helper_task(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -261,7 +273,7 @@ pub(crate) async fn run_worktree_helper_task(
     ctx: &HelperContext<'_>,
     tools_cfg: (ActiveToolCatalog, HelperConfig),
     ids: (&str, &str, Option<&str>, usize, bool, &str),
-) -> (HelperRunOutcome, bool) {
+) -> (HelperRunOutcome, Option<RunStatus>) {
     let (mut tools, cfg) = tools_cfg;
     let (thread_id, parent_run_id, sub_run_id, index, use_worktree, task) = ids;
     let wt_state = if use_worktree {
@@ -279,7 +291,7 @@ pub(crate) async fn run_worktree_helper_task(
     let outcome = make_helper((storage, services, events_tx), ctx, &tools, cfg, ids_h)
         .run_task(task)
         .await;
-    let conflict = finalize_child_worktree_session(
+    let status_override = finalize_child_worktree_session(
         storage,
         events_tx,
         sub_run_id,
@@ -288,7 +300,7 @@ pub(crate) async fn run_worktree_helper_task(
         outcome.child_stopped,
     )
     .await;
-    (outcome, conflict)
+    (outcome, status_override)
 }
 
 async fn attach_or_prepare_resume_worktree(
@@ -391,7 +403,7 @@ async fn run_resumed_subagent_task(
         }
         Err(err) => (Err(err), false, run.cost_micros, None),
     };
-    let conflict = finalize_child_worktree_session(
+    let status_override = finalize_child_worktree_session(
         st,
         tx,
         Some(&run.id),
@@ -408,7 +420,7 @@ async fn run_resumed_subagent_task(
         &res,
         p_cancel,
         child_stopped,
-        conflict,
+        status_override,
         total_cost,
     );
     subagent_guard.finish_with_wakeup(subagent_wakeup(

@@ -27,7 +27,7 @@ use crate::{
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
     SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
-    WalletSpendBreakdown, WorktreeConflictResult, lock_or_recover,
+    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.

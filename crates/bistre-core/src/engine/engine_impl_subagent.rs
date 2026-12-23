@@ -6,6 +6,7 @@ use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus,
     SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
     SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision, WorktreeConflictResult,
+    WorktreePreviewResult,
 };
 use tokio::sync::Notify;
 
@@ -56,6 +57,7 @@ impl InProcessEngine {
                 Ok(updated)
             }).await
         };
+        self.preview_subagent_worktree(sub_run_id: String) -> WorktreePreviewResult => self.preview_subagent_worktree_inner(sub_run_id).await;
         self.manage_subagent_worktree(action: String, sub_run_id: Option<String>) -> WorktreeConflictResult => self.manage_subagent_worktree_inner(&action, sub_run_id).await;
         self.get_subagent_conflict_diff(sub_run_id: String) -> WorktreeConflictResult => self.get_subagent_conflict_diff_inner(sub_run_id).await;
         self.apply_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => self.apply_subagent_worktree_inner(sub_run_id).await;
@@ -110,7 +112,7 @@ impl InProcessEngine {
         &self,
         sub_run_id: &str,
         fallback_data_dir: bool,
-    ) -> BistreResult<(AgentRunRecord, PathBuf, PathBuf)> {
+    ) -> BistreResult<(AgentRunRecord, worktree::SubagentWorktreeState)> {
         let st = &self.storage;
         let run = st
             .get_agent_run(sub_run_id)?
@@ -121,15 +123,26 @@ impl InProcessEngine {
             None if fallback_data_dir => self.data_dir.clone(),
             None => return Err(crate::tool_spill::err_not_found("no_workspace")),
         };
-        let dir = &self.data_dir;
-        let wt_dir = run.worktree_path.as_deref().map_or_else(
-            || {
-                dir.join(worktree::SUBAGENT_WORKTREES_DIR)
-                    .join(format!("wt-{sub_run_id}"))
-            },
-            PathBuf::from,
+        let wt_dir = run
+            .worktree_path
+            .as_deref()
+            .filter(|p| !p.trim().is_empty())
+            .map_or_else(
+                || {
+                    self.data_dir
+                        .join(worktree::SUBAGENT_WORKTREES_DIR)
+                        .join(format!("wt-{sub_run_id}"))
+                },
+                PathBuf::from,
+            );
+        let state = worktree::SubagentWorktreeState::new(
+            sub_run_id,
+            &repo_root,
+            &wt_dir,
+            run.base_commit_sha.clone(),
+            true,
         );
-        Ok((run, repo_root, wt_dir))
+        Ok((run, state))
     }
 
     #[expect(
@@ -159,6 +172,21 @@ impl InProcessEngine {
         Ok(())
     }
 
+    async fn preview_subagent_worktree_inner(
+        &self,
+        sub_run_id: String,
+    ) -> BistreResult<WorktreePreviewResult> {
+        let (run, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+        let preview = worktree::preview_worktree_diff(&state).await?;
+        Ok(WorktreePreviewResult {
+            sub_run_id,
+            status: run.status,
+            unified_diff: preview.unified_diff,
+            files_changed: preview.files_changed,
+            worktree_path: Some(state.worktree_path),
+        })
+    }
+
     async fn manage_subagent_worktree_inner(
         &self,
         action: &str,
@@ -185,21 +213,12 @@ impl InProcessEngine {
         &self,
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
-        let (run, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+        let (run, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
         let unified_diff =
             if let Some(saved) = run.conflict_diff.clone().filter(|d| !d.trim().is_empty()) {
                 Some(saved)
-            } else if tokio::fs::metadata(&wt_dir).await.is_ok_and(|m| m.is_dir()) {
-                let s = worktree::SubagentWorktreeState::new(
-                    &sub_run_id,
-                    &repo_root,
-                    &wt_dir,
-                    run.base_commit_sha,
-                    true,
-                );
-                worktree::compute_worktree_diff(&s).await?
             } else {
-                None
+                worktree::compute_worktree_diff(&state).await?
             };
         Ok(wt_result(
             sub_run_id,
@@ -214,13 +233,10 @@ impl InProcessEngine {
         &self,
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
-        let (run, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, false)?;
-        let state = worktree::SubagentWorktreeState::new(
-            &sub_run_id,
-            &repo_root,
-            &wt_dir,
-            run.base_commit_sha,
-            true,
+        let (_, state) = self.resolve_subagent_worktree(&sub_run_id, false)?;
+        let (src, wt) = (
+            std::path::Path::new(&state.source_root),
+            std::path::Path::new(&state.worktree_path),
         );
         let (diff, msg) = match worktree::apply_worktree_diff(&state).await? {
             worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
@@ -246,7 +262,7 @@ impl InProcessEngine {
                 ));
             }
         };
-        worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+        worktree::cleanup_subagent_worktree(src, wt).await?;
         self.emit_subagent_status(&sub_run_id, RunStatus::Completed, None, Some(None))?;
         Ok(wt_result(
             sub_run_id,
@@ -261,8 +277,12 @@ impl InProcessEngine {
         &self,
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
-        let (_run, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-        worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+        let (_, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+        worktree::cleanup_subagent_worktree(
+            std::path::Path::new(&state.source_root),
+            std::path::Path::new(&state.worktree_path),
+        )
+        .await?;
         self.emit_subagent_status(
             &sub_run_id,
             RunStatus::Cancelled,

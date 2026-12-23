@@ -243,7 +243,7 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
         )),
         false,
         true,
-        false,
+        None,
         MoneyMicros::from_micros(42),
     );
     let stopped = storage.get_agent_run(&sub_id)?.ok_or("missing run")?;
@@ -256,7 +256,7 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
         &Ok("done".to_owned()),
         false,
         false,
-        true,
+        Some(RunStatus::ConflictPreserved),
         MoneyMicros::from_micros(99),
     );
     let conflict = storage.get_agent_run(&sub_id)?.ok_or("missing run")?;
@@ -303,6 +303,10 @@ async fn setup_worker_harness(title: &str) -> Result<WorkerHarness, Box<dyn std:
     assert_ne!(base_sha, "");
 
     let (engine, services, events_tx) = test_engine_and_services(&data)?;
+    engine.storage.set_kv_meta(
+        "agent.workspace_root".to_owned(),
+        repo.to_string_lossy().into_owned(),
+    )?;
     let thread = engine
         .storage
         .create_thread(None, title, ThreadMode::Act, None, None)?;
@@ -406,6 +410,16 @@ async fn worker_foreground_worktree_approval_env() -> TestRes {
     let approval_ok = tokio::time::timeout(Duration::from_secs(2), approver).await??;
     assert!(approval_ok);
     assert!(out.ok);
+    let child = harness
+        .engine
+        .storage
+        .list_agent_runs(Some(&harness.thread_id), false, 16)?
+        .into_iter()
+        .find(|r| r.parent_run_id.as_deref() == Some(harness.parent_id.as_str()))
+        .ok_or("missing foreground worker run")?;
+    assert_eq!(child.status, RunStatus::ReviewPending);
+    let applied = harness.engine.apply_subagent_worktree(child.id).await?;
+    assert!(applied.applied);
     let written = std::fs::read_to_string(harness.repo.join("worker_out.txt"))?;
     let trimmed = written.trim_start_matches('\u{feff}').trim();
     let mut parts = trimmed.split('|');
@@ -457,12 +471,26 @@ async fn worker_background_worktree_lifecycle() -> TestRes {
     )
     .await?;
     assert!(bg_out.ok);
+    let mut bg_child_id = None;
     for _ in 0..240 {
-        if std::fs::metadata(harness.repo.join("bg_worker.txt")).is_ok() {
+        if let Some(child) = harness
+            .engine
+            .storage
+            .list_agent_runs(Some(&harness.thread_id), false, 16)?
+            .into_iter()
+            .find(|r| {
+                r.parent_run_id.as_deref() == Some(harness.parent_id.as_str())
+                    && r.status == RunStatus::ReviewPending
+            })
+        {
+            bg_child_id = Some(child.id);
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let child_id = bg_child_id.ok_or("background worker did not reach ReviewPending")?;
+    let applied = harness.engine.apply_subagent_worktree(child_id).await?;
+    assert!(applied.applied);
     assert_eq!(
         std::fs::read_to_string(harness.repo.join("bg_worker.txt"))?
             .trim_start_matches('\u{feff}')

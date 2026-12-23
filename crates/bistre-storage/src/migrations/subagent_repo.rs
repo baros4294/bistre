@@ -206,7 +206,7 @@ impl StorageHandle {
     /// Lists all `worktree_path` values belonging to active, stopped, or conflict-preserved runs
     /// without any row cap so worktree GC never prunes protected worktrees.
     pub fn list_protected_worktree_paths(&self) -> BistreResult<Vec<String>> {
-        let sql = "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'conflict_preserved')";
+        let sql = "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'review_pending', 'conflict_preserved')";
         query_all(&*self.open_reader()?, sql, [], |row| row.get(0))
     }
 }
