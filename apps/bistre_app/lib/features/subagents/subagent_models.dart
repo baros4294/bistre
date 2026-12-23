@@ -311,12 +311,10 @@ L10nKey subagentStopReasonKey(String? raw) =>
     _tryStopReasonKey(raw) ?? L10nKey.subagentStopReasonUnknown;
 
 /// Maps a worktree conflict apply failure message to a localized [L10nKey].
-L10nKey subagentConflictApplyFailureKey(String raw) {
-  final t = raw.trim();
-  return L10nKey.byKey[t] ??
-      _tryStopReasonKey(t) ??
-      L10nKey.subagentConflictApplyFailed;
-}
+L10nKey subagentConflictApplyFailureKey(String raw) =>
+    L10nKey.byKey[raw.trim()] ??
+    _tryStopReasonKey(raw) ??
+    L10nKey.subagentConflictApplyFailed;
 
 /// Resolves a conflict sheet check status string to localized copy.
 String localizeSubagentCheckStatus(
@@ -324,9 +322,8 @@ String localizeSubagentCheckStatus(
   String raw,
 ) {
   final t = raw.trim();
-  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?) {
+  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?)
     return l10n.tRawKey(k.key);
-  }
   return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
       ? l10n.t(L10nKey.subagentStopReasonUnknown)
       : t;
