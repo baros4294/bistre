@@ -1082,6 +1082,192 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
                 ).startswith("REJECT:")
             )
+            self.assertEqual(
+                run_validator(
+                    base_pr,
+                    base_commits,
+                    [{"filename": "Cargo.toml", "patch": '+serde = { version = "1.0" }'}],
+                ),
+                "ALLOW:verified Stitch PR (1 file(s))",
+            )
+
+    def _extract_stitch_automerge_validator(self) -> str:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = 'verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'\n'
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        raw_lines = wf[start:end].splitlines()
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+    def _run_stitch_automerge_validator(
+        self, validator_src: str, tmp: pathlib.Path, pr: dict, commits: list[dict], files: list[dict]
+    ) -> str:
+        pr_p = tmp / "pr.json"
+        commits_p = tmp / "commits.json"
+        files_p = tmp / "files.json"
+        pr_p.write_text(json.dumps(pr), encoding="utf-8", newline="\n")
+        commits_p.write_text(json.dumps(commits), encoding="utf-8", newline="\n")
+        files_p.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+        proc = subprocess.run(
+            [sys.executable, "-c", validator_src, str(pr_p), str(commits_p), str(files_p)],
+            env={**os.environ, "REPO": "baros4294/bistre"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def _make_release_files(
+        self,
+        old_ver: str = "2.7.0",
+        new_ver: str = "2.7.1",
+        pubspec_old: str | None = None,
+        pubspec_new: str | None = None,
+        changelog_heading: str | None = None,
+        extra_files: list[dict] | None = None,
+    ) -> list[dict]:
+        p_old = pubspec_old or f"{old_ver}+31"
+        p_new = pubspec_new or f"{new_ver}+32"
+        heading = f"## v{new_ver}" if changelog_heading is None else changelog_heading
+        files: list[dict] = [
+            {
+                "filename": "Cargo.toml",
+                "patch": f'@@ -14,3 +14,3 @@\n [workspace.package]\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "Cargo.lock",
+                "patch": f'@@ -1,2 +1,2 @@\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "apps/bistre_app/pubspec.yaml",
+                "patch": f"@@ -3,3 +3,3 @@\n publish_to: none\n-version: {p_old}\n+version: {p_new}",
+            },
+            {
+                "filename": "CHANGELOG.md",
+                "patch": f"@@ -4,2 +4,6 @@\n+{heading}\n+\n+### Fixed\n+- Automated release.\n",
+            },
+            {
+                "filename": "README.md",
+                "patch": f"@@ -1,2 +1,2 @@\n-version-v{old_ver}-blue\n+version-v{new_ver}-blue",
+            },
+            {
+                "filename": "packaging/windows/bistre.iss",
+                "patch": f'@@ -1,2 +1,2 @@\n-#define MyAppVersion "{old_ver}"\n+#define MyAppVersion "{new_ver}"',
+            },
+            {
+                "filename": "packaging/linux/dev.bistre.bistre_app.metainfo.xml",
+                "patch": f'@@ -10,1 +10,2 @@\n+    <release version="{new_ver}" date="2026-12-23" />',
+            },
+        ]
+        if extra_files:
+            files.extend(extra_files)
+        return files
+
+    def test_stitch_automerge_allows_metadata_only_release_prs(self) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            files = self._make_release_files(
+                extra_files=[{"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"}]
+            )
+            self.assertEqual(
+                self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files),
+                f"ALLOW:verified Stitch release PR (v2.7.1, {len(files)} file(s))",
+            )
+
+            # Prerelease -> stable and numeric prerelease bumps follow SemVer 2.0.0 §11.
+            for old_ver, new_ver in (("2.7.0-rc.1", "2.7.0"), ("2.7.0-rc.2", "2.7.0-rc.10")):
+                with self.subTest(old_ver=old_ver, new_ver=new_ver):
+                    pre_files = self._make_release_files(old_ver=old_ver, new_ver=new_ver)
+                    self.assertEqual(
+                        self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, pre_files),
+                        f"ALLOW:verified Stitch release PR (v{new_ver}, {len(pre_files)} file(s))",
+                    )
+
+    def test_stitch_automerge_rejects_mixed_scope_mismatched_downgraded_and_incomplete_release_prs(
+        self,
+    ) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            # Mixed-scope PRs touching files outside the strict release allowlist fail closed.
+            for disallowed in (
+                {"filename": "apps/bistre_app/lib/main.dart", "patch": "+// code"},
+                {"filename": "crates/bistre-core/src/lib.rs", "patch": "+// rust"},
+                {"filename": ".guard/policy.lock.json", "patch": "+{}"},
+                {"filename": ".github/workflows/ci.yml", "patch": "+# wf"},
+                {"filename": "justfile", "patch": "+# recipe"},
+                {"filename": "docs/diagram.png", "patch": "+binary"},
+                {"filename": "docs/../README.md", "patch": "+escape"},
+                {"filename": "docs/notes.md", "previous_filename": "crates/bistre-core/src/lib.rs", "patch": "+mv"},
+            ):
+                with self.subTest(disallowed=disallowed["filename"]):
+                    files = self._make_release_files(extra_files=[disallowed])
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=verdict)
+
+            # Mismatched, malformed, downgraded, no-op, or single-manifest bumps fail closed.
+            bad_version_cases = [
+                ("mismatch", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1", pubspec_new="2.7.2+32")),
+                ("downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.6.9")),
+                ("prerelease_downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0-rc.1")),
+                ("noop_same_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0")),
+                ("invalid_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7")),
+                ("leading_zero_pre", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1-rc.01")),
+                (
+                    "missing_pubspec",
+                    [f for f in self._make_release_files() if f["filename"] != "apps/bistre_app/pubspec.yaml"],
+                ),
+            ]
+            for label, files in bad_version_cases:
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            # Missing CHANGELOG.md, wrong/missing heading, or omitted patches fail closed.
+            no_changelog = [f for f in self._make_release_files() if f["filename"] != "CHANGELOG.md"]
+            wrong_heading = self._make_release_files(changelog_heading="## v2.7.0")
+            no_heading = self._make_release_files(changelog_heading="### Unreleased")
+            for label, files in (
+                ("missing_changelog", no_changelog),
+                ("wrong_changelog_heading", wrong_heading),
+                ("missing_changelog_heading", no_heading),
+            ):
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            for uninspectable in ("Cargo.toml", "apps/bistre_app/pubspec.yaml", "CHANGELOG.md"):
+                with self.subTest(uninspectable=uninspectable):
+                    files = [
+                        {k: v for k, v in f.items() if k != "patch"} if f["filename"] == uninspectable else f
+                        for f in self._make_release_files()
+                    ]
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{uninspectable}: {verdict}")
 
     def test_stitch_automerge_policy_gate_allows_success_or_missing_and_fails_closed(self) -> None:
         if os.name == "nt":
