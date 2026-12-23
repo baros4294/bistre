@@ -112,6 +112,7 @@ class AssistantListTile extends StatelessWidget {
         semanticsLabel: assistant.name,
         onTap: onTap,
         leading: Row(
+          spacing: 10,
           children: [
             SizedBox.square(
               dimension: 28,
@@ -127,7 +128,6 @@ class AssistantListTile extends StatelessWidget {
                 ).centered,
               ),
             ),
-            const SizedBox(width: 10),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -234,9 +234,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
             isGeneratingTitle: widget.isGeneratingTitle,
             isConfirmingDelete: widget.isConfirmingDelete,
           );
-    return Padding(
-      padding: BistreSpacing.only(b: 2),
-      child: ContextMenuRegion(
+    return BistreSpacing.only(b: 2).pad(
+      ContextMenuRegion(
         entries: entries,
         child: ValueListenableBuilder<bool>(
           valueListenable: _menu.openListenable,
@@ -254,7 +253,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
             leading: Row(
               children: [
                 if (widget.selectionMode)
-                  SidebarSelectionCheckbox(checked: widget.isChecked)
+                  buildSidebarSelectionCheckbox(theme, widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
                   const RubricMark.bar(),
@@ -330,9 +329,9 @@ Widget quietSidebarAction(
     radius: BistreRadius.control,
     child: BistreSpacing.xy(10, 8).pad(
       Row(
+        spacing: 9,
         children: [
           icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 9),
           InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
         ],
       ),

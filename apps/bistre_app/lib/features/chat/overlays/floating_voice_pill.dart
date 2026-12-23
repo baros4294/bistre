@@ -89,13 +89,12 @@ class FloatingVoicePill extends StatelessWidget {
               reduceMotionOverride: ctrl.reduceMotionOverride,
             )
           else
-            SizedBox.square(
-              dimension: 7,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: hasError ? theme.statusErr : theme.inkMuted,
-                  shape: BoxShape.circle,
-                ),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: hasError ? theme.statusErr : theme.inkMuted,
+                shape: BoxShape.circle,
               ),
             ),
           const SizedBox(width: BistreSpacing.s8),
@@ -115,11 +114,7 @@ class FloatingVoicePill extends StatelessWidget {
             WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
           ],
           const SizedBox(width: BistreSpacing.s8),
-          SizedBox(
-            width: 1,
-            height: 18,
-            child: ColoredBox(color: theme.borderHairline),
-          ),
+          Container(width: 1, height: 18, color: theme.borderHairline),
           const SizedBox(width: BistreSpacing.s4),
           if (!isLive) ...[
             Flexible(

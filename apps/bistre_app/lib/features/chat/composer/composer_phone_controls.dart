@@ -357,70 +357,57 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
 /// Phone composer: the one action at the end of the row. Empty field: bare voice mic icon.
 /// Text typed: circular `accentWax` send arrow. A reply running: circular stop, plus
 /// circular `accentWax` queue arrow once there is text.
-class ComposerSendActions extends StatelessWidget {
-  const ComposerSendActions({
-    super.key,
-    required this.streaming,
-    required this.hasText,
-    required this.dictating,
-    this.canDictate = true,
-    required this.onSend,
-    required this.onSteerNow,
-    required this.onStop,
-    required this.onDictate,
-  });
-
-  final bool streaming, hasText, dictating, canDictate;
-  final VoidCallback onSend, onSteerNow, onStop, onDictate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final send = ComposerCircleAction(
-      key: ValueKey(streaming ? 'composer_queue_phone' : 'composer_send_phone'),
-      icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-      primary: hasText,
-      semanticsLabel: l10n.t(
-        streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+Widget buildComposerSendActions(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required bool streaming,
+  required bool hasText,
+  required bool dictating,
+  bool canDictate = true,
+  required VoidCallback onSend,
+  required VoidCallback onSteerNow,
+  required VoidCallback onStop,
+  required VoidCallback onDictate,
+}) => Row(
+  mainAxisSize: MainAxisSize.min,
+  spacing: 6,
+  children: [
+    if (streaming && hasText)
+      EngravedButton(
+        label: l10n.t(L10nKey.composerSteerNowAction),
+        compact: true,
+        onPressed: onSteerNow,
       ),
-      onPressed: hasText ? onSend : null,
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (streaming && hasText) ...[
-          EngravedButton(
-            label: l10n.t(L10nKey.composerSteerNowAction),
-            compact: true,
-            onPressed: onSteerNow,
-          ),
-          const SizedBox(width: 4),
-        ],
-        if (streaming) ...[
-          ComposerCircleAction(
-            key: const ValueKey('composer_stop_phone'),
-            icon: BistreUiIcon.stop,
-            danger: true,
-            iconSize: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionStop),
-            onPressed: onStop,
-          ),
-          if (hasText) const SizedBox(width: 6),
-        ],
-        if (hasText || (!streaming && !canDictate))
-          send
-        else if (!streaming)
-          BistreIconButton(
-            icon: BistreUiIcon.mic,
-            size: 16,
-            dimension: 36,
-            active: dictating,
-            color: dictating ? theme.accentWax : theme.inkSecondary,
-            semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-            onPressed: onDictate,
-          ),
-      ],
-    );
-  }
-}
+    if (streaming)
+      ComposerCircleAction(
+        key: const ValueKey('composer_stop_phone'),
+        icon: BistreUiIcon.stop,
+        danger: true,
+        iconSize: 13,
+        semanticsLabel: l10n.t(L10nKey.chatActionStop),
+        onPressed: onStop,
+      ),
+    if (hasText || (!streaming && !canDictate))
+      ComposerCircleAction(
+        key: ValueKey(
+          streaming ? 'composer_queue_phone' : 'composer_send_phone',
+        ),
+        icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
+        primary: hasText,
+        semanticsLabel: l10n.t(
+          streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+        ),
+        onPressed: hasText ? onSend : null,
+      )
+    else if (!streaming)
+      BistreIconButton(
+        icon: BistreUiIcon.mic,
+        size: 16,
+        dimension: 36,
+        active: dictating,
+        color: dictating ? theme.accentWax : theme.inkSecondary,
+        semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
+        onPressed: onDictate,
+      ),
+  ],
+);

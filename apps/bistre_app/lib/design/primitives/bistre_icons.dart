@@ -237,11 +237,14 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                     borderColor: focused ? theme.accentBrass : null,
                     borderWidth: 1.6,
                   ),
-                  child: Center(
-                    child:
-                        widget.iconBuilder?.call(fg) ??
-                        BistreIcon(widget.icon!, size: widget.size, color: fg),
-                  ),
+                  child:
+                      (widget.iconBuilder?.call(fg) ??
+                              BistreIcon(
+                                widget.icon!,
+                                size: widget.size,
+                                color: fg,
+                              ))
+                          .centered,
                 ),
               );
             },
@@ -536,7 +539,7 @@ class LabIcon extends StatelessWidget {
         theme.bgElevated,
         radius: BistreRadius.control,
         border: theme.borderHairline,
-        child: Center(child: mark),
+        child: mark.centered,
       ),
     );
   }

@@ -69,8 +69,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
+    spacing: BistreSpacing.s8,
     children: [
-      for (final f in data.files) ...[
+      for (final f in data.files)
         _chatFileRow(
           BistreTheme.of(context),
           BistreLocalizations.of(context),
@@ -83,12 +84,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             }
           },
         ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      for (final cp in data.checkpoints) ...[
-        _buildCheckpointCard(context, cp),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
+      for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
     ],
   );
   @override
@@ -150,6 +146,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
@@ -167,7 +164,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        const SizedBox(height: BistreSpacing.s12),
         FolioAsyncPanel<
           ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
         >(
@@ -216,12 +212,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            spacing: 7,
             children: [
               (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
                 13,
                 accent,
               ),
-              const SizedBox(width: 7),
               InkText.label(
                 cp.filePath,
                 singleLine: true,
