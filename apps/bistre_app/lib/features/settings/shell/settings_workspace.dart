@@ -404,17 +404,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       child: BistreSpacing.xy(11, 9).pad(
         Row(
           children: [
-            if (selected)
-              BistreSpacing.only(e: 8).pad(
-                SizedBox(
-                  width: kRubricMarkWidth,
-                  height: 16,
-                  child: bistrePanel(
-                    theme.accentWax,
-                    radius: BistreRadius.tiny,
-                  ),
-                ),
-              ),
+            if (selected) const RubricMark.bar(height: 16),
             icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
             const SizedBox(width: 10),
             InkText(

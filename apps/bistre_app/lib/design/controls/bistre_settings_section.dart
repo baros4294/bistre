@@ -98,10 +98,10 @@ class BistreSettingsSection extends StatelessWidget {
           FolioSurface(
             tone: FolioTone.elevated,
             padding: EdgeInsetsDirectional.zero,
-            borderRadius: 12,
+            borderRadius: BistreRadius.r12,
             boxShadow: theme.cardShadow,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(11),
+              borderRadius: BistreRadius.concentric(BistreRadius.r12, 1),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -120,7 +120,7 @@ class BistreSettingsSection extends StatelessWidget {
         ? section
         : BistreSettingAnchor(
             anchorKey: anchorKey!,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BistreRadius.surface,
             child: section,
           );
   }
@@ -141,10 +141,10 @@ Widget buildSliverSettingsSection(
             .pad(_buildSectionHeading(theme, title, subtitle)),
       ),
     DecoratedSliver(
-      decoration: BoxDecoration(
+      decoration: bistreBox(
         color: theme.bgElevated,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.borderHairline),
+        radius: BistreRadius.surface,
+        borderColor: theme.borderHairline,
         boxShadow: theme.cardShadow,
       ),
       sliver: SliverPadding(
