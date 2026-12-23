@@ -13,8 +13,7 @@ fn normalized_cwd_matches_canonical_current_dir() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn canonicalize_helpers_and_same_dir_distinguish_existing_and_missing_paths()
--> Result<(), Box<dyn std::error::Error>> {
+fn canonicalize_helpers_distinguish_path_states() -> Result<(), Box<dyn std::error::Error>> {
     let dir_a = tempfile::tempdir()?;
     let dir_b = tempfile::tempdir()?;
     let missing = dir_a.path().join("does-not-exist");

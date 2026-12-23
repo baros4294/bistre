@@ -206,10 +206,10 @@ jobs:
           set +e
           flutter test --concurrency=2 --test-randomize-ordering-seed=random --reporter json \
             test/markdown/markdown_parser_scaling_test.dart \
-            test/markdown/diagram_and_svg_scaling_test.dart \
+            test/markdown/diagram_svg_scaling_test.dart \
             test/markdown/markdown_edge_cases_test.dart \
             test/markdown/markdown_streaming_test.dart \
-            test/shell/pasted_attachment_and_privacy_test.dart > "$report_json" 2>"$fail_log"
+            test/shell/pasted_attachment_privacy_test.dart > "$report_json" 2>"$fail_log"
           rc=$?
           set -e
           if [ -s "$fail_log" ]; then
