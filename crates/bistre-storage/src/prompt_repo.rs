@@ -53,9 +53,8 @@ impl StorageHandle {
         scope: Option<PromptScope>,
         include_hidden: bool,
     ) -> BistreResult<Vec<PromptTemplateRecord>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms FROM prompt_templates WHERE (?1 IS NULL OR scope = ?1) AND (?2 = 1 OR is_hidden = 0) ORDER BY is_hidden ASC, usage_count DESC, updated_at_ms DESC, title ASC",
             params![scope.map(PromptScope::as_str), i64::from(include_hidden)],
             read_prompt_template,
@@ -114,12 +113,12 @@ impl StorageHandle {
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let updated = exec_cached(
+            if exec_cached(
                 tx,
                 "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
                 params![id, i64::from(is_hidden), now],
-            )?;
-            if updated == 0 {
+            )? == 0
+            {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             select_prompt(tx, &id)
