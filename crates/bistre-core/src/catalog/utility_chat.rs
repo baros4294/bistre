@@ -307,10 +307,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_answer",
-                ));
+                return Err(crate::tool_spill::err_provider("empty_answer"));
             }
             Ok(out.text)
         })
@@ -338,10 +335,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderRequestFailed,
-                    "empty_summary",
-                ));
+                return Err(crate::tool_spill::err_provider("empty_summary"));
             }
             let meta = serde_json::json!({
                 "compaction": true,
