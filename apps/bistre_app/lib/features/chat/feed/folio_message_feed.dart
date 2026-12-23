@@ -67,7 +67,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _completionNotice = ValueNotifier<bool>(false);
-  bool _navRailHovering = false, _wasStreaming = false;
+  bool _navRailHovering = false, _navRailFocused = false, _wasStreaming = false;
   Timer? _navRailHideTimer, _wheelIdleTimer;
   double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount, _lastStreamLen;
@@ -129,16 +129,28 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
-  /// of scroll inactivity (paused while hovered).
+  /// of scroll inactivity (paused while hovered or focused).
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
     _cancelNavRailHideTimer();
-    if (_navRailHovering) return;
+    if (_navRailHovering || _navRailFocused) return;
     _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
       _navRailHideTimer = null;
-      if (mounted && !_navRailHovering) _navRailScrollActive.value = false;
+      if (mounted && !_navRailHovering && !_navRailFocused) {
+        _navRailScrollActive.value = false;
+      }
     });
+  }
+
+  void _setNavRailHeld({bool? hovering, bool? focused}) {
+    if (hovering != null) _navRailHovering = hovering;
+    if (focused != null) _navRailFocused = focused;
+    if (_navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+    } else if (_navRailScrollActive.value) {
+      _bumpNavRailScrollCooldown();
+    }
   }
 
   void _resetNavRailScrollCooldown() {
@@ -563,32 +575,30 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 .pad(
                   ValueListenableBuilder(
                     valueListenable: _navRailScrollActive,
-                    builder: (context, railScrollActive, _) => MessageNavRail(
-                      nodes: visibleNodes,
-                      visible:
-                          ctrl.messageNavVisibility == 'always' ||
-                          (ctrl.messageNavVisibility == 'while_scrolling' &&
-                              railScrollActive),
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onHoverChanged: (hovering) {
-                        _navRailHovering = hovering;
-                        if (hovering) {
-                          _cancelNavRailHideTimer();
-                        } else if (_navRailScrollActive.value) {
-                          _bumpNavRailScrollCooldown();
-                        }
-                      },
-                      onJumpTop: () => _onNavJump(() {
-                        _autoFollow = false;
-                        _scrollToOffset(0);
-                      }),
-                      onJumpPrev: () =>
-                          _stepFeedPage(-1, disableAutoFollow: true),
-                      onJumpNext: () => _stepFeedPage(1),
-                      onJumpLatest: () => _onNavJump(_jumpToLatest),
-                      onJumpToIndex: (i) =>
-                          _onNavJump(() => _jumpToTurnIndex(i)),
-                    ),
+                    builder: (context, railScrollActive, _) {
+                      final whileScrolling =
+                          ctrl.messageNavVisibility == 'while_scrolling';
+                      return MessageNavRail(
+                        nodes: visibleNodes,
+                        visible:
+                            ctrl.messageNavVisibility == 'always' ||
+                            (whileScrolling && railScrollActive),
+                        revealOnFocus: whileScrolling,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        onHoverChanged: (v) => _setNavRailHeld(hovering: v),
+                        onFocusChanged: (v) => _setNavRailHeld(focused: v),
+                        onJumpTop: () => _onNavJump(() {
+                          _autoFollow = false;
+                          _scrollToOffset(0);
+                        }),
+                        onJumpPrev: () =>
+                            _stepFeedPage(-1, disableAutoFollow: true),
+                        onJumpNext: () => _stepFeedPage(1),
+                        onJumpLatest: () => _onNavJump(_jumpToLatest),
+                        onJumpToIndex: (i) =>
+                            _onNavJump(() => _jumpToTurnIndex(i)),
+                      );
+                    },
                   ),
                 )
                 .align(AlignmentDirectional.centerEnd),

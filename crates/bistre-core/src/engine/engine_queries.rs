@@ -212,10 +212,7 @@ impl InProcessEngine {
         Box::pin(async move {
             let guidance = guidance.trim();
             if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "guidance_length",
-                ));
+                return Err(crate::tool_spill::err_invalid("guidance_length"));
             }
             let mut turn = self
                 .prepare_thread_turn(&thread_id, (provider_id.as_deref(), model_id.as_deref()))?;

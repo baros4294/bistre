@@ -66,12 +66,7 @@ class EngineRewindPreview {
 
   static EngineRewindPreview fromJson(Map<String, Object?> m) =>
       EngineRewindPreview(
-        files: [
-          if (m['files'] case final List<Object?> raw)
-            for (final item in raw)
-              if (item is Map<String, Object?>)
-                EngineRewindFilePreview.fromJson(item),
-        ],
+        files: jsonMapList(m['files'], EngineRewindFilePreview.fromJson),
         activeRunBlocking: jsonBool(m, 'active_run_blocking'),
       );
 }

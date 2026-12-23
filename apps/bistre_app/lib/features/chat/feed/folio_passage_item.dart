@@ -138,11 +138,9 @@ class _PassageItemState extends State<PassageItem>
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
 
-  FolioOverlayController _pickerCtrl(bool phone) =>
-      phone ? _phonePickerCtrl : _headerPickerCtrl;
-
-  VoidCallback? _openModelPicker(bool phone) =>
-      _canRegenerateWithModel ? _pickerCtrl(phone).show : null;
+  VoidCallback? _openModelPicker(bool phone) => _canRegenerateWithModel
+      ? (phone ? _phonePickerCtrl : _headerPickerCtrl).show
+      : null;
 
   void _handleRegenerateWithModel(String providerId, String modelId) {
     if (_regenerateArmed) setState(() => _regenerateArmed = false);
@@ -822,7 +820,7 @@ class _PassageItemState extends State<PassageItem>
           if (isAssistant && _canRegenerateWithModel)
             regenerateWithModelTrigger(
               controller: widget.controller!,
-              overlayController: _pickerCtrl(phone),
+              overlayController: phone ? _phonePickerCtrl : _headerPickerCtrl,
               link: phone ? _phonePickerLink : _headerPickerLink,
               anchorKey: phone ? _phonePickerKey : _headerPickerKey,
               onModelSelected: _handleRegenerateWithModel,

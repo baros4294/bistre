@@ -724,3 +724,176 @@ fn test_hygiene_detects_rogue_gateway_temporal_labels_and_typed_delays() -> Resu
     assert_eq!(nested.get(open..end), Some(&b"((a, ')'), (1, 2))"[..]));
     Ok(())
 }
+
+#[test]
+fn sloc_counter_ignores_nested_trailing_comments_doc_attrs_and_respects_strings() {
+    use crate::guard::sloc::count_executable_sloc;
+
+    let rust_src = concat!(
+        "//! Module doc\n",
+        "#[doc = \"generated doc\"]\n",
+        "/* outer /* nested */ still comment */\n",
+        "pub fn alpha() -> &'static str {\n",
+        "    let marker = \"/* not a comment\"; /* trailing\n",
+        "       comment line 1\n",
+        "       comment line 2 */\n",
+        "    let raw = r#\"// also not a comment\"#;\n",
+        "    marker\n",
+        "}\n",
+    );
+    // Executable lines: `pub fn alpha()`, `let marker = ...`, `let raw = ...`, `marker`, `}` = 5
+    assert_eq!(count_executable_sloc(rust_src, true, false), 5);
+
+    let dart_src = concat!(
+        "library demo;\n",
+        "import 'dart:async';\n",
+        "part 'helper.dart';\n",
+        "/// Doc comment\n",
+        "String beta() {\n",
+        "  final a = r'/* raw not comment'; /* multi\n",
+        "     comment */\n",
+        "  final b = '''// triple\n",
+        "  still string''';\n",
+        "  return a + b;\n",
+        "}\n",
+    );
+    // Executable lines: `String beta() {`, `final a = ...`, `final b = ...`, `still string''';`, `return a + b;`, `}` = 6
+    assert_eq!(count_executable_sloc(dart_src, false, false), 6);
+}
+
+#[test]
+fn test_bounds_ignores_commented_or_string_assertions_and_never_penalizes_comments()
+-> Result<(), String> {
+    // Commented-out and string-literal assertions must NOT satisfy the assertion floor.
+    let fake_rust = concat!(
+        "#[test]\n",
+        "fn vacuous_with_fake_asserts() {\n",
+        "    // assert_eq!(1, 1);\n",
+        "    /* assert!(true); */\n",
+        "    let s = \"assert_eq!(1, 1)\";\n",
+        "    let _len = s.len();\n",
+        "}\n",
+    );
+    let mut rust_fake_hits = BTreeMap::new();
+    check_rust_single_test_bounds(
+        "crates/bistre-core/src/vacuous_tests.rs",
+        fake_rust,
+        &mut rust_fake_hits,
+    );
+    let flat_rust = flatten_hits(&rust_fake_hits);
+    assert_eq!(flat_rust.len(), 1);
+    assert!(
+        flat_rust
+            .first()
+            .is_some_and(|f| f.message.contains("0 assertions"))
+    );
+
+    let fake_dart = concat!(
+        "void main() {\n",
+        "  test('vacuous', () {\n",
+        "    // expect(1, 1);\n",
+        "    final s = 'expect(1, 1)';\n",
+        "    final n = s.length;\n",
+        "  });\n",
+        "}\n",
+    );
+    let mut dart_fake_hits = BTreeMap::new();
+    check_dart_single_test_bounds(
+        "apps/bistre_app/test/vacuous_test.dart",
+        fake_dart,
+        &mut dart_fake_hits,
+    );
+    let flat_dart = flatten_hits(&dart_fake_hits);
+    assert_eq!(flat_dart.len(), 1);
+    assert!(
+        flat_dart
+            .first()
+            .is_some_and(|f| f.message.contains("0 assertions"))
+    );
+
+    // Heavily commented Rust test (>120 raw lines, <10 executable SLOC) must NOT hit the 100-SLOC cap.
+    let mut commented = String::from("#[test]\nfn well_documented_test() {\n");
+    for i in 0..120 {
+        writeln!(&mut commented, "    // explanation line {i}").map_err(|e| e.to_string())?;
+    }
+    commented.push_str("    let actual = 2 + 2;\n    assert_eq!(actual, 4);\n}\n");
+    let mut commented_hits = BTreeMap::new();
+    check_rust_single_test_bounds(
+        "crates/bistre-core/src/doc_tests.rs",
+        &commented,
+        &mut commented_hits,
+    );
+    assert_eq!(commented_hits.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn decoupled_budgets_exempt_test_files_and_inline_cfg_test_from_prod_caps() {
+    use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
+    use crate::guard::policy_lock::PolicyLockData;
+    use crate::guard::ratchets::{
+        FileRatchetMetrics, check_monotonic_ratchets, compute_file_sloc_fields,
+    };
+
+    // Rust production file: 100 prod SLOC + 500 inline #[cfg(test)] SLOC must pass 450 prod cap.
+    let mut rust_src = String::from("pub fn prod_entry() -> usize {\n    let mut n = 0;\n");
+    for _ in 0..90 {
+        rust_src.push_str("    n += 1;\n");
+    }
+    rust_src.push_str("    n\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn big() {\n");
+    for _ in 0..450 {
+        rust_src.push_str("        let v = 1;\n");
+    }
+    rust_src.push_str("        assert_eq!(1, 1);\n    }\n}\n");
+
+    let rel_prod = "crates/bistre-core/src/feature.rs";
+    let rel_test = "crates/bistre-core/src/feature_tests.rs";
+    let (sloc, prod_sloc, is_barrel) = compute_file_sloc_fields(rel_prod, &rust_src);
+    assert!(sloc > 450);
+    assert!(prod_sloc.is_some_and(|p| p < 450));
+
+    let mut metrics = BTreeMap::new();
+    metrics.insert(
+        rel_prod.to_owned(),
+        FileRatchetMetrics {
+            sha256: None,
+            sloc: Some(sloc),
+            prod_sloc,
+            is_barrel,
+        },
+    );
+    metrics.insert(
+        rel_test.to_owned(),
+        FileRatchetMetrics {
+            sha256: None,
+            sloc: Some(900),
+            prod_sloc: None,
+            is_barrel: false,
+        },
+    );
+
+    // 25 prod files + 5 *_tests.rs files in one directory must pass MAX_FILES_PER_DIR (25).
+    let mut files = vec![rel_prod.to_owned(), rel_test.to_owned()];
+    for i in 0..24 {
+        files.push(format!("crates/bistre-core/src/mod_{i}.rs"));
+    }
+    for i in 0..4 {
+        files.push(format!("crates/bistre-core/src/mod_{i}_tests.rs"));
+    }
+    let lock = PolicyLockData::default();
+    let (mut findings, mut infos) = (Vec::new(), Vec::new());
+    check_monotonic_ratchets(&files, Some(&lock), &metrics, &mut findings, &mut infos);
+    assert_eq!(findings.len(), 0, "unexpected findings: {findings:?}");
+
+    // >48 Flutter *_test.dart files must not trigger a flat file-count cap.
+    let flutter_files: Vec<String> = (0..60)
+        .map(|i| format!("apps/bistre_app/test/suite_{i}_test.dart"))
+        .collect();
+    let mut pyramid_findings = Vec::new();
+    check_flutter_pyramid_and_shards(Path::new("."), &flutter_files, &mut pyramid_findings);
+    assert_eq!(
+        pyramid_findings.len(),
+        0,
+        "unexpected pyramid findings: {pyramid_findings:?}"
+    );
+}

@@ -56,26 +56,24 @@ class EnginePromptTemplate {
     'updated_at_ms': updatedAtMs,
   };
 
-  static EnginePromptTemplate fromJson(Map<String, Object?> m) {
-    final rawTags = m['tags'];
-    return EnginePromptTemplate(
-      id: jsonStr(m, 'id'),
-      title: jsonStr(m, 'title'),
-      body: jsonStr(m, 'body'),
-      tags: rawTags is List
-          ? List<String>.unmodifiable([
-              for (final t in rawTags)
-                if (t is String && t.trim().isNotEmpty) t.trim(),
-            ])
-          : const <String>[],
-      scope: jsonStr(m, 'scope', 'user'),
-      isBuiltin: jsonBool(m, 'is_builtin'),
-      isHidden: jsonBool(m, 'is_hidden'),
-      usageCount: jsonInt(m, 'usage_count'),
-      createdAtMs: jsonInt(m, 'created_at_ms'),
-      updatedAtMs: jsonInt(m, 'updated_at_ms'),
-    );
-  }
+  static EnginePromptTemplate fromJson(Map<String, Object?> m) =>
+      EnginePromptTemplate(
+        id: jsonStr(m, 'id'),
+        title: jsonStr(m, 'title'),
+        body: jsonStr(m, 'body'),
+        tags: List<String>.unmodifiable(
+          jsonStrList(
+            m,
+            'tags',
+          ).map((t) => t.trim()).where((t) => t.isNotEmpty),
+        ),
+        scope: jsonStr(m, 'scope', 'user'),
+        isBuiltin: jsonBool(m, 'is_builtin'),
+        isHidden: jsonBool(m, 'is_hidden'),
+        usageCount: jsonInt(m, 'usage_count'),
+        createdAtMs: jsonInt(m, 'created_at_ms'),
+        updatedAtMs: jsonInt(m, 'updated_at_ms'),
+      );
 }
 
 /// Narrow prompt-template gateway implemented by [BistreEngineGateway].
@@ -97,14 +95,12 @@ abstract interface class EnginePromptGateway {
 
 /// Mixin implementing prompt library RPCs on [FrbBistreEngineGateway].
 mixin FrbPromptRpcMixin {
-  Future<Map<String, Object?>> _promptCmd(Map<String, Object?> cmd) async =>
-      (await frbRpcJson('prompt_library_command', [cmd]))!
-          as Map<String, Object?>;
+  Future<Map<String, Object?>> _promptCmd(Map<String, Object?> cmd) =>
+      frbRpcObj('prompt_library_command', (m) => m, [cmd]);
 
-  Future<EnginePromptTemplate> _promptSaved(Map<String, Object?> cmd) =>
-      _promptCmd(cmd).then(
-        (r) =>
-            EnginePromptTemplate.fromJson(r['prompt']! as Map<String, Object?>),
+  Future<EnginePromptTemplate> _promptSaved(Map<String, Object?> cmd) async =>
+      EnginePromptTemplate.fromJson(
+        (await _promptCmd(cmd))['prompt']! as Map<String, Object?>,
       );
 
   Future<List<EnginePromptTemplate>> listPromptTemplates({
@@ -130,11 +126,11 @@ mixin FrbPromptRpcMixin {
   Future<void> incrementPromptTemplateUsage(String id) =>
       _promptCmd({'op': 'increment_usage', 'id': id}).then((_) {});
 
-  Future<String> exportPromptTemplatesJson() =>
-      _promptCmd(const {'op': 'export_json'})
-          .then((r) => (r['json'] as String?) ?? '');
+  Future<String> exportPromptTemplatesJson() async =>
+      jsonStr(await _promptCmd(const {'op': 'export_json'}), 'json');
 
-  Future<int> importPromptTemplatesJson(String rawJson) =>
-      _promptCmd({'op': 'import_json', 'raw_json': rawJson})
-          .then((r) => (r['count'] as num?)?.toInt() ?? 0);
+  Future<int> importPromptTemplatesJson(String rawJson) async => jsonInt(
+    await _promptCmd({'op': 'import_json', 'raw_json': rawJson}),
+    'count',
+  );
 }

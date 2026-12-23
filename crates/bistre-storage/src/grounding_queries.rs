@@ -12,35 +12,24 @@ impl StorageHandle {
     /// exists; otherwise returns grounding-bearing assistant nodes plus full turn spans (with
     /// lightweight turn boundaries) for turns containing `web_fetch`/`web_search` tool nodes.
     pub fn list_grounding_candidate_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
-        let conn = self.open_reader()?;
-        list_grounding_candidate_nodes_on(&conn, thread_id)
+        list_grounding_candidate_nodes_on(&*self.open_reader()?, thread_id)
     }
 }
 
 /// Metadata-only candidate scan indexed on `idx_nodes_thread_rowid` (omits `content`).
-pub(crate) const GROUNDING_CANDIDATES_SQL: &str = "SELECT rowid, role FROM nodes \
-     WHERE thread_id = ?1 AND (\
-         (role = 'assistant' AND provider_meta_json LIKE '%\"grounding\"%') \
-         OR (role = 'tool' AND (provider_meta_json LIKE '%\"web_fetch\"%' OR provider_meta_json LIKE '%\"web_search\"%'))\
-     ) ORDER BY rowid ASC";
+pub(crate) const GROUNDING_CANDIDATES_SQL: &str = "SELECT rowid, role FROM nodes WHERE thread_id = ?1 AND ((role = 'assistant' AND provider_meta_json LIKE '%\"grounding\"%') OR (role = 'tool' AND (provider_meta_json LIKE '%\"web_fetch\"%' OR provider_meta_json LIKE '%\"web_search\"%'))) ORDER BY rowid ASC";
 
 /// Nearest preceding turn boundary (`user` / `compaction_summary` / `system`), omitting `content`.
-pub(crate) const GROUNDING_PREV_BOUNDARY_SQL: &str = "SELECT id, thread_id, parent_id, role, '', NULL, created_at_ms, rowid \
-     FROM nodes WHERE thread_id = ?1 AND rowid < ?2 \
-     AND role IN ('user', 'compaction_summary', 'system') ORDER BY rowid DESC LIMIT 1";
+pub(crate) const GROUNDING_PREV_BOUNDARY_SQL: &str = "SELECT id, thread_id, parent_id, role, '', NULL, created_at_ms, rowid FROM nodes WHERE thread_id = ?1 AND rowid < ?2 AND role IN ('user', 'compaction_summary', 'system') ORDER BY rowid DESC LIMIT 1";
 
 /// Nearest following turn boundary (`user` / `compaction_summary` / `system`), omitting `content`.
-pub(crate) const GROUNDING_NEXT_BOUNDARY_SQL: &str = "SELECT id, thread_id, parent_id, role, '', NULL, created_at_ms, rowid \
-     FROM nodes WHERE thread_id = ?1 AND rowid > ?2 \
-     AND role IN ('user', 'compaction_summary', 'system') ORDER BY rowid ASC LIMIT 1";
+pub(crate) const GROUNDING_NEXT_BOUNDARY_SQL: &str = "SELECT id, thread_id, parent_id, role, '', NULL, created_at_ms, rowid FROM nodes WHERE thread_id = ?1 AND rowid > ?2 AND role IN ('user', 'compaction_summary', 'system') ORDER BY rowid ASC LIMIT 1";
 
 /// Full turn span between two boundary rowids in `rowid ASC` order.
-pub(crate) const GROUNDING_TURN_SPAN_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms \
-     FROM nodes WHERE thread_id = ?1 AND rowid > ?2 AND rowid < ?3 ORDER BY rowid ASC";
+pub(crate) const GROUNDING_TURN_SPAN_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid > ?2 AND rowid < ?3 ORDER BY rowid ASC";
 
 /// Single grounding-bearing assistant row fetched by `(thread_id, rowid)`.
-pub(crate) const GROUNDING_NODE_BY_ROWID_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms \
-     FROM nodes WHERE thread_id = ?1 AND rowid = ?2";
+pub(crate) const GROUNDING_NODE_BY_ROWID_SQL: &str = "SELECT id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND rowid = ?2";
 
 fn query_boundary(
     conn: &Connection,
@@ -60,8 +49,7 @@ pub(crate) fn list_grounding_candidate_nodes_on(
 ) -> BistreResult<Vec<NodeRecord>> {
     let hits: Vec<(i64, NodeRole)> =
         crate::query_all(conn, GROUNDING_CANDIDATES_SQL, [thread_id], |row| {
-            let role_raw: String = row.get(1)?;
-            Ok((row.get(0)?, NodeRole::parse(&role_raw)))
+            Ok((row.get(0)?, NodeRole::parse(&row.get::<_, String>(1)?)))
         })?;
     if hits.is_empty() {
         return Ok(Vec::new());
@@ -83,24 +71,23 @@ pub(crate) fn list_grounding_candidate_nodes_on(
         spans.push((lo, hi, prev, next));
     }
 
-    let stand: Vec<i64> = hits
+    let mut stand = hits
         .iter()
         .filter(|&&(r, _)| !spans.iter().any(|&(lo, hi, _, _)| (lo..hi).contains(&r)))
         .map(|&(r, _)| r)
-        .collect();
-    let mut stand = stand.into_iter().peekable();
+        .collect::<Vec<_>>()
+        .into_iter()
+        .peekable();
 
     let mut out = Vec::with_capacity(hits.len());
     let mut last_boundary = None;
     let push_stand = |out: &mut Vec<NodeRecord>, r: i64| -> BistreResult<()> {
-        if let Some(node) = crate::query_opt(
+        out.extend(crate::query_opt(
             conn,
             GROUNDING_NODE_BY_ROWID_SQL,
             params![thread_id, r],
             map_node_row,
-        )? {
-            out.push(node);
-        }
+        )?);
         Ok(())
     };
     for (lo, hi, prev, next) in spans {
