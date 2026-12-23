@@ -207,9 +207,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew = len > _lastStreamLen;
     _lastStreamLen = len;
     // Settings > Follow replies while they are written.
-    final follows = widget.controller.uiPrefs.followWhileStreaming;
     if (!grew ||
-        !follows ||
+        !widget.controller.uiPrefs.followWhileStreaming ||
         !_autoFollow ||
         _liveScrollScheduled ||
         _jumpingToLatest) {
@@ -227,7 +226,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final threadId = ctrl.activeThread?.id;
     final visibleNodes = ctrl.visibleBranchNodes;
     final visibleCount = visibleNodes.length;
-    final headId = visibleNodes.firstOrNull?.id;
     final tailId = visibleNodes.lastOrNull?.id;
     final streamLen = _liveSize();
 
@@ -249,7 +247,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         visibleCount > _lastNodeCount &&
         _lastNodeCount > 0 &&
         tailId == _lastTailId &&
-        headId != _lastHeadId;
+        visibleNodes.firstOrNull?.id != _lastHeadId;
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
