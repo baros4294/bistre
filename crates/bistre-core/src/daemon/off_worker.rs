@@ -70,4 +70,129 @@ mod tests {
         job?;
         Ok(())
     }
+
+    fn spawn_yield_ticker(
+        done: Arc<std::sync::atomic::AtomicBool>,
+    ) -> (
+        Arc<std::sync::atomic::AtomicUsize>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let t_ticks = Arc::clone(&ticks);
+        let handle = tokio::spawn(async move {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::task::yield_now().await;
+                t_ticks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        (ticks, handle)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn offloaded_storage_and_agent_rpcs_keep_worker_responsive() -> TestResult {
+        use bistre_protocol::{NodeRole, SystemPowerEvent, ThreadMode};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir()?;
+        let engine = crate::InProcessEngine::open(dir.path(), None)?;
+        let thread = engine
+            .create_thread(None, "Concurrency".to_owned(), ThreadMode::Act, None, None)
+            .await?;
+        let _node = engine
+            .append_node(
+                thread.id.clone(),
+                None,
+                NodeRole::User,
+                "hello".to_owned(),
+                None,
+            )
+            .await?;
+        let blobs_dir = dir.path().join("tool_blobs");
+        std::fs::create_dir_all(&blobs_dir)?;
+        let blob_path = blobs_dir.join(format!(
+            "{}call1.txt",
+            crate::tool_spill::thread_blob_prefix(&thread.id)
+        ));
+        std::io::Write::write_all(&mut std::fs::File::create(&blob_path)?, b"spilled output")?;
+
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
+        let (threads, usage, breakdown, stats, runs, steps, memories, crons, window, power) = tokio::join!(
+            engine.list_threads(None),
+            engine.wallet_usage_by_purpose(0),
+            engine.wallet_spend_breakdown(0),
+            engine.storage_stats(),
+            engine.list_agent_runs(None, false, 20),
+            engine.list_run_steps("nonexistent-run".to_owned()),
+            engine.list_memory_entries(None),
+            engine.list_cron_jobs(),
+            engine.list_nodes_window(thread.id.clone(), None, 50),
+            engine.notify_power_event(SystemPowerEvent::DidResume),
+        );
+        let (threads, usage, breakdown, stats) = (threads?, usage?, breakdown?, stats?);
+        let (runs, steps, memories, crons, window, power) =
+            (runs?, steps?, memories?, crons?, window?, power?);
+        engine.delete_thread(thread.id.clone()).await?;
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+
+        assert_eq!(
+            (threads.len(), stats.thread_count, window.len(), power),
+            (1, 1, 1, 0)
+        );
+        assert!(
+            usage.is_empty()
+                && runs.is_empty()
+                && steps.is_empty()
+                && memories.is_empty()
+                && crons.is_empty()
+        );
+        assert_eq!(breakdown.total_cost, bistre_protocol::MoneyMicros(0));
+        assert!(matches!(
+            std::fs::metadata(&blob_path),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ));
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+        engine.shutdown().await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn offloaded_prompt_rpcs_keep_worker_responsive() -> TestResult {
+        use bistre_protocol::{PromptLibraryCommand as Cmd, PromptScope, PromptTemplateRecord};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir()?;
+        let engine = crate::InProcessEngine::open(dir.path(), None)?;
+        let done = Arc::new(AtomicBool::new(false));
+        let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
+        let prompt = PromptTemplateRecord {
+            id: String::new(),
+            title: "Worker check".to_owned(),
+            body: "Body".to_owned(),
+            tags: Vec::new(),
+            scope: PromptScope::User,
+            is_builtin: false,
+            is_hidden: false,
+            usage_count: 0,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let (prompts, cmd) = tokio::join!(
+            engine.list_prompt_templates(Some(PromptScope::User), true),
+            engine.prompt_library_command(Cmd::Save { prompt }),
+        );
+        let (prompts, cmd) = (prompts?, cmd?);
+        done.store(true, Ordering::Relaxed);
+        ticker.await?;
+
+        assert_eq!(prompts, []);
+        assert!(matches!(
+            cmd,
+            bistre_protocol::PromptLibraryResult::Saved { .. }
+        ));
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+        engine.shutdown().await?;
+        Ok(())
+    }
 }

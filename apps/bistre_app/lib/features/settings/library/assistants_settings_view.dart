@@ -281,9 +281,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       _node(_AssistantField.name).requestFocus();
       return;
     }
-    if (_nameRequiredError) {
-      setState(() => _nameRequiredError = false);
-    }
+    if (_nameRequiredError) setState(() => _nameRequiredError = false);
     final rawMaxText = _ctrl(_AssistantField.maxTokens).text.trim();
     int? parsedMaxTokens;
     if (rawMaxText.isNotEmpty) {
@@ -389,7 +387,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         title: _editorTitle(l10n),
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
-        body: _buildEditor(theme, l10n, ctrl),
+        body: _buildEditor(l10n, ctrl),
         footer: _buildActionBar(l10n, ctrl),
       );
     }
@@ -409,7 +407,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],
-      detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
+      detailChildrenBuilder: (_, _) => [_buildEditor(l10n, ctrl)],
     );
   }
 
@@ -497,11 +495,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     );
   }
 
-  Widget _buildEditor(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildEditor(BistreLocalizationController l10n, FolioController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -713,7 +707,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (source == null) return;
             final ok = await ctrl.duplicateAssistant(
               source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, {'name': source.name}),
+              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
+                'name': source.name,
+              }),
             );
             final copy = ctrl.activeAssistant;
             if (ok && mounted && copy != null) {
