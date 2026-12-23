@@ -178,12 +178,11 @@ mod win32_ffi {
 
         fn close_handle(&self, handle: isize) {
             let raw = handle as wf::HANDLE;
-            // SAFETY: `raw` is a valid non-null power request handle closed once.
-            if !raw.is_null()
-                && raw != wf::INVALID_HANDLE_VALUE
-                && unsafe { wf::CloseHandle(raw) } == 0
-            {
-                tracing::debug!("power request handle close failed");
+            if !raw.is_null() && raw != wf::INVALID_HANDLE_VALUE {
+                // SAFETY: `raw` is a valid non-null power request handle closed once.
+                if unsafe { wf::CloseHandle(raw) } == 0 {
+                    tracing::debug!("power request handle close failed");
+                }
             }
         }
 
@@ -191,7 +190,8 @@ mod win32_ffi {
             // SAFETY: `SYSTEM_POWER_STATUS` is a POD Win32 struct valid when zeroed.
             let mut st: wp::SYSTEM_POWER_STATUS = unsafe { core::mem::zeroed() };
             // SAFETY: `st` is stack-allocated and properly aligned.
-            (unsafe { wp::GetSystemPowerStatus(&raw mut st) } != 0).then_some(st.ACLineStatus)
+            let ok = unsafe { wp::GetSystemPowerStatus(&raw mut st) } != 0;
+            ok.then_some(st.ACLineStatus)
         }
     }
 
@@ -358,9 +358,11 @@ mod win32_ffi {
         #[expect(unsafe_code, reason = "Audited Win32 WM_CLOSE FFI (A-081).")]
         fn drop(&mut self) {
             let raw = self.hwnd.swap(0, Ordering::AcqRel);
-            // SAFETY: `raw` is a live HWND created by `run_hidden_window_loop` before exit.
-            if raw != 0 && unsafe { wui::PostMessageW(raw as wf::HWND, wui::WM_CLOSE, 0, 0) } == 0 {
-                tracing::debug!("hidden shutdown window already closed");
+            if raw != 0 {
+                // SAFETY: `raw` is a live HWND created by `run_hidden_window_loop` before exit.
+                if unsafe { wui::PostMessageW(raw as wf::HWND, wui::WM_CLOSE, 0, 0) } == 0 {
+                    tracing::debug!("hidden shutdown window already closed");
+                }
             }
             if let Some(h) = self.thread.take()
                 && h.join().is_err()
