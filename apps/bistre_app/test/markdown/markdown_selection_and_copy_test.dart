@@ -386,7 +386,8 @@ void main() {
           for (final want in const <String>[
             'Quoted heading',
             'Dash bullet with bold',
-            'Star bullet with inline_code',
+            'Star bullet with ',
+            'inline_code',
             'Plus bullet item',
             'Ordered first',
             'Ordered second',
