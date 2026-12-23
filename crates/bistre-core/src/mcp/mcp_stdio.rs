@@ -1,4 +1,4 @@
-//! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`, `A-001`, `A-133`).
+//! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`).
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
@@ -24,9 +24,9 @@ use crate::mcp_era::{
 const MAX_STDIO_SESSIONS: usize = 64;
 pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
 pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
-/// Default deadline for stdio `ping` liveness checks (`A-133`).
+/// Default deadline for stdio `ping` liveness checks.
 const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
-/// Idle duration after which a reused stdio session is verified with a bounded `ping` (`A-133`).
+/// Idle duration after which a reused stdio session is verified with a bounded `ping`.
 const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
 
 static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
@@ -333,7 +333,7 @@ async fn session_rpc(
     }
 }
 
-/// Sends a bounded `ping` on `server`'s stdio session, recycling the child on timeout (`A-133`).
+/// Sends a bounded `ping` on `server`'s stdio session, recycling the child on timeout.
 #[cfg(test)]
 pub(crate) async fn ping_stdio_session(
     server: &McpServerConfig,

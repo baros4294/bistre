@@ -162,7 +162,7 @@ pub struct StorageHandle {
     read_pool: ReadPool,
     /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
     latest_cursor: Arc<AtomicU64>,
-    /// Bounded full-event ring buffer for lossless reconnect replay (`A-034`).
+    /// Bounded full-event ring buffer for lossless reconnect replay.
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Startup integrity state and one-shot deferred post-boot maintenance controller.
     post_boot: post_boot::PostBootState,
@@ -174,7 +174,7 @@ pub struct StorageHandle {
     write_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
     forensic_scrub_deadline: Arc<Mutex<Option<Instant>>>,
-    /// Tracks whether `.pre-v*.bak` files may exist on disk so steady-state deletes skip `read_dir` (`EVO-01`).
+    /// Tracks whether `.pre-v*.bak` files may exist on disk so steady-state deletes skip `read_dir`.
     has_pre_migration_backups: Arc<AtomicBool>,
     /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
     writer_poisoned: Arc<AtomicBool>,
@@ -224,13 +224,13 @@ impl StorageHandle {
         seed_builtin_providers_once(&writer_conn)?;
         schema_v21::purge_legacy_builtin_prompts(&writer_conn)?;
         // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
-        // resets `secure-delete` back to default (`R2-S5`).
+        // resets `secure-delete` back to default.
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
         let fts_repair =
             maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
-        // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
+        // the flag so steady-state deletes skip `read_dir` walks.
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
         forensic_scrub::run_pending_forensic_scrub_with_quiesce(
             &writer_conn,
@@ -389,7 +389,6 @@ impl StorageHandle {
         health_on(&*self.open_reader()?)
     }
 
-    /// Returns the filesystem path of the SQLite database file.
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }

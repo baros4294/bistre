@@ -95,14 +95,14 @@ void main() {
       final windowCallsBefore = longGw.callsTo('listNodesWindow').length;
       await longCtrl.revealNode(longId, first.id);
       expect(longCtrl.hasEarlierNodes, isFalse);
-      // Direct target-window jump (`A-076`) fetches a bounded window around `first.id` in 1 RPC
+      // Direct target-window jump fetches a bounded window around `first.id` in 1 RPC
       // instead of paging all intermediate nodes into RAM.
       expect(longGw.callsTo('listNodesWindowAround'), hasLength(1));
       expect(longGw.callsTo('listNodesWindow').length, windowCallsBefore);
       expect(longCtrl.nodes, hasLength(31));
       expect(longCtrl.visibleBranchNodes.first.id, first.id);
 
-      // Lightweight `A-076` tree outline and thread summary never force full history loads.
+      // Lightweight tree outline and thread summary never force full history loads.
       await longCtrl.refreshTreeOutline();
       expect(longCtrl.treeOutline, hasLength(kFeedPage * 3));
       await longCtrl.refreshThreadSummary();

@@ -1,7 +1,7 @@
 //! Authenticated provider HTTP transport, `KeyRing` rotation, `ProviderAdvancedPrefs` request
 //! builders, and media/STT helpers shared by `media_gen`, `media_fallback`, and `voice`.
 //!
-//! Enforces HTTPS-by-default (`A-029`) on every same-origin provider endpoint and routes
+//! Enforces HTTPS-by-default on every same-origin provider endpoint and routes
 //! third-party media URLs strictly through credential-free `PublicWebTransport`.
 
 use std::time::Duration;

@@ -133,7 +133,7 @@ impl RawLog {
     }
 }
 
-/// Starts the record of `request_id` only when `private_requests` is `false` (`A-071`).
+/// Starts the record of `request_id` only when `private_requests` is `false`.
 /// Under `Private requests` / ZDR this fails closed and records nothing in memory.
 pub fn record_request_if_allowed(
     request_id: &str,
@@ -148,7 +148,7 @@ pub fn record_request_if_allowed(
 }
 
 /// Adds streamed response bytes to `request_id`'s record, up to [`MAX_RAW_BYTES`].
-/// Ignored when `private_requests` is `true` or no matching request was recorded (`A-071`).
+/// Ignored when `private_requests` is `true` or no matching request was recorded.
 pub(crate) fn append_response_if_allowed(request_id: &str, bytes: &[u8], private_requests: bool) {
     if private_requests {
         return;

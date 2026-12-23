@@ -62,7 +62,7 @@ fn extract_atom_features(text: &str) -> Vec<u64> {
     out
 }
 
-/// Upper bound on distinct normalized template keys tracked per compaction pass (`R2-E13`).
+/// Upper bound on distinct normalized template keys tracked per compaction pass.
 const MAX_TEMPLATE_KEYS: usize = 4_096;
 
 fn collect_template_frequencies(nodes: &[&NodeRecord]) -> HashMap<String, TemplateWindow> {

@@ -538,7 +538,7 @@ async fn an_http_input_required_result_fails_closed() -> TestResult {
     Ok(())
 }
 
-/// `McpSession`'s manual `Debug` redacts bearer token and session id (`A-144`).
+/// `McpSession`'s manual `Debug` redacts bearer token and session id.
 #[test]
 fn mcp_session_debug_redacts_bearer_token_and_session_id() {
     let canary = "BISTRE_MCP_SECRET_CANARY_42";

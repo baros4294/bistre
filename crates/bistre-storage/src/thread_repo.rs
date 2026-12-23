@@ -221,7 +221,7 @@ impl StorageHandle {
 
     /// Deletes a chat and everything derived from it in one transaction, recording a durable
     /// pending-scrub flag in `kv_meta` when node rows are removed and scheduling a coalesced
-    /// background forensic scrub (`D4-05`, `A-121`).
+    /// background forensic scrub (`D4-05`).
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
         let event_ring = std::sync::Arc::clone(&self.event_ring);
         let removed_nodes = self.write_node_change(move |conn| {

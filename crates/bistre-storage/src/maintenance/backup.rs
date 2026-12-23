@@ -1,5 +1,5 @@
 //! Crash-safe SQLite online backups (`rusqlite::backup::Backup`), advisory migration locking,
-//! native non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`, `A-049`, `A-121`, `A-171`).
+//! native non-UTF-8 path handling, and bounded backup/log retention (`D3-01`, `D3-04`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -46,8 +46,8 @@ const BACKUP_PAGES_PER_STEP: i32 = 256;
 const BACKUP_STEP_PAUSE: Duration = Duration::from_millis(5);
 
 /// Writes an atomic, WAL-consistent SQLite backup snapshot outside any transaction using
-/// SQLite's online `rusqlite::backup::Backup` API. Natively supports non-UTF-8 destination paths
-/// (`A-171`), enforces `0o600` permissions (`A-049`), and unlinks partial outputs on failure
+/// SQLite's online `rusqlite::backup::Backup` API. Natively supports non-UTF-8 destination paths,
+/// enforces `0o600` permissions, and unlinks partial outputs on failure
 /// including `SQLITE_FULL` / `ENOSPC` (`D3-04`).
 pub(crate) fn vacuum_into_atomic(
     conn: &Connection,
@@ -189,7 +189,7 @@ pub(crate) fn backup_before_migration_unlocked(
     Ok(())
 }
 
-/// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`, `A-121`).
+/// Removes sibling `<db_name>.pre-v*.bak` backups beyond `keep_latest` (`D3-04`).
 pub(crate) fn prune_pre_migration_backups(db_path: &Path, keep_latest: usize) {
     prune_numbered_backups(db_path, ".pre-v", keep_latest);
 }

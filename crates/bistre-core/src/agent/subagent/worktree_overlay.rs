@@ -1,5 +1,4 @@
-//! Filtered Git-dirty overlay and non-Git fallback copy for isolated subagent worktrees
-//! (`A-028`, `A-078`).
+//! Filtered Git-dirty overlay and non-Git fallback copy for isolated subagent worktrees.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -13,7 +12,7 @@ use crate::tools::secret_paths::is_forbidden_secret_path;
 pub(super) const MAX_OVERLAY_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum directory depth walked during dirty overlay.
 const MAX_OVERLAY_DEPTH: u8 = 12;
-/// Directories pruned BEFORE descending during overlay copy (`A-028`, `A-078`).
+/// Directories pruned BEFORE descending during overlay copy.
 const PRUNED_OVERLAY_DIRS: &[&str] = &[
     ".git",
     ".ssh",

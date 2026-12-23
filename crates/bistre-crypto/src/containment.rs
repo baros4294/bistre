@@ -21,7 +21,7 @@ pub use win32::{
 #[cfg(windows)]
 pub(crate) use win32::{close_win_handle, terminate_win_process, wait_win_process};
 
-/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` on Linux/Android (`R2-E1`).
+/// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` on Linux/Android.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[expect(
     unsafe_code,

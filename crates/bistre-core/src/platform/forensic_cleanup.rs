@@ -1,5 +1,5 @@
 //! Forensic deletion and wipe hygiene for thread artifacts, provider caches, and in-memory
-//! exchange/diagnostic rings (`D4-04`, `A-071`).
+//! exchange/diagnostic rings (`D4-04`).
 //!
 //! Ensures deleting a thread removes its spilled `tool_blobs/`, `task_logs/`, unreferenced
 //! `attachments/fallback_<hash>/` directories, and clears in-memory raw exchanges; deleting a
@@ -213,7 +213,7 @@ fn collect_live_attachment_hashes(storage: &StorageHandle) -> HashSet<String> {
 }
 
 /// Cleans provider-scoped remote file caches, queued ephemeral deletions, and advanced/override
-/// keys when a provider profile is deleted (`A-071`).
+/// keys when a provider profile is deleted.
 pub(crate) fn purge_provider_artifacts(
     data_dir: &Path,
     storage: &StorageHandle,
@@ -262,7 +262,7 @@ pub(crate) fn remove_file_if_present(path: &Path, label: &'static str) {
 }
 
 /// Clears in-memory raw exchange logs, in-memory diagnostic logs, and on-disk
-/// `remote_files_cache.json` during data wipe (`D4-04`, `A-071`).
+/// `remote_files_cache.json` during data wipe (`D4-04`).
 pub(crate) fn purge_runtime_caches_on_wipe(data_dir: &Path) {
     crate::raw_exchange::clear();
     crate::diag_log::clear();
@@ -298,7 +298,7 @@ pub(crate) async fn purge_provider_off_worker(
 
 impl crate::InProcessEngine {
     /// Deletes `provider_id`, its vault keys, cached remote uploads, queued remote deletions,
-    /// and provider metadata keys (`A-071`).
+    /// and provider metadata keys.
     pub(crate) async fn delete_provider_inner(
         &self,
         provider_id: String,

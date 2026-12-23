@@ -30,7 +30,7 @@ pub const DAEMON_VERSION_PROBE: &str = "daemon_version_probe";
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
 
 /// Canonicalizes `data_dir` identically across existing and not-yet-created paths so client,
-/// daemon, and keyring always derive the exact same identity (`D5-2`, `A-069`).
+/// daemon, and keyring always derive the exact same identity (`D5-2`).
 #[must_use]
 pub fn canonical_data_dir(data_dir: &Path) -> PathBuf {
     let abs = if data_dir.is_absolute() {
@@ -61,7 +61,7 @@ fn short_data_dir_hash(data_dir: &Path) -> String {
 }
 
 /// Deterministic per-`data_dir` instance identifier (`bistre-<16hex>`) shared by single-instance
-/// locks, tray identifiers, and IPC endpoints (`A-159`).
+/// locks, tray identifiers, and IPC endpoints.
 #[must_use]
 pub fn data_dir_instance_key(data_dir: &Path) -> String {
     format!("bistre-{}", short_data_dir_hash(data_dir))
@@ -120,7 +120,7 @@ fn unix_socket_path(data_dir: &Path, short_hash: &str) -> String {
 }
 
 /// Prepares the Unix IPC socket directory (`0o700`, owner-verified, non-symlink) and safely
-/// removes any stale socket ONLY after confirming `S_ISSOCK` (`A-033`).
+/// removes any stale socket ONLY after confirming `S_ISSOCK`.
 #[cfg(unix)]
 pub fn prepare_unix_socket_dir(endpoint: &str) -> BistreResult<()> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};

@@ -1,5 +1,5 @@
-//! Single-flight daemon relaunch coordination, crash-loop circuit breaker (`A-083`),
-//! protocol-versioned handshake verification (`A-082`), and jittered event-stream reconnect (`A-080`).
+//! Single-flight daemon relaunch coordination, crash-loop circuit breaker,
+//! protocol-versioned handshake verification, and jittered event-stream reconnect.
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -22,12 +22,12 @@ pub use crate::handshake::{DaemonHandshake, probe_handshake};
 use crate::locks::{DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt};
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
-/// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker (`A-083`).
+/// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker.
 pub const MAX_RELAUNCHES: usize = 3;
-/// Sliding window for the crash-loop relaunch circuit breaker (`A-083`: 3 restarts / 60s).
+/// Sliding window for the crash-loop relaunch circuit breaker (3 restarts / 60s).
 pub const RELAUNCH_WINDOW: Duration = Duration::from_mins(1);
 
-/// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds [`DAEMON_START_WAIT`] (`10 s`, `A-080`).
+/// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds [`DAEMON_START_WAIT`] (`10 s`).
 const RECONNECT_DELAYS_MS: [u64; 9] = [100, 250, 500, 1_050, 1_900, 2_050, 2_100, 2_200, 2_250];
 /// Initial interval for supervised slow backoff probing after fast reconnect exhausts.
 pub const SLOW_PROBE_INITIAL_DELAY: Duration = Duration::from_secs(2);
@@ -60,7 +60,7 @@ impl Default for SupervisorTimings {
 pub type FailoverHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Single-flight coordinator serializing concurrent daemon relaunches and enforcing a shared
-/// crash-loop budget across both unary RPCs and the event-stream follower (`D5-6`, `A-083`).
+/// crash-loop budget across both unary RPCs and the event-stream follower (`D5-6`).
 #[derive(Debug, Default)]
 pub struct RelaunchCoordinator {
     spawn_lock: tokio::sync::Mutex<()>,
@@ -70,7 +70,7 @@ pub struct RelaunchCoordinator {
 
 impl RelaunchCoordinator {
     /// Ensures a compatible daemon is listening on `endpoint`, settling older daemons under
-    /// `StartupLock` before consuming relaunch budget or spawning (`A-082`, `A-083`).
+    /// `StartupLock` before consuming relaunch budget or spawning.
     pub async fn ensure_daemon_ready(
         &self,
         endpoint: &str,
@@ -210,8 +210,8 @@ enum FastReconnectOutcome {
 }
 
 /// Supervises the daemon event stream: forwards frames, reconnects with version re-verification
-/// (`A-082`) and jittered backoff exceeding `DAEMON_START_WAIT` (`A-080`), exits promptly on
-/// shutdown (`A-084`), invokes `on_failover` when configured, and otherwise emits
+/// and jittered backoff exceeding `DAEMON_START_WAIT`, exits promptly on
+/// shutdown, invokes `on_failover` when configured, and otherwise emits
 /// `DiagnosticKey::DaemonDisconnected` while continuing slow capped backoff probing until
 /// reconnected (emitting `EngineEvent::EventStreamRestored` on every recovery).
 pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {

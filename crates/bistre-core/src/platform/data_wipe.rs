@@ -12,7 +12,7 @@ use crate::{BoxFuture, InProcessEngine};
 const WIPE_MARKER: &str = "erase-on-start";
 /// The single-writer lock this process holds while it erases (`daemon_launch`).
 const KEPT_LOCK: &str = "daemon.lock";
-/// Minimal staged remote-deletion queue preserved until drained (`A-026`).
+/// Minimal staged remote-deletion queue preserved until drained.
 const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
@@ -23,8 +23,8 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
 }
 
 /// Erases every file in the data folder when a request is pending (no silent entry cap), removes
-/// any Linux Secret Service keyring entry (`A-069`), and deletes the `erase-on-start` marker ONLY
-/// after verified completion (`A-026`). Returns whether an erase ran.
+/// any Linux Secret Service keyring entry, and deletes the `erase-on-start` marker ONLY
+/// after verified completion. Returns whether an erase ran.
 pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
     let marker = data_dir.join(WIPE_MARKER);
     match std::fs::symlink_metadata(&marker) {
