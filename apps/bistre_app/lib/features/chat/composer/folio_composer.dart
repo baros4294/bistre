@@ -174,31 +174,21 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   void _syncDraftIfEpochChanged() {
-    _insertDraftIfNew();
+    if (isImeComposing(_textController.value)) return;
+    final insert = widget.controller.draftInsert;
+    if (insert != null && insert.epoch != _syncedInsertEpoch) {
+      _syncedInsertEpoch = insert.epoch;
+      _appendDraft(insert.text, '\n\n');
+    }
     final epoch = widget.controller.draftEpoch;
     if (epoch == _syncedDraftEpoch) return;
-    if (isImeComposing(_textController.value)) return;
-
     _syncedDraftEpoch = epoch;
-    _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
+    _syncedInsertEpoch = insert?.epoch ?? 0;
     final restored = widget.controller.restoredDraft;
     _lastDraftText = restored;
     if (_textController.text != restored) {
       _textController.setTextCollapsed(restored);
     }
-  }
-
-  /// Adds a drafted reply after the text already typed (a blank line between), never
-  /// during IME composition; it lands once the composition ends.
-  void _insertDraftIfNew() {
-    final insert = widget.controller.draftInsert;
-    if (insert == null || insert.epoch == _syncedInsertEpoch) return;
-    if (isImeComposing(_textController.value)) return;
-    _syncedInsertEpoch = insert.epoch;
-    final typed = _textController.text.trimRight();
-    _textController.setTextCollapsed(
-      typed.isEmpty ? insert.text : '$typed\n\n${insert.text}',
-    );
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
@@ -272,6 +262,15 @@ class _FolioComposerState extends State<FolioComposer> {
     });
   }
 
+  bool _applyHighlightedTrigger(BistreLocalizationController l10n) {
+    final items = _buildTriggerItems(l10n);
+    if (items.isEmpty) return false;
+    _applyTriggerOption(
+      items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
+    );
+    return true;
+  }
+
   Future<void> _submit({
     bool fromSendButton = false,
     String? steeringLane,
@@ -290,13 +289,7 @@ class _FolioComposerState extends State<FolioComposer> {
       if (isImeComposing(_textController.value) ||
           _imeGuard.recentlyEndedComposing())
         return;
-      final items = _buildTriggerItems(l10n);
-      if (items.isNotEmpty) {
-        _applyTriggerOption(
-          items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
-        );
-        return;
-      }
+      if (_applyHighlightedTrigger(l10n)) return;
     }
     final text = _textController.text;
     if (await runComposerArgumentCommand(
@@ -365,9 +358,7 @@ class _FolioComposerState extends State<FolioComposer> {
             _imeGuard.recentlyEndedComposing()) {
           return KeyEventResult.handled;
         }
-        _applyTriggerOption(
-          items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
-        );
+        _applyHighlightedTrigger(l10n);
         return KeyEventResult.handled;
       default:
         return KeyEventResult.ignored;
@@ -490,7 +481,10 @@ class _FolioComposerState extends State<FolioComposer> {
             .exp,
         const SizedBox(width: BistreSpacing.s4),
         ListenableBuilder(
-          listenable: Listenable.merge([_textController, ctrl.voiceState]),
+          listenable: Listenable.merge([
+            _textController,
+            ctrl.voiceControlsState,
+          ]),
           builder: (context, _) {
             final hasText =
                 _textController.text.trim().isNotEmpty ||
@@ -539,7 +533,7 @@ class _FolioComposerState extends State<FolioComposer> {
                     ..._baseLeadingButtons(l10n),
                     if (BistreDesktopHost.canCaptureMic)
                       ValueListenableBuilder<int>(
-                        valueListenable: ctrl.voiceState,
+                        valueListenable: ctrl.voiceControlsState,
                         builder: (context, _, _) => BistreIconButton(
                           icon: BistreUiIcon.audioLines,
                           size: 15,
@@ -598,7 +592,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
-        valueListenable: ctrl.voiceState,
+        valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,

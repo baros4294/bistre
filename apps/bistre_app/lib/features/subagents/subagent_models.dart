@@ -104,13 +104,12 @@ EngineAgentRun? resolveSubagentRunForTool(
   }
   if (!isSubagentToolRef(entry.toolName.toLowerCase())) return null;
   final hay = '${entry.outputText}\n${entry.argumentsJson}';
-  return _pickPreferred(ctrl, subs.where((r) => _textMentionsRun(hay, r))) ??
+  EngineAgentRun? pick(bool Function(EngineAgentRun) test) =>
+      _pickPreferred(ctrl, subs.where(test));
+  return pick((r) => _textMentionsRun(hay, r)) ??
       (entry.runId.isEmpty
           ? null
-          : _pickPreferred(
-              ctrl,
-              subs.where((r) => r.parentRunId == entry.runId),
-            )) ??
+          : pick((r) => r.parentRunId == entry.runId)) ??
       _pickPreferred(ctrl, subs);
 }
 
@@ -123,16 +122,12 @@ EngineAgentRun? resolveSubagentRunForWakeup(
     (r) => r.isSubagent && r.threadId == node.threadId,
   );
   final ids = node.usageMeta?.taskIds ?? const [];
+  EngineAgentRun? pick(bool Function(EngineAgentRun) test) =>
+      _pickPreferred(ctrl, subs.where(test));
   return (ids.isEmpty
           ? null
-          : _pickPreferred(
-              ctrl,
-              subs.where((r) => ids.any((id) => _matchesRunId(r, id))),
-            )) ??
-      _pickPreferred(
-        ctrl,
-        subs.where((r) => _textMentionsRun(node.content, r)),
-      );
+          : pick((r) => ids.any((id) => _matchesRunId(r, id)))) ??
+      pick((r) => _textMentionsRun(node.content, r));
 }
 
 /// Tree node representing one subagent run and any nested child subagents.
@@ -231,40 +226,34 @@ L10nKey subagentStatusKey(String status) => switch (status.toLowerCase()) {
   _ => L10nKey.subagentStatusFailed,
 };
 
+Color _statusColorForKey(BistreThemeData theme, L10nKey key) => switch (key) {
+  L10nKey.subagentStatusRunning => theme.accentBrass,
+  L10nKey.subagentStatusAwaitingApproval ||
+  L10nKey.subagentStatusConflictPreserved => theme.statusWarn,
+  L10nKey.subagentStatusCompleted => theme.statusOk,
+  L10nKey.subagentStatusStopped ||
+  L10nKey.subagentStatusInterrupted => theme.inkSecondary,
+  _ => theme.statusErr,
+};
+
 Color subagentStatusColor(BistreThemeData theme, String status) =>
-    switch (subagentStatusKey(status)) {
-      L10nKey.subagentStatusRunning => theme.accentBrass,
-      L10nKey.subagentStatusAwaitingApproval ||
-      L10nKey.subagentStatusConflictPreserved => theme.statusWarn,
-      L10nKey.subagentStatusCompleted => theme.statusOk,
-      L10nKey.subagentStatusStopped ||
-      L10nKey.subagentStatusInterrupted => theme.inkSecondary,
-      _ => theme.statusErr,
-    };
+    _statusColorForKey(theme, subagentStatusKey(status));
 
 /// Maps a transcript step row's error flag and status to a localized label.
-L10nKey subagentStepStatusKey(bool errorFlag, String status) {
-  if (errorFlag) return L10nKey.subagentStatusFailed;
-  return switch (status.toLowerCase()) {
-    'ok' => L10nKey.subagentStatusCompleted,
-    'tool_use' => L10nKey.subagentStatusRunning,
-    _ => subagentStatusKey(status),
-  };
-}
+L10nKey subagentStepStatusKey(bool errorFlag, String status) => errorFlag
+    ? L10nKey.subagentStatusFailed
+    : switch (status.toLowerCase()) {
+        'ok' => L10nKey.subagentStatusCompleted,
+        'tool_use' => L10nKey.subagentStatusRunning,
+        _ => subagentStatusKey(status),
+      };
 
 /// Maps a transcript step row's error flag and status to a semantic color.
 Color subagentStepStatusColor(
   BistreThemeData theme,
   bool errorFlag,
   String status,
-) {
-  if (errorFlag) return theme.statusErr;
-  return switch (status.toLowerCase()) {
-    'ok' => theme.statusOk,
-    'tool_use' => theme.accentBrass,
-    _ => subagentStatusColor(theme, status),
-  };
-}
+) => _statusColorForKey(theme, subagentStepStatusKey(errorFlag, status));
 
 L10nKey? subagentHeldByKey(String? heldBy) =>
     switch (heldBy?.trim().toLowerCase()) {

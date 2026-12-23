@@ -405,9 +405,6 @@ mixin FrbSearchRpcMixin {
           },
       ],
     );
-    return [
-      for (final e in raw! as List<Object?>)
-        EngineSearchHit.fromJson(e! as Map<String, Object?>),
-    ];
+    return jsonMapList(raw, EngineSearchHit.fromJson);
   }
 }

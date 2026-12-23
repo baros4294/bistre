@@ -20,7 +20,7 @@ pub use crate::framing::{
     IPC_EVENT_IDLE_TIMEOUT, IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, IPC_REPLY_TIMEOUT,
     IPC_WORK_REPLY_TIMEOUT, MAX_INLINE_IPC_FRAME_BYTES, MAX_IPC_FRAME_BYTES,
     MAX_RETAINED_FRAME_BUF_BYTES, read_ipc_frame, read_ipc_frame_when_ready, read_ipc_frame_within,
-    write_ipc_frame,
+    write_ipc_frame, write_raw_ipc_frame,
 };
 /// Authenticated local IPC method requesting clean graceful daemon shutdown (`D5-5`).
 pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";

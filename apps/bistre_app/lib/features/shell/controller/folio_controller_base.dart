@@ -75,7 +75,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   LiveTurnNotifier get liveTurn => session.liveTurn;
   ValueNotifier<UpdateDownloadProgress?> get updateDownloadProgress =>
       catalog.updateDownloadProgress;
-  ValueNotifier<int> get voiceState => media.voiceState;
+  ValueNotifier<String?> get speakingNodeIdNotifier =>
+      media.speakingNodeIdNotifier;
+  ValueNotifier<int> get voiceControlsState => media.voiceControlsState;
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
@@ -310,11 +312,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   bool isThreadStreaming(String threadId);
   bool isDefaultThreadTitle(String title);
   void selectSiblingNodeById(String parentKey, String nodeId);
-  List<ToolActivityEntry> get toolActivities;
   EngineProvider? get activeProvider;
   String get activeModelId;
   String get workspaceRootPath;
-  List<EngineThread> get openTabs;
   bool get androidKeepReadyInBackground;
   AndroidPowerState get androidPowerState;
   List<EngineBackgroundTask> get backgroundTasks;
@@ -327,7 +327,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get sideAnswer;
 
   Future<bool> refreshAgentRuns();
-  Future<void> ensureAgentRunsLoaded();
   void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false});
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
@@ -355,7 +354,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? projectId,
   });
   Future<bool> enqueueSteeringMessage(String text, {String lane = 'steer'});
-  Future<bool> reloadSteering(String tid, {L10nKey? toast});
+  Future<void> reloadSteering(String tid, {L10nKey? toast});
   Future<void> markThreadViewed(String threadId);
   Future<void> restoreUnreadDone();
   Future<void> restorePendingApprovals();
@@ -379,14 +378,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
   });
   void dismissToast({bool triggerExpire = false});
   void openSettings([SettingsTab? tab]);
-  void openSettingsAt(
-    SettingsTab tab, {
-    String? sectionKey,
-    String? anchorKey,
-    String? disclosureId,
-    String? settingKey,
-    String? providerId,
-  });
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);
@@ -464,7 +455,6 @@ abstract class FolioControllerBase extends ChangeNotifier {
     int? generation,
   });
   Future<void> refreshWorkspaceHooks();
-  Future<void> refreshGitBranch();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId);
   EngineResolvedEndpoint resolveProviderEndpoint(
     String dialect,

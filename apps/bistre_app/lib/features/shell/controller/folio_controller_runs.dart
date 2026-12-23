@@ -189,7 +189,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -432,15 +431,14 @@ mixin FolioRunsMixin on FolioControllerBase {
   });
 
   @override
-  Future<bool> reloadSteering(String tid, {L10nKey? toast}) async {
+  Future<void> reloadSteering(String tid, {L10nKey? toast}) async {
     final list = await gateway.listPendingSteering(tid);
-    if (session.disposed) return false;
+    if (session.disposed) return;
     session.setPendingSteeringFor(tid, list);
     if (toast != null) showToast(toast);
     if (threadStore.activeThread?.id == tid) {
       notify(StoreMask.sessionComposer);
     }
-    return true;
   }
 
   /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.

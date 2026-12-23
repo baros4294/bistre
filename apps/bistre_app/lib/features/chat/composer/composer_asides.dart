@@ -135,12 +135,6 @@ Widget buildComposerSteeringBanner(
 ) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   final items = controller.pendingSteering;
-  Widget btn(String k, L10nKey lbl, VoidCallback fn) => EngravedButton(
-    key: ValueKey<String>(k),
-    label: l.t(lbl),
-    compact: true,
-    onPressed: fn,
-  );
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.65),
     Column(
@@ -172,16 +166,19 @@ Widget buildComposerSteeringBanner(
                 color: t.inkPrimary,
                 singleLine: true,
               ).exp,
-              btn(
-                'steering_edit_${item.id}',
-                L10nKey.chatActionEdit,
-                () => onEdit(item.id),
+              EngravedButton(
+                key: ValueKey<String>('steering_edit_${item.id}'),
+                label: l.t(L10nKey.chatActionEdit),
+                compact: true,
+                onPressed: () => onEdit(item.id),
               ),
               if (!item.isSteerLane)
-                btn(
-                  'steering_promote_${item.id}',
-                  L10nKey.composerSteerNextAction,
-                  () => unawaited(controller.promoteQueuedSteering(item)),
+                EngravedButton(
+                  key: ValueKey<String>('steering_promote_${item.id}'),
+                  label: l.t(L10nKey.composerSteerNextAction),
+                  compact: true,
+                  onPressed: () =>
+                      unawaited(controller.promoteQueuedSteering(item)),
                 ),
               bistreCloseButton(
                 l.t(L10nKey.shellRemove),
@@ -202,6 +199,7 @@ Widget buildComposerQuoteBanner(
   required VoidCallback onClear,
 }) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.55),
     Row(
@@ -209,7 +207,7 @@ Widget buildComposerQuoteBanner(
       children: [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(
-          l.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+          l.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
           color: t.inkSecondary,
           singleLine: true,
         ).exp,
