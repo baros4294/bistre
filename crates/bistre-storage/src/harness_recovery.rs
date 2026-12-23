@@ -17,18 +17,14 @@ use bistre_protocol::{
 use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
-use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
+use crate::harness::{AgentRunUpdate, map_agent_run_row};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let raw: i64 = crate::query_one(
-        conn,
-        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-        [],
-        |row| row.get(0),
-    )?;
+    let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
+    let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
     Ok(u64::try_from(raw).unwrap_or(0))
 }
 
@@ -86,7 +82,7 @@ pub(crate) fn write_agent_run_update(
             &updated.held_by,
             &updated.stop_reason,
             &updated.id,
-            i64::from(touch_buffers)
+            i64::from(touch_buffers),
         ],
     )?;
     if clear_chunks {
@@ -120,13 +116,12 @@ impl EventReplayRing {
     }
 
     pub(crate) fn purge_thread(&self, thread_id: &str) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
+        lock_or_recover(&self.entries, "event_replay_ring")
+            .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
     }
 
     pub(crate) fn clear(&self) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.clear();
+        lock_or_recover(&self.entries, "event_replay_ring").clear();
     }
 
     pub(crate) fn read_after(
@@ -139,13 +134,13 @@ impl EventReplayRing {
         if after_cursor.saturating_add(1) < oldest {
             return None;
         }
-        let items: Vec<CursorEventRecord> = ring
-            .iter()
-            .filter(|rec| rec.cursor > after_cursor)
-            .take(limit)
-            .cloned()
-            .collect();
-        Some(items)
+        Some(
+            ring.iter()
+                .filter(|rec| rec.cursor > after_cursor)
+                .take(limit)
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -245,10 +240,8 @@ impl StorageHandle {
                     logged_events,
                 ))
             })?;
-            if let Some(last) = logged_events.last() {
-                latest_cursor.fetch_max(last.cursor, Ordering::Release);
-            }
             for rec in logged_events {
+                latest_cursor.fetch_max(rec.cursor, Ordering::Release);
                 event_ring.push(rec);
             }
             Ok(batch)
@@ -264,8 +257,10 @@ impl StorageHandle {
         after_cursor: u64,
         limit: u32,
     ) -> Option<Vec<CursorEventRecord>> {
-        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
-        self.event_ring.read_after(after_cursor, capped)
+        self.event_ring.read_after(
+            after_cursor,
+            usize::try_from(limit.clamp(1, 500)).unwrap_or(500),
+        )
     }
 
     /// Synchronous SQLite fallback for [`Self::replay_live_events_after`] when the in-memory
@@ -284,7 +279,7 @@ impl StorageHandle {
                 out.push(rec);
             } else {
                 skipped_max_cursor =
-                    Some(skipped_max_cursor.map_or(rec.cursor, |prev| prev.max(rec.cursor)));
+                    Some(skipped_max_cursor.map_or(rec.cursor, |p| p.max(rec.cursor)));
             }
         }
         if let Some(resync_cursor) = skipped_max_cursor {
@@ -312,10 +307,11 @@ impl StorageHandle {
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
-        if let Some(full) = self.try_replay_live_events_from_ring(after_cursor, limit) {
-            return Ok(full);
-        }
-        self.replay_persisted_events_after(after_cursor, limit)
+        self.try_replay_live_events_from_ring(after_cursor, limit)
+            .map_or_else(
+                || self.replay_persisted_events_after(after_cursor, limit),
+                Ok,
+            )
     }
 }
 
@@ -387,35 +383,18 @@ fn append_recovery_event_logs(
     runs: &[AgentRunRecord],
     now: i64,
 ) -> BistreResult<Vec<CursorEventRecord>> {
-    let mut insert = tx
-        .prepare_cached("INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES (?1, ?2, ?3)")
-        .map_err(map_sqlite_err)?;
-    let mut last_cursor: Option<i64> = None;
     let mut records = Vec::with_capacity(runs.len());
     for run in runs {
         let full_event = EngineEvent::RunStateChanged { run: run.clone() };
         let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
-        insert
-            .execute(params![run.thread_id, event_json, now])
-            .map_err(map_sqlite_err)?;
-        let rowid = tx.last_insert_rowid();
-        last_cursor = Some(rowid);
+        let cursor =
+            crate::tool_commit::append_event_log_on(tx, Some(&run.thread_id), &event_json, now)?;
         records.push(CursorEventRecord {
-            cursor: u64::try_from(rowid).unwrap_or(0),
+            cursor,
             thread_id: Some(run.thread_id.clone()),
             event: full_event,
             created_at_ms: now,
         });
-    }
-    if let Some(cursor) = last_cursor
-        && cursor > MAX_RETAINED_EVENT_LOG_ROWS
-    {
-        let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-        exec_cached(
-            tx,
-            "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [prune_before],
-        )?;
     }
     Ok(records)
 }
@@ -450,12 +429,11 @@ pub(crate) fn hydrate_runs_chunks_batch(
             if let Some(&idx) = by_id.get(&run_id)
                 && let Some(run) = runs.get_mut(idx)
             {
-                let dst = if kind == "thinking" {
-                    &mut run.partial_thinking_buffer
+                if kind == "thinking" {
+                    run.partial_thinking_buffer.push_str(&payload);
                 } else {
-                    &mut run.partial_text_buffer
-                };
-                dst.push_str(&payload);
+                    run.partial_text_buffer.push_str(&payload);
+                }
             }
         }
     }

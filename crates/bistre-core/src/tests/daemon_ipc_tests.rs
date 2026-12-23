@@ -696,3 +696,65 @@ async fn stream_events_live_throughput_probe() -> TestResult {
     server_task.await?;
     Ok(())
 }
+
+/// Content-bearing events logged via `without_content()` must be deduplicated against the live
+/// broadcast event so subscribers receive exactly ONE frame with intact content and never a
+/// blank-content replay copy preceding it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn content_bearing_live_event_is_delivered_once_with_intact_content() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let endpoint = test_endpoint(dir.path());
+    let apps = Arc::new(AttachedApps::with_epoch(777));
+    let server = serve(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
+
+    let mut sub = bistre_ipc_client::relaunch::subscribe_events(&endpoint, None).await?;
+    let ready: bistre_protocol::DaemonEventFrame =
+        crate::ipc_client::read_ipc_frame(&mut sub).await?;
+    assert_eq!(ready.daemon_epoch, 777);
+    assert!(ready.event.is_none());
+
+    let thread = engine
+        .storage
+        .create_thread(None, "Dedupe test", ThreadMode::Act, None, None)?;
+    let node = engine.storage.append_node(
+        thread.id.clone(),
+        None,
+        bistre_protocol::NodeRole::Assistant,
+        "Intact live message content".to_owned(),
+        None,
+    )?;
+    crate::events::emit_logged(
+        &engine.storage,
+        &engine.events_tx,
+        Some(thread.id),
+        EngineEvent::NodeCommitted { node: node.clone() },
+    );
+
+    let first: bistre_protocol::DaemonEventFrame =
+        crate::ipc_client::read_ipc_frame(&mut sub).await?;
+    assert_eq!(first.daemon_epoch, 777);
+    assert!(first.cursor > ready.cursor);
+    match first.event {
+        Some(EngineEvent::NodeCommitted { node: delivered }) => {
+            assert_eq!(delivered.id, node.id);
+            assert_eq!(delivered.content, "Intact live message content");
+        }
+        other => return Err(format!("expected intact NodeCommitted, got {other:?}").into()),
+    }
+
+    // No duplicate frame should follow.
+    let second = tokio::time::timeout(
+        Duration::from_millis(150),
+        crate::ipc_client::read_ipc_frame::<_, bistre_protocol::DaemonEventFrame>(&mut sub),
+    )
+    .await;
+    assert!(
+        second.is_err(),
+        "unexpected duplicate event frame delivered: {second:?}"
+    );
+
+    drop(sub);
+    server.abort();
+    Ok(())
+}
