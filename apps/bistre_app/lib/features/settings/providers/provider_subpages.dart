@@ -129,7 +129,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       ProviderAdvancedConfig Function(bool v) patch, {
       String? description,
       bool? enabled,
-    }) => SettingsToggleRow(
+    }) => settingsToggleRow(
       label: label,
       description: description,
       value: value,
@@ -143,7 +143,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.settingsProviderProtocolHeading),
         children: [
           if (p.dialect == 'custom_openai')
-            SettingsDropdownRow(
+            settingsDropdownRow(
               dropdownKey: const ValueKey('provider_custom_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _cfg.customDialect,
@@ -175,7 +175,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               ),
             ),
           ),
-          SettingsDropdownRow(
+          settingsDropdownRow(
             dropdownKey: const ValueKey('provider_auth_mode_dropdown'),
             label: l10n.t(L10nKey.settingsProviderAuthMode),
             selected: _cfg.authHeaderMode,
@@ -218,7 +218,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
               ),
             ),
           if (isAnthropic || isGemini || wire == 'openai_responses') ...[
-            SettingsDropdownRow(
+            settingsDropdownRow(
               dropdownKey: const ValueKey('provider_service_tier_dropdown'),
               label: l10n.t(L10nKey.settingsProviderServiceTier),
               description: l10n.t(L10nKey.settingsProviderServiceTierHint),
@@ -259,7 +259,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         BistreSettingsSection(
           children: [
             // Safety > Private requests wins over this switch.
-            SettingsToggleRow(
+            settingsToggleRow(
               key: const ValueKey('provider_store_server_row'),
               label: l10n.t(L10nKey.settingsProviderStoreServer),
               description: ctrl.settings.providerStatelessDefault
@@ -607,7 +607,7 @@ class _ProviderModelConfigSubpageState
               L10nKey.settingsModelReplyLimit,
               L10nKey.placeholderNumberTokens,
             ),
-            SettingsDropdownRow(
+            settingsDropdownRow(
               dropdownKey: const ValueKey('model_output_kind_dropdown'),
               label: l10n.t(L10nKey.settingsModelOutputKind),
               selected: _outputKind,

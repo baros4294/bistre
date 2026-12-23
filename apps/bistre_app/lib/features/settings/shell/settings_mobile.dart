@@ -21,7 +21,7 @@ import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show disposeNotifiers;
-import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
@@ -221,7 +221,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               if (pageEntry != null && stackTitle)
                 _pageTitle(theme, l10n, pageEntry),
               if (page == null)
-                SettingsSearchField(
+                buildSettingsSearchField(
+                  l10n,
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),

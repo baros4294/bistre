@@ -18,9 +18,9 @@ mod housekeeping;
 mod ipc_server;
 #[cfg(any(target_os = "linux", test))]
 mod power_linux;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod power_win32;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod shutdown_win32;
 mod tray_config;
 #[cfg(target_os = "linux")]
