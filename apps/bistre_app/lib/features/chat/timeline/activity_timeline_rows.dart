@@ -271,7 +271,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         children: [
           for (final hit in shown)
             PressableArea(
-              label: hit.title,
+              label: joinSemanticsLabel(hit.title, hit.host),
               onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(

@@ -92,6 +92,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       if (streaming > 0)
         l10n.t(L10nKey.shellTabsActiveCount, {'count': streaming}),
     ];
+    final inlineActions = !compact && scale < 1.3;
     final newTabButton = EngravedButton(
       label: l10n.t(L10nKey.shellTabsNewTab),
       primary: true,
@@ -111,7 +112,6 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             compact: true,
             onPressed: ctrl.closeEmptyTabs,
           );
-    final inlineActions = !compact && scale < 1.3;
 
     return FolioModalBackdrop(
       onDismiss: widget.onClose,
@@ -218,7 +218,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                                 tab.id == activeId,
                               ).exp,
                             if (columns == 2 && row.length == 1)
-                              const Expanded(child: SizedBox.shrink()),
+                              const SizedBox.shrink().exp,
                           ],
                         ),
                     ],
@@ -241,6 +241,10 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
     final override = thread.modelIdOverride?.trim() ?? '';
     final raw = override.isNotEmpty ? override : ctrl.activeModelId;
     final modelLabel = raw.isEmpty ? '' : raw.split('/').last;
+    final assistantName =
+        ctrl.assistantNameFor(thread.assistantId) ??
+        l10n.t(L10nKey.shellRoleAssistant);
+    final streaming = ctrl.isThreadStreaming(thread.id);
     return BistreActionRow(
       selected: selected,
       builder: (_, hovered, hasFocusWithin) => bistrePanel(
@@ -257,7 +261,12 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             BistreInteractive(
               selected: selected,
               showDefaultFocusRing: false,
-              semanticsLabel: thread.title,
+              semanticsLabel: joinSemanticsLabel(
+                thread.title,
+                assistantName,
+                modelLabel,
+                streaming ? l10n.t(L10nKey.shellTabsReplyingBackground) : null,
+              ),
               onTap: () {
                 widget.onClose();
                 unawaited(ctrl.selectThread(thread.id));
@@ -280,8 +289,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                         ),
                         const SizedBox(height: BistreSpacing.s4),
                         InkText.caption(
-                          ctrl.assistantNameFor(thread.assistantId) ??
-                              l10n.t(L10nKey.shellRoleAssistant),
+                          assistantName,
                           color: theme.accentBrass,
                           singleLine: true,
                         ),
@@ -293,7 +301,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                             singleLine: true,
                           ),
                         ],
-                        if (ctrl.isThreadStreaming(thread.id)) ...[
+                        if (streaming) ...[
                           const SizedBox(height: BistreSpacing.s8),
                           Row(
                             mainAxisSize: MainAxisSize.min,

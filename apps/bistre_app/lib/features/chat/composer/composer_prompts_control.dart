@@ -302,7 +302,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final vc = extractPromptVariables(p.body).length;
     final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     final tc = p.isHidden ? muted : theme.inkPrimary;
-    final badge = l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc});
+    final badge = vc > 0
+        ? l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc})
+        : null;
     return LabelControlLayout(
       gap: 4,
       stackGap: 4,
@@ -312,7 +314,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           _popover.hide();
           widget.onSelectPrompt(p);
         },
-        semanticsLabel: p.title,
+        semanticsLabel: joinSemanticsLabel(p.title, badge, sub),
         builder: (_, hovered, _) => bistrePanel(
           hovered ? theme.hoverTint : null,
           radius: BistreRadius.control,
@@ -325,7 +327,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                   spacing: 6,
                   children: [
                     InkText.label(p.title, color: tc, singleLine: true).exp,
-                    if (vc > 0)
+                    if (badge != null)
                       InkText.caption(badge, color: theme.accentBrass),
                   ],
                 ),
