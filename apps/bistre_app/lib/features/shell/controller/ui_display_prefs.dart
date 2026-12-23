@@ -28,6 +28,8 @@ class UiDisplayPrefs {
     this.codeSyntaxThemeLight = '',
     this.codeSyntaxThemeDark = '',
     this.desktopNotifyOnComplete = true,
+    this.desktopNotifyOnApproval = true,
+    this.desktopNotifyOnFailure = true,
     this.desktopNotifySound = true,
     this.runOnStartup = false,
     this.systemTrayEnabled = false,
@@ -48,7 +50,8 @@ class UiDisplayPrefs {
   final bool renderMathFormulas, autoCollapseCodeBlocks, autoCollapseThinking;
   final bool collapseLongMessages, confirmBeforeDeletingChat;
   final bool confirmBeforeRegenerating, showChatListDates;
-  final bool desktopNotifyOnComplete, desktopNotifySound, runOnStartup;
+  final bool desktopNotifyOnComplete, desktopNotifyOnApproval;
+  final bool desktopNotifyOnFailure, desktopNotifySound, runOnStartup;
   final bool systemTrayEnabled, computerUseEnabled, newChatOnLaunch;
   final bool newChatOnAssistantSwitch, newChatAfterDelete;
   final bool followWhileStreaming;
@@ -76,6 +79,8 @@ class UiDisplayPrefs {
     String? codeSyntaxThemeLight,
     String? codeSyntaxThemeDark,
     bool? desktopNotifyOnComplete,
+    bool? desktopNotifyOnApproval,
+    bool? desktopNotifyOnFailure,
     bool? desktopNotifySound,
     bool? runOnStartup,
     bool? systemTrayEnabled,
@@ -113,6 +118,10 @@ class UiDisplayPrefs {
     codeSyntaxThemeDark: codeSyntaxThemeDark ?? this.codeSyntaxThemeDark,
     desktopNotifyOnComplete:
         desktopNotifyOnComplete ?? this.desktopNotifyOnComplete,
+    desktopNotifyOnApproval:
+        desktopNotifyOnApproval ?? this.desktopNotifyOnApproval,
+    desktopNotifyOnFailure:
+        desktopNotifyOnFailure ?? this.desktopNotifyOnFailure,
     desktopNotifySound: desktopNotifySound ?? this.desktopNotifySound,
     runOnStartup: runOnStartup ?? this.runOnStartup,
     systemTrayEnabled: systemTrayEnabled ?? this.systemTrayEnabled,
@@ -149,6 +158,8 @@ class UiDisplayPrefs {
     'codeSyntaxThemeDark': codeSyntaxThemeDark,
     'syntaxThemeAutoMigrated': true,
     'desktopNotifyOnComplete': desktopNotifyOnComplete,
+    'desktopNotifyOnApproval': desktopNotifyOnApproval,
+    'desktopNotifyOnFailure': desktopNotifyOnFailure,
     'desktopNotifySound': desktopNotifySound,
     'runOnStartup': runOnStartup,
     'systemTrayEnabled': systemTrayEnabled,
@@ -193,6 +204,8 @@ class UiDisplayPrefs {
       codeSyntaxThemeLight: legacy ? '' : light,
       codeSyntaxThemeDark: legacy ? '' : dark,
       desktopNotifyOnComplete: b('desktopNotifyOnComplete', true),
+      desktopNotifyOnApproval: b('desktopNotifyOnApproval', true),
+      desktopNotifyOnFailure: b('desktopNotifyOnFailure', true),
       desktopNotifySound: b('desktopNotifySound', true),
       runOnStartup: b('runOnStartup', false),
       systemTrayEnabled: b('systemTrayEnabled', false),
