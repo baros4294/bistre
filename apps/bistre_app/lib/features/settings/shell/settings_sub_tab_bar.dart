@@ -150,61 +150,48 @@ mixin SettingsSubTabMixin<W extends StatefulWidget, T> on State<W> {
   }
 }
 
-class SettingsSubTabBar<T> extends StatelessWidget {
-  const SettingsSubTabBar({
-    super.key,
-    required this.keyPrefix,
-    required this.options,
-    required this.selected,
-    required this.onSelected,
-    required this.semanticsLabel,
-  });
-
-  final String keyPrefix, semanticsLabel;
-  final List<(T, L10nKey)> options;
-  final T selected;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final th = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-    final st = BistreTypography.captionMeta(
-      th.inkPrimary,
-      config: th.typography,
-    );
-    final need = options.fold<double>(
-      8.0 + (options.length - 1) * 2.0,
-      (sum, o) =>
-          sum +
-          measureSingleLineWidth(
-            l10n.t(o.$2),
-            st,
-            textDirection: Directionality.of(context),
-            textScaler: MediaQuery.textScalerOf(context),
-          ) +
-          20.0,
-    );
-    return Semantics(
-      container: true,
-      label: semanticsLabel,
-      child: LayoutBuilder(
-        builder: (_, c) =>
-            need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
-            ? BistreDropdown<T>(
-                key: ValueKey('${keyPrefix}_subtab_dropdown'),
-                alignStart: true,
-                semanticsLabel: semanticsLabel,
-                selected: selected,
-                onSelected: onSelected,
-                options: settingsDropdownOptions(l10n, options),
-              )
-            : BistreSegmentedControl<T>(
-                key: ValueKey('${keyPrefix}_subtab_segmented'),
-                selected: selected,
-                onSelected: onSelected,
-                options: settingsSegmentedOptions(l10n, options),
-              ).align(AlignmentDirectional.centerStart),
-      ),
-    );
-  }
+Widget buildSettingsSubTabBar<T>(
+  BuildContext context, {
+  required String keyPrefix,
+  required List<(T, L10nKey)> options,
+  required T selected,
+  required ValueChanged<T> onSelected,
+  required String semanticsLabel,
+}) {
+  final th = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final st = BistreTypography.captionMeta(th.inkPrimary, config: th.typography);
+  final need = options.fold<double>(
+    8.0 + (options.length - 1) * 2.0,
+    (sum, o) =>
+        sum +
+        measureSingleLineWidth(
+          l10n.t(o.$2),
+          st,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        ) +
+        20.0,
+  );
+  return Semantics(
+    container: true,
+    label: semanticsLabel,
+    child: LayoutBuilder(
+      builder: (_, c) =>
+          need > (c.maxWidth.isFinite ? c.maxWidth : double.infinity)
+          ? BistreDropdown<T>(
+              key: ValueKey('${keyPrefix}_subtab_dropdown'),
+              alignStart: true,
+              semanticsLabel: semanticsLabel,
+              selected: selected,
+              onSelected: onSelected,
+              options: settingsDropdownOptions(l10n, options),
+            )
+          : BistreSegmentedControl<T>(
+              key: ValueKey('${keyPrefix}_subtab_segmented'),
+              selected: selected,
+              onSelected: onSelected,
+              options: settingsSegmentedOptions(l10n, options),
+            ).align(AlignmentDirectional.centerStart),
+    ),
+  );
 }

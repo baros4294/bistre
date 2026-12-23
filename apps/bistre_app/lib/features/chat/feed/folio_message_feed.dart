@@ -660,14 +660,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
       );
     }
 
-    final activeProv = ctrl.activeProvider;
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -688,25 +688,24 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index >= entries.length) {
-              // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
                     assistantName:
                         ctrl.activeAssistant?.name ??
                         l10n.t(L10nKey.shellRoleAssistant),
-                    provider: activeProv,
+                    provider: ctrl.activeProvider,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
                     hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
+                    toolActivities: uncommittedToolRows(
+                      ctrl.toolActivities,
+                      visibleNodes,
+                    ),
                     layoutMode: ctrl.layoutMode,
                     prefs: ctrl.uiPrefs,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -810,7 +809,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         assistantName:
                             ctrl.activeAssistant?.name ??
                             l10n.t(L10nKey.shellRoleAssistant),
-                        activeProvider: activeProv,
+                        activeProvider: ctrl.activeProvider,
                         layoutMode: ctrl.layoutMode,
                         showTokenMetrics: ctrl.showTokenMetrics,
                         prefs: ctrl.uiPrefs,
