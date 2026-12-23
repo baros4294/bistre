@@ -24,7 +24,7 @@ import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'inline_find_and_global_search_cases.dart';
+import 'inline_find_global_cases.dart';
 
 EngineProviderModel _m(String id, String name) =>
     EngineProviderModel(id: id, displayName: name);

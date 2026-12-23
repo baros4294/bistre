@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_harness.dart';
 import '../support/stub_query_defaults.dart';
 import '../support/test_helpers.dart';
-import 'inline_find_and_global_search_cases.dart';
+import 'inline_find_global_cases.dart';
 
 void registerGlobalSearchAsyncPanelTests() {
   group('GlobalSearchModal async panel & compact filters', () {

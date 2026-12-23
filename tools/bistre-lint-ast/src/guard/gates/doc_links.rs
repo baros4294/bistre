@@ -6,32 +6,13 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::Finding;
 use crate::guard::fs_util::{has_ext_ci, lazy_re, path_exists, read_bytes_opt, read_string_opt};
+#[cfg(test)]
+use crate::guard::gates::naming_gates::check_file_names_with_lock;
 use crate::guard::policy_lock::{
     MAX_AGENTS_BYTES, MAX_AGENTS_INVARIANTS, MAX_AGENTS_LINES, MAX_DOCS_TOTAL_BYTES,
     MAX_SESSION_STATE_BYTES, MAX_SESSION_STATE_LINES,
 };
 
-const TOOL_REQUIRED_NAMES: &[&str] = &[
-    "AGENTS.md",
-    "CHANGELOG.md",
-    "DESIGN.md",
-    "STACK.md",
-    "README.md",
-    "LICENSE",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "CODE_OF_CONDUCT.md",
-    "THIRD_PARTY_NOTICES.md",
-    "SKILL.md",
-    "PULL_REQUEST_TEMPLATE.md",
-    "ISSUE_TEMPLATE",
-    "Cargo.toml",
-    "Cargo.lock",
-    "CMakeLists.txt",
-    "AndroidManifest.xml",
-];
-
-lazy_re!(RE_VALID_NAME, r"^\.?[a-z0-9][a-z0-9._-]*$");
 lazy_re!(RE_NUMBERED_INV, r"^\d+\.\s+");
 lazy_re!(RE_H1, r"(?m)^#\s+\S");
 lazy_re!(RE_H2_ONE, r"(?m)^##\s+1\.\s+\S");
@@ -40,41 +21,9 @@ lazy_re!(RE_MD_LINK_INLINE, r"\[([^\]]*)\]\([^)]*\)");
 lazy_re!(RE_ANCHOR_LINK, r"\[[^\]]*\]\(([^)\s]+)\)");
 lazy_re!(RE_REL_LINK, r"!?\[[^\]]*\]\(([^)]+)\)");
 
+#[cfg(test)]
 pub(crate) fn check_file_names(files: &[String], findings: &mut Vec<Finding>) {
-    let Some(re) = RE_VALID_NAME.as_ref() else {
-        return;
-    };
-    let mut seen_lower: BTreeMap<String, &str> = BTreeMap::new();
-    for rel in files {
-        let lower = rel.to_ascii_lowercase();
-        if let Some(prev) = seen_lower.insert(lower, rel.as_str()) {
-            findings.push(Finding::error(
-                rel,
-                1,
-                "naming",
-                format!("NTFS case-collision: `{rel}` collides case-insensitively with `{prev}`."),
-                "Rename one of the colliding paths so every tracked path is unique case-insensitively.",
-            ));
-        }
-        let segs: Vec<&str> = rel.split('/').collect();
-        for (i, &name) in segs.iter().enumerate() {
-            let is_file = i + 1 == segs.len();
-            if re.is_match(name) || TOOL_REQUIRED_NAMES.contains(&name) {
-                continue;
-            }
-            if is_file && has_ext_ci(name, "kt") && rel.contains("/kotlin/") {
-                continue;
-            }
-            findings.push(Finding::error(
-                rel,
-                1,
-                "naming",
-                format!("\"{name}\" must be lowercase with \"-\", \"_\" or \".\" only."),
-                "Rename files and directories to lowercase ASCII with '-', '_', or '.'.",
-            ));
-            break;
-        }
-    }
+    check_file_names_with_lock(files, None, findings);
 }
 
 pub(crate) fn check_doc_budgets(
