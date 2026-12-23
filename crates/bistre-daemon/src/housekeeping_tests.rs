@@ -53,6 +53,7 @@ fn only_run_state_events_wake_the_housekeeping() {
         thread_id: "t".to_owned(),
         node_id: "n".to_owned(),
         cancelled: false,
+        failed: false,
     }));
 }
 
@@ -166,6 +167,7 @@ async fn lifecycle_wakes_skip_cron_polling_and_worktree_pruning()
         thread_id: "t-live".to_owned(),
         node_id: "n-live".to_owned(),
         cancelled: false,
+        failed: false,
     })?;
     flush_housekeeping_event_bus(&tx).await?;
 
