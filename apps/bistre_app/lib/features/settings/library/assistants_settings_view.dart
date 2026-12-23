@@ -145,10 +145,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     if (!_lastWide &&
         (_mobileShowingDetail || _creating) &&
         widget.controller.assistants.isNotEmpty) {
-      setState(() {
-        _creating = false;
-        _mobileShowingDetail = false;
-      });
+      setState(() => _creating = _mobileShowingDetail = false);
       return true;
     }
     return false;
