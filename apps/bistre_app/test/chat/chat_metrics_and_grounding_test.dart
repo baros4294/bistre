@@ -20,6 +20,7 @@ import '../support/design_fixtures.dart';
 import '../support/gallery_harness.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'prompt_library_guards_test_cases.dart';
 
 Future<(ShellHarness, EngineNode)> _chatWithSources(WidgetTester tester) async {
   final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -698,4 +699,5 @@ void main() {
       semantics.dispose();
     },
   );
+  registerPromptLibraryGuardsTests();
 }

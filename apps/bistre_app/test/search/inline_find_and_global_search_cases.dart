@@ -14,8 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'global_search_async_panel_cases.dart';
-import 'inline_find_perf_cases.dart';
 
 Finder _inlineFindEditable(ShellHarness s) => find.descendant(
   of: find.byWidgetPredicate(
@@ -121,7 +119,6 @@ Future<void> pickGlobalSearchDropdownOption(
 }
 
 void registerInlineFindAndGlobalSearchTests() {
-  registerGlobalSearchAsyncPanelTests();
   group('inline find and filtered global search', () {
     testWidgets(
       'Ctrl+F opens InlineFindBar keeping feed visible; Ctrl+Shift+F opens GlobalSearchModal',
@@ -428,5 +425,4 @@ void registerInlineFindAndGlobalSearchTests() {
       },
     );
   });
-  registerInlineFindPerfTests();
 }

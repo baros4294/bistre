@@ -12,6 +12,7 @@ import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../search/inline_find_and_global_search_cases.dart';
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -622,6 +623,7 @@ void main() {
       (null, false),
     );
   });
+  registerInlineFindAndGlobalSearchTests();
 }
 
 class _CountingFolioController extends FolioController {
