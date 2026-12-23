@@ -69,18 +69,17 @@ Widget buildSettingsModalDialog(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s12,
       children: [
         ...body,
-        if (actions.isNotEmpty)
-          BistreSpacing.only(t: BistreSpacing.s4).pad(
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              children: actions,
-            ),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: BistreSpacing.s16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s8,
+            children: actions,
           ),
+        ],
       ],
     ),
   );
@@ -108,12 +107,13 @@ Widget buildSettingsModalDialog(
   );
 }
 
-Widget _compactBtn(
-  String label,
+Widget _modalBtn(
+  BistreLocalizationController l10n,
+  L10nKey label,
   Future<void> Function() action, {
   bool primary = false,
 }) => EngravedButton(
-  label: label,
+  label: l10n.t(label),
   primary: primary,
   compact: true,
   onPressed: () => unawaited(action()),
@@ -142,22 +142,26 @@ Widget _androidPhoneUseSetupModal(
           l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
           color: theme.inkSecondary,
         ),
-        if (showRestrictedNote)
+        if (showRestrictedNote) ...[
+          const SizedBox(height: BistreSpacing.s12),
           FolioSurface(
             child: InkText.caption(
               l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
             ),
           ),
+        ],
       ],
       actions: [
         if (showRestrictedNote)
-          _compactBtn(
-            l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+          _modalBtn(
+            l10n,
+            L10nKey.settingsSleepAndroidOpenAppInfo,
             BistrePowerGuardHost.openAndroidAppSettings,
           ),
-        _compactBtn(
-          l10n.t(L10nKey.settingsAgentPhoneUseOpenSettings),
+        _modalBtn(
+          l10n,
+          L10nKey.settingsAgentPhoneUseOpenSettings,
           BistrePowerGuardHost.openAccessibilitySettings,
           primary: true,
         ),
@@ -233,33 +237,41 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                   ? WaxSealStatus.ok
                   : WaxSealStatus.neutral,
             ).align(AlignmentDirectional.centerStart),
+            const SizedBox(height: BistreSpacing.s12),
             InkText.compact(
               l10n.t(L10nKey.settingsAgentTermuxDesc),
               color: theme.inkSecondary,
             ),
-            if (note case (final key, final color))
+            if (note case (final key, final color)) ...[
+              const SizedBox(height: BistreSpacing.s12),
               FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
+            ],
+            const SizedBox(height: BistreSpacing.s12),
             FolioSurface(
               child: InkText(status.setupCommand, role: InkTextRole.codeBlock),
             ),
           ],
           actions: [
-            _compactBtn(
-              l10n.t(L10nKey.settingsAgentTermuxCopyCmd),
+            _modalBtn(
+              l10n,
+              L10nKey.settingsAgentTermuxCopyCmd,
               () => widget.controller.copyText(status.setupCommand),
             ),
             if (status.installed)
-              _compactBtn(
-                l10n.t(L10nKey.settingsAgentTermuxOpenApp),
+              _modalBtn(
+                l10n,
+                L10nKey.settingsAgentTermuxOpenApp,
                 BistrePowerGuardHost.openTermuxApp,
               ),
             if (needsGrant) ...[
-              _compactBtn(
-                l10n.t(L10nKey.settingsSleepAndroidOpenAppInfo),
+              _modalBtn(
+                l10n,
+                L10nKey.settingsSleepAndroidOpenAppInfo,
                 BistrePowerGuardHost.openAndroidAppSettings,
               ),
-              _compactBtn(
-                l10n.t(L10nKey.settingsAgentTermuxGrant),
+              _modalBtn(
+                l10n,
+                L10nKey.settingsAgentTermuxGrant,
                 _requestPermission,
                 primary: true,
               ),
