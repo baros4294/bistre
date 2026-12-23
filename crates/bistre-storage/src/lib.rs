@@ -188,9 +188,7 @@ impl StorageHandle {
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
         let db_path = db_path.to_path_buf();
-        if let Some(parent) = db_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
+        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             ensure_private_dir(parent).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
             })?;
@@ -260,7 +258,6 @@ impl StorageHandle {
             fts_repair.clone(),
         );
 
-        let fts_stale = Arc::clone(&fts_repair.fts_stale);
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -269,7 +266,7 @@ impl StorageHandle {
             latest_cursor,
             event_ring,
             post_boot,
-            fts_stale,
+            fts_stale: Arc::clone(&fts_repair.fts_stale),
             fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),
             draft_commits: Arc::new(AtomicU64::new(0)),
@@ -574,7 +571,10 @@ where
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    val.and_then(|v| u32::try_from(v).ok())
+    match val.map(u32::try_from) {
+        Some(Ok(n)) => Some(n),
+        Some(Err(_)) | None => None,
+    }
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
