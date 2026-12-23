@@ -186,6 +186,7 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final dur = l10n.formatDuration(_seconds * 1000);
+    final detail = widget.reasonDetail?.trim() ?? '';
     return bistrePanel(
       theme.bgElevated,
       radius: BistreRadius.surface,
@@ -208,12 +209,8 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
                         }),
                   color: theme.inkSecondary,
                 ),
-                if (widget.reasonDetail != null &&
-                    widget.reasonDetail!.trim().isNotEmpty)
-                  InkText.caption(
-                    l10n.tRawKey(widget.reasonDetail!),
-                    singleLine: true,
-                  ),
+                if (detail.isNotEmpty)
+                  InkText.caption(l10n.tRawKey(detail), singleLine: true),
               ],
             ).exp,
             EngravedButton(
