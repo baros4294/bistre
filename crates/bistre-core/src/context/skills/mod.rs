@@ -124,18 +124,7 @@ fn parse_yaml_list(raw: &str) -> Vec<String> {
 /// Sanitizes description newlines/control chars for single-line `[Skills]` index entries.
 #[must_use]
 pub(crate) fn sanitize_index_description(raw: &str) -> String {
-    raw.chars()
-        .map(|c| {
-            if c == '\n' || c == '\r' || c == '\t' {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Safely serializes a minimal name/description YAML frontmatter block.
@@ -207,10 +196,7 @@ pub(crate) fn validate_template_tokens_preserved(
     old_body: &str,
     new_body: &str,
 ) -> BistreResult<()> {
-    let required = extract_template_tokens(old_body);
-    let present = extract_template_tokens(new_body);
-    let missing: Vec<&String> = required.difference(&present).collect();
-    if !missing.is_empty() {
+    if !extract_template_tokens(old_body).is_subset(&extract_template_tokens(new_body)) {
         return Err(crate::tool_spill::err_invalid(
             "skill_template_tokens_dropped",
         ));
@@ -265,8 +251,8 @@ pub(crate) fn list_skills_state_with_home(
     home_dir: Option<&Path>,
 ) -> BistreResult<Vec<SkillStateEntry>> {
     let disabled_global = load_string_set(storage, KV_GLOBAL_DISABLED)?;
-    let thread_overrides = match thread_id {
-        Some(tid) => load_bool_map(storage, &format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}"))?,
+    let thread_overrides: HashMap<String, bool> = match thread_id {
+        Some(tid) => load_kv_json(storage, &format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}"))?,
         None => HashMap::new(),
     };
     let unloaded = match thread_id {
@@ -386,7 +372,7 @@ pub(crate) fn set_skill_enabled_with_home(
     }
     if let Some(tid) = req.thread_id {
         let key = format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}");
-        let mut map = load_bool_map(storage, &key)?;
+        let mut map: HashMap<String, bool> = load_kv_json(storage, &key)?;
         map.insert(clean_slug.to_owned(), req.enabled);
         let serialized = serde_json::to_string(&map)
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
@@ -413,10 +399,6 @@ pub(crate) fn set_skill_enabled_with_home(
 }
 
 pub(super) fn load_string_set(storage: &StorageHandle, key: &str) -> BistreResult<HashSet<String>> {
-    load_kv_json(storage, key)
-}
-
-fn load_bool_map(storage: &StorageHandle, key: &str) -> BistreResult<HashMap<String, bool>> {
     load_kv_json(storage, key)
 }
 
