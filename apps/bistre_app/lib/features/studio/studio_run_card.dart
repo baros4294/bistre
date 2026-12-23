@@ -43,92 +43,71 @@ L10nKey? runModeKey(String mode) => switch (mode) {
 
 /// Card representing one agent run inside the Studio `RunsDockPanel`, with resolve/retry
 /// actions when a run halted indeterminately.
-class StudioRunCard extends StatelessWidget {
-  const StudioRunCard({super.key, required this.run, required this.controller});
-
-  final EngineAgentRun run;
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final (statusKey, statusBadge) = runStatusPresentation(run.status);
-
-    final thread = controller.threads
-        .where((t) => t.id == run.threadId)
-        .firstOrNull;
-    final runTitle = thread == null || thread.title.trim().isEmpty
-        ? l10n.t(L10nKey.shellThreadDefaultTitle)
-        : thread.title;
-    final modeKey = runModeKey(run.mode);
-    final meta = l10n.joinMeta(<String>[
-      if (modeKey != null) l10n.t(modeKey),
-      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-      formatLocalizedUsd(l10n, run.costMicros),
-    ]);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              InkText.label(
-                runTitle,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-            ],
+Widget buildStudioRunCard(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  EngineAgentRun run,
+  FolioController controller,
+) {
+  final (statusKey, statusBadge) = runStatusPresentation(run.status);
+  final thread = controller.threads
+      .where((t) => t.id == run.threadId)
+      .firstOrNull;
+  final runTitle = thread == null || thread.title.trim().isEmpty
+      ? l10n.t(L10nKey.shellThreadDefaultTitle)
+      : thread.title;
+  final modeKey = runModeKey(run.mode);
+  final meta = l10n.joinMeta(<String>[
+    if (modeKey != null) l10n.t(modeKey),
+    l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+    formatLocalizedUsd(l10n, run.costMicros),
+  ]);
+  Widget btn(L10nKey k, bool confirm) => EngravedButton(
+    label: l10n.t(k),
+    primary: !confirm,
+    compact: true,
+    onPressed: () => unawaited(
+      controller.resolveIndeterminateRun(run.id, confirmCompleted: confirm),
+    ),
+  ).exp;
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Row(
+          children: [
+            InkText.label(
+              runTitle,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+            WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+          ],
+        ),
+        InkText.caption(meta, color: theme.inkMuted),
+        if (run.status == 'indeterminate_halt')
+          BistreSpacing.only(t: 4).pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                InkText.caption(
+                  l10n.t(L10nKey.diagRunIndeterminateHalt),
+                  color: theme.statusErr,
+                ),
+                Row(
+                  spacing: 6,
+                  children: [
+                    btn(L10nKey.studioConfirmCompleted, true),
+                    btn(L10nKey.studioRetryStep, false),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          InkText.caption(meta, color: theme.inkMuted),
-          if (run.status == 'indeterminate_halt')
-            _buildIndeterminateActions(theme, l10n),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildIndeterminateActions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const SizedBox(height: 8),
-      InkText.caption(
-        l10n.t(L10nKey.diagRunIndeterminateHalt),
-        color: theme.statusErr,
-      ),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.studioConfirmCompleted),
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: true,
-              ),
-            ),
-          ).exp,
-          const SizedBox(width: 6),
-          EngravedButton(
-            label: l10n.t(L10nKey.studioRetryStep),
-            primary: true,
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: false,
-              ),
-            ),
-          ).exp,
-        ],
-      ),
-    ],
+      ],
+    ),
   );
 }
