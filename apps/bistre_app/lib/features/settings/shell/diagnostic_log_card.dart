@@ -183,7 +183,6 @@ class DiagnosticLogCard extends StatefulWidget {
 
 class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     with SettingsControllerListenerMixin<DiagnosticLogCard> {
-  final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false, _loading = false;
   String _logText = '';
 
@@ -291,9 +290,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                   borderRadius: 8,
                   padding: const EdgeInsetsDirectional.all(10),
                   child: SingleChildScrollView(
-                    child: SelectableRegion(
-                      selectionControls: _selection,
-                      contextMenuBuilder: buildBistreSelectableContextMenu,
+                    child: BistreSelectableRegion(
                       child: InkText(
                         _logText,
                         role: InkTextRole.codeBlock,

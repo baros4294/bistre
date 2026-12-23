@@ -19,7 +19,8 @@ export 'folio_skeleton_rows.dart';
 /// reserved top slot above prior content while refreshing (zero vertical layout shift and zero
 /// offscreen `OpacityLayer`), [emptyBuilder] when settled empty, and an inline error card
 /// pairing a geometric [BistreStatusMark] with a localized `Retry` button on error.
-/// Loading, refreshing, empty, and error state transitions are announced via [BistreLiveStatus].
+/// Loading, refreshing, empty, and error state transitions are announced via a sibling
+/// [BistreLiveStatus.announcer] without wrapping interactive panel content.
 class FolioAsyncPanel<T> extends StatelessWidget {
   static const double _kProgressSlotHeight = 2.5;
   const FolioAsyncPanel({
@@ -44,8 +45,8 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final WidgetBuilder emptyBuilder;
   final WidgetBuilder? loadingBuilder;
   final VoidCallback? onRetry;
-  final String? errorMessage, loadingAnnouncement, emptyAnnouncement;
-  final String? errorAnnouncement;
+  final String? errorMessage, loadingAnnouncement;
+  final String? emptyAnnouncement, errorAnnouncement;
   final int skeletonRows;
   final FolioSkeletonStyle skeletonStyle;
   final bool reduceMotionOverride, wrapErrorInSurface;
@@ -77,15 +78,15 @@ class FolioAsyncPanel<T> extends StatelessWidget {
         ],
       ],
     );
-    if (wrapErrorInSurface)
-      return FolioSurface(tone: FolioTone.elevated, child: body);
-    return BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
+    return wrapErrorInSurface
+        ? FolioSurface(tone: FolioTone.elevated, child: body)
+        : BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final loadingText =
         loadingAnnouncement ?? l10n.t(L10nKey.asyncPanelLoading);
     final defaultErrorText =
@@ -126,10 +127,16 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ),
     };
 
-    return BistreLiveStatus(
-      announcement: announcement,
-      excludeSemantics: state is AsyncPanelEmpty<T> && announcement.isNotEmpty,
-      child: content,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        content,
+        PositionedDirectional(
+          top: 0,
+          start: 0,
+          child: BistreLiveStatus.announcer(announcement: announcement),
+        ),
+      ],
     );
   }
 }

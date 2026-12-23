@@ -127,11 +127,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final raw = prefs.settings.customShortcutsJson.trim();
     if (raw.isNotEmpty) {
       try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, Object?>) {
-          for (final kv in decoded.entries) {
-            if (kv.value is String && (kv.value! as String).trim().isNotEmpty) {
-              result[kv.key] = (kv.value! as String).trim();
+        if (jsonDecode(raw) case final Map<String, Object?> decoded) {
+          for (final MapEntry(:key, :value) in decoded.entries) {
+            if (value is String && value.trim().isNotEmpty) {
+              result[key] = value.trim();
             }
           }
         }
@@ -180,13 +179,12 @@ mixin FolioNavigationMixin on FolioControllerBase {
     threadStore.openTabIds.removeAt(index);
     if (threadStore.activeThread?.id == threadId &&
         threadStore.openTabIds.isNotEmpty) {
-      await selectThread(
+      return selectThread(
         threadStore.openTabIds[index.clamp(
           0,
           threadStore.openTabIds.length - 1,
         )],
       );
-      return;
     }
     notify(StoreMask.thread);
   }
@@ -233,10 +231,14 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   // --- Navigation & Layout Controls ---
 
+  void _syncSidebarOpen(bool open) {
+    prefs.sidebarOpen = open;
+    sidebarOpenNotifier.value = open;
+  }
+
   void toggleSidebar() {
     final nextOpen = !prefs.sidebarOpen;
-    prefs.sidebarOpen = nextOpen;
-    sidebarOpenNotifier.value = nextOpen;
+    _syncSidebarOpen(nextOpen);
     if (session.bootState != BootState.ready) return;
     // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
     unawaited(
@@ -250,28 +252,24 @@ mixin FolioNavigationMixin on FolioControllerBase {
     );
   }
 
-  void toggleInspector() {
-    prefs.inspectorOpen = !prefs.inspectorOpen;
-    if (prefs.inspectorOpen) {
-      prefs.studioPaneOpen = false;
+  void _toggleSideDock({required bool studio}) {
+    final open = studio ? !prefs.studioPaneOpen : !prefs.inspectorOpen;
+    prefs.studioPaneOpen = studio && open;
+    prefs.inspectorOpen = !studio && open;
+    if (open) {
+      if (studio) unawaited(refreshRunsAndPower());
       unawaited(refreshThreadSummary());
     }
     notify(StoreMask.prefs);
   }
+
+  void toggleInspector() => _toggleSideDock(studio: false);
 
   void openStudioPane() {
     if (!prefs.studioPaneOpen) toggleStudioPane();
   }
 
-  void toggleStudioPane() {
-    prefs.studioPaneOpen = !prefs.studioPaneOpen;
-    if (prefs.studioPaneOpen) {
-      prefs.inspectorOpen = false;
-      unawaited(refreshRunsAndPower());
-      unawaited(refreshThreadSummary());
-    }
-    notify(StoreMask.prefs);
-  }
+  void toggleStudioPane() => _toggleSideDock(studio: true);
 
   void setSidebarTab(SidebarTab tab) =>
       _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
@@ -383,8 +381,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.rewindCheckpointId = null;
   });
 
-  /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
-  void handleEscape() {
+  bool dismissActiveModal({bool includeWorkspace = false}) {
     for (final (open, dismiss) in <(bool, VoidCallback)>[
       (media.previewingAttachment != null, closeAttachmentPreview),
       (media.inspectingTurnNode != null, closeTurnDetails),
@@ -396,26 +393,40 @@ mixin FolioNavigationMixin on FolioControllerBase {
       (prefs.sessionTreeOpen, closeSessionTree),
       (prefs.globalSearchOpen, closeGlobalSearch),
       (prefs.commandPaletteOpen, closeCommandPalette),
-      (prefs.settingsOpen, closeSettings),
-      (threadStore.quotedExcerpt != null, clearQuote),
-      (prefs.searchPanelOpen, toggleSearchPanel),
-      (prefs.inspectorOpen, toggleInspector),
-      (prefs.studioPaneOpen, toggleStudioPane),
+      if (includeWorkspace) ...[
+        (prefs.settingsOpen, closeSettings),
+        (threadStore.quotedExcerpt != null, clearQuote),
+        (prefs.searchPanelOpen, toggleSearchPanel),
+        (prefs.inspectorOpen, toggleInspector),
+        (prefs.studioPaneOpen, toggleStudioPane),
+      ],
     ]) {
-      if (open) return dismiss();
+      if (open) {
+        dismiss();
+        return true;
+      }
     }
+    return false;
   }
 
-  void replyToPassage(String content) {
-    final compact = content.replaceAll(RegExp(r'\s+'), ' ').trim();
-    threadStore.quotedExcerpt = clipText(compact, 96);
+  /// Answers Escape across open modals, quote, search, and side panes (`handleEscape`).
+  void handleEscape() => dismissActiveModal(includeWorkspace: true);
+
+  void _setQuote(String? excerpt) {
+    threadStore.quotedExcerpt = excerpt;
     notify(StoreMask.thread);
   }
 
-  void clearQuote() {
-    threadStore.quotedExcerpt = null;
-    notify(StoreMask.thread);
+  void replyToPassage(String content) =>
+      _setQuote(clipText(content.replaceAll(RegExp(r'\s+'), ' ').trim(), 96));
+
+  /// Stores trimmed selected text up to 4000 chars without whole-message 96-char clipping.
+  void quoteSelectedText(String content) {
+    final normalized = content.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+    if (normalized.isNotEmpty) _setQuote(clipText(normalized, 4000));
   }
+
+  void clearQuote() => _setQuote(null);
 
   /// Opens a web source in the default browser, and says so when none opened it.
   Future<void> openWebLink(String url) async {
@@ -467,8 +478,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final next = patch(base);
     final seq = ++prefs.settingsSeq;
     prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    sidebarOpenNotifier.value = prefs.sidebarOpen;
+    _syncSidebarOpen(next.sidebarOpen);
     if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
     if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
@@ -479,12 +489,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
         debounce ?? UiPrefsStore.settingsSaveDebounce,
         () {
           final latest = prefs.pendingQuietSettings;
-          final latestSeq = prefs.settingsSeq;
           prefs.pendingQuietSettings = null;
           if (latest != null) {
             unawaited(
               _enqueueSettingsPersist(
-                latestSeq,
+                prefs.settingsSeq,
                 latest,
                 showSavedToast: toast,
                 notifyUi: notifyUi,
@@ -533,8 +542,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
             !session.disposed &&
             seq == prefs.settingsSeq) {
           prefs.settings = prevSettings;
-          prefs.sidebarOpen = prevSettings.sidebarOpen;
-          sidebarOpenNotifier.value = prevSettings.sidebarOpen;
+          _syncSidebarOpen(prevSettings.sidebarOpen);
         }
         failControllerWithToast(this, e);
         return false;

@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
-import '../../../design/overlays/overlay_focus_trap.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -22,8 +21,9 @@ typedef ToolApprovalResponder = FutureOr<void> Function(
 
 typedef _StrCb = FutureOr<void> Function(String);
 
-/// Interactive action bar, collapsible steering comment box, and scoped keyboard shortcuts
-/// (`Enter`, `Shift+Tab`, `Tab`, `Esc`) for a pending tool approval card.
+/// Interactive action bar, collapsible steering comment box, and focus-scoped
+/// modifier shortcuts (`Ctrl/Cmd+Enter`, `Ctrl/Cmd+Shift+Enter`) for a pending
+/// tool approval card.
 class ToolApprovalControls extends StatefulWidget {
   const ToolApprovalControls({
     super.key,
@@ -50,49 +50,22 @@ class ToolApprovalControls extends StatefulWidget {
 class _ToolApprovalControlsState extends State<ToolApprovalControls> {
   final _fbCtrl = TextEditingController();
   final _fbFocus = FocusNode();
-  bool _commentOpen = false, _busy = false, _keys = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncKeys();
-  }
+  bool _commentOpen = false, _busy = false;
 
   @override
   void didUpdateWidget(covariant ToolApprovalControls old) {
     super.didUpdateWidget(old);
     if (old.entry.id != widget.entry.id ||
-        old.entry.status != widget.entry.status)
+        old.entry.status != widget.entry.status) {
       _busy = false;
-    _syncKeys();
+    }
   }
 
   @override
   void dispose() {
-    if (_keys) HardwareKeyboard.instance.removeHandler(_onKey);
     _fbCtrl.dispose();
     _fbFocus.dispose();
     super.dispose();
-  }
-
-  void _syncKeys() {
-    final on =
-        widget.isActiveApproval && widget.entry.status == 'awaiting_approval';
-    if (on == _keys) return;
-    final kb = HardwareKeyboard.instance;
-    on ? kb.addHandler(_onKey) : kb.removeHandler(_onKey);
-    _keys = on;
-  }
-
-  bool _blocked() {
-    if (!mounted || _busy || !widget.isActiveApproval) return true;
-    if (ModalRoute.of(context)?.isCurrent == false) return true;
-    final c = FocusManager.instance.primaryFocus?.context;
-    return c != null &&
-        c.mounted &&
-        (c.widget is EditableText ||
-            c.findAncestorWidgetOfExactType<EditableText>() != null ||
-            c.findAncestorWidgetOfExactType<BistreOverlayFocusTrap>() != null);
   }
 
   _StrCb? _fb(String d) => switch (d) {
@@ -107,33 +80,6 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       widget.onToolApproval != null ||
       widget.onApproveScoped != null ||
       _fb(d) != null;
-
-  bool _onKey(KeyEvent e) {
-    final kb = HardwareKeyboard.instance;
-    if (e is! KeyDownEvent ||
-        _blocked() ||
-        kb.isControlPressed ||
-        kb.isAltPressed ||
-        kb.isMetaPressed)
-      return false;
-    final k = e.logicalKey, sh = kb.isShiftPressed;
-    final enter =
-        k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter;
-    if (enter && !sh && _can('approve_once')) {
-      unawaited(_send('approve_once'));
-    } else if (k == LogicalKeyboardKey.tab &&
-        sh &&
-        _can('approve_for_thread')) {
-      unawaited(_send('approve_for_thread'));
-    } else if (k == LogicalKeyboardKey.tab && !sh) {
-      _toggleComment();
-    } else if (k == LogicalKeyboardKey.escape && _can('deny')) {
-      _deny();
-    } else {
-      return false;
-    }
-    return true;
-  }
 
   void _toggleComment() {
     if (_busy) return;
@@ -175,59 +121,92 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   void _deny() => unawaited(_send('deny', _fbCtrl.text));
 
-  @override
-  Widget build(BuildContext context) {
-    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final px = widget.entry.allowlistPrefix?.trim() ?? '';
-    void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
-    Widget b(
-      String lbl,
-      VoidCallback tap, [
-      String? h,
-      int st = 0,
-      bool? exp,
-    ]) => EngravedButton(
-      label: lbl,
-      primary: st == 1,
-      destructive: st == 2,
-      compact: true,
-      expanded: exp,
-      trailing: widget.isActiveApproval && h != null
-          ? bistrePanel(
+  Map<ShortcutActivator, VoidCallback> _scopedBindings() {
+    if (!widget.isActiveApproval ||
+        widget.entry.status != 'awaiting_approval') {
+      return const {};
+    }
+    return {
+      for (final (d, sh) in const [
+        ('approve_once', false),
+        ('approve_for_thread', true),
+      ])
+        if (_can(d))
+          for (final k in const [
+            LogicalKeyboardKey.enter,
+            LogicalKeyboardKey.numpadEnter,
+          ])
+            for (final meta in const [false, true])
+              SingleActivator(k, control: !meta, meta: meta, shift: sh): () =>
+                  unawaited(_send(d)),
+    };
+  }
+
+  Widget _actionButton(
+    BistreThemeData t,
+    String label,
+    VoidCallback onTap, {
+    String? hint,
+    int style = 0,
+    bool? expanded,
+  }) => EngravedButton(
+    label: label,
+    primary: style == 1,
+    destructive: style == 2,
+    compact: true,
+    expanded: expanded,
+    trailing: widget.isActiveApproval && hint != null
+        ? ExcludeSemantics(
+            child: bistrePanel(
               t.bgSurface,
               radius: BistreRadius.chip,
               border: t.borderHairline,
               borderWidth: 0.75,
               padding: BistreSpacing.xy(4, 1),
-              child: InkText.caption(h, color: t.inkMuted),
-            )
-          : null,
-      onPressed: _busy ? null : tap,
-    );
-    Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
-        b(l.t(key), tap, h, s);
+              child: InkText.caption(hint, color: t.inkMuted),
+            ),
+          )
+        : null,
+    onPressed: _busy ? null : onTap,
+  );
+  @override
+  Widget build(BuildContext context) {
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+    final px = widget.entry.allowlistPrefix?.trim() ?? '';
+    void go(String d, [bool save = false]) => unawaited(_send(d, null, save));
+    Widget b(L10nKey k, VoidCallback tap, [String? h, int s = 0, bool? exp]) =>
+        _actionButton(t, l.t(k), tap, hint: h, style: s, expanded: exp);
     return bistreColumn([
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          if (_can('approve_once'))
-            k(L10nKey.toolApproveOnce, () => go('approve_once'), 'Enter', 1),
-          if (_can('approve_for_thread'))
-            k(
-              L10nKey.toolApproveChat,
-              () => go('approve_for_thread'),
-              'Shift+Tab',
-            ),
-          if (px.isNotEmpty && widget.onToolApproval != null)
-            b(
-              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-              () => go('approve_once', true),
-            ),
-          b(l.t(L10nKey.toolComment), _toggleComment, 'Tab', 0, _commentOpen),
-          if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
-          if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
-        ],
+      CallbackShortcuts(
+        bindings: _scopedBindings(),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            if (_can('approve_once'))
+              b(
+                L10nKey.toolApproveOnce,
+                () => go('approve_once'),
+                'Ctrl+Enter',
+                1,
+              ),
+            if (_can('approve_for_thread'))
+              b(
+                L10nKey.toolApproveChat,
+                () => go('approve_for_thread'),
+                'Ctrl+Shift+Enter',
+              ),
+            if (px.isNotEmpty && widget.onToolApproval != null)
+              _actionButton(
+                t,
+                l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+                () => go('approve_once', true),
+              ),
+            b(L10nKey.toolComment, _toggleComment, null, 0, _commentOpen),
+            if (_can('deny')) b(L10nKey.toolDeny, _deny),
+            if (_can('stop')) b(L10nKey.toolStop, () => go('stop'), null, 2),
+          ],
+        ),
       ),
       if (_commentOpen) ...[
         const SizedBox(height: 8),
