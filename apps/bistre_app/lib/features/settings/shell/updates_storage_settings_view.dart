@@ -527,7 +527,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.export_chats',
             label: tr(L10nKey.settingsStorageChatsDataLabel),
             bottom: BistreActionBar(
-              breakpoint: 520,
               secondary: [
                 for (final fmt in ChatExportFormat.values)
                   _exportButton(
@@ -565,7 +564,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.export_settings',
             label: tr(L10nKey.settingsStorageSettingsDataLabel),
             bottom: BistreActionBar(
-              breakpoint: 520,
               secondary: [
                 _exportButton(
                   L10nKey.settingsStorageExportSettings,
