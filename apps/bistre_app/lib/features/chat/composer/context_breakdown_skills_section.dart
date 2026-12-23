@@ -6,7 +6,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
-/// Displays skills that were disabled or excluded from automatic model invocation (`A-061`).
+/// Displays skills that were disabled or excluded from automatic model invocation.
 Widget buildContextNotSentSkillsSection(
   BuildContext context,
   List<EngineSkillStateEntry> skillsState,

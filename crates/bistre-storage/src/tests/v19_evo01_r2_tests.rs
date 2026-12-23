@@ -1,5 +1,5 @@
 //! Tests for v19 subagent isolation & mailbox, `memory_entries_fts`, scoped `history_search`,
-//! `EVO-01` revert-fail optimizations, forensic zero-remnant verification, and `R2-S*` hardening.
+//! revert-fail optimizations, forensic zero-remnant verification, and `R2-S*` hardening.
 
 use std::fs;
 use std::io::Write;
@@ -250,7 +250,7 @@ fn path_present(path: &Path) -> bool {
     fs::metadata(path).is_ok()
 }
 
-/// EVO-01 revert-fail tests:
+// revert-fail tests:
 /// 1. Idle readers stay warm across steady-state `delete_thread` (quiesce does not drain idle).
 /// 2. Batched `kv_meta` delete removes all 10 per-thread keys and leaves zero forensic byte remnants.
 /// 3. `has_pre_migration_backups` gates filesystem backup scans after the first prune.
@@ -362,7 +362,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
         worktree_path: None,
     })?;
 
-    // R2-S2: second hop starting at seq 0 must not overwrite hop 1 chunks.
+    // second hop starting at seq 0 must not overwrite hop 1 chunks.
     storage.append_agent_run_chunks(vec![StagedChunkWrite {
         run_id: run.id.clone(),
         kind: ChunkKind::Text,
@@ -383,7 +383,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
     assert_eq!(second.1, "hop2");
     assert!(second.0 > first.0);
 
-    // R2-S7: non-empty partial_text_buffer preserves chunks; empty string clears them.
+    // non-empty partial_text_buffer preserves chunks; empty string clears them.
     storage.update_agent_run(
         run.id.clone(),
         AgentRunUpdate {
@@ -401,7 +401,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
     )?;
     assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 0);
 
-    // R2-S7: terminal RunStatus transition clears staged agent_run_chunks.
+    // terminal RunStatus transition clears staged agent_run_chunks.
     storage.append_agent_run_chunks(vec![StagedChunkWrite {
         run_id: run.id.clone(),
         kind: ChunkKind::Text,
@@ -418,7 +418,7 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
     )?;
     assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 0);
 
-    // R2-S7: commit_assistant_turn_atomic manual-continue rejects empty parent_id.
+    // commit_assistant_turn_atomic manual-continue rejects empty parent_id.
     let err = storage.commit_assistant_turn_atomic(crate::AtomicAssistantCommit {
         run_id: run.id,
         thread_id: thread.id,

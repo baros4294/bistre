@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-/// Scoped tool approval callback carrying exact `(threadId, runId, callId, decision)` (`A-012`).
+/// Scoped tool approval callback carrying exact `(threadId, runId, callId, decision)`.
 typedef ScopedToolApprovalCallback = FutureOr<void> Function(
   String threadId,
   String runId,

@@ -1,4 +1,4 @@
-//! Audited Win32 owner-only protected DACL helpers (`A-049`, `R2-E2`).
+//! Audited Win32 owner-only protected DACL helpers.
 //!
 //! Grants access exclusively to the signed-in user SID and `SYSTEM` with inheritance disabled
 //! (`D:P(...)`), adding `OICI` inheritance flags on directories and rejecting symlinks or
@@ -193,7 +193,7 @@ pub fn current_user_sid_string() -> io::Result<String> {
     text
 }
 
-/// Applies an owner-only protected DACL to an already-open Windows file or directory handle (`R2-E2`).
+/// Applies an owner-only protected DACL to an already-open Windows file or directory handle.
 #[expect(
     unsafe_code,
     reason = "Audited Win32 handle-based owner-only DACL hardening (GetSecurityDescriptorDacl, SetSecurityInfo) (A-049, R2-E2)."
@@ -244,7 +244,7 @@ pub fn restrict_handle_owner_only(handle: BorrowedHandle<'_>, is_dir: bool) -> i
     Ok(())
 }
 
-/// Applies an owner-only protected DACL (rejecting symlinks/reparse points) on Windows (`A-049`, `R2-E2`).
+/// Applies an owner-only protected DACL (rejecting symlinks/reparse points) on Windows.
 #[expect(
     unsafe_code,
     reason = "Audited Win32 no-follow handle open and attribute check for owner-only DACL hardening (A-049, R2-E2)."

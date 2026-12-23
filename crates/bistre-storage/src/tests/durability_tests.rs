@@ -1,6 +1,5 @@
 //! SQLite WAL durability, role-aware PRAGMAs, downgrade/corruption fail-closed gates,
-//! idempotent migrations, and forensic WAL/FTS5 deletion tests (`D3-01..D3-05`, `D4-05`, `A-070`,
-//! `A-121`, `A-172`, `A-173`).
+//! idempotent migrations, and forensic WAL/FTS5 deletion tests (`D3-01..D3-05`, `D4-05`).
 
 use rusqlite::{Connection, OpenFlags};
 use tempfile::tempdir;
@@ -325,7 +324,7 @@ fn delete_thread_scrubs_wal_fts5_backups_and_detects_busy_checkpoint() -> TestRe
     Ok(())
 }
 
-/// `A-070`: Single-thread JSON export strips volatile signatures and opaque server state.
+/// Single-thread JSON export strips volatile signatures and opaque server state.
 #[test]
 fn export_thread_json_sanitizes_volatile_provider_metadata() -> TestResult {
     let dir = tempdir()?;
