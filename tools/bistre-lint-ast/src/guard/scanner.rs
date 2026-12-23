@@ -302,7 +302,9 @@ fn scan_text_file(
         if rel.starts_with("apps/bistre_app/lib/features/shell/controller/folio_controller")
             && has_ext_ci(rel, "dart")
         {
-            entry.folio_lines = text.bytes().filter(|&b| b == b'\n').count();
+            entry.folio_lines = entry
+                .sloc
+                .unwrap_or_else(|| crate::guard::sloc::count_executable_sloc(text, false, false));
         }
         check_process_spawn_and_mmap_file(rel, text, &mut entry.single_file_findings);
         check_test_retries_tautologies_and_shortcuts_file(

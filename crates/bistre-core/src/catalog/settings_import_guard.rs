@@ -359,3 +359,7 @@ fn is_sensitive_name(name: &str) -> bool {
     .iter()
     .any(|tok| lower.contains(tok))
 }
+
+#[cfg(test)]
+#[path = "settings_import_guard_proptest_tests.rs"]
+mod proptests;

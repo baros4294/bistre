@@ -101,10 +101,7 @@ pub(crate) fn live_ws_target_with_auth(
         .to_owned();
     let is_tls = parsed.scheme().eq_ignore_ascii_case("https");
     if !is_tls && !is_local && !allow_insecure_http {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "live_insecure_transport",
-        ));
+        return Err(crate::tool_spill::err_provider("live_insecure_transport"));
     }
     let port = parsed
         .port_or_known_default()
@@ -128,8 +125,7 @@ pub(crate) fn live_ws_target_with_auth(
             }
         }
         ProviderDialect::Anthropic => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
+            return Err(crate::tool_spill::err_provider(
                 "live_voice_unsupported_dialect",
             ));
         }

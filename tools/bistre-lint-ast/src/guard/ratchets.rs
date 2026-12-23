@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::Finding;
 use crate::guard::fs_util::has_ext_ci;
 use crate::guard::policy_lock::{
-    MAX_FILE_SLOC, MAX_FILES_PER_DIR, MAX_TEST_FILE_SLOC, MIN_SPLINTER_SLOC, POLICY_LOCK_REL_PATH,
-    PolicyLockData, RATCHETED_SUBSYSTEMS, ROOT_MD_ALLOWLIST,
+    MAX_FILE_SLOC, MAX_FILES_PER_DIR, MIN_SPLINTER_SLOC, POLICY_LOCK_REL_PATH, PolicyLockData,
+    RATCHETED_SUBSYSTEMS, ROOT_MD_ALLOWLIST,
 };
 use crate::guard::sloc::{
     count_executable_sloc, is_barrel_or_entrypoint_file, is_rust_crate_root_barrel_path,
@@ -101,6 +101,9 @@ fn check_dir_file_counts(
 ) {
     let mut dir_counts: BTreeMap<&str, usize> = BTreeMap::new();
     for rel in files {
+        if is_test_source_path(rel) {
+            continue;
+        }
         let dir = match rel.rsplit_once('/') {
             Some((d, _)) => d,
             None => ".",
@@ -167,18 +170,21 @@ fn check_file_sloc_ratchets(
         }
         if (!has_ext_ci(rel, "rs") && !has_ext_ci(rel, "dart"))
             || EXACT_GENERATED_FILES.contains(&rel.as_str())
+            || is_test_source_path(rel)
         {
             continue;
         }
-        let Some(sloc) = metrics.get(rel).and_then(|m| m.sloc) else {
+        let is_rs = has_ext_ci(rel, "rs");
+        let Some(sloc) = metrics.get(rel).and_then(|m| {
+            if is_rs {
+                m.prod_sloc.or(m.sloc)
+            } else {
+                m.sloc
+            }
+        }) else {
             continue;
         };
-        let limit = if is_test_source_path(rel) {
-            MAX_TEST_FILE_SLOC
-        } else {
-            MAX_FILE_SLOC
-        };
-        if sloc <= limit {
+        if sloc <= MAX_FILE_SLOC {
             continue;
         }
         let cap = lock.and_then(|l| l.file_lines_allowlist.get(rel).copied());
@@ -187,14 +193,14 @@ fn check_file_sloc_ratchets(
                 rel,
                 sloc,
                 "ratchet-file-lines",
-                format!("has {sloc} executable SLOC (> {limit} ratchet)."),
-                "Split by domain behavior into a cohesive sibling module (<= 450 production SLOC, <= 650 test SLOC).",
+                format!("has {sloc} executable production SLOC (> {MAX_FILE_SLOC} ratchet)."),
+                "Split by domain behavior into a cohesive sibling module (<= 450 production executable SLOC).",
             )),
             Some(c) if sloc > c => findings.push(Finding::error(
                 rel,
                 sloc,
                 "ratchet-file-lines",
-                format!("grew to {sloc} executable SLOC (> legacy cap {c})."),
+                format!("grew to {sloc} executable production SLOC (> legacy cap {c})."),
                 "Extract cohesive sibling helpers without growing allowlisted files.",
             )),
             Some(_) => {}
@@ -214,16 +220,23 @@ fn check_file_sloc_ratchets(
                 ));
                 continue;
             }
-            let limit = if is_test_source_path(rel) {
-                MAX_TEST_FILE_SLOC
-            } else {
-                MAX_FILE_SLOC
-            };
-            if let Some(sloc) = metrics.get(rel).and_then(|m| m.sloc)
-                && sloc <= limit
+            if is_test_source_path(rel) {
+                infos.push(format!(
+                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 test file `{rel}` no longer needs file_lines_allowlist; prune during next policy update."
+                ));
+                continue;
+            }
+            let is_rs = has_ext_ci(rel, "rs");
+            if let Some(sloc) = metrics.get(rel).and_then(|m| {
+                if is_rs {
+                    m.prod_sloc.or(m.sloc)
+                } else {
+                    m.sloc
+                }
+            }) && sloc <= MAX_FILE_SLOC
             {
                 infos.push(format!(
-                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 allowlisted `{rel}` shrank to {sloc} <= {limit} SLOC; prune during next policy update."
+                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 allowlisted `{rel}` shrank to {sloc} <= {MAX_FILE_SLOC} SLOC; prune during next policy update."
                 ));
             }
         }

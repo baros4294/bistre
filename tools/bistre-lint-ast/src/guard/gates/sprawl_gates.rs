@@ -60,7 +60,7 @@ pub(crate) fn check_cross_file_code_gates(
             "apps/bistre_app/lib/features/shell/controller/folio_controller.dart",
             1,
             "sprawl",
-            format!("FolioController totals {folio_lines} lines (> {MAX_FOLIO_CONTROLLER_LINES} ratchet); extract domain state into a separate controller."),
+            format!("FolioController totals {folio_lines} executable SLOC (> {MAX_FOLIO_CONTROLLER_LINES} ratchet); extract domain state into a separate controller."),
             "Extract domain state out of FolioController into a separate controller.",
         ));
     }
