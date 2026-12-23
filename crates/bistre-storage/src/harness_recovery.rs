@@ -7,8 +7,8 @@
 //!   batched query (`A-123`) so `list_agent_runs` matches `get_agent_run`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use bistre_protocol::{
     AgentRunRecord, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, RunStatus,
@@ -16,10 +16,7 @@ use bistre_protocol::{
 };
 use rusqlite::params;
 
-use crate::harness::{
-    ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS,
-    map_agent_run_row,
-};
+use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
@@ -88,7 +85,7 @@ pub(crate) fn write_agent_run_update(
             &updated.held_by,
             &updated.stop_reason,
             &updated.id,
-            i64::from(touch_buffers)
+            i64::from(touch_buffers),
         ],
     )?;
     if clear_chunks {
@@ -193,8 +190,8 @@ impl StorageHandle {
         let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
         let (latest_cursor, event_ring) = (
-            std::sync::Arc::clone(&self.latest_cursor),
-            std::sync::Arc::clone(&self.event_ring),
+            Arc::clone(&self.latest_cursor),
+            Arc::clone(&self.event_ring),
         );
 
         self.write(move |conn| {
@@ -277,18 +274,17 @@ impl StorageHandle {
         }
         let persisted = self.read_engine_events_after(after_cursor, limit)?;
         let mut out = Vec::with_capacity(persisted.len());
-        let mut skipped_max_cursor: Option<u64> = None;
+        let mut skipped_max = 0_u64;
         for rec in persisted {
             if is_unstripped_audit_event(&rec.event) {
                 out.push(rec);
             } else {
-                skipped_max_cursor =
-                    Some(skipped_max_cursor.map_or(rec.cursor, |prev| prev.max(rec.cursor)));
+                skipped_max = skipped_max.max(rec.cursor);
             }
         }
-        if let Some(resync_cursor) = skipped_max_cursor {
+        if skipped_max > 0 {
             out.push(CursorEventRecord {
-                cursor: resync_cursor,
+                cursor: skipped_max,
                 thread_id: None,
                 event: EngineEvent::DiagnosticRaised {
                     key: DiagnosticKey::RunInterrupted,
@@ -337,30 +333,24 @@ fn append_recovery_event_logs(
     runs: &[AgentRunRecord],
     now: i64,
 ) -> BistreResult<Vec<CursorEventRecord>> {
-    let mut records = Vec::with_capacity(runs.len());
-    for run in runs {
-        let full_event = EngineEvent::RunStateChanged { run: run.clone() };
-        let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
-        let cursor =
-            crate::tool_commit::append_event_log_on(tx, Some(&run.thread_id), &event_json, now)?;
-        records.push(CursorEventRecord {
-            cursor,
-            thread_id: Some(run.thread_id.clone()),
-            event: full_event,
-            created_at_ms: now,
-        });
-    }
-    if let Some(last) = records.last()
-        && let Ok(c) = i64::try_from(last.cursor)
-        && c > MAX_RETAINED_EVENT_LOG_ROWS
-    {
-        exec_cached(
-            tx,
-            "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [c.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS)],
-        )?;
-    }
-    Ok(records)
+    runs.iter()
+        .map(|run| {
+            let full_event = EngineEvent::RunStateChanged { run: run.clone() };
+            let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
+            let cursor = crate::tool_commit::append_event_log_on(
+                tx,
+                Some(&run.thread_id),
+                &event_json,
+                now,
+            )?;
+            Ok(CursorEventRecord {
+                cursor,
+                thread_id: Some(run.thread_id.clone()),
+                event: full_event,
+                created_at_ms: now,
+            })
+        })
+        .collect()
 }
 
 /// Hydrates `agent_run_chunks` for every run in `runs` in batched queries (`A-123`).
@@ -368,9 +358,6 @@ pub(crate) fn hydrate_runs_chunks_batch(
     conn: &rusqlite::Connection,
     runs: &mut [AgentRunRecord],
 ) -> BistreResult<()> {
-    if runs.is_empty() {
-        return Ok(());
-    }
     let ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
     let by_id: HashMap<&str, usize> = ids
         .iter()

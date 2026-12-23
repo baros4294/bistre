@@ -9,12 +9,12 @@ use bistre_protocol::{BistreError, NodeRecord, ThreadMode, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
-use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
+use crate::continuation::{ContinuationSeed, IncompleteReason};
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
-use crate::turn_context::{Steering, finish_run};
+use crate::turn_context::Steering;
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
     reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
@@ -53,12 +53,7 @@ pub(super) enum StepPrep {
 
 pub(super) enum StreamOkOutcome {
     ContinueLoop,
-    Done {
-        committed_assistant_id: Option<String>,
-        pending_tool_calls: Vec<StoredToolCall>,
-        paused_turn: bool,
-        abnormal_stop: bool,
-    },
+    Done(Option<String>, Vec<StoredToolCall>, bool, bool),
 }
 
 pub(super) enum StreamErrOutcome {
@@ -125,6 +120,8 @@ pub(super) struct DurableRun<'a> {
     pub(super) frozen_system_prompt: Option<(ThreadMode, String, u64)>,
     pub(super) tool_batch_history: VecDeque<String>,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
+    pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
+    pub(super) run_finalized_in_commit: bool,
 }
 
 impl DurableRun<'_> {
@@ -153,34 +150,22 @@ impl DurableRun<'_> {
             let (outcome, elapsed_ms) = self.stream_one_llm_call(&mut step, &request_id).await;
 
             let (committed_id, pending_tools, paused_turn, abnormal_stop) = match outcome {
-                Ok(res) => {
-                    match self
-                        .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
-                        .await
-                    {
-                        StreamOkOutcome::ContinueLoop => continue,
-                        StreamOkOutcome::Done {
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        } => (
-                            committed_assistant_id,
-                            pending_tool_calls,
-                            paused_turn,
-                            abnormal_stop,
-                        ),
+                Ok(res) => match self
+                    .handle_stream_ok(&mut step, &request_id, step_rec_id, elapsed_ms, res)
+                    .await
+                {
+                    StreamOkOutcome::ContinueLoop => continue,
+                    StreamOkOutcome::Done(cid, tools, paused, abnormal) => {
+                        (cid, tools, paused, abnormal)
                     }
-                }
-                Err(err) => {
-                    match self
-                        .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
-                        .await
-                    {
-                        StreamErrOutcome::RetryLoop => continue,
-                        StreamErrOutcome::Stop => break,
-                    }
-                }
+                },
+                Err(err) => match self
+                    .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
+                    .await
+                {
+                    StreamErrOutcome::RetryLoop => continue,
+                    StreamErrOutcome::Stop => break,
+                },
             };
 
             if self.cancelled
@@ -315,17 +300,21 @@ impl DurableRun<'_> {
             self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
-            return self.fail_diag(DiagnosticKey::InternalError, "tool_failure_breaker", false);
+            self.emit_fatal(
+                BistreError::with_detail(DiagnosticKey::InternalError, "tool_failure_breaker"),
+                None,
+            );
+            return false;
         }
         if self.cancelled || batch.waiting_for_user {
             return false;
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
-            return self.fail_diag(
+            self.fail_step_diagnostic(
                 DiagnosticKey::RunStepLimitReached,
                 format!("max_steps={}", self.max_steps),
-                true,
             );
+            return false;
         }
         if batch.steered
             && let Some(next) = (crate::turn_context::RunTurn {
@@ -396,25 +385,6 @@ impl DurableRun<'_> {
         self.apply_steering_result(steering_next)
     }
 
-    fn fail_diag(&mut self, key: DiagnosticKey, detail: impl Into<String>, log: bool) -> bool {
-        self.failed_key = Some(key.as_key().to_owned());
-        let ev = EngineEvent::DiagnosticRaised {
-            key,
-            detail_code: Some(detail.into()),
-        };
-        if log {
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                ev,
-            );
-        } else {
-            emit(self.events_tx, ev);
-        }
-        false
-    }
-
     fn apply_steering_result(&mut self, next: Steering) -> bool {
         match next {
             Steering::Continue {
@@ -434,54 +404,6 @@ impl DurableRun<'_> {
             }
         }
     }
-
-    async fn finalize(mut self) -> (String, bool) {
-        if let Some(mut partial) = self.accumulated_res.take()
-            && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
-        {
-            partial.interrupted = true;
-            let manual_src = self.manual_continue_source_id.take();
-            let req_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
-            let elapsed = i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
-            let prev_fail = self.failed_key.take();
-            drop(self.commit_step_reply_if_nonempty(
-                None,
-                &req_id,
-                elapsed,
-                self.any_cost_known,
-                &mut partial,
-                manual_src.as_deref(),
-                true,
-            ));
-            if prev_fail.is_some() {
-                self.failed_key = prev_fail;
-            }
-        }
-        self.services.host_actions.clear_run(self.run_id);
-        if !self.cancelled {
-            crate::agent_approvals::run_end_hooks_for_thread(
-                self.storage,
-                self.events_tx,
-                self.thread_id,
-                self.last_workspace_root,
-                self.failed_key.is_some(),
-            )
-            .await;
-        }
-        let disposition =
-            RunDisposition::classify(self.cancelled, self.failed_key, self.incomplete_reason);
-        finish_run(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            self.run_id,
-            &disposition,
-            self.step_index,
-            self.total_cost,
-        );
-        (self.current_stream_node_id, self.cancelled)
-    }
-
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
         let scope_key = crate::provider_backoff::ProviderBackoff::scope_key(
             &self.provider.id,
@@ -622,6 +544,8 @@ pub(crate) async fn execute_durable_stream_loop(
         frozen_system_prompt: None,
         tool_batch_history: VecDeque::new(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
+        last_wal_backpressure_warn: Mutex::new(None),
+        run_finalized_in_commit: false,
     };
     run.execute().await
 }

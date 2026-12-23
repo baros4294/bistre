@@ -86,6 +86,13 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> Bi
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum ScopedApprovalPayload {
+    Full(ToolApprovalResponse),
+    DecisionOnly(ToolApprovalDecision),
+}
+
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
     serde_json::to_value(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))
@@ -132,15 +139,21 @@ macro_rules! rpc_dispatch {
                     to_payload(&engine.transcribe_dictation_audio(wav_bytes).await?)
                 }
                 "respond_tool_approval_scoped" => {
-                    let (thread_id, run_id, call_id, decision): (
+                    let (thread_id, run_id, call_id, payload): (
                         String,
                         String,
                         String,
-                        ToolApprovalDecision,
+                        ScopedApprovalPayload,
                     ) = parse_params(params)?;
+                    let response = match payload {
+                        ScopedApprovalPayload::Full(r) => {
+                            ToolApprovalResponse::new(r.decision, r.feedback, r.save_allowlist)
+                        }
+                        ScopedApprovalPayload::DecisionOnly(d) => d.into(),
+                    };
                     to_payload(
                         &engine
-                            .respond_tool_approval(thread_id, run_id, call_id, decision.into())
+                            .respond_tool_approval(thread_id, run_id, call_id, response)
                             .await?,
                     )
                 }
@@ -295,6 +308,7 @@ impl LocalIpcEngine {
                 endpoint,
                 data_dir,
                 tx: events_tx,
+                sequenced_tx: None,
                 relaunch,
                 coordinator,
                 on_failover,

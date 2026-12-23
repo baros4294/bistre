@@ -70,25 +70,24 @@ impl StorageHandle {
         after_blake3: String,
         pre_image_blob: Vec<u8>,
     ) -> BistreResult<WorkspaceCheckpointRecord> {
-        let id = Uuid::now_v7().to_string();
-        let now = now_unix_ms();
+        let rec = WorkspaceCheckpointRecord {
+            id: Uuid::now_v7().to_string(),
+            thread_id,
+            run_id,
+            node_id,
+            file_path,
+            before_blake3,
+            after_blake3,
+            pre_image_blob,
+            created_at_ms: now_unix_ms(),
+        };
         self.write(move |conn| {
             exec_cached(
                 conn,
                 "INSERT INTO workspace_checkpoints (id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, now],
+                params![rec.id, rec.thread_id, rec.run_id, rec.node_id, rec.file_path, rec.before_blake3, rec.after_blake3, rec.pre_image_blob, rec.created_at_ms],
             )?;
-            Ok(WorkspaceCheckpointRecord {
-                id,
-                thread_id,
-                run_id,
-                node_id,
-                file_path,
-                before_blake3,
-                after_blake3,
-                pre_image_blob,
-                created_at_ms: now,
-            })
+            Ok(rec)
         })
     }
 
@@ -108,17 +107,13 @@ impl StorageHandle {
     /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
     /// `extracted_text`.
     pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT sha256, storage_rel_path FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
-            [thread_id],
-            |r| {
-                Ok(AttachmentRef {
-                    sha256: r.get(0)?,
-                    storage_rel_path: r.get(1)?,
-                })
-            },
-        )
+        let sql = "SELECT sha256, storage_rel_path FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC";
+        crate::query_all(&*self.open_reader()?, sql, [thread_id], |r| {
+            Ok(AttachmentRef {
+                sha256: r.get(0)?,
+                storage_rel_path: r.get(1)?,
+            })
+        })
     }
 
     /// Upserts a persistent cross-chat / workspace / assistant memory item.
@@ -301,59 +296,8 @@ impl StorageHandle {
 
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
-        let count: i64 = crate::query_one(
-            &*self.open_reader()?,
-            "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0",
-            [],
-            |row| row.get(0),
-        )?;
+        let sql = "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0";
+        let count: i64 = crate::query_one(&*self.open_reader()?, sql, [], |row| row.get(0))?;
         Ok(u32::try_from(count).unwrap_or(0))
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl StorageHandle {
-    /// Seeds a legacy `attachments` table row directly via SQL for cross-crate storage tests.
-    pub fn seed_legacy_attachment_for_test(
-        &self,
-        thread_id: &str,
-        sha256: &str,
-        storage_rel_path: &str,
-        extracted_text: &str,
-    ) -> BistreResult<()> {
-        let (id, tid, sha, rel, text) = (
-            Uuid::now_v7().to_string(),
-            thread_id.to_owned(),
-            sha256.to_owned(),
-            storage_rel_path.to_owned(),
-            extracted_text.to_owned(),
-        );
-        self.write(move |conn| {
-            let byte_len = i64::try_from(text.len()).unwrap_or(i64::MAX);
-            exec_cached(
-                conn,
-                "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
-                params![id, tid, byte_len, sha, rel, text, now_unix_ms()],
-            )
-            .map(|_| ())
-        })
-    }
-
-    /// Reads full legacy `attachments` rows (`(count, total_bytes)`) via SQL for projection benchmarks.
-    pub fn read_legacy_attachments_bytes_for_test(
-        &self,
-        thread_id: &str,
-    ) -> BistreResult<(usize, usize)> {
-        let rows = crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
-            [thread_id],
-            |r| {
-                Ok(r.get::<_, String>(7)?.len()
-                    + r.get::<_, String>(8)?.len()
-                    + r.get::<_, String>(9)?.len())
-            },
-        )?;
-        Ok((rows.len(), rows.into_iter().sum()))
     }
 }

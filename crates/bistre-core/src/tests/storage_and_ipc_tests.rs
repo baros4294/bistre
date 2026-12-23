@@ -551,20 +551,34 @@ fn typed_sse_fast_path_accumulates_text_and_thinking_across_dialects() {
 }
 
 #[test]
-fn import_v2_rejects_unknown_top_level_fields_fail_closed() -> Result<(), Box<dyn std::error::Error>>
-{
+fn import_v2_ignores_unknown_top_level_fields_while_guarding_version()
+-> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let expected = bistre_protocol::AppSettings::default();
     let raw = serde_json::json!({
         "version": 2,
-        "settings": bistre_protocol::AppSettings::default(),
-        "legacy_removed_section": {}
+        "settings": &expected,
+        "future_optional_section": { "enabled": true }
     })
     .to_string();
-    let err = crate::catalog::settings_bundle::import_settings_json(&storage, &raw, true)
+    let imported = crate::catalog::settings_bundle::import_settings_json(&storage, &raw, true)?;
+    assert_eq!(imported.theme, expected.theme);
+    assert_eq!(imported.trust_preset, expected.trust_preset);
+
+    let bad_version = serde_json::json!({
+        "version": 99,
+        "settings": &expected,
+        "future_optional_section": {}
+    })
+    .to_string();
+    let err = crate::catalog::settings_bundle::import_settings_json(&storage, &bad_version, true)
         .err()
-        .ok_or("expected unknown top-level field to fail closed")?;
+        .ok_or("expected unsupported v2 bundle version to fail closed")?;
     assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
-    assert_eq!(err.detail_code.as_deref(), Some("import_unknown_field"));
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("import_unsupported_version")
+    );
     Ok(())
 }

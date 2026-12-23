@@ -22,11 +22,12 @@ pub(crate) fn pending_steering_on(
     tid: &str,
     lane: Option<SteeringLane>,
 ) -> BistreResult<Vec<SteeringMessage>> {
+    let sql = format!(
+        "SELECT {COLS} FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND (?2 IS NULL OR lane = ?2) ORDER BY created_at_ms ASC, rowid ASC"
+    );
     query_all(
         conn,
-        &format!(
-            "SELECT {COLS} FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND (?2 IS NULL OR lane = ?2) ORDER BY created_at_ms ASC, rowid ASC"
-        ),
+        &sql,
         params![tid, lane.map(SteeringLane::as_str)],
         map_steering_row,
     )
@@ -57,9 +58,10 @@ impl StorageHandle {
         tid: &str,
         lane: SteeringLane,
     ) -> BistreResult<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND lane = ?2)";
         crate::query_one(
             &*self.open_reader()?,
-            "SELECT EXISTS(SELECT 1 FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND lane = ?2)",
+            sql,
             params![tid, lane.as_str()],
             |r| r.get(0),
         )
