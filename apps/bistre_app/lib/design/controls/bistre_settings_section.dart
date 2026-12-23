@@ -249,22 +249,21 @@ class BistreStatusNote extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 5,
-    children: [
-      BistreIcon(
-        icon,
-        size: 13,
-        color: color ?? BistreTheme.of(context).statusOk,
-      ),
-      InkText.caption(
-        label,
-        color: BistreTheme.of(context).inkSecondary,
-        singleLine: true,
-      ).flexible,
-    ],
-  );
+  Widget build(BuildContext context) {
+    final t = BistreTheme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 5,
+      children: [
+        BistreIcon(icon, size: 13, color: color ?? t.statusOk),
+        InkText.caption(
+          label,
+          color: t.inkSecondary,
+          singleLine: true,
+        ).flexible,
+      ],
+    );
+  }
 }
 
 /// Layout mode chosen by [BistreActionBar] from measured intrinsic child widths.
@@ -287,8 +286,8 @@ class BistreActionBar extends MultiChildRenderObjectWidget {
   final List<Widget> secondary;
   final double spacing;
 
-  _ActionBarCfg _cfg(BuildContext context) => (
-    dir: Directionality.of(context),
+  _ActionBarCfg _cfg(BuildContext c) => (
+    dir: Directionality.of(c),
     spacing: spacing,
     hasPrimary: primary != null,
   );
@@ -298,10 +297,8 @@ class BistreActionBar extends MultiChildRenderObjectWidget {
       RenderBistreActionBar(_cfg(context));
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    RenderBistreActionBar renderObject,
-  ) => renderObject.cfg = _cfg(context);
+  void updateRenderObject(BuildContext context, RenderBistreActionBar ro) =>
+      ro.cfg = _cfg(context);
 }
 
 typedef _ActionBarCfg = ({TextDirection dir, double spacing, bool hasPrimary});
@@ -324,44 +321,35 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
 
   BistreActionBarMode _pickMode(List<RenderBox> kids, double maxW) {
     if (!maxW.isFinite) return BistreActionBarMode.inline;
-    final widths = [
-      for (final c in kids) c.getMaxIntrinsicWidth(double.infinity),
-    ];
-    final inlineW =
-        widths.fold(0.0, (s, w) => s + w) + (kids.length - 1) * _cfg.spacing;
-    if (inlineW <= maxW) return BistreActionBarMode.inline;
-    final secStart = _cfg.hasPrimary ? 1 : 0;
-    final secCount = kids.length - secStart;
-    if (secCount < 2) return BistreActionBarMode.stacked;
+    final w = [for (final c in kids) c.getMaxIntrinsicWidth(double.infinity)];
+    if (w.fold(0.0, (s, v) => s + v) + (kids.length - 1) * _cfg.spacing <=
+        maxW) {
+      return BistreActionBarMode.inline;
+    }
+    final s = _cfg.hasPrimary ? 1 : 0;
+    if (kids.length - s < 2) return BistreActionBarMode.stacked;
     final colW = math.max(0.0, (maxW - _cfg.spacing) / 2);
-    for (var i = 0; i + 1 < secCount; i += 2) {
-      if (widths[secStart + i] > colW || widths[secStart + i + 1] > colW) {
-        return BistreActionBarMode.stacked;
-      }
+    for (var i = s; i + 1 < kids.length; i += 2) {
+      if (w[i] > colW || w[i + 1] > colW) return BistreActionBarMode.stacked;
     }
     return BistreActionBarMode.twoColumn;
   }
 
   Size _layoutInline(List<RenderBox> kids, BoxConstraints c, bool dry) {
-    final sizes = [
-      for (final k in kids)
-        measureChild(k, BoxConstraints(maxWidth: c.maxWidth), dry),
-    ];
-    final totalW =
-        sizes.fold(0.0, (s, sz) => s + sz.width) +
-        (kids.length - 1) * _cfg.spacing;
+    final box = BoxConstraints(maxWidth: c.maxWidth);
+    final sizes = [for (final k in kids) measureChild(k, box, dry)];
+    final outW = c.constrainWidth(
+      sizes.fold(0.0, (s, sz) => s + sz.width) +
+          (kids.length - 1) * _cfg.spacing,
+    );
     final rowH = sizes.fold(0.0, (h, sz) => math.max(h, sz.height));
-    final outW = c.constrainWidth(totalW);
     if (!dry) {
       final rtl = _cfg.dir == TextDirection.rtl;
       var x = 0.0;
       for (var i = 0; i < kids.length; i++) {
         final sz = sizes[i];
-        placeChild(
-          kids[i],
-          rtl ? outW - x - sz.width : x,
-          (rowH - sz.height) / 2,
-        );
+        final dx = rtl ? outW - x - sz.width : x;
+        placeChild(kids[i], dx, (rowH - sz.height) / 2);
         x += sz.width + _cfg.spacing;
       }
     }
@@ -374,11 +362,9 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
     BistreActionBarMode chosen,
     bool dry,
   ) {
-    final maxW = c.maxWidth;
-    final rtl = _cfg.dir == TextDirection.rtl;
-    final sp = _cfg.spacing;
-    var y = 0.0;
-    final fullC = BoxConstraints.tightFor(width: maxW);
+    final maxW = c.maxWidth, rtl = _cfg.dir == TextDirection.rtl;
+    final sp = _cfg.spacing, fullC = BoxConstraints.tightFor(width: maxW);
+    var y = 0.0, idx = 0;
     void placeFull(RenderBox k) {
       if (y > 0) y += sp;
       final sz = measureChild(k, fullC, dry);
@@ -386,7 +372,6 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
       y += sz.height;
     }
 
-    var idx = 0;
     if (_cfg.hasPrimary) placeFull(kids[idx++]);
     if (chosen == BistreActionBarMode.stacked) {
       while (idx < kids.length) placeFull(kids[idx++]);
@@ -410,24 +395,25 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
   }
 
   @override
-  Size layoutChildren(BoxConstraints constraints, {required bool dry}) {
+  Size layoutChildren(BoxConstraints c, {required bool dry}) {
     final kids = getChildrenAsList();
     if (kids.isEmpty) {
       if (!dry) _mode = BistreActionBarMode.inline;
-      return constraints.smallest;
+      return c.smallest;
     }
-    final chosen = _pickMode(kids, constraints.maxWidth);
+    final chosen = _pickMode(kids, c.maxWidth);
     if (!dry) _mode = chosen;
     return chosen == BistreActionBarMode.inline
-        ? _layoutInline(kids, constraints, dry)
-        : _layoutRows(kids, constraints, chosen, dry);
+        ? _layoutInline(kids, c, dry)
+        : _layoutRows(kids, c, chosen, dry);
   }
 
   @override
   double computeMaxIntrinsicWidth(double height) {
     final kids = getChildrenAsList();
-    if (kids.isEmpty) return 0.0;
-    return kids.fold(0.0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
-        (kids.length - 1) * _cfg.spacing;
+    return kids.isEmpty
+        ? 0.0
+        : kids.fold(0.0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
+              (kids.length - 1) * _cfg.spacing;
   }
 }
