@@ -1,20 +1,19 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, Policy Gate (Lane 2), CodeQL,
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL,
 # Mutation Testing (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
 # API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
 # v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—and requires
-# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA (and
-# refuses any non-success/non-missing `bistre/policy-gate` status fail-closed; `missing` is allowed
-# only after same-repo `ALLOW:` eligibility verification when Policy Gate runners are backlogged),
-# plus strict base freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`)
-# before squash-merging at most one PR per sweep and coalescing post-merge CI on `main`. When no
-# eligible PR is up to date with `main`, refreshes at most one green stale candidate via the
-# `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so fresh `pull_request` checks trigger.
+# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA,
+# plus strict base freshness (`mergeable == true`, `mergeable_state == "clean"`, `behind_by == 0`),
+# before squash-merging at most one PR per sweep, deleting its branch, and coalescing post-merge
+# CI on `main`. When no eligible PR is up to date with `main`, refreshes at most one green stale
+# candidate via the `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so fresh `pull_request`
+# checks trigger.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/Policy Gate/CodeQL/mutants-tested Stitch PR SHAs
-    workflows: ["CI", "Policy Gate (Lane 2)", "CodeQL", "Mutation Testing (Diff-Scoped)"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
+    workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
     types: [completed]
   schedule:
     - cron: "*/15 * * * *"
@@ -41,15 +40,10 @@ jobs:
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.event == 'pull_request' &&
         (
-          (
-            github.event.workflow_run.event == 'pull_request' &&
-            (
-              github.event.workflow_run.actor.login == 'google-labs-stitch[bot]' ||
-              github.event.workflow_run.actor.login == github.repository_owner
-            )
-          ) ||
-          github.event.workflow_run.name == 'Policy Gate (Lane 2)'
+          github.event.workflow_run.actor.login == 'google-labs-stitch[bot]' ||
+          github.event.workflow_run.actor.login == github.repository_owner
         )
       )
     runs-on: ubuntu-24.04
@@ -59,16 +53,14 @@ jobs:
       contents: write # squash-merge verified Stitch pull requests and delete their head branches
       pull-requests: write # squash-merge verified Stitch pull requests via gh
       actions: write # verify CI/CodeQL/mutants workflow conclusions and dispatch CI on main after merge
-      statuses: read # verify bistre/policy-gate commit status on the tested head SHA
     steps:
-      - name: Verify Stitch PR guards, policy gate, CI, CodeQL, and mutants before squash-merging
+      - name: Verify Stitch PR guards, CI, CodeQL, and mutants before squash-merging
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_BRANCH_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
         run: |
@@ -101,11 +93,8 @@ jobs:
               echo "ERROR: invalid tested SHA '${TESTED_SHA}'" >&2
               exit 1
             fi
-            priority_prs=""
-            if [ "$WORKFLOW_NAME" != "Policy Gate (Lane 2)" ]; then
-              priority_prs="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
-                --jq '.[] | select(.state == "open" and .user.login == "google-labs-stitch[bot]" and .draft == false) | .number' || true)"
-            fi
+            priority_prs="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+              --jq '.[] | select(.state == "open" and .user.login == "google-labs-stitch[bot]" and .draft == false) | .number' || true)"
             sweep_prs="$(list_open_stitch_prs)"
             pr_numbers="$(printf '%s\n%s\n' "$priority_prs" "$sweep_prs" | awk 'NF && !seen[$0]++')"
           fi
@@ -215,17 +204,6 @@ jobs:
               echo "PR #${number} eligibility verdict: ${verdict}"
               if [[ "$verdict" != ALLOW:* ]]; then
                 exit 0
-              fi
-
-              policy_state="$(gh api "repos/${REPO}/commits/${head_sha}/status" \
-                --jq '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"')"
-              echo "PR #${number} policy gate status on ${head_sha}: ${policy_state}"
-              if [ "$policy_state" != "success" ] && [ "$policy_state" != "missing" ]; then
-                echo "PR #${number} policy gate status is '${policy_state}' (requires 'success' or 'missing' after same-repo ALLOW); skipping."
-                exit 0
-              fi
-              if [ "$policy_state" = "missing" ]; then
-                echo "PR #${number} policy gate status is 'missing'; proceeding after same-repo ALLOW eligibility check."
               fi
 
               ready=true

@@ -182,18 +182,4 @@ impl StorageHandle {
             Ok(Some(msg))
         })
     }
-
-    /// Lists durable FIFO steering mailbox messages for `sub_run_id` in monotonic sequence order.
-    pub fn list_subagent_mailbox(
-        &self,
-        sub_run_id: &str,
-        only_unconsumed: bool,
-    ) -> BistreResult<Vec<SubagentMailboxMessage>> {
-        query_all(
-            &*self.open_reader()?,
-            "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND (?2 = 0 OR consumed_at IS NULL) ORDER BY seq ASC",
-            params![sub_run_id, i64::from(only_unconsumed)],
-            map_mailbox_row,
-        )
-    }
 }

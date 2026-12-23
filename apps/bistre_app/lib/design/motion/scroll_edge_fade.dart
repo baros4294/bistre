@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
 /// Fades the leading or trailing edge of a scrolling [child] where more content lies beyond
@@ -69,6 +70,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 48.0);
     final horizontal = widget.axis == Axis.horizontal;
     final solid = (widget.fadeColor ?? theme.bgSurface).withValues(alpha: 1);
     final clear = solid.withValues(alpha: 0);
@@ -86,8 +88,8 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       bottom: horizontal || !before ? 0 : null,
       start: !horizontal || before ? 0 : null,
       end: !horizontal || !before ? 0 : null,
-      width: horizontal ? _extentPx : null,
-      height: horizontal ? null : _extentPx,
+      width: horizontal ? extent : null,
+      height: horizontal ? null : extent,
       child: IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
