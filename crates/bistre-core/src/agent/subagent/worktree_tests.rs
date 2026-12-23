@@ -240,11 +240,11 @@ async fn worktree_patch_outside_worktree_and_retry_uses_persisted_base_commit() 
         WorktreeApplyOutcome::Clean { .. }
     ));
     assert_eq!(
-        std::fs::read_to_string(repo.join("hello.txt"))?,
+        std::fs::read_to_string(repo.join("hello.txt"))?.replace("\r\n", "\n"),
         "worker line\n"
     );
     assert_eq!(
-        std::fs::read_to_string(repo.join("extra.txt"))?,
+        std::fs::read_to_string(repo.join("extra.txt"))?.replace("\r\n", "\n"),
         "uncommitted\n"
     );
     assert!(std::fs::metadata(repo.join(".bistre-worker.patch")).is_err());

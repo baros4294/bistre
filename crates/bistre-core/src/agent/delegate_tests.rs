@@ -319,6 +319,30 @@ async fn setup_worker_harness(title: &str) -> Result<WorkerHarness, Box<dyn std:
     })
 }
 
+fn worker_env_write_cmd() -> &'static str {
+    match crate::process_util::preferred_shell() {
+        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+            "Set-Content -NoNewline -Path worker_out.txt -Value ($env:CARGO_BUILD_JOBS + '|' + $env:CARGO_TARGET_DIR)"
+        }
+        crate::process_util::ShellKind::Cmd => {
+            "echo %CARGO_BUILD_JOBS%^|%CARGO_TARGET_DIR%>worker_out.txt"
+        }
+        crate::process_util::ShellKind::Sh => {
+            "printf '%s|%s' \"$CARGO_BUILD_JOBS\" \"$CARGO_TARGET_DIR\" > worker_out.txt"
+        }
+    }
+}
+
+fn worker_bg_write_cmd() -> &'static str {
+    match crate::process_util::preferred_shell() {
+        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+            "Set-Content -NoNewline -Path bg_worker.txt -Value 'bg-ok'"
+        }
+        crate::process_util::ShellKind::Cmd => "echo bg-ok>bg_worker.txt",
+        crate::process_util::ShellKind::Sh => "printf 'bg-ok' > bg_worker.txt",
+    }
+}
+
 #[tokio::test]
 async fn worker_profile_foreground_runs_worktree_approval_and_env() -> TestRes {
     let harness = setup_worker_harness("WorkerFg").await?;
@@ -326,7 +350,7 @@ async fn worker_profile_foreground_runs_worktree_approval_and_env() -> TestRes {
         Scripted::sse(sse_tool_call(
             "call_sh_1",
             "shell",
-            &json!({ "command": "printf '%s|%s' \"$CARGO_BUILD_JOBS\" \"$CARGO_TARGET_DIR\" > worker_out.txt" }),
+            &json!({ "command": worker_env_write_cmd() }),
         )),
         Scripted::sse(sse_text("Worker completed edit.")),
     ])
@@ -382,9 +406,10 @@ async fn worker_profile_foreground_runs_worktree_approval_and_env() -> TestRes {
     assert!(approval_ok);
     assert!(out.ok);
     let written = std::fs::read_to_string(harness.repo.join("worker_out.txt"))?;
-    let mut parts = written.split('|');
-    let jobs: usize = parts.next().unwrap_or_default().parse()?;
-    let target_dir = parts.next().unwrap_or_default();
+    let trimmed = written.trim_start_matches('\u{feff}').trim();
+    let mut parts = trimmed.split('|');
+    let jobs: usize = parts.next().unwrap_or_default().trim().parse()?;
+    let target_dir = parts.next().unwrap_or_default().trim();
     assert!(jobs >= 1);
     assert_ne!(target_dir, "");
     assert!(Path::new(target_dir).is_absolute());
@@ -401,7 +426,7 @@ async fn worker_profile_background_runs_worktree_apply_and_cleanup() -> TestRes 
         Scripted::sse(sse_tool_call(
             "call_bg_1",
             "shell",
-            &json!({ "command": "printf 'bg-ok' > bg_worker.txt" }),
+            &json!({ "command": worker_bg_write_cmd() }),
         )),
         Scripted::sse(sse_text("Background worker done.")),
     ])
@@ -431,14 +456,16 @@ async fn worker_profile_background_runs_worktree_apply_and_cleanup() -> TestRes 
     )
     .await?;
     assert!(bg_out.ok);
-    for _ in 0..100 {
+    for _ in 0..240 {
         if std::fs::metadata(harness.repo.join("bg_worker.txt")).is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(
-        std::fs::read_to_string(harness.repo.join("bg_worker.txt"))?,
+        std::fs::read_to_string(harness.repo.join("bg_worker.txt"))?
+            .trim_start_matches('\u{feff}')
+            .trim(),
         "bg-ok"
     );
     let recorded = bg_server.finish().await;
