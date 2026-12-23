@@ -99,6 +99,17 @@ fn try_create_file_symlink(target: &Path, link: &Path) -> Result<bool, std::io::
                 if err.kind() == std::io::ErrorKind::PermissionDenied
                     || err.raw_os_error() == Some(1314) =>
             {
+                if std::env::var_os("CI").is_some() {
+                    return Err(std::io::Error::new(
+                        err.kind(),
+                        format!(
+                            "Windows CI must support file symlinks (ERROR_PRIVILEGE_NOT_HELD / 1314): {err}"
+                        ),
+                    ));
+                }
+                tracing::warn!(
+                    "skipping Windows file-symlink confinement check (ERROR_PRIVILEGE_NOT_HELD / 1314); enable Developer Mode or run elevated to verify locally"
+                );
                 Ok(false)
             }
             Err(err) => Err(err),

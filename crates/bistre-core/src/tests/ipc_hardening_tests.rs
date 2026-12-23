@@ -353,7 +353,6 @@ async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -
     if std::fs::symlink_metadata(&endpoint).is_ok() {
         std::fs::remove_file(&endpoint)?;
     }
-    tokio::time::sleep(Duration::from_millis(80)).await;
 
     let mut handles = Vec::new();
     for _ in 0..6 {
