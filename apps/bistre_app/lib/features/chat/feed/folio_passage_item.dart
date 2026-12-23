@@ -133,17 +133,41 @@ class _PassageItemState extends State<PassageItem>
 
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
-  final _headerPickerCtrl = FolioOverlayController(),
-      _phonePickerCtrl = FolioOverlayController();
-  final _headerPickerLink = LayerLink(), _phonePickerLink = LayerLink();
-  final _headerPickerKey = GlobalKey(), _phonePickerKey = GlobalKey();
+  bool _pickerMounted = false;
+  ({FolioOverlayController ctrl, LayerLink link, GlobalKey key})? _headerPicker,
+      _phonePicker;
 
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
 
-  VoidCallback? _openModelPicker(bool phone) => _canRegenerateWithModel
-      ? (phone ? _phonePickerCtrl : _headerPickerCtrl).show
-      : null;
+  ({FolioOverlayController ctrl, LayerLink link, GlobalKey key}) _pickerSlot(
+    bool phone,
+  ) => phone
+      ? (_phonePicker ??= (
+          ctrl: FolioOverlayController(),
+          link: LayerLink(),
+          key: GlobalKey(),
+        ))
+      : (_headerPicker ??= (
+          ctrl: FolioOverlayController(),
+          link: LayerLink(),
+          key: GlobalKey(),
+        ));
+
+  void _showModelPicker(bool phone) {
+    final slot = _pickerSlot(phone);
+    if (_pickerMounted) {
+      slot.ctrl.show();
+      return;
+    }
+    setState(() => _pickerMounted = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) slot.ctrl.show();
+    });
+  }
+
+  VoidCallback? _openModelPicker(bool phone) =>
+      _canRegenerateWithModel ? () => _showModelPicker(phone) : null;
 
   void _handleRegenerateWithModel(String providerId, String modelId) {
     if (_regenerateArmed) setState(() => _regenerateArmed = false);
@@ -783,13 +807,23 @@ class _PassageItemState extends State<PassageItem>
               color: _regenerateArmed ? theme.accentWax : null,
             ),
           if (isAssistant && _canRegenerateWithModel)
-            regenerateWithModelTrigger(
-              controller: widget.controller!,
-              overlayController: phone ? _phonePickerCtrl : _headerPickerCtrl,
-              link: phone ? _phonePickerLink : _headerPickerLink,
-              anchorKey: phone ? _phonePickerKey : _headerPickerKey,
-              onModelSelected: _handleRegenerateWithModel,
-            ),
+            if (_pickerMounted)
+              regenerateWithModelTrigger(
+                controller: widget.controller!,
+                overlayController: _pickerSlot(phone).ctrl,
+                link: _pickerSlot(phone).link,
+                anchorKey: _pickerSlot(phone).key,
+                onModelSelected: _handleRegenerateWithModel,
+              )
+            else
+              ?btn(
+                BistreUiIcon.chevronDown,
+                L10nKey.chatActionRegenerateWithModel,
+                () => _showModelPicker(phone),
+                size: 12,
+                active: false,
+                expanded: false,
+              ),
           if (_moreActionsOpen)
             ...buildPassageMoreActions(
               l10n,
