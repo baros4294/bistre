@@ -95,24 +95,21 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
 
   @override
   Widget build(BuildContext context) {
-    final form = _form;
-    final compact = form >= 2;
+    final form = _form, compact = form >= 2;
+    Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
+        Wrap(
+          alignment: a,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: BistreSpacing.s4,
+          children: c,
+        );
     return ComposerToolbarLayout(
       onMeasured: _onMeasured,
-      leading: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: BistreSpacing.s4,
-        children: widget.leading(compact, form >= 3),
-      ),
+      leading: wrap(widget.leading(compact, form >= 3)),
       gauge: widget.gauge(form >= 1),
       // Wraps (end-aligned) when even its own row is too narrow: Steer, Queue, and Stop
       // on a phone.
-      trailing: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: BistreSpacing.s4,
-        children: widget.trailing(compact),
-      ),
+      trailing: wrap(widget.trailing(compact), WrapAlignment.end),
     );
   }
 }
@@ -256,8 +253,7 @@ Future<void> pasteIntoComposer({
   required bool Function() isMounted,
   required ValueChanged<String> onTextChanged,
 }) async {
-  final targetThreadId = ctrl.activeThread?.id;
-  final targetEpoch = ctrl.draftEpoch;
+  final targetThreadId = ctrl.activeThread?.id, targetEpoch = ctrl.draftEpoch;
   final text = await ctrl.takeComposerPaste(
     textFileName: l10n.t(L10nKey.composerPastedTextName),
     imageFileName: l10n.t(L10nKey.composerPastedImageName),
@@ -271,9 +267,8 @@ Future<void> pasteIntoComposer({
         targetThreadId,
         targetEpoch,
         requireEmpty: false,
-      )) {
+      ))
     return;
-  }
   textController.setTextCollapsed(text, atCursor: true);
   onTextChanged(textController.text);
 }
@@ -354,18 +349,20 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
         ];
   final filtered = q.isEmpty
       ? items
-      : items
-            .where(
-              (i) =>
-                  i.label.toLowerCase().contains(q) ||
-                  i.description.toLowerCase().contains(q),
-            )
-            .toList();
+      : [
+          for (final i in items)
+            if (i.label.toLowerCase().contains(q) ||
+                i.description.toLowerCase().contains(q))
+              i,
+        ];
   if (prefix != '/') return filtered;
   if (q.isNotEmpty) {
     final exact = '/$q';
-    int rank(ComposerTriggerItem i) => i.token.toLowerCase() == exact ? 0 : 1;
-    filtered.sort((a, b) => rank(a).compareTo(rank(b)));
+    filtered.sort(
+      (a, b) => (a.token.toLowerCase() == exact ? 0 : 1).compareTo(
+        b.token.toLowerCase() == exact ? 0 : 1,
+      ),
+    );
   }
   return [
     ...filtered,

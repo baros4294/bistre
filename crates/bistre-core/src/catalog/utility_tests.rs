@@ -193,7 +193,7 @@ async fn hanging_paid_title_generation_settles_estimated_spend_on_timeout() -> T
 }
 
 #[test]
-fn ask_user_validates_question_and_options() -> TestResult {
+fn ask_user_validates_inputs() -> TestResult {
     use crate::catalog::utility_tools::{ASK_USER_RESULT, dispatch};
     let c = |n, a| dispatch(n, &a, false);
     let out = c(
@@ -217,7 +217,7 @@ fn ask_user_validates_question_and_options() -> TestResult {
 }
 
 #[test]
-fn exit_plan_mode_validates_summary_and_is_plan_mode_only() -> TestResult {
+fn exit_plan_mode_validates_plan_only() -> TestResult {
     use crate::catalog::utility_tools::{EXIT_PLAN_MODE_RESULT, collect_builtin_schemas, dispatch};
     let args = json!({"title": "Refactor plan", "summary": "1. Read\n2. Edit"});
     assert!(dispatch("exit_plan_mode", &args, false).is_err());

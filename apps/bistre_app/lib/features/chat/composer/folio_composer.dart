@@ -67,7 +67,7 @@ class _FolioComposerState extends State<FolioComposer> {
   );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
-  String _lastDraftText = '';
+  String _lastDraftText = '', _triggerPrefix = '', _triggerQuery = '';
   late final _draftBreakdown = DraftBreakdownDebouncer(widget.controller);
 
   /// Text that was sent while the IME was still composing; removed once it commits.
@@ -75,7 +75,6 @@ class _FolioComposerState extends State<FolioComposer> {
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-  String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
@@ -110,19 +109,16 @@ class _FolioComposerState extends State<FolioComposer> {
   void _handleTextChanged(String text) {
     final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
-      // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
-    }
-    if (nextTrigger == '/' && _triggerPrefix != '/') {
+    } else if (nextTrigger == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.ensurePromptsLoaded());
     }
-    if (nextTrigger != _triggerPrefix || nextQuery != _triggerQuery) {
-      setState(() {
-        _triggerPrefix = nextTrigger;
-        _triggerQuery = nextQuery;
-        _triggerSelectedIndex = 0;
-      });
-    }
+    if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
+    setState(() {
+      _triggerPrefix = nextTrigger;
+      _triggerQuery = nextQuery;
+      _triggerSelectedIndex = 0;
+    });
   }
 
   void _applyTriggerOption(String token) {
@@ -189,9 +185,8 @@ class _FolioComposerState extends State<FolioComposer> {
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
     final restored = _lastDraftText = widget.controller.restoredDraft;
-    if (_textController.text != restored) {
+    if (_textController.text != restored)
       _textController.setTextCollapsed(restored);
-    }
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
@@ -233,11 +228,10 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Speech to text once; the words join the draft (never while an IME composes).
   Future<void> _dictate() async {
     final spoken = await widget.controller.dictateVoiceOnce();
-    if (spoken == null || !mounted || isImeComposing(_textController.value)) {
+    if (spoken == null || !mounted || isImeComposing(_textController.value))
       return;
-    }
-    final cur = _textController.text;
-    final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
+    final cur = _textController.text,
+        next = cur.trim().isEmpty ? spoken : '$cur $spoken';
     _textController.setTextCollapsed(next);
     _handleTextChanged(next);
   }

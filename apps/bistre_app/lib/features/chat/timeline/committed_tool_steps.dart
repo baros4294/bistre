@@ -16,7 +16,7 @@ import 'tool_timeline_view.dart';
 
 /// What a committed node carries for the feed's tool steps, parsed once per node.
 class _StepMeta {
-  const _StepMeta({
+  const _StepMeta([
     this.calls = const <_Call>[],
     this.resultCallId = '',
     this.resultName = '',
@@ -25,7 +25,7 @@ class _StepMeta {
     this.diffText,
     this.checkpointId,
     this.durationMs = 0,
-  });
+  ]);
 
   final List<_Call> calls;
   final String resultCallId, resultName, riskTier;
@@ -44,9 +44,8 @@ class _StepMeta {
       return empty;
     }
     if (decoded is! Map<String, Object?>) return empty;
-    final map = decoded;
     final calls = <_Call>[
-      if (map['tool_calls'] case final List<Object?> raw)
+      if (decoded['tool_calls'] case final List<Object?> raw)
         for (final c in raw)
           if (c case {'call_id': final String id, 'name': final String name})
             _Call(
@@ -57,25 +56,25 @@ class _StepMeta {
                   : '',
             ),
     ];
-    final r = map['tool_result'] is Map<String, Object?>
-        ? map['tool_result']! as Map<String, Object?>
+    final r = decoded['tool_result'] is Map<String, Object?>
+        ? decoded['tool_result']! as Map<String, Object?>
         : const <String, Object?>{};
     String s(Map<String, Object?> m, String k, [String d = '']) =>
         m[k] is String ? m[k]! as String : d;
-    String? opt(String k) => switch (s(map, k)) {
-      '' => null,
-      final v => v,
-    };
+    String? opt(Map<String, Object?> m, String k) {
+      final v = s(m, k);
+      return v.isEmpty ? null : v;
+    }
 
     return _StepMeta(
-      calls: calls,
-      resultCallId: s(r, 'call_id'),
-      resultName: s(r, 'name'),
-      isError: r['is_error'] == true,
-      riskTier: s(map, 'risk_tier', 'tier0_read_only'),
-      diffText: opt('diff_text'),
-      checkpointId: opt('checkpoint_id'),
-      durationMs: map['duration_ms'] is int ? map['duration_ms']! as int : 0,
+      calls,
+      s(r, 'call_id'),
+      s(r, 'name'),
+      r['is_error'] == true,
+      s(decoded, 'risk_tier', 'tier0_read_only'),
+      opt(decoded, 'diff_text'),
+      opt(decoded, 'checkpoint_id'),
+      decoded['duration_ms'] is int ? decoded['duration_ms']! as int : 0,
     );
   }
 }
@@ -108,27 +107,23 @@ bool isToolStepNode(EngineNode node) =>
         node.content.trim().isEmpty &&
         _metaOf(node).calls.isNotEmpty);
 
-Map<String, Object?>? _toolArgsFor(
-  List<EngineNode> nodes,
-  int index,
-  String name,
-) {
-  final node = nodes[index];
-  if (node.role != 'tool') return null;
-  final meta = _metaOf(node);
-  if (meta.resultName != name || meta.isError) return null;
-  return _callFor(nodes, index, meta.resultCallId)?.args;
+Map<String, Object?>? _toolArgsFor(List<EngineNode> nodes, int i, String name) {
+  final n = nodes[i];
+  if (n.role != 'tool') return null;
+  final m = _metaOf(n);
+  return m.resultName == name && !m.isError
+      ? _callFor(nodes, i, m.resultCallId)?.args
+      : null;
 }
 
 /// The question an `ask_user` tool result holds, or null for any other node.
 AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   final args = _toolArgsFor(nodes, index, 'ask_user');
   if (args?['question'] case final String q when q.trim().isNotEmpty) {
-    final opts = args?['options'];
-    return AskUserQuestion(
+    return (
       question: q.trim(),
       options: [
-        if (opts is List)
+        if (args?['options'] case final List<Object?> opts)
           for (final o in opts)
             if (o is String && o.trim().isNotEmpty) o.trim(),
       ],
@@ -142,7 +137,7 @@ PlanApprovalRequest? planApprovalOf(List<EngineNode> nodes, int index) {
   final args = _toolArgsFor(nodes, index, 'exit_plan_mode');
   if (args?['summary'] case final String s when s.trim().isNotEmpty) {
     final t = args?['title'];
-    return PlanApprovalRequest(
+    return (
       title: t is String && t.trim().isNotEmpty ? t.trim() : null,
       summary: s.trim(),
     );
@@ -173,12 +168,11 @@ List<ToolActivityEntry> committedToolEntries(
       final usage = node.usageMeta;
       if (withThinking && usage != null && usage.hasThinking) {
         final text = usage.thinkingText.trim();
-        final line = text.split('\n').first.trim();
         entries.add(
           ToolActivityEntry(
             id: '${node.id}:thinking',
             toolName: kThinkingRow,
-            summary: clipText(line, 120),
+            summary: clipText(text.split('\n').first.trim(), 120),
             status: 'completed',
             outputText: text,
             durationMs: usage.thinkingDurationMs,
@@ -262,9 +256,7 @@ String _summaryOf(_Call call, {String? diffText}) {
     if (key == 'path') {
       final range = call.name == 'read'
           ? readLineRangeLabel(args)
-          : (call.name == 'edit' ||
-                call.name == 'fs_multi_edit' ||
-                call.name == 'fs_write')
+          : const {'edit', 'fs_multi_edit', 'fs_write'}.contains(call.name)
           ? diffLineRangeLabel(diffText)
           : null;
       if (range != null) return '$base $range';
@@ -275,14 +267,13 @@ String _summaryOf(_Call call, {String? diffText}) {
 }
 
 /// A question the assistant asked, with optional short answers.
-class AskUserQuestion {
-  const AskUserQuestion({required this.question, required this.options});
-  final String question;
-  final List<String> options;
-}
+typedef AskUserQuestion = ({String question, List<String> options});
+
+/// A drafted plan submitted via `exit_plan_mode` awaiting user approval.
+typedef PlanApprovalRequest = ({String? title, String summary});
 
 /// Switches the active thread to `act` and submits the execution prompt once switched.
-Future<void> approvePlanAndRun(
+Future<void> approvePlanRun(
   FolioController ctrl,
   BistreLocalizationController l10n,
 ) async {
@@ -315,13 +306,6 @@ Widget _cardBtn(
   compact: true,
   onPressed: onPressed,
 );
-
-/// A drafted plan submitted via `exit_plan_mode` awaiting user approval.
-class PlanApprovalRequest {
-  const PlanApprovalRequest({this.title, required this.summary});
-  final String? title;
-  final String summary;
-}
 
 /// Standalone interactive plan-approval card. Callbacks are null once answered or streaming.
 class PlanApprovalCard extends StatelessWidget {

@@ -755,7 +755,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         PlanApprovalCard(
           plan: plan,
           onApprove: canAct
-              ? () => unawaited(approvePlanAndRun(ctrl, l10n))
+              ? () => unawaited(approvePlanRun(ctrl, l10n))
               : null,
           onRevise: canAct ? () => widget.onFocusComposer?.call() : null,
         ),
