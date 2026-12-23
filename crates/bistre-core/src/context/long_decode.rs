@@ -319,7 +319,7 @@ where
         )
         .await;
     }
-    // R2-E6: finalize once after all background SSE resumes conclude so partial tool slots,
+    // finalize once after all background SSE resumes conclude so partial tool slots,
     // grounding, and media accumulated before disconnect are preserved across resumes.
     state.finalize(bg_ctx.dialect);
     if state.out.cancelled

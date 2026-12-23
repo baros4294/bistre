@@ -78,7 +78,7 @@ std::wstring ReadEnvVar(const wchar_t* name) {
   return std::wstring(buf, len);
 }
 
-// Per-data_dir single-instance mutex name (A-159 / R2-F12) so isolated BISTRE_DATA_DIR runs never collide.
+// Per-data_dir single-instance mutex name so isolated BISTRE_DATA_DIR runs never collide.
 std::wstring ResolveSingleInstanceMutexName() {
   return std::wstring(kSingleInstanceMutexName) +
          GetSingleInstanceScopeSuffix();
@@ -126,10 +126,10 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  // Restrict runtime DLL searches to the application directory and System32 (A-105).
+  // Restrict runtime DLL searches to the application directory and System32.
   ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 
-  // Enforce one GUI instance per data_dir before spinning up a Flutter engine (A-159).
+  // Enforce one GUI instance per data_dir before spinning up a Flutter engine.
   const std::wstring mutex_name = ResolveSingleInstanceMutexName();
   HANDLE raw_mutex =
       ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());

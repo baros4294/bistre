@@ -101,7 +101,6 @@ pub(crate) struct StreamServices {
 /// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.
 pub(crate) type UnpricedAllowances = Arc<std::sync::Mutex<std::collections::HashSet<String>>>;
 
-/// Returns the current Unix timestamp in milliseconds.
 pub(crate) fn utc_now_unix_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

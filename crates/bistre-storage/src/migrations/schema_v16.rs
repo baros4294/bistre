@@ -1,5 +1,5 @@
 //! Idempotent `v15 -> v16` SQLite schema migration:
-//! - Adds 5 covering indexes (`wallet_ledger(thread_id, cost_micros)` [`A-018`],
+//! - Adds 5 covering indexes (`wallet_ledger(thread_id, cost_micros)`,
 //!   `wallet_ledger(created_at_ms DESC, cost_micros)`, `agent_runs(updated_at_ms DESC)`,
 //!   `background_tasks(started_at_ms DESC)`, `memory_entries(pinned DESC, updated_at_ms DESC)`).
 //! - Recreates `agent_run_chunks` as a standard rowid-backed table preserving all existing rows.

@@ -1,6 +1,6 @@
 //! IPC hardening, canonical endpoint parity, non-replaying mutating RPCs, protocol version
 //! mismatch rejection, attachment import confinement, and data-wipe completion tests
-//! (`D3-05`, `D5-2`, `D5-6`, `A-026`, `A-082`, `A-083`, `A-147`).
+//! (`D3-05`, `D5-2`, `D5-6`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -311,7 +311,7 @@ fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
     Ok(())
 }
 
-/// Req #8 (`D5-6`, `A-083`): Concurrent callers trigger a single-flight daemon spawn (not a
+/// Req #8 (`D5-6`): Concurrent callers trigger a single-flight daemon spawn (not a
 /// thundering herd).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -> TestResult {
@@ -411,7 +411,7 @@ async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
     Ok(())
 }
 
-/// `A-082` & `A-147`: Mismatched wire `protocol_version` is rejected fail-fast and unary RPCs
+// &: Mismatched wire `protocol_version` is rejected fail-fast and unary RPCs
 /// refresh `AttachedApps::last_activity_ms()` while waking all concurrent waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiters() -> TestResult {

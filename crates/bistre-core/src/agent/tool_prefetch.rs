@@ -1,6 +1,6 @@
 //! Pre-execution pipeline for leading contiguous read-only tool calls, enforcing policy,
 //! unattended-run rules, workspace-hook presence, and secondary-root confinement BEFORE
-//! spawning any concurrent future (`A-129`).
+//! spawning any concurrent future.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,9 +32,11 @@ pub(crate) struct PrefetchedToolCall {
 
 /// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
 /// (`read`, `grep`, `glob`) concurrently when `calls.len() >= 2` and no pre-tool
-/// workspace hooks are active across any workspace root (`A-129`).
+/// workspace hooks are active across any workspace root.
 /// Each prefetched call claims exactly one broker permit and journals `Executing` via
 /// [`begin_tool_pre_dispatch`] BEFORE spawning execution.
+/// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
+/// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit run context, approval policy, and call batch for read-only prefetch."

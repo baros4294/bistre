@@ -7,10 +7,16 @@
 // Callback invoked when the floating Quick Ask window requests opening a thread in the main window.
 typedef void (*QuickAskOpenInMainCb)(const gchar* thread_id, gpointer user_data);
 
+struct QuickAskScreenshotState;
+
 struct QuickAskLinuxWindow {
   GtkWindow* window = nullptr;
   FlView* view = nullptr;
   FlMethodChannel* channel = nullptr;
+  GtkNativeDialog* active_dialog = nullptr;
+  FlMethodCall* active_dialog_call = nullptr;
+  QuickAskScreenshotState* active_screenshot = nullptr;
+  gint suppress_auto_hide_depth = 0;
   gboolean pinned = FALSE;
   gboolean first_frame_ready = FALSE;
   gboolean pending_show = FALSE;

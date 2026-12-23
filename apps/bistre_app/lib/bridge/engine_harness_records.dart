@@ -418,7 +418,7 @@ class EngineUnreadDoneEntry {
       hasViewedRev = jsonBool(m, 'has_viewed_rev');
 }
 
-/// Lightweight thread counts, token usage, and settled spend (`A-076`).
+/// Lightweight thread counts, token usage, and settled spend.
 class EngineThreadSummary {
   const EngineThreadSummary({
     required this.threadId,
@@ -448,7 +448,7 @@ class EngineThreadSummary {
       historyRev = jsonInt(m, 'history_rev');
 }
 
-/// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
+/// Compact node entry for tree navigation overlays without full bodies or metadata.
 class EngineTreeOutlineNode {
   const EngineTreeOutlineNode({
     required this.id,

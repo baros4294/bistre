@@ -324,7 +324,7 @@ fn launch_background_helpers(
 ) -> ToolExecutionOutput {
     let mut lines = Vec::with_capacity(tasks.len());
     for (index, task) in tasks.into_iter().enumerate() {
-        // R2-S3 + A-037: register notifier & RAII active_subagents guard BEFORE persisting or spawning.
+        // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
         let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
         let sub_run_id = start_helper_run_record(storage, events_tx, thread_id, run_id, &task);
         let title: String = task.chars().take(72).collect();
@@ -533,7 +533,7 @@ impl Helper<'_> {
     }
 
     /// Books one helper request's real cost in place of its reservation, including `thinking_text`
-    /// in fallback output token estimation (`A-038`).
+    /// in fallback output token estimation.
     fn settle(
         &self,
         reservation: crate::wallet::SpendReservation,
@@ -630,7 +630,7 @@ impl Helper<'_> {
                         },
                     );
                 }
-                // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
+                // Bounded in-worker compaction: condense oldest middle turns if history grows large.
                 if history.len() > 24 {
                     let keep_tail = history.split_off(history.len().saturating_sub(10));
                     let summary = compact_subagent_history_summary(&history, self.handoff_ledgers);
@@ -785,7 +785,7 @@ impl Helper<'_> {
                 any_ok = true;
             }
             journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
-            // Spill oversized tool outputs inside subagents (`A-072`).
+            // Spill oversized tool outputs inside subagents.
             let text = crate::tools::tool_spill::spill_off_worker(
                 &self.services.data_dir,
                 self.thread_id,
