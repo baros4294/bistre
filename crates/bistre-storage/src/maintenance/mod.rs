@@ -115,7 +115,8 @@ impl StorageHandle {
     pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
         let read_pool = self.read_pool.clone();
         self.write(move |conn| {
-            durability::checkpoint_truncate_checked_with_pool(conn, 4, Some(&read_pool))
+            let _quiesce = read_pool.quiesce();
+            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
         })
     }
 }
