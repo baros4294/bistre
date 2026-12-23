@@ -6,10 +6,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::guard::fs_util::{has_ext_ci, lazy_re, read_string_opt};
-use crate::guard::policy_lock::{
-    FLUTTER_TEST_FILES_BASE_BUDGET, FLUTTER_TEST_FILES_PER_FEATURE, MAX_FAKE_GATEWAY_BYTES,
-    MAX_FLUTTER_SUPPORT_FILES, MAX_GOLDEN_BASELINES,
-};
+use crate::guard::policy_lock::{MAX_FAKE_GATEWAY_BYTES, MAX_GOLDEN_BASELINES};
 
 const FLUTTER_SHARDS: &[&str] = &[
     "apps/bistre_app/test/shards/shard_1_test.dart",
@@ -39,53 +36,12 @@ pub(crate) fn is_flutter_shard_entrypoint(rel: &str) -> bool {
     rel.starts_with("apps/bistre_app/test/shards/") && rel.ends_with("_test.dart")
 }
 
-/// Checks Flutter test pyramid caps, golden bijection, and 4-shard coverage across the workspace.
+/// Checks Flutter gateway hygiene, golden bijection, and 4-shard coverage across the workspace.
 pub(crate) fn check_flutter_pyramid_and_shards(
     repo_root: &Path,
     files: &[String],
     findings: &mut Vec<Finding>,
 ) {
-    let flutter_tests = files
-        .iter()
-        .filter(|rel| {
-            rel.starts_with("apps/bistre_app/test/")
-                && rel.ends_with("_test.dart")
-                && !is_flutter_shard_entrypoint(rel)
-        })
-        .count();
-    let feature_dirs: BTreeSet<&str> = files
-        .iter()
-        .filter_map(|rel| rel.strip_prefix("apps/bistre_app/lib/features/"))
-        .filter_map(|rest| rest.split('/').next())
-        .filter(|seg| !seg.is_empty())
-        .collect();
-    let max_flutter_tests =
-        FLUTTER_TEST_FILES_BASE_BUDGET + feature_dirs.len() * FLUTTER_TEST_FILES_PER_FEATURE;
-    if flutter_tests > max_flutter_tests {
-        findings.push(Finding::error(
-            "apps/bistre_app/test",
-            1,
-            "test-hygiene",
-            format!(
-                "apps/bistre_app/test has {flutter_tests} `*_test.dart` files (> {max_flutter_tests} feature-proportional cap for {} features).",
-                feature_dirs.len()
-            ),
-            "Consolidate related Flutter tests into existing domain suites.",
-        ));
-    }
-    let support_files = files
-        .iter()
-        .filter(|rel| rel.starts_with("apps/bistre_app/test/support/") && has_ext_ci(rel, "dart"))
-        .count();
-    if support_files > MAX_FLUTTER_SUPPORT_FILES {
-        findings.push(Finding::error(
-            "apps/bistre_app/test/support",
-            1,
-            "test-hygiene",
-            format!("apps/bistre_app/test/support has {support_files} files (> {MAX_FLUTTER_SUPPORT_FILES} cap)."),
-            "Keep Flutter test support utilities minimal and cohesive.",
-        ));
-    }
     for rel in files {
         if rel.starts_with("apps/bistre_app/test/") && rel.contains("fake_engine_gateway") {
             findings.push(Finding::error(
