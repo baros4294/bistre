@@ -1,9 +1,9 @@
-# ADR-0007: Single-Source Metadata ICU Catalog & Runtime Hot-Loadable Locale Packs
+# ADR-0007: Single-Source Metadata ICU Catalog, Runtime Hot-Loadable Locale Packs
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Flutter's standard `gen-l10n` compiles `.arb` files into static Dart classes, making zero-restart hot-loadable OTA locale packs impossible, while `flutter_localizations` transitively pulls Material/Cupertino localization delegates.
 - `icu4x 2.4.0` / `intl4x 1.0.1` (`pub.dev/packages/intl4x`) brings Unicode ICU4X plural/number/date primitives to Dart.
 - AI coding agents and community translators need per-key context, tone, character limits, and placeholder types in a single catalog file to translate the full app cleanly in one pass.

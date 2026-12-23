@@ -334,28 +334,6 @@ pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointS
     durability::checkpoint_truncate_checked_with_pool(conn, 8, None)
 }
 
-/// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`)
-/// by running the real Expand-Contract steps `0..target_version` and stamping `PRAGMA user_version`.
-#[cfg(any(test, feature = "test-support"))]
-pub fn build_legacy_schema_fixture(db_path: &Path, target_version: u32) -> BistreResult<()> {
-    if target_version == 0 || target_version >= CURRENT_SCHEMA_VERSION {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_fixture_version",
-        ));
-    }
-    let mut conn = durability::open_configured_writer(db_path, true)?;
-    let tx = durability::immediate_tx(&mut conn)?;
-    for from_version in 0..target_version {
-        apply_migration_step(&tx, from_version)?;
-    }
-    tx.pragma_update(None, "user_version", target_version)
-        .map_err(map_sqlite_err)?;
-    tx.commit().map_err(map_sqlite_err)?;
-    ensure_default_workspace(&conn)?;
-    Ok(())
-}
-
 pub(crate) const SCHEMA_V1_SQL: &str = "CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, root_path TEXT, created_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, title TEXT NOT NULL, mode TEXT NOT NULL, active_head_node_id TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads (workspace_id, updated_at_ms DESC); CREATE TABLE IF NOT EXISTS nodes (rowid INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, parent_id TEXT REFERENCES nodes(id), role TEXT NOT NULL, content TEXT NOT NULL, provider_meta_json TEXT, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_nodes_thread_parent ON nodes (thread_id, parent_id); CREATE TABLE IF NOT EXISTS drafts (thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, text TEXT NOT NULL, updated_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS wallet_ledger (id TEXT PRIMARY KEY, thread_id TEXT, job_id TEXT, provider_id TEXT NOT NULL, model_id TEXT NOT NULL, cost_micros INTEGER NOT NULL, status TEXT NOT NULL, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_wallet_ledger_created ON wallet_ledger (created_at_ms DESC); CREATE TABLE IF NOT EXISTS ota_state (slot TEXT PRIMARY KEY, active_version TEXT NOT NULL, last_healthy_version TEXT, boot_attempts INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS kv_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(content, content='nodes', content_rowid='rowid', tokenize='unicode61'); CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;";
 
 pub(crate) const SCHEMA_V2_EXPAND_SQL: &str = "CREATE TABLE IF NOT EXISTS assistants (id TEXT PRIMARY KEY, name TEXT NOT NULL, role_subtitle TEXT NOT NULL, system_prompt TEXT NOT NULL, default_mode TEXT NOT NULL, badge_code TEXT NOT NULL, is_builtin INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_threads_pinned_updated ON threads (is_pinned DESC, updated_at_ms DESC);";

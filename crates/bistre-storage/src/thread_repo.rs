@@ -104,40 +104,36 @@ impl StorageHandle {
                 "empty_thread_title",
             ));
         }
-        let ws_id = workspace_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
-        let resolved_topic = normalize_topic(topic);
-        let resolved_assistant = assistant_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_ASSISTANT_ID)
-            .to_owned();
-        let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-
+        let summary = ThreadSummary {
+            id: Uuid::now_v7().to_string(),
+            workspace_id: workspace_id.unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned()),
+            title: trimmed,
+            mode,
+            topic: normalize_topic(topic),
+            assistant_id: assistant_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(DEFAULT_ASSISTANT_ID)
+                .to_owned(),
+            is_pinned: false,
+            active_head_node_id: None,
+            provider_id_override: None,
+            model_id_override: None,
+            system_prompt_override: None,
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
         self.write(move |conn| {
             exec_cached(
                 conn,
                 "INSERT INTO threads (id, workspace_id, title, mode, topic, assistant_id, is_pinned, active_head_node_id, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, NULL, ?7, ?7)",
-                params![id, ws_id, trimmed, mode.as_str(), resolved_topic, resolved_assistant, now],
+                params![summary.id, summary.workspace_id, summary.title, summary.mode.as_str(), summary.topic, summary.assistant_id, now],
             )?;
-            Ok(ThreadSummary {
-                id,
-                workspace_id: ws_id,
-                title: trimmed,
-                mode,
-                topic: resolved_topic,
-                assistant_id: resolved_assistant,
-                is_pinned: false,
-                active_head_node_id: None,
-                provider_id_override: None,
-                model_id_override: None,
-                system_prompt_override: None,
-                temperature_milli: None,
-                max_output_tokens: None,
-                top_p_milli: None,
-                created_at_ms: now,
-                updated_at_ms: now,
-            })
+            Ok(summary)
         })
     }
 
@@ -348,62 +344,49 @@ impl StorageHandle {
     /// Deletes a single DAG node cleanly, reparenting direct children and updating `active_head_node_id`.
     pub fn delete_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let removed_nodes = self.write_node_change(move |conn| {
-            let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = crate::query_opt(
-                &tx,
-                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                params![&node_id, &thread_id],
-                |row| row.get(0),
-            )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
+        self.run_node_delete(move |tx| {
+            let parent_id = fetch_node_parent(tx, &thread_id, &node_id)?;
             let current_head: Option<String> = crate::query_opt(
-                &tx,
+                tx,
                 "SELECT active_head_node_id FROM threads WHERE id = ?1",
                 [&thread_id],
                 |row| row.get(0),
             )?
             .flatten();
-
             exec_cached(
-                &tx,
+                tx,
                 "UPDATE nodes SET parent_id = ?1 WHERE parent_id = ?2 AND thread_id = ?3",
                 params![&parent_id, &node_id, &thread_id],
             )?;
             exec_cached(
-                &tx,
+                tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id = ?2",
                 params![&thread_id, &node_id],
             )?;
             exec_cached(
-                &tx,
+                tx,
                 "DELETE FROM nodes WHERE id = ?1 AND thread_id = ?2",
                 params![&node_id, &thread_id],
             )?;
-
             let next_head = if current_head.as_deref() != Some(node_id.as_str()) {
                 current_head
             } else if parent_id.is_some() {
                 parent_id
             } else {
                 crate::query_opt(
-                    &tx,
+                    tx,
                     "SELECT id FROM nodes WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1",
                     [&thread_id],
                     |row| row.get(0),
                 )?
             };
-
             exec_cached(
-                &tx,
+                tx,
                 "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
                 params![next_head, now, &thread_id],
             )?;
-            commit_node_delete_tx(tx, true)
-        })?;
-        self.finish_node_delete(removed_nodes);
-        Ok(())
+            Ok(true)
+        })
     }
 
     /// Rewrites the text of a compaction summary in `thread_id`, keeping its place in the chat
@@ -513,57 +496,47 @@ impl StorageHandle {
     /// node's parent when it was among them.
     pub fn delete_from_node(&self, thread_id: String, node_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let removed_nodes = self.write_node_change(move |conn| {
-            let tx = crate::immediate_tx(conn)?;
-            let parent_id: Option<String> = crate::query_opt(
-                &tx,
-                "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-                params![&node_id, &thread_id],
-                |row| row.get(0),
-            )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        self.run_node_delete(move |tx| {
+            let parent_id = fetch_node_parent(tx, &thread_id, &node_id)?;
             tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS doomed_nodes (id TEXT PRIMARY KEY); DELETE FROM doomed_nodes;")
                 .map_err(map_sqlite_err)?;
             exec_cached(
-                &tx,
+                tx,
                 "WITH RECURSIVE sub(id, depth) AS ( SELECT id, 0 FROM nodes WHERE id = ?1 AND thread_id = ?2 UNION SELECT n.id, s.depth + 1 FROM nodes n JOIN sub s ON n.parent_id = s.id WHERE n.thread_id = ?2 AND s.depth < ?3 ) INSERT OR IGNORE INTO doomed_nodes (id) SELECT id FROM sub",
                 params![&node_id, &thread_id, MAX_BRANCH_DEPTH],
             )?;
             let head_gone = crate::durability::query_exists(
-                &tx,
+                tx,
                 "SELECT EXISTS (SELECT 1 FROM threads t JOIN doomed_nodes d ON d.id = t.active_head_node_id WHERE t.id = ?1)",
                 &thread_id,
             )?;
             exec_cached(
-                &tx,
+                tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
                 [&thread_id],
             )?;
             exec_cached(
-                &tx,
+                tx,
                 "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
                 [&thread_id],
             )?;
-            exec_cached(&tx, "DELETE FROM doomed_nodes", [])?;
+            exec_cached(tx, "DELETE FROM doomed_nodes", [])?;
             exec_cached(
-                &tx,
+                tx,
                 "UPDATE threads SET active_head_node_id = CASE WHEN ?1 THEN ?2 ELSE active_head_node_id END, updated_at_ms = ?3 WHERE id = ?4",
                 params![head_gone, &parent_id, now, &thread_id],
             )?;
-            commit_node_delete_tx(tx, true)
-        })?;
-        self.finish_node_delete(removed_nodes);
-        Ok(())
+            Ok(true)
+        })
     }
 
     /// Deletes every message of a chat and their attachment rows, keeping the chat itself
     /// with its title and settings.
     pub fn clear_thread_messages(&self, thread_id: String) -> BistreResult<()> {
         let now = now_unix_ms();
-        let removed_nodes = self.write_node_change(move |conn| {
-            let tx = crate::immediate_tx(conn)?;
+        self.run_node_delete(move |tx| {
             if exec_cached(
-                &tx,
+                tx,
                 "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2",
                 params![now, &thread_id],
             )? == 0
@@ -571,17 +544,40 @@ impl StorageHandle {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             exec_cached(
-                &tx,
+                tx,
                 "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
                 [&thread_id],
             )?;
-            let deleted_nodes =
-                exec_cached(&tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])?;
-            commit_node_delete_tx(tx, deleted_nodes != 0)
+            Ok(exec_cached(tx, "DELETE FROM nodes WHERE thread_id = ?1", [&thread_id])? != 0)
+        })
+    }
+
+    fn run_node_delete<F>(&self, mut f: F) -> BistreResult<()>
+    where
+        F: FnMut(&rusqlite::Transaction<'_>) -> BistreResult<bool> + Send + 'static,
+    {
+        let removed_nodes = self.write_node_change(move |conn| {
+            let tx = crate::immediate_tx(conn)?;
+            let removed = f(&tx)?;
+            commit_node_delete_tx(tx, removed)
         })?;
         self.finish_node_delete(removed_nodes);
         Ok(())
     }
+}
+
+fn fetch_node_parent(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: &str,
+    node_id: &str,
+) -> BistreResult<Option<String>> {
+    crate::query_opt(
+        tx,
+        "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
+        params![node_id, thread_id],
+        |row| row.get(0),
+    )?
+    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 
 pub(crate) fn exec_cached<P: rusqlite::Params>(

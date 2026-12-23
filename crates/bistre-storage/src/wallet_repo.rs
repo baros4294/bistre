@@ -7,14 +7,7 @@ use super::{
 use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::SpendPurpose;
 
-struct OpenReservationRow {
-    id: String,
-    thread_id: String,
-    job_id: Option<String>,
-    provider_id: String,
-    model_id: String,
-    created_at_ms: i64,
-}
+type OpenReservationRow = (String, String, Option<String>, String, String, i64);
 
 pub(crate) struct CommittedMetaSpend {
     request_id: String,
@@ -71,15 +64,15 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
         tx,
         "SELECT id, thread_id, job_id, provider_id, model_id, created_at_ms FROM wallet_ledger WHERE status = 'reserved' AND thread_id IS NOT NULL ORDER BY created_at_ms ASC",
         [],
-        |row| {
-            Ok(OpenReservationRow {
-                id: row.get(0)?,
-                thread_id: row.get(1)?,
-                job_id: row.get(2)?,
-                provider_id: row.get(3)?,
-                model_id: row.get(4)?,
-                created_at_ms: row.get(5)?,
-            })
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         },
     )?;
     let mut reconciled = 0_usize;
@@ -89,7 +82,7 @@ fn reconcile_committed_reservations_tx(tx: &rusqlite::Transaction<'_>) -> Bistre
                 tx,
                 "UPDATE wallet_ledger SET job_id = ?2, cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = 'reconciled' WHERE id = ?1 AND status = 'reserved'",
                 params![
-                    res.id,
+                    res.0,
                     spend.request_id,
                     spend.cost_micros,
                     spend.input_tokens,
@@ -106,21 +99,19 @@ fn find_unsettled_node_spend(
     tx: &rusqlite::Transaction<'_>,
     res: &OpenReservationRow,
 ) -> BistreResult<Option<CommittedMetaSpend>> {
-    let min_ms = res.created_at_ms.saturating_sub(5_000);
-    let max_ms = res.created_at_ms.saturating_add(3_600_000);
     let metas: Vec<String> = crate::query_all(
         tx,
         "SELECT provider_meta_json FROM nodes WHERE thread_id = ?1 AND role = 'assistant' AND created_at_ms >= ?2 AND created_at_ms <= ?3 AND provider_meta_json IS NOT NULL ORDER BY rowid ASC",
-        params![&res.thread_id, min_ms, max_ms],
+        params![
+            &res.1,
+            res.5.saturating_sub(5_000),
+            res.5.saturating_add(3_600_000)
+        ],
         |row| row.get(0),
     )?;
     for meta in metas {
-        let Some(spend) = extract_committed_meta_spend(
-            &meta,
-            &res.provider_id,
-            &res.model_id,
-            res.job_id.as_deref(),
-        ) else {
+        let Some(spend) = extract_committed_meta_spend(&meta, &res.3, &res.4, res.2.as_deref())
+        else {
             continue;
         };
         if !crate::durability::query_exists(
@@ -224,9 +215,8 @@ impl StorageHandle {
                     tx,
                     "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE thread_id = ?1",
                     [tid],
-                )?
-                .as_micros();
-                if !fits_under(chat_spent, estimate, cap) {
+                )?;
+                if !fits_under(chat_spent.as_micros(), estimate, cap) {
                     return Err(err());
                 }
             }
@@ -263,14 +253,8 @@ impl StorageHandle {
 
     /// Drops an unsettled reservation (request failed, was cancelled before output, or retried).
     pub fn release_wallet_reservation(&self, reservation_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            exec_cached(
-                conn,
-                "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-                [reservation_id],
-            )
-            .map(|_| ())
-        })
+        let sql = "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'";
+        self.write(move |conn| exec_cached(conn, sql, [reservation_id]).map(|_| ()))
     }
 
     /// Reconciles committed spend from interrupted turns before dropping remaining stale
@@ -289,20 +273,15 @@ impl StorageHandle {
 
     /// Returns total recorded spend across all time in exact `MoneyMicros`.
     pub fn sum_wallet_spend_micros(&self) -> BistreResult<MoneyMicros> {
-        query_micros(
-            &*self.open_reader()?,
-            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger",
-            [],
-        )
+        let sql = "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger";
+        query_micros(&*self.open_reader()?, sql, [])
     }
 
     /// Returns recorded spend since `since_unix_ms` (e.g., start of current day) in exact `MoneyMicros`.
     pub fn sum_wallet_spend_since_micros(&self, since_unix_ms: i64) -> BistreResult<MoneyMicros> {
-        query_micros(
-            &*self.open_reader()?,
-            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
-            [since_unix_ms],
-        )
+        let sql =
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1";
+        query_micros(&*self.open_reader()?, sql, [since_unix_ms])
     }
 
     /// Settled spend of one chat, every purpose and all time (open reservations left out).
@@ -335,6 +314,7 @@ pub(crate) fn apply_wallet_settlement_on_conn(
     settlement: &AtomicWalletSettlement,
     now_ms: i64,
 ) -> BistreResult<()> {
+    let cap_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
     match settlement {
         AtomicWalletSettlement::RecordEntry {
             thread_id,
@@ -348,18 +328,7 @@ pub(crate) fn apply_wallet_settlement_on_conn(
         } => exec_cached(
             conn,
             "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                Uuid::now_v7().to_string(),
-                thread_id.as_deref(),
-                provider_id,
-                model_id,
-                cost.as_micros(),
-                i64::try_from(*input_tokens).unwrap_or(i64::MAX),
-                i64::try_from(*output_tokens).unwrap_or(i64::MAX),
-                status,
-                now_ms,
-                purpose.as_str()
-            ],
+            params![Uuid::now_v7().to_string(), thread_id.as_deref(), provider_id, model_id, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status, now_ms, purpose.as_str()],
         )
         .map(|_| ()),
         AtomicWalletSettlement::SettleReservation {
@@ -388,14 +357,7 @@ pub(crate) fn apply_wallet_settlement_on_conn(
             let changed = exec_cached(
                 conn,
                 "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
-                params![
-                    reservation_id,
-                    clean_req,
-                    cost.as_micros(),
-                    i64::try_from(*input_tokens).unwrap_or(i64::MAX),
-                    i64::try_from(*output_tokens).unwrap_or(i64::MAX),
-                    status
-                ],
+                params![reservation_id, clean_req, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status],
             )?;
             (changed == 1).then_some(()).ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "wallet_reservation")

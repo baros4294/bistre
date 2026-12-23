@@ -104,40 +104,34 @@ impl StorageHandle {
         icon_slug: &str,
         custom_icon_path: &str,
     ) -> BistreResult<ProviderProfile> {
-        let clean_name = trim_non_empty(name, "empty_provider_name")?;
-        let clean_url = normalize_base_url(base_url)?;
-        let clean_model = default_model.trim().to_owned();
-        let resolved_slug = if icon_slug.trim().is_empty() {
-            dialect.default_icon_slug().to_owned()
-        } else {
-            icon_slug.trim().to_lowercase()
-        };
-        let clean_custom_icon = custom_icon_path.trim().to_owned();
-        let id = format!("{}_{}", dialect.as_str(), Uuid::now_v7());
         let now = now_unix_ms();
-
+        let profile = ProviderProfile {
+            id: format!("{}_{}", dialect.as_str(), Uuid::now_v7()),
+            name: trim_non_empty(name, "empty_provider_name")?,
+            dialect,
+            base_url: normalize_base_url(base_url)?,
+            default_model: default_model.trim().to_owned(),
+            key_hint: String::new(),
+            has_api_key: false,
+            is_enabled: true,
+            is_builtin: false,
+            use_server_state_cache: false,
+            icon_slug: if icon_slug.trim().is_empty() {
+                dialect.default_icon_slug().to_owned()
+            } else {
+                icon_slug.trim().to_lowercase()
+            },
+            custom_icon_path: custom_icon_path.trim().to_owned(),
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
         self.write(move |conn| {
             exec_cached(
                 conn,
                 "INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, '', 1, 0, 0, ?6, ?7, ?8, ?8)",
-                params![id, clean_name, dialect.as_str(), clean_url, clean_model, resolved_slug, clean_custom_icon, now],
+                params![profile.id, profile.name, profile.dialect.as_str(), profile.base_url, profile.default_model, profile.icon_slug, profile.custom_icon_path, now],
             )?;
-            Ok(ProviderProfile {
-                id,
-                name: clean_name,
-                dialect,
-                base_url: clean_url,
-                default_model: clean_model,
-                key_hint: String::new(),
-                has_api_key: false,
-                is_enabled: true,
-                is_builtin: false,
-                use_server_state_cache: false,
-                icon_slug: resolved_slug,
-                custom_icon_path: clean_custom_icon,
-                created_at_ms: now,
-                updated_at_ms: now,
-            })
+            Ok(profile)
         })
     }
 
@@ -192,9 +186,9 @@ impl StorageHandle {
         badge_code: &str,
     ) -> BistreResult<AssistantRecord> {
         let now = now_unix_ms();
-        let record = AssistantRecord {
+        let draft = AssistantRecord {
             id: format!("custom_{}", Uuid::now_v7()),
-            name: trim_non_empty(name, "empty_assistant_name")?,
+            name: name.to_owned(),
             role_subtitle: role_subtitle.to_owned(),
             system_prompt: system_prompt.to_owned(),
             default_mode,
@@ -208,7 +202,7 @@ impl StorageHandle {
             is_builtin: false,
             created_at_ms: now,
         };
-        self.write(move |conn| upsert_assistant_on(conn, &record, now))
+        self.write(move |conn| upsert_assistant_on(conn, &draft, now))
     }
 
     /// Updates mutable fields of an assistant persisted in SQLite.
@@ -233,27 +227,22 @@ impl StorageHandle {
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
         self.write_tx(move |tx| {
-            let total: i64 =
-                crate::query_one(tx, "SELECT COUNT(*) FROM assistants", [], |r| r.get(0))?;
-            if total <= 1 {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "cannot_delete_last_assistant",
-                ));
+            let last_err = || {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "cannot_delete_last_assistant")
+            };
+            if crate::query_one(tx, "SELECT COUNT(*) FROM assistants", [], |r| {
+                r.get::<_, i64>(0)
+            })? <= 1
+            {
+                return Err(last_err());
             }
-
-            let fallback_id: Option<String> = crate::query_opt(
+            let fallback_id: String = crate::query_opt(
                 tx,
                 "SELECT id FROM assistants WHERE id != ?1 ORDER BY is_builtin DESC, created_at_ms ASC LIMIT 1",
                 [&assistant_id],
                 |r| r.get(0),
-            )?;
-            let Some(fallback_id) = fallback_id else {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "cannot_delete_last_assistant",
-                ));
-            };
+            )?
+            .ok_or_else(last_err)?;
 
             exec_cached(
                 tx,

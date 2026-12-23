@@ -69,7 +69,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
         params![
             updated.status.as_str(),
             i64::from(updated.step_index),

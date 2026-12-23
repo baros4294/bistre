@@ -26,6 +26,9 @@ mod prompt_repo;
 mod read_pool;
 mod schema;
 pub mod search;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/test_support_helpers.rs"]
+mod test_support_helpers;
 #[cfg(test)]
 mod tests;
 mod thread_batch_repo;
@@ -84,14 +87,14 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
-pub use migrations::scoped_search::ScopedHistoryQuery;
+pub use migrations::scoped_search::{MemoryAccessScope, ScopedHistoryQuery};
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;
-#[cfg(any(test, feature = "test-support"))]
-pub use schema::build_legacy_schema_fixture;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support_helpers::build_legacy_schema_fixture;
 pub use thread_commit::{
     AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
     AtomicWalletSettlement,

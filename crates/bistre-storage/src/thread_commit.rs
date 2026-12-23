@@ -157,35 +157,7 @@ pub struct AtomicAssistantCommit {
     pub finalization: AtomicTurnFinalization,
 }
 
-fn apply_run_completion_tx(
-    tx: &Transaction<'_>,
-    run_id: &str,
-    rc: &AtomicRunCompletion,
-    now_ms: i64,
-) -> BistreResult<Option<AgentRunRecord>> {
-    let Some(existing) = crate::query_opt(
-        tx,
-        &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-        [run_id],
-        map_agent_run_row,
-    )?
-    else {
-        return Ok(None);
-    };
-    let patch = AgentRunUpdate {
-        status: Some(rc.status),
-        step_index: Some(rc.step_index),
-        partial_text_buffer: Some(String::new()),
-        cost_micros: Some(rc.cost_micros),
-        error_key: Some(rc.error_key.clone()),
-        ..AgentRunUpdate::default()
-    };
-    let updated = apply_agent_run_patch(existing, patch, now_ms);
-    write_agent_run_update(tx, &updated, true, false)?;
-    Ok(Some(updated))
-}
-
-type FinalizeTxOutcome = (Option<AgentRunRecord>, Vec<(u64, EngineEvent)>);
+type FinalizeOutcome = (Option<AgentRunRecord>, Vec<(u64, EngineEvent)>);
 
 fn finalize_turn_in_tx(
     tx: &Transaction<'_>,
@@ -193,33 +165,52 @@ fn finalize_turn_in_tx(
     node: &NodeRecord,
     fin: &AtomicTurnFinalization,
     now_ms: i64,
-) -> BistreResult<FinalizeTxOutcome> {
+) -> BistreResult<FinalizeOutcome> {
     exec_cached(
         tx,
         "DELETE FROM agent_run_chunks WHERE run_id = ?1",
         [run_id],
     )?;
-    let updated_run = fin
-        .run_completion
-        .as_ref()
-        .map(|rc| apply_run_completion_tx(tx, run_id, rc, now_ms))
-        .transpose()?
-        .flatten();
+    let mut updated_run = None;
+    if let Some(rc) = fin.run_completion.as_ref()
+        && let Some(existing) = crate::query_opt(
+            tx,
+            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+            [run_id],
+            map_agent_run_row,
+        )?
+    {
+        let patch = AgentRunUpdate {
+            status: Some(rc.status),
+            step_index: Some(rc.step_index),
+            partial_text_buffer: Some(String::new()),
+            cost_micros: Some(rc.cost_micros),
+            error_key: Some(rc.error_key.clone()),
+            ..AgentRunUpdate::default()
+        };
+        let updated = apply_agent_run_patch(existing, patch, now_ms);
+        write_agent_run_update(tx, &updated, true, false)?;
+        updated_run = Some(updated);
+    }
     if let Some(ws) = fin.wallet_settlement.as_ref() {
         apply_wallet_settlement_on_conn(tx, ws, now_ms)?;
     }
     let mut logged = Vec::new();
     if fin.log_events {
-        let events = [
+        for ev in [
             Some(EngineEvent::NodeCommitted { node: node.clone() }),
             updated_run
                 .clone()
                 .map(|run| EngineEvent::RunStateChanged { run }),
-        ];
-        for ev in events.into_iter().flatten() {
+        ]
+        .into_iter()
+        .flatten()
+        {
             let json = serialize_stripped_event(&ev)?;
-            let cursor = append_event_log_on(tx, Some(&node.thread_id), &json, now_ms)?;
-            logged.push((cursor, ev));
+            logged.push((
+                append_event_log_on(tx, Some(&node.thread_id), &json, now_ms)?,
+                ev,
+            ));
         }
     }
     crate::fail_point_bail!("turn_commit_before_commit");
@@ -241,9 +232,9 @@ fn persist_turn_node(
         provider_meta_json: commit.provider_meta_json.clone(),
         created_at_ms: now_ms,
     };
-    if let Some(source_node_id) = commit.source_node_id.as_deref() {
-        let (source_parent, source_created_ms, has_children) =
-            load_manual_continue_source(tx, source_node_id, &commit.thread_id)?;
+    if let Some(src_id) = commit.source_node_id.as_deref() {
+        let (src_parent, src_created_ms, has_children) =
+            load_manual_continue_source(tx, src_id, &commit.thread_id)?;
         if !has_children {
             exec_cached(
                 tx,
@@ -251,14 +242,14 @@ fn persist_turn_node(
                 params![
                     &node.content,
                     node.provider_meta_json.as_deref(),
-                    source_node_id,
+                    src_id,
                     &node.thread_id
                 ],
             )?;
             crate::schema_v22::sync_node_cjk_update_by_id(
                 tx,
                 &node.thread_id,
-                source_node_id,
+                src_id,
                 &node.content,
             )?;
             exec_cached(
@@ -266,9 +257,9 @@ fn persist_turn_node(
                 "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
                 params![now_ms, &node.thread_id],
             )?;
-            source_node_id.clone_into(&mut node.id);
-            node.parent_id = source_parent;
-            node.created_at_ms = source_created_ms;
+            src_id.clone_into(&mut node.id);
+            node.parent_id = src_parent;
+            node.created_at_ms = src_created_ms;
             return Ok(node);
         }
     }
@@ -284,20 +275,21 @@ impl StorageHandle {
         &self,
         commit: AtomicAssistantCommit,
     ) -> BistreResult<AtomicCommitResult> {
-        if commit.source_node_id.is_some()
-            && commit
-                .parent_id
-                .as_deref()
-                .is_none_or(|p| p.trim().is_empty())
-        {
+        let missing_parent = commit
+            .parent_id
+            .as_deref()
+            .is_none_or(|p| p.trim().is_empty());
+        if commit.source_node_id.is_some() && missing_parent {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "empty_parent_id",
             ));
         }
-        let now_ms = commit.created_at_ms;
-        let thread_id = commit.thread_id.clone();
-        let new_id = Uuid::now_v7().to_string();
+        let (now_ms, thread_id, new_id) = (
+            commit.created_at_ms,
+            commit.thread_id.clone(),
+            Uuid::now_v7().to_string(),
+        );
         let (result, logged) = self.write_node_change_tx(move |tx| {
             let node = persist_turn_node(tx, &commit, new_id.clone())?;
             let (run, logged) =
