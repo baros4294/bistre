@@ -57,10 +57,9 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
           spacing: 8,
           children: [
             if (widget.showHeader)
-              InkText(
-                l10n.t(L10nKey.subagentTitle),
-                role: InkTextRole.labelStrong,
-                color: theme.inkSecondary,
+              BistrePanelHeader(
+                title: l10n.t(L10nKey.subagentTitle),
+                titleColor: theme.inkSecondary,
               ),
             if (tree.isEmpty)
               InkText.compact(

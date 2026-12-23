@@ -29,7 +29,7 @@ Commands:
   run-flutter-tests [fl]   Run 4 parallel Flutter test shards with live progress & <= 10.0s budget
   i18n-check / i18n-gen    Validate ICU localization catalogs or regenerate typed L10nKey assets
   policy-verify            Verify .guard/policy.lock.json SHA-256 hashes and numeric ratchets
-  policy-rehash            Interactively update .guard/policy.lock.json (human TTY only)
+  policy-rehash [--yes]    Update .guard/policy.lock.json (pass --yes / --non-interactive for non-TTY)
   assertion-delta          Fail if net test assertion count drops > 10% (`--base-sha`, `--head-sha`)
   pre-commit / pre-push    Verify staged git index blobs or run full pre-push verification + receipt
   verify-receipt           Verify the signed HMAC-SHA256 tree-SHA receipt against HEAD^{tree}

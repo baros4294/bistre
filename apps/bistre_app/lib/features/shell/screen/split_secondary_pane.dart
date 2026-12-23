@@ -125,12 +125,11 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     FolioController ctrl,
     EngineThread? thread,
   ) {
-    final threads = ctrl.threads;
-    final options = <BistreDropdownOption<String>>[
-      for (final t in threads)
+    final options = [
+      for (final t in ctrl.threads)
         BistreDropdownOption(value: t.id, label: t.title),
     ];
-    return (const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10)).pad(
+    return BistreSpacing.steb(14, 10, 10, 10).pad(
       Row(
         children: [
           const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
@@ -139,6 +138,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                   ? InkText.label(
                       l10n.t(L10nKey.paletteSplitView),
                       singleLine: true,
+                      isHeader: true,
                     )
                   : BistreDropdown(
                       options: options,
