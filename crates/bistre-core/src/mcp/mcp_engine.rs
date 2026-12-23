@@ -223,10 +223,7 @@ pub(crate) fn rotate_mcp_token(
         delete_oauth_tokens(vault, server_id)?;
     } else {
         if clean.len() > MAX_MCP_TOKEN_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_token_too_long",
-            ));
+            return Err(crate::tool_spill::err_invalid("mcp_token_too_long"));
         }
         vault.put(&key, clean.as_bytes())?;
     }

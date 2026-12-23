@@ -34,7 +34,7 @@ pub use ota::release_cli::run_ota_manifest_cli;
 pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
-    ToolExecutionOutput, classify_tool_risk, secret_paths, skill_archive, skills, tool_glob,
+    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skill_archive, skills, tool_glob,
     tool_grep, tool_read_with_media,
 };
 
@@ -67,7 +67,7 @@ pub(crate) use providers::{
     provider_prefs, raw_exchange, request_body, sse, wire_parse, wire_stream, wire_stream_gemini,
 };
 
-pub(crate) use events::{internal_err, invalid_input, not_found_err, ok_opt};
+pub(crate) use events::{internal_err, invalid_input, ok_opt};
 
 /// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
 macro_rules! compile_static_regex {

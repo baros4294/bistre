@@ -14,7 +14,7 @@ import '../../platform/desktop_host.dart';
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
-import 'quick_ask_app.dart' show QuickAskAttachmentChip;
+import 'quick_ask_app.dart' show buildQuickAskAttachmentChip;
 
 class _QuickAskDismissIntent extends Intent {
   const _QuickAskDismissIntent();
@@ -242,7 +242,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                       : theme.bgCanvas.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(BistreRadius.r6),
                   border: Border.all(
-                    color: focused ? theme.accentBrass : theme.borderHairline,
+                    color: focused ? theme.accentBrass : theme.borderControl,
                   ),
                 ),
                 child: Row(
@@ -324,13 +324,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           .pad(
             Column(
               mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
+              spacing: 6,
+              children: [
                 Text(
                   l10n.t(L10nKey.quickAskTitle),
                   style: BistreTypography.titleMedium(theme.inkPrimary),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 6),
                 Text(
                   l10n.t(L10nKey.quickAskEmptyHint),
                   style: BistreTypography.captionMeta(theme.inkMuted),
@@ -389,7 +389,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               runSpacing: 6,
               children: <Widget>[
                 for (final att in attachments)
-                  QuickAskAttachmentChip(
+                  buildQuickAskAttachmentChip(
+                    theme,
                     name: att.name,
                     onRemove: () => ctrl.removeAttachment(att.id),
                   ),

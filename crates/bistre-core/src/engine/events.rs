@@ -74,8 +74,3 @@ pub(crate) fn invalid_input(detail: impl Into<String>) -> BistreError {
 pub(crate) fn internal_err(detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
-
-/// Constructs a `StorageNotFound` error with a detail message.
-pub(crate) fn not_found_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
-}

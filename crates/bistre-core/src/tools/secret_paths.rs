@@ -12,12 +12,6 @@ use bistre_crypto::fs_confinement::{
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use cap_std::fs::Dir;
 
-use crate::{internal_err, invalid_input, not_found_err};
-
-fn blocked(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
-}
-
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
 const FORBIDDEN_SECRET_FILES: &[&str] = &[
@@ -61,16 +55,11 @@ pub fn is_windows_reserved_device_name(segment: &str) -> bool {
     let cleaned = before_ads.trim().trim_end_matches(['.', ' ']);
     let stem = cleaned.split('.').next().unwrap_or(cleaned);
     let upper = stem.to_ascii_uppercase();
-    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-        return true;
-    }
-    if let Some(rest) = upper
-        .strip_prefix("COM")
-        .or_else(|| upper.strip_prefix("LPT"))
-    {
-        return rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit());
-    }
-    false
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || upper
+            .strip_prefix("COM")
+            .or_else(|| upper.strip_prefix("LPT"))
+            .is_some_and(|rest| rest.len() == 1 && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Returns `true` when a Windows-normalized segment is an 8.3 short-name alias (`NAME~1`) whose
@@ -81,11 +70,10 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
     let Some((prefix, digits)) = base.split_once('~') else {
         return false;
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
     let clean_prefix = prefix.trim_start_matches('.');
-    clean_prefix.len() >= 3
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && clean_prefix.len() >= 3
         && FORBIDDEN_SHORT_NAME_PREFIXES
             .iter()
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
@@ -96,12 +84,13 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
 /// (`A-176`).
 #[must_use]
 pub fn normalize_rel(rel_path: &str) -> String {
-    let normalized = rel_path.trim().replace('\\', "/");
-    let parts: Vec<&str> = normalized
+    let joined = rel_path
+        .trim()
+        .replace('\\', "/")
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
-        .collect();
-    let joined = parts.join("/");
+        .collect::<Vec<_>>()
+        .join("/");
     if cfg!(windows) {
         joined.to_ascii_lowercase()
     } else {
@@ -119,22 +108,18 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     }
     if trimmed.contains('\0')
         || crate::net::is_windows_unc_path(trimmed)
-        || trimmed.starts_with('/')
-        || trimmed.starts_with('\\')
+        || trimmed.starts_with(['/', '\\'])
         || Path::new(trimmed).is_absolute()
+        || Path::new(trimmed).components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
     {
         return true;
     }
-    for comp in Path::new(trimmed).components() {
-        if matches!(
-            comp,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ) {
-            return true;
-        }
-    }
     let slash_norm = trimmed.replace('\\', "/");
-    let mut clean_segments: Vec<String> = Vec::new();
     for seg in slash_norm.split('/') {
         if seg.is_empty() || seg == "." {
             continue;
@@ -143,20 +128,11 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
             return true;
         }
         let win_clean = seg.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        if win_clean.is_empty() || win_clean == ".." {
+        if win_clean.is_empty() || win_clean == ".." || is_forbidden_secret_segment(&win_clean) {
             return true;
         }
-        if is_suspicious_short_name(&win_clean)
-            || FORBIDDEN_SECRET_DIRS.contains(&win_clean.as_str())
-        {
-            return true;
-        }
-        clean_segments.push(win_clean);
     }
-    if clean_segments.is_empty() {
-        return false;
-    }
-    clean_segments.iter().any(|s| is_forbidden_filename(s))
+    false
 }
 
 /// Returns `true` when any path-bearing argument (including `rel_path` and `skill_resource`
@@ -177,8 +153,10 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
                 .any(is_forbidden_secret_path))
 }
 
-fn is_forbidden_filename(win_clean_lower: &str) -> bool {
-    if FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
+    if is_suspicious_short_name(win_clean_lower)
+        || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -193,14 +171,62 @@ fn is_forbidden_filename(win_clean_lower: &str) -> bool {
         .is_some_and(|ext| FORBIDDEN_SECRET_EXTENSIONS.contains(&ext))
 }
 
+fn has_forbidden_secret_segment(raw: &str) -> bool {
+    raw.trim().replace('\\', "/").split('/').any(|seg| {
+        let before_ads = seg.split(':').next().unwrap_or(seg);
+        let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        !matches!(seg, "" | "." | "..") && !clean.is_empty() && is_forbidden_secret_segment(&clean)
+    })
+}
+
+/// Returns `true` when shell command `cmd` references a blocked credential store substring or
+/// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
+#[must_use]
+pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
+    const BLOCKED_SUBSTRS: &[&str] = &[
+        "bistre_vault",
+        "bistre.sqlite",
+        "vault.bin",
+        "id_rsa",
+        "id_ed25519",
+        "cryptunprotectdata",
+    ];
+    let lower = cmd.to_ascii_lowercase();
+    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+        || cmd
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+            .any(|raw_tok| {
+                let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
+                let eq_val = tok
+                    .split_once('=')
+                    .map(|(_, v)| v.trim_matches(['\'', '"']));
+                let f_val = tok
+                    .strip_prefix("-f")
+                    .map(|r| r.trim_matches(['\'', '"']))
+                    .filter(|r| !r.is_empty());
+                [Some(tok), eq_val, f_val]
+                    .into_iter()
+                    .flatten()
+                    .any(has_forbidden_secret_segment)
+            })
+}
+
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
     match err.kind() {
-        io::ErrorKind::NotFound => not_found_err(not_found_detail),
-        io::ErrorKind::PermissionDenied => blocked("tier3_symlink_or_hardlink_blocked"),
-        io::ErrorKind::InvalidData => invalid_input("file_too_large"),
-        io::ErrorKind::InvalidInput => invalid_input("not_a_file"),
-        _ => not_found_err(not_found_detail),
+        io::ErrorKind::NotFound => {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail)
+        }
+        io::ErrorKind::PermissionDenied => {
+            crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked")
+        }
+        io::ErrorKind::InvalidData => {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large")
+        }
+        io::ErrorKind::InvalidInput => {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "not_a_file")
+        }
+        _ => BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail),
     }
 }
 
@@ -226,25 +252,25 @@ pub fn open_workspace_file_confined(
 ) -> BistreResult<std::fs::File> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(blocked("tier3_secret_path_blocked"));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     let (file, verified_rel) =
         open_confined(workspace_root, Path::new(trimmed), ConfinedOpen::Read)
             .map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str) {
-        return Err(blocked("tier3_secret_path_blocked"));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     let meta = file
         .metadata()
-        .map_err(|_| not_found_err(not_found_detail))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
     if !meta.is_file() {
-        return Err(invalid_input("not_a_file"));
+        return Err(crate::tool_spill::err_invalid("not_a_file"));
     }
     let links =
         file_link_count(&file).map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     if links > 1 {
-        return Err(blocked("tier3_hardlink_blocked"));
+        return Err(crate::tool_spill::err_tier("tier3_hardlink_blocked"));
     }
     Ok(file)
 }
@@ -269,25 +295,32 @@ pub(crate) fn verify_no_reparse_ancestors(
 ) -> BistreResult<PathBuf> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(blocked("tier3_secret_path_blocked"));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
-    let canon_root = normalize_windows_verbatim(
-        std::fs::canonicalize(workspace_root).map_err(|_| not_found_err("workspace_open"))?,
-    );
+    let canon_root =
+        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open")
+        })?);
     let mut cur = canon_root.clone();
     for comp in Path::new(trimmed).components() {
         match comp {
             Component::Normal(seg) => {
                 cur.push(seg);
                 match is_path_reparse_or_symlink(&cur) {
-                    Ok(true) => return Err(blocked("tier3_symlink_escape_blocked")),
+                    Ok(true) => {
+                        return Err(crate::tool_spill::err_tier("tier3_symlink_escape_blocked"));
+                    }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
-                    Err(_) => return Err(internal_err("write_target_check")),
+                    Err(_) => {
+                        return Err(crate::tool_spill::err_internal("write_target_check"));
+                    }
                 }
             }
             Component::CurDir => {}
-            _ => return Err(blocked("tier3_secret_path_blocked")),
+            _ => {
+                return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
+            }
         }
     }
     Ok(canon_root)
@@ -320,7 +353,8 @@ pub(crate) fn atomic_write_in_workspace(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let rand_hex = random_hex(16).map_err(|_| internal_err("temp_rng"))?;
+    let rand_hex = random_hex(16)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_rng"))?;
     let tmp_name = format!(".{file_name}.{rand_hex}.tmp");
     let tmp_rel = if parent.as_os_str().is_empty() {
         PathBuf::from(tmp_name)
@@ -333,13 +367,13 @@ pub(crate) fn atomic_write_in_workspace(
         &tmp_rel,
         ConfinedOpen::CreateNew { private: false },
     )
-    .map_err(|_| internal_err("temp_create"))?;
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_create"))?;
     if tmp.write_all(bytes).and_then(|()| tmp.sync_all()).is_err() {
         drop(tmp);
         if dir.remove_file(&tmp_rel).is_err() {
             tracing::debug!("atomic edit temp file cleanup skipped after write error");
         }
-        return Err(internal_err("temp_write"));
+        return Err(crate::tool_spill::err_internal("temp_write"));
     }
     drop(tmp);
 
@@ -357,7 +391,7 @@ pub(crate) fn atomic_write_in_workspace(
                 if dir.remove_file(&tmp_rel).is_err() {
                     tracing::debug!("atomic edit temp file was already gone");
                 }
-                return Err(internal_err("atomic_rename_failed"));
+                return Err(crate::tool_spill::err_internal("atomic_rename_failed"));
             }
         }
     }
@@ -368,8 +402,8 @@ pub(crate) fn atomic_write_in_workspace(
 pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     match dir.symlink_metadata(to) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Ok(_) => Err(invalid_input("move_target_exists")),
-        Err(_) => Err(internal_err("move_target")),
+        Ok(_) => Err(crate::tool_spill::err_invalid("move_target_exists")),
+        Err(_) => Err(crate::tool_spill::err_internal("move_target")),
     }
 }
 
@@ -385,7 +419,7 @@ pub(crate) fn rename_with_rollback(
     let created_parent = parent.is_some_and(|p| dir.symlink_metadata(p).is_err());
     if let Some(p) = parent {
         dir.create_dir_all(p)
-            .map_err(|_| internal_err("parent_create"))?;
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "parent_create"))?;
     }
     let Err(err) = bistre_crypto::fs_confinement::rename_noreplace(
         &canon_root.join(from),
@@ -400,8 +434,8 @@ pub(crate) fn rename_with_rollback(
         tracing::debug!("move rollback left non-empty parent directory");
     }
     if err.kind() == io::ErrorKind::AlreadyExists {
-        Err(invalid_input("move_target_exists"))
+        Err(crate::tool_spill::err_invalid("move_target_exists"))
     } else {
-        Err(internal_err("move_failed"))
+        Err(crate::tool_spill::err_internal("move_failed"))
     }
 }
