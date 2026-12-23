@@ -615,7 +615,7 @@
       "placeholders": {}
     },
     "chat.action.save_resend": {
-      "message": "حفظ وإعادة إرسال",
+      "message": "إعادة إرسال التعديل",
       "context": "Confirm edited user prompt and regenerate reply",
       "tone": "concise_action",
       "max_chars": 32,
@@ -1727,7 +1727,7 @@
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
-      "message": "رفع وإعادة المحاولة",
+      "message": "رفع الحد",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
       "tone": "concise_action",
       "max_chars": 28,
@@ -1942,7 +1942,7 @@
       "placeholders": {}
     },
     "chat.inspector.usage_spend_limit": {
-      "message": "الاستخدام وحد الإنفاق",
+      "message": "حد الإنفاق",
       "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -5452,7 +5452,7 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "تحقق واربط",
+      "message": "ربط",
       "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
@@ -5830,7 +5830,7 @@
       "placeholders": {}
     },
     "rewind.restore_both": {
-      "message": "استعادة الكود والمحادثة",
+      "message": "استعادة الكل",
       "context": "Primary rewind action that restores workspace files and conversation branch",
       "tone": "concise_action",
       "max_chars": 40,
@@ -6880,7 +6880,7 @@
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
-      "message": "التشبع والسطوع",
+      "message": "التشبع / السطوع",
       "context": "Accessible label for 2D saturation-value color pad",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -7148,7 +7148,7 @@
       "placeholders": {}
     },
     "settings.appearance.prose_font": {
-      "message": "خط القراءة والواجهة",
+      "message": "خط الواجهة",
       "context": "Label for local UI/reading font selector",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -7181,14 +7181,14 @@
       }
     },
     "settings.appearance.show_tokens": {
-      "message": "عرض تفاصيل الرموز والتكلفة",
+      "message": "عرض تفاصيل الاستخدام",
       "context": "Toggle displaying model token counts and estimated cost below replies",
       "tone": "calm_editorial",
       "max_chars": 56,
       "placeholders": {}
     },
     "settings.appearance.surface_group_accents": {
-      "message": "الألوان المميزة والحدود",
+      "message": "الألوان المميزة",
       "context": "Group header for accent and border colors in theme customizer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7237,7 +7237,7 @@
       "placeholders": {}
     },
     "settings.appearance.theme_section": {
-      "message": "المظهر والتخطيط",
+      "message": "المظهر",
       "context": "Appearance section header for theme and layout",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7265,14 +7265,14 @@
       "placeholders": {}
     },
     "settings.appearance.token_bg_elevated": {
-      "message": "مربع الكتابة والنوافذ المنبثقة",
+      "message": "الأسطح المرتفعة",
       "context": "Label for elevated composer and popup surface color token",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.appearance.token_bg_surface": {
-      "message": "الشريط الجانبي والبطاقات",
+      "message": "اللوحات",
       "context": "Label for sidebar and card surface color token",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7328,7 +7328,7 @@
       "placeholders": {}
     },
     "settings.appearance.typography_section": {
-      "message": "الخطوط والطباعة",
+      "message": "الخطوط",
       "context": "Section heading for font family and size controls",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7363,7 +7363,7 @@
       "placeholders": {}
     },
     "settings.assistant.tools_heading": {
-      "message": "الأدوات والوكيل",
+      "message": "أدوات الوكيل",
       "context": "Section heading in assistant editor for per-assistant tool settings",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -8573,7 +8573,7 @@
       "placeholders": {}
     },
     "settings.ota.section_title": {
-      "message": "تحديثات التطبيق والبيانات",
+      "message": "تحديثات التطبيق",
       "context": "OTA updates section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -8649,7 +8649,7 @@
       }
     },
     "settings.prefs.behavior_heading": {
-      "message": "السلوك والتعليمات",
+      "message": "السلوك",
       "context": "Behavior and global instructions section heading",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -8768,7 +8768,7 @@
       "placeholders": {}
     },
     "settings.prefs.rendering_heading": {
-      "message": "العرض والكود",
+      "message": "العرض",
       "context": "Rendering preferences section heading",
       "tone": "calm_editorial",
       "max_chars": 28,
@@ -9160,7 +9160,7 @@
       "placeholders": {}
     },
     "settings.provider.background_private_locked": {
-      "message": "أوقف الطلبات الخاصة في الأمان والميزانية للسماح بالوضع الخلفي على الخادم.",
+      "message": "أوقف الطلبات الخاصة في الأمان للسماح بالوضع الخلفي على الخادم.",
       "context": "Notice shown when background long decode is disabled by Private requests",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9297,7 +9297,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "صيغة API والمصادقة",
+      "message": "الاتصال",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -9376,7 +9376,7 @@
       "placeholders": {}
     },
     "settings.provider.store_server_private": {
-      "message": "متوقف ما دامت الطلبات الخاصة مفعّلة في الأمان والميزانية.",
+      "message": "متوقف ما دامت الطلبات الخاصة مفعّلة في الأمان.",
       "context": "Provider Advanced settings, under Allow server-side storage while Private requests is on in Safety & Budget (the switch is hidden then)",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -9582,14 +9582,14 @@
       "placeholders": {}
     },
     "settings.sleep.policy_deny": {
-      "message": "تخطي ومتابعة",
+      "message": "تخطي الأداة",
       "context": "Unattended policy option to deny external actions and continue",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.sleep.policy_pause": {
-      "message": "إيقاف وإشعار",
+      "message": "إيقاف مؤقت",
       "context": "Unattended policy option to pause and alert user",
       "tone": "concise_action",
       "max_chars": 24,
@@ -9610,7 +9610,7 @@
       "placeholders": {}
     },
     "settings.sleep.section_title": {
-      "message": "العمل بالخلفية ومنع السكون",
+      "message": "الاستمرار بالخلفية",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -9832,7 +9832,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_title": {
-      "message": "التصدير والاستيراد",
+      "message": "نقل البيانات",
       "context": "Section heading for Export & Import in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -9942,7 +9942,7 @@
       }
     },
     "settings.storage.section_title": {
-      "message": "التخزين المحلي والنسخ الاحتياطي",
+      "message": "التخزين المحلي",
       "context": "Storage section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -10020,42 +10020,42 @@
       "placeholders": {}
     },
     "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP والتشغيل",
+      "message": "MCP",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.memory_schedules": {
-      "message": "الذاكرة والجدولة",
+      "message": "الذاكرة",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.workspace_tools": {
-      "message": "مساحة العمل والأدوات",
+      "message": "مساحة العمل",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.profile_language": {
-      "message": "الملف الشخصي واللغة",
+      "message": "الملف الشخصي",
       "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.typography_theme": {
-      "message": "الخطوط والمظهر",
+      "message": "المظهر",
       "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.updates.storage_backup": {
-      "message": "التخزين والنسخ الاحتياطي",
+      "message": "التخزين",
       "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10200,14 +10200,14 @@
       "placeholders": {}
     },
     "settings.sync.pull": {
-      "message": "سحب واستعادة",
+      "message": "استعادة اللقطة",
       "context": "Button label to download, decrypt, and restore the remote snapshot",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.sync.pull_confirm": {
-      "message": "تأكيد السحب واستبدال البيانات المحلية",
+      "message": "تأكيد استعادة اللقطة",
       "context": "Second-step confirmation label before pulling and replacing local data",
       "tone": "concise_action",
       "max_chars": 64,
@@ -10303,14 +10303,14 @@
       "placeholders": {}
     },
     "settings.tab.agent": {
-      "message": "الوكيل والأدوات والجدولة",
+      "message": "الوكيل",
       "context": "Settings navigation tab for workspace tools, MCP, and search",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
     "settings.tab.appearance": {
-      "message": "المظهر واللغة",
+      "message": "المظهر",
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
@@ -10331,7 +10331,7 @@
       "placeholders": {}
     },
     "settings.tab.memory": {
-      "message": "الذاكرة والمهارات",
+      "message": "الذاكرة",
       "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10345,7 +10345,7 @@
       "placeholders": {}
     },
     "settings.tab.providers": {
-      "message": "المزودون والمفاتيح",
+      "message": "المزودون",
       "context": "Settings tab 1 label for API keys and models",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10359,14 +10359,14 @@
       "placeholders": {}
     },
     "settings.tab.trust": {
-      "message": "الأمان والميزانية",
+      "message": "الأمان",
       "context": "Settings tab label for permissions and spend limits",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.tab.updates": {
-      "message": "التحديثات والتخزين",
+      "message": "النظام",
       "context": "Settings navigation tab combining OTA updates and local storage",
       "tone": "concise_action",
       "max_chars": 40,
@@ -10422,7 +10422,7 @@
       "placeholders": {}
     },
     "settings.trust.mask_titles": {
-      "message": "إخفاء عناوين المحادثات في النافذة والإشعارات",
+      "message": "إخفاء عناوين المحادثات خارج التطبيق",
       "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11794,14 +11794,14 @@
       "placeholders": {}
     },
     "subagent.action.interrupt_continue": {
-      "message": "مقاطعة ومتابعة",
+      "message": "مقاطعة",
       "context": "Button to interrupt a running subagent and continue with new guidance",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "subagent.action.redirect": {
-      "message": "إرسال ومتابعة",
+      "message": "إعادة توجيه",
       "context": "Button to send guidance and resume a stopped subagent",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11852,7 +11852,7 @@
       "placeholders": {}
     },
     "subagent.composer.placeholder_stopped": {
-      "message": "أعد التوجيه وتابع...",
+      "message": "أعد توجيه المساعد...",
       "context": "Input placeholder when redirecting a stopped or finished subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11873,7 +11873,7 @@
       "placeholders": {}
     },
     "subagent.conflict.discard": {
-      "message": "تجاهل وتنظيف",
+      "message": "تجاهل التغييرات",
       "context": "Button to discard a conflicted worktree and clean up stale worktrees",
       "tone": "concise_action",
       "max_chars": 26,

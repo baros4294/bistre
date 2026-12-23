@@ -1,4 +1,4 @@
-# ADR-0009: Wallet Shield Fixed-Point `MoneyMicros`, WAL-Before-POST Media Idempotency
+# ADR-0009: Wallet Shield Fixed-Point `MoneyMicros` with WAL-Before-POST Media Idempotency
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

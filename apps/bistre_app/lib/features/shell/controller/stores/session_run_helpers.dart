@@ -38,7 +38,7 @@ String approvalSummary(String toolName, String argumentsJson) {
 }
 
 /// Merges active runs (`onlyActive: true`) with the bounded recent runs page.
-List<EngineAgentRun> mergeActiveAndRecentAgentRuns(
+List<EngineAgentRun> mergeAgentRuns(
   List<EngineAgentRun> activeRuns,
   List<EngineAgentRun> recentRuns,
 ) {

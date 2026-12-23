@@ -27,7 +27,7 @@ use crate::provider_backoff::ProviderBackoff;
 use crate::registry::{CatalogScope, ModelRates, PricingRegistry, parse_source};
 use crate::replay_policy::StoredToolCall;
 use crate::test_support::{MockServer, Scripted};
-use crate::wallet::estimate_preflight_tool_and_tier_surcharge;
+use crate::wallet::estimate_preflight_surcharge;
 
 fn synthetic_tiered_catalog_rates() -> Option<ModelRates> {
     let raw = json!({
@@ -94,7 +94,7 @@ fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
             Some(MoneyMicros::from_micros(2_200_000))
         );
 
-        let surcharge = estimate_preflight_tool_and_tier_surcharge(
+        let surcharge = estimate_preflight_surcharge(
             &ModelRates {
                 per_search_micros: Some(10_000),
                 ..r

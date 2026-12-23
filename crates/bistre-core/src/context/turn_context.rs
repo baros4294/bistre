@@ -150,7 +150,7 @@ pub(crate) fn emit_delta(
     clippy::too_many_arguments,
     reason = "Explicit run step context avoids coupling turn_context to engine_runs locals."
 )]
-pub(crate) fn finalize_step_usage_and_heals(
+pub(crate) fn finalize_step_metrics(
     storage: &StorageHandle,
     services: &StreamServices,
     events_tx: &broadcast::Sender<EngineEvent>,

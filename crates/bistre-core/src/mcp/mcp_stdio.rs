@@ -15,7 +15,7 @@ pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{
     MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
-    normalize_and_sort_tools,
+    canonicalize_tools,
 };
 use crate::mcp_era::{
     MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, complete_result, probe_verdict, with_modern_meta,
@@ -33,7 +33,7 @@ static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Checks and records one stdio server start against the `3 starts / 10 min` budget.
-pub(crate) fn check_and_record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
+pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
     let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
     let window = map.entry(server_id.to_owned()).or_default();
     while let Some(&front) = window.front() {
@@ -379,7 +379,7 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: negotiated,
-        tools: normalize_and_sort_tools(&server.id, &raw_tools, cache),
+        tools: canonicalize_tools(&server.id, &raw_tools, cache),
         quarantined_stdout_lines: quarantined,
     })
 }
@@ -450,13 +450,13 @@ mod tests {
         let id = "budget-test-srv";
         reset_stdio_restart_budget(id);
         let t0 = Instant::now();
-        assert!(check_and_record_stdio_start(id, t0).is_ok());
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
-        let fourth = check_and_record_stdio_start(id, t0 + Duration::from_secs(30));
+        assert!(record_stdio_start(id, t0).is_ok());
+        assert!(record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
+        assert!(record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
+        let fourth = record_stdio_start(id, t0 + Duration::from_secs(30));
         let code = fourth.err().and_then(|e| e.detail_code);
         assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
+        assert!(record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
         reset_stdio_restart_budget(id);
     }
 
