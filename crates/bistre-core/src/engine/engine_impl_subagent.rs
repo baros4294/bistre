@@ -1,9 +1,9 @@
 //! Phase 4 `InProcessEngine` subagent control, worktree conflict resolution, and skill-state RPCs.
 
-use std::{path::PathBuf, sync::Arc, sync::atomic::AtomicBool};
+use std::{path::Path, path::PathBuf, sync::Arc, sync::atomic::AtomicBool};
 
 use bistre_protocol::{
-    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus,
+    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus as S,
     SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
     SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalDecision, WorktreeConflictResult,
     WorktreePreviewResult,
@@ -20,19 +20,27 @@ use crate::{
 
 fn wt_result(
     sub_run_id: String,
-    status: RunStatus,
-    flags: (bool, bool),
+    status: S,
+    (applied, discarded): (bool, bool),
     unified_diff: Option<String>,
-    message: String,
+    message: impl Into<String>,
 ) -> WorktreeConflictResult {
     WorktreeConflictResult {
         sub_run_id,
         status,
-        applied: flags.0,
-        discarded: flags.1,
+        applied,
+        discarded,
         unified_diff,
-        message,
+        message: message.into(),
     }
+}
+
+async fn cleanup_wt(state: &worktree::SubagentWorktreeState) -> BistreResult<()> {
+    worktree::cleanup_subagent_worktree(
+        Path::new(&state.source_root),
+        Path::new(&state.worktree_path),
+    )
+    .await
 }
 
 impl InProcessEngine {
@@ -68,17 +76,17 @@ impl InProcessEngine {
         &self,
         request: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let st = &self.storage;
-        let resume_env = if request.action == SubagentControlAction::Continue {
-            let run = st
-                .get_agent_run(&request.sub_run_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            Some(self.build_subagent_resume_env(&run.thread_id)?)
-        } else {
-            None
-        };
+        let resume_env = (request.action == SubagentControlAction::Continue)
+            .then(|| {
+                let run = self
+                    .storage
+                    .get_agent_run(&request.sub_run_id)?
+                    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+                self.build_subagent_resume_env(&run.thread_id)
+            })
+            .transpose()?;
         control::control_subagent(
-            st,
+            &self.storage,
             &self.events_tx,
             &self.subagent_registry,
             &self.bg_tasks,
@@ -89,13 +97,10 @@ impl InProcessEngine {
     }
 
     fn build_subagent_resume_env(&self, thread_id: &str) -> BistreResult<SubagentResumeEnv> {
-        let prepared = self.prepare_thread_turn(thread_id)?;
+        let prepared = self.prepare_thread_turn(thread_id, (None, None))?;
         let services = self.stream_services(&Arc::new(Notify::new()))?;
-        let catalog = crate::agent_tools::resolve_active_tool_catalog(
-            &self.storage,
-            Some(&prepared.thread.id),
-            prepared.thread.mode,
-        )?;
+        let (tid, mode) = (Some(prepared.thread.id.as_str()), prepared.thread.mode);
+        let catalog = crate::agent_tools::resolve_active_tool_catalog(&self.storage, tid, mode)?;
         Ok(SubagentResumeEnv {
             storage: Arc::clone(&self.storage),
             services,
@@ -113,35 +118,29 @@ impl InProcessEngine {
         sub_run_id: &str,
         fallback_data_dir: bool,
     ) -> BistreResult<(AgentRunRecord, worktree::SubagentWorktreeState)> {
-        let st = &self.storage;
-        let run = st
+        let run = self
+            .storage
             .get_agent_run(sub_run_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let roots = crate::projects::workspace_roots_for(st, Some(&run.thread_id))?;
+        let roots = crate::projects::workspace_roots_for(&self.storage, Some(&run.thread_id))?;
         let repo_root = match roots.first().cloned() {
             Some(root) => root,
             None if fallback_data_dir => self.data_dir.clone(),
             None => return Err(crate::tool_spill::err_not_found("no_workspace")),
         };
+        let default_wt = || {
+            self.data_dir
+                .join(worktree::SUBAGENT_WORKTREES_DIR)
+                .join(format!("wt-{sub_run_id}"))
+        };
         let wt_dir = run
             .worktree_path
             .as_deref()
             .filter(|p| !p.trim().is_empty())
-            .map_or_else(
-                || {
-                    self.data_dir
-                        .join(worktree::SUBAGENT_WORKTREES_DIR)
-                        .join(format!("wt-{sub_run_id}"))
-                },
-                PathBuf::from,
-            );
-        let state = worktree::SubagentWorktreeState::new(
-            sub_run_id,
-            &repo_root,
-            &wt_dir,
-            run.base_commit_sha.clone(),
-            true,
-        );
+            .map_or_else(default_wt, PathBuf::from);
+        let base = run.base_commit_sha.clone();
+        let state =
+            worktree::SubagentWorktreeState::new(sub_run_id, &repo_root, &wt_dir, base, true);
         Ok((run, state))
     }
 
@@ -152,23 +151,20 @@ impl InProcessEngine {
     fn emit_subagent_status(
         &self,
         sub_run_id: &str,
-        status: RunStatus,
+        status: S,
         stop_reason: Option<&str>,
         conflict_diff: Option<Option<String>>,
     ) -> BistreResult<()> {
-        let updated = self.storage.update_agent_run(
-            sub_run_id.to_owned(),
-            bistre_storage::AgentRunUpdate {
-                status: Some(status),
-                stop_reason: stop_reason.map(|s| Some(s.to_owned())),
-                conflict_diff,
-                ..bistre_storage::AgentRunUpdate::default()
-            },
-        )?;
-        emit(
-            &self.events_tx,
-            EngineEvent::RunStateChanged { run: updated },
-        );
+        let patch = bistre_storage::AgentRunUpdate {
+            status: Some(status),
+            stop_reason: stop_reason.map(str::to_owned).map(Some),
+            conflict_diff,
+            ..bistre_storage::AgentRunUpdate::default()
+        };
+        let run = self
+            .storage
+            .update_agent_run(sub_run_id.to_owned(), patch)?;
+        emit(&self.events_tx, EngineEvent::RunStateChanged { run });
         Ok(())
     }
 
@@ -198,13 +194,16 @@ impl InProcessEngine {
             "apply" => self.apply_subagent_worktree_inner(need_id()?).await,
             "discard" => self.discard_subagent_worktree_inner(need_id()?).await,
             "diff" => self.get_subagent_conflict_diff_inner(need_id()?).await,
-            "gc" => Ok(wt_result(
-                String::new(),
-                RunStatus::Completed,
-                (false, true),
-                None,
-                self.gc_subagent_worktrees().await?.to_string(),
-            )),
+            "gc" => {
+                let count = self.gc_subagent_worktrees().await?.to_string();
+                Ok(wt_result(
+                    String::new(),
+                    S::Completed,
+                    (false, true),
+                    None,
+                    count,
+                ))
+            }
             _ => Err(crate::tool_spill::err_invalid("unknown_worktree_action")),
         }
     }
@@ -218,56 +217,44 @@ impl InProcessEngine {
             Some(saved) => Some(saved),
             None => worktree::compute_worktree_diff(&state).await?,
         };
-        Ok(wt_result(
-            sub_run_id,
-            run.status,
-            (false, false),
-            diff,
-            "Loaded subagent conflict diff.".to_owned(),
-        ))
+        let msg = "Loaded subagent conflict diff.";
+        Ok(wt_result(sub_run_id, run.status, (false, false), diff, msg))
     }
 
     async fn apply_subagent_worktree_inner(
         &self,
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
+        use worktree::WorktreeApplyOutcome as Outcome;
         let (_, state) = self.resolve_subagent_worktree(&sub_run_id, false)?;
-        let (src, wt) = (
-            std::path::Path::new(&state.source_root),
-            std::path::Path::new(&state.worktree_path),
-        );
         let (diff, msg) = match worktree::apply_worktree_diff(&state).await? {
-            worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
+            Outcome::Clean { unified_diff } => {
                 (Some(unified_diff), "Applied subagent worktree diff.")
             }
-            worktree::WorktreeApplyOutcome::NoChanges => (None, "No changes to apply."),
-            worktree::WorktreeApplyOutcome::ConflictPreserved {
+            Outcome::NoChanges => (None, "No changes to apply."),
+            Outcome::ConflictPreserved {
                 unified_diff,
                 reason,
             } => {
-                self.emit_subagent_status(
-                    &sub_run_id,
-                    RunStatus::ConflictPreserved,
-                    None,
-                    Some(Some(unified_diff.clone())),
-                )?;
+                let saved = Some(Some(unified_diff.clone()));
+                self.emit_subagent_status(&sub_run_id, S::ConflictPreserved, None, saved)?;
                 return Ok(wt_result(
                     sub_run_id,
-                    RunStatus::ConflictPreserved,
+                    S::ConflictPreserved,
                     (false, false),
                     Some(unified_diff),
                     reason,
                 ));
             }
         };
-        worktree::cleanup_subagent_worktree(src, wt).await?;
-        self.emit_subagent_status(&sub_run_id, RunStatus::Completed, None, Some(None))?;
+        cleanup_wt(&state).await?;
+        self.emit_subagent_status(&sub_run_id, S::Completed, None, Some(None))?;
         Ok(wt_result(
             sub_run_id,
-            RunStatus::Completed,
+            S::Completed,
             (true, false),
             diff,
-            msg.to_owned(),
+            msg,
         ))
     }
 
@@ -276,23 +263,20 @@ impl InProcessEngine {
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
         let (_, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-        worktree::cleanup_subagent_worktree(
-            std::path::Path::new(&state.source_root),
-            std::path::Path::new(&state.worktree_path),
-        )
-        .await?;
+        cleanup_wt(&state).await?;
         self.emit_subagent_status(
             &sub_run_id,
-            RunStatus::Cancelled,
+            S::Cancelled,
             Some("worktree_discarded"),
             Some(None),
         )?;
+        let msg = "Discarded subagent worktree.";
         Ok(wt_result(
             sub_run_id,
-            RunStatus::Cancelled,
+            S::Cancelled,
             (false, true),
             None,
-            "Discarded subagent worktree.".to_owned(),
+            msg,
         ))
     }
 }

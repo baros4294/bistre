@@ -372,3 +372,56 @@ fn memory_access_scope_allows_and_scoped_upsert_permit_global_and_own_project() 
     assert_eq!(storage.list_memory_entries(None)?, Vec::new());
     Ok(())
 }
+
+#[test]
+fn replay_ring_purge_drops_matching_entries() {
+    let ring = crate::harness_recovery::EventReplayRing::default();
+    let mk_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
+        cursor,
+        thread_id: thread_id.map(str::to_owned),
+        event: EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::RunInterrupted,
+            detail_code: Some(format!("ev_{cursor}")),
+        },
+        created_at_ms: i64::try_from(cursor).unwrap_or(0),
+    };
+    ring.push(mk_record(1, Some("thread-a")));
+    ring.push(mk_record(2, Some("thread-b")));
+    ring.push(mk_record(3, None));
+
+    ring.purge_thread("thread-a");
+    assert!(ring.read_after(0, 10).is_none());
+    let after_first = ring
+        .read_after(1, 10)
+        .map(|items| items.into_iter().map(|r| r.cursor).collect::<Vec<_>>());
+    assert_eq!(after_first, Some(vec![2, 3]));
+
+    ring.clear();
+    assert!(ring.read_after(1, 10).is_none());
+}
+
+#[test]
+fn replay_ring_read_excludes_cursor_boundary() {
+    let ring = crate::harness_recovery::EventReplayRing::default();
+    let mk_record = |cursor: u64| CursorEventRecord {
+        cursor,
+        thread_id: Some("thread-a".to_owned()),
+        event: EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::RunInterrupted,
+            detail_code: Some(format!("ev_{cursor}")),
+        },
+        created_at_ms: i64::try_from(cursor).unwrap_or(0),
+    };
+    ring.push(mk_record(1));
+    ring.push(mk_record(2));
+    ring.push(mk_record(3));
+
+    let cursors = |after: u64| {
+        ring.read_after(after, 10)
+            .map(|items| items.into_iter().map(|r| r.cursor).collect::<Vec<_>>())
+    };
+    assert_eq!(cursors(0), Some(vec![1, 2, 3]));
+    assert_eq!(cursors(1), Some(vec![2, 3]));
+    assert_eq!(cursors(2), Some(vec![3]));
+    assert_eq!(cursors(3), Some(Vec::new()));
+}

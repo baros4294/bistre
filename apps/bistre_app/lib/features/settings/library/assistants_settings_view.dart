@@ -145,10 +145,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     if (!_lastWide &&
         (_mobileShowingDetail || _creating) &&
         widget.controller.assistants.isNotEmpty) {
-      setState(() {
-        _creating = false;
-        _mobileShowingDetail = false;
-      });
+      setState(() => _creating = _mobileShowingDetail = false);
       return true;
     }
     return false;
@@ -392,10 +389,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       );
     }
 
-    final showDetailOnly =
-        ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
     return SettingsMasterDetailPane(
-      showingDetail: showDetailOnly,
+      showingDetail:
+          ctrl.assistants.isEmpty || _creating || _mobileShowingDetail,
       onWideChanged: (wide) => _lastWide = wide,
       mobileBackLabel: ctrl.assistants.isNotEmpty
           ? l10n.t(L10nKey.settingsTabAssistants)

@@ -47,18 +47,16 @@ mixin FrbSubagentRpcMixin {
     required String decision,
     String? feedback,
     bool saveAllowlist = false,
-  }) async =>
-      (await frbRpcRaw('respond_tool_approval_scoped', [
-            threadId,
-            runId,
-            callId,
-            <String, Object?>{
-              'decision': normalizeApprovalDecision(decision),
-              'feedback': ?feedback,
-              'save_allowlist': saveAllowlist,
-            },
-          ]))!
-          as bool;
+  }) => frbRpcBool('respond_tool_approval_scoped', [
+    threadId,
+    runId,
+    callId,
+    <String, Object?>{
+      'decision': normalizeApprovalDecision(decision),
+      'feedback': ?feedback,
+      'save_allowlist': saveAllowlist,
+    },
+  ]);
 
   Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
     required String subRunId,
@@ -107,19 +105,16 @@ mixin FrbSubagentRpcMixin {
   );
 
   Future<String> getSubagentConflictDiff(String subRunId) async =>
-      ((await frbRpcRaw('get_subagent_conflict_diff', [subRunId]))
+      ((await frbRpcJson('get_subagent_conflict_diff', [subRunId]))
           as String?) ??
       '';
 
-  Future<int> gcSubagentWorktrees() async =>
-      ((await frbRpcRaw('gc_subagent_worktrees'))! as num).toInt();
+  Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 
-  Future<List<EngineSkillStateEntry>> listSkillsState({
-    String? threadId,
-  }) async => jsonMapList(
-    await frbRpcRaw('list_skills_state', [threadId]),
-    EngineSkillStateEntry.fromJson,
-  );
+  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
+      frbRpcList('list_skills_state', EngineSkillStateEntry.fromJson, [
+        threadId,
+      ]);
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
