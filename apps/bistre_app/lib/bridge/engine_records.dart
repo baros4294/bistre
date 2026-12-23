@@ -364,8 +364,7 @@ final class DeltaChunk {
     final buf = StringBuffer();
     for (final item in raw) {
       if (item is! Map<String, Object?>) continue;
-      final nid = item['node_id'] as String? ?? '';
-      final delta = item['text_delta'] as String? ?? '';
+      final nid = jsonStr(item, 'node_id'), delta = jsonStr(item, 'text_delta');
       if (openNode != null && openNode != nid) {
         out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
         buf.clear();
@@ -373,9 +372,8 @@ final class DeltaChunk {
       openNode = nid;
       buf.write(delta);
     }
-    if (openNode != null) {
+    if (openNode != null)
       out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
-    }
     return out;
   }
 }

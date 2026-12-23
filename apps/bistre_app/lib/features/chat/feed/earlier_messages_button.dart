@@ -112,14 +112,24 @@ Widget buildPassageBranchPager(
   ),
 );
 
+(BistreUiIcon, L10nKey) _excludeAction(bool excluded) => excluded
+    ? (BistreUiIcon.eye, L10nKey.chatActionIncludeContext)
+    : (BistreUiIcon.eyeOff, L10nKey.chatActionExcludeContext);
+
+(BistreUiIcon, L10nKey) _pinAction(bool pinned) => pinned
+    ? (BistreUiIcon.pinFilled, L10nKey.chatUnpinReply)
+    : (BistreUiIcon.pin, L10nKey.chatPinReply);
+
 /// Builds the right-click / long-press context menu entries for a [PassageItem].
 List<ContextMenuEntry> buildPassageMenuEntries({
   required PassageItem w,
   required BistreLocalizationController l10n,
-  required bool isAssistant,
   required VoidCallback onStartEdit,
   VoidCallback? onRegenerateWithModel,
 }) {
+  final isAssistant = w.node.role == 'assistant';
+  final (exIcon, exKey) = _excludeAction(w.isExcluded);
+  final (pinIcon, pinKey) = _pinAction(w.isPinnedReply);
   ContextMenuEntry? entry(
     L10nKey key,
     BistreUiIcon icon,
@@ -140,13 +150,7 @@ List<ContextMenuEntry> buildPassageMenuEntries({
       ?entry(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit),
     if (isAssistant && w.onEditReply != null)
       ?entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
-    ?entry(
-      w.isExcluded
-          ? L10nKey.chatActionIncludeContext
-          : L10nKey.chatActionExcludeContext,
-      w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-      w.onToggleExcluded,
-    ),
+    ?entry(exKey, exIcon, w.onToggleExcluded),
     ?entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
     ?entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate),
     if (isAssistant)
@@ -156,11 +160,7 @@ List<ContextMenuEntry> buildPassageMenuEntries({
         onRegenerateWithModel,
       ),
     ?entry(L10nKey.chatActionTranslate, BistreUiIcon.globe, w.onTranslate),
-    ?entry(
-      w.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
-      w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-      w.onTogglePinReply,
-    ),
+    ?entry(pinKey, pinIcon, w.onTogglePinReply),
     if (isAssistant)
       ?entry(
         L10nKey.chatActionSaveSkill,
@@ -187,11 +187,13 @@ List<Widget> buildPassageMoreActions(
   BistreLocalizationController l10n, {
   required PassageItem w,
   required BistreThemeData theme,
-  required bool isAssistant,
   required bool editing,
   required VoidCallback onStartEdit,
   VoidCallback? onRegenerateWithModel,
 }) {
+  final isAssistant = w.node.role == 'assistant';
+  final (exIcon, exKey) = _excludeAction(w.isExcluded);
+  final (pinIcon, pinKey) = _pinAction(w.isPinnedReply);
   final btn = passageActionBuilder(l10n);
   return <Widget>[
     if (isAssistant)
@@ -205,8 +207,8 @@ List<Widget> buildPassageMoreActions(
       ),
     if (!editing) ...[
       ?btn(
-        w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        w.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
+        pinIcon,
+        pinKey,
         w.onTogglePinReply,
         color: w.isPinnedReply ? theme.accentBrass : theme.inkMuted,
       ),
@@ -218,14 +220,7 @@ List<Widget> buildPassageMoreActions(
       ),
       if (isAssistant && w.onEditReply != null)
         ?btn(BistreUiIcon.edit, L10nKey.chatActionEditReply, onStartEdit),
-      ?btn(
-        w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        w.isExcluded
-            ? L10nKey.chatActionIncludeContext
-            : L10nKey.chatActionExcludeContext,
-        w.onToggleExcluded,
-        active: w.isExcluded,
-      ),
+      ?btn(exIcon, exKey, w.onToggleExcluded, active: w.isExcluded),
       ?btn(BistreUiIcon.globe, L10nKey.chatActionTranslate, w.onTranslate),
       if (isAssistant)
         ?btn(
@@ -272,3 +267,29 @@ class EarlierMessagesButton extends StatelessWidget {
     );
   }
 }
+
+final _nullSpeakingNode = ValueNotifier<String?>(null);
+
+/// Read-aloud speak/stop button scoped to [listenable] so TTS toggles never
+/// rebuild the surrounding [PassageItem].
+Widget buildPassageSpeakButton(
+  String nodeId,
+  bool isSpeaking,
+  ValueNotifier<String?>? listenable,
+  VoidCallback onSpeak,
+) => ValueListenableBuilder<String?>(
+  valueListenable: listenable ?? _nullSpeakingNode,
+  builder: (context, id, _) {
+    final s = listenable != null ? id == nodeId : isSpeaking;
+    return BistreIconButton(
+      icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
+      size: 14,
+      dimension: 28,
+      active: s,
+      color: s ? BistreTheme.of(context).accentWax : null,
+      semanticsLabel: BistreLocalizations.of(context)
+          .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
+      onPressed: onSpeak,
+    );
+  },
+);

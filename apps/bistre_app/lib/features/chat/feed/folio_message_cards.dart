@@ -25,6 +25,7 @@ export 'earlier_messages_button.dart'
         buildPassageBranchPager,
         buildPassageMenuEntries,
         buildPassageMoreActions,
+        buildPassageSpeakButton,
         passageActionBuilder,
         regenerateWithModelTrigger;
 

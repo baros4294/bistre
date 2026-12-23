@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -27,6 +29,8 @@ mixin FolioMediaMixin on FolioControllerBase {
   /// Which automatic try the current wait follows; `null` when core did not say.
   int? get backoffAttempt => session.backoffAttempt;
   List<EngineStorageFileEntry> get storageFiles => catalog.storageFiles;
+  ValueNotifier<int> get liveVoiceTranscriptNotifier =>
+      media.liveVoiceTranscriptNotifier;
   String? get speakingNodeId => media.speakingNodeId;
   bool get dictatingActive => media.dictatingActive;
   bool get liveVoiceActive => media.liveVoiceSessionId != null;
@@ -124,11 +128,10 @@ mixin FolioMediaMixin on FolioControllerBase {
             if (rawId.trim() case final id when id.isNotEmpty)
               EngineProviderModel(
                 id: id,
-                displayName:
-                    item['displayName'] is String &&
-                        (item['displayName']! as String).trim().isNotEmpty
-                    ? (item['displayName']! as String).trim()
-                    : id,
+                displayName: switch ((item['displayName'] as String?)?.trim()) {
+                  final dn? when dn.isNotEmpty => dn,
+                  _ => id,
+                },
               ),
       ];
       if (list.isEmpty || session.disposed) return false;
@@ -426,8 +429,16 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const String _kDictateStatusPrefix = '__bistre_status:';
   static const int _kFallbackPcmMinBytes = 16000 * 2 ~/ 4;
 
-  void _notifyVoice() {
-    if (!session.disposed) voiceState.value++;
+  void _notifyVoiceControls() {
+    if (!session.disposed) voiceControlsState.value++;
+  }
+
+  void _setLiveVoiceTranscript(String text, {required bool isUser}) {
+    if (session.disposed) return;
+    media
+      ..liveVoiceTranscript = text
+      ..liveVoiceTranscriptIsUser = isUser;
+    liveVoiceTranscriptNotifier.value++;
   }
 
   Future<String?> _captureAndTranscribeFallback(int seq) async {
@@ -484,7 +495,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     session.chatState.dictationPaused = false;
     media.dictatingActive = true;
     showToast(L10nKey.voicePillListeningToast);
-    _notifyVoice();
+    _notifyVoiceControls();
     try {
       final raw = await _readRawDictation();
       if (session.chatState.dictationSeq != seq) return null;
@@ -516,7 +527,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     } finally {
       if (session.chatState.dictationSeq == seq) {
         media.dictatingActive = false;
-        _notifyVoice();
+        _notifyVoiceControls();
       }
     }
   }
@@ -528,7 +539,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       ..dictationFallbackCompleter = null
       ..dictationPaused = pause;
     media.dictatingActive = false;
-    _notifyVoice();
+    _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
       pending.complete(!pause);
       if (!pause) return;
@@ -540,7 +551,7 @@ mixin FolioMediaMixin on FolioControllerBase {
 
   Future<void> resumeDictation() async {
     session.chatState.dictationPaused = false;
-    _notifyVoice();
+    _notifyVoiceControls();
     await continueDictationIntoComposer();
   }
 
@@ -576,7 +587,6 @@ mixin FolioMediaMixin on FolioControllerBase {
     if (plain.isEmpty) return;
     final epoch = ++_ttsEpoch;
     media.speakingNodeId = nodeId;
-    _notifyVoice();
     try {
       if (readAloudModel case final speech?) {
         final wav = await gateway.synthesizeSpeech(
@@ -600,7 +610,6 @@ mixin FolioMediaMixin on FolioControllerBase {
     } finally {
       if (_ttsEpoch == epoch && media.speakingNodeId == nodeId) {
         media.speakingNodeId = null;
-        _notifyVoice();
       }
     }
   }
@@ -609,7 +618,6 @@ mixin FolioMediaMixin on FolioControllerBase {
     _ttsEpoch++;
     media.speakingNodeId = null;
     await BistreDesktopHost.stopAudioPlayback();
-    _notifyVoice();
   }
 
   Future<void> toggleLiveVoiceSession() async {
@@ -627,20 +635,16 @@ mixin FolioMediaMixin on FolioControllerBase {
     final realtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
     session.chatState.liveVoiceHandsFree = !realtime;
-    media
-      ..liveVoiceError = null
-      ..liveVoiceTranscript = '';
+    media.liveVoiceError = null;
+    _setLiveVoiceTranscript('', isUser: false);
     if (!realtime) {
-      media
-        ..liveVoiceSessionId = 'hands_free'
-        ..liveVoiceState = 'listening';
-      _notifyVoice();
+      media.liveVoiceSessionId = 'hands_free';
       return runHandsFreeVoiceTurn();
     }
     media
       ..liveVoiceConnecting = true
       ..liveVoiceState = 'connecting';
-    _notifyVoice();
+    _notifyVoiceControls();
     try {
       final sid = await gateway.startLiveVoiceSession(
         providerId: provider.id,
@@ -682,14 +686,14 @@ mixin FolioMediaMixin on FolioControllerBase {
         ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
     } finally {
       media.liveVoiceConnecting = false;
-      _notifyVoice();
+      _notifyVoiceControls();
     }
   }
 
   Future<void> runHandsFreeVoiceTurn() async {
     if (media.liveVoiceSessionId != 'hands_free') return;
     media.liveVoiceState = 'listening';
-    _notifyVoice();
+    _notifyVoiceControls();
     var heard = (await _readRawDictation() ?? '').trim();
     if (media.liveVoiceSessionId != 'hands_free') return;
     if (heard == '${_kDictateStatusPrefix}mic_unavailable' &&
@@ -707,10 +711,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       );
       return;
     }
-    media
-      ..liveVoiceTranscript = heard
-      ..liveVoiceTranscriptIsUser = true;
-    _notifyVoice();
+    _setLiveVoiceTranscript(heard, isUser: true);
     await submitPassage(heard);
   }
 
@@ -725,6 +726,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       ..liveVoiceSessionId = null
       ..liveVoiceState = 'idle'
       ..liveVoiceError = null;
+    _setLiveVoiceTranscript('', isUser: false);
     if (pendingFallback != null && !pendingFallback.isCompleted)
       pendingFallback.complete(false);
     if (wasHandsFree) await BistreDesktopHost.stopVoiceDictation();
@@ -737,7 +739,7 @@ mixin FolioMediaMixin on FolioControllerBase {
         () => gateway.stopLiveVoiceSession(sid),
       );
     }
-    _notifyVoice();
+    _notifyVoiceControls();
   }
 
   void handleLiveVoiceStateEvent(LiveVoiceStateEvent event) {
@@ -758,7 +760,7 @@ mixin FolioMediaMixin on FolioControllerBase {
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());
     }
-    _notifyVoice();
+    _notifyVoiceControls();
   }
 
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event) {
@@ -768,12 +770,10 @@ mixin FolioMediaMixin on FolioControllerBase {
         event.isFinal ||
         isUser != media.liveVoiceTranscriptIsUser ||
         media.liveVoiceTranscript.length > 600;
-    media
-      ..liveVoiceTranscript = reset
-          ? event.text
-          : '${media.liveVoiceTranscript}${event.text}'
-      ..liveVoiceTranscriptIsUser = isUser;
-    _notifyVoice();
+    _setLiveVoiceTranscript(
+      reset ? event.text : '${media.liveVoiceTranscript}${event.text}',
+      isUser: isUser,
+    );
   }
 
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event) {

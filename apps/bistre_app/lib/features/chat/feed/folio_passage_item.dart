@@ -77,6 +77,7 @@ class PassageItem extends StatefulWidget {
     this.turnGroup,
     this.onRewindCheckpoint,
     this.isSpeaking = false,
+    this.speakingNodeIdListenable,
     this.onSpeak,
     this.isExcluded = false,
     this.onToggleExcluded,
@@ -96,6 +97,7 @@ class PassageItem extends StatefulWidget {
   final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
   final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
   final bool isSpeaking, isExcluded;
+  final ValueNotifier<String?>? speakingNodeIdListenable;
   final VoidCallback onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
   final VoidCallback? onToggleContextPin,
@@ -130,17 +132,15 @@ class _PassageItemState extends State<PassageItem>
   bool _regenerateArmed = false;
   final TextEditingController _editCtrl = TextEditingController();
   final FocusNode _editFocus = FocusNode();
-  final _headerPickerCtrl = FolioOverlayController(),
-      _phonePickerCtrl = FolioOverlayController();
-  final _headerPickerLink = LayerLink(), _phonePickerLink = LayerLink();
-  final _headerPickerKey = GlobalKey(), _phonePickerKey = GlobalKey();
+  final _pickerCtrl = FolioOverlayController();
+  final _pickerLink = LayerLink();
+  final _pickerKey = GlobalKey();
 
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
 
-  VoidCallback? _openModelPicker(bool phone) => _canRegenerateWithModel
-      ? (phone ? _phonePickerCtrl : _headerPickerCtrl).show
-      : null;
+  VoidCallback? get _openModelPicker =>
+      _canRegenerateWithModel ? _pickerCtrl.show : null;
 
   void _handleRegenerateWithModel(String providerId, String modelId) {
     if (_regenerateArmed) setState(() => _regenerateArmed = false);
@@ -213,7 +213,7 @@ class _PassageItemState extends State<PassageItem>
         : l10n.t(L10nKey.shellRoleUser);
     final usage = isAssistant ? widget.node.usageMeta : null;
     final phone = isPhoneWidth(context);
-    final actionBar = _buildActionBar(theme, l10n, isAssistant, phone);
+    final actionBar = _buildActionBar(theme, l10n, isAssistant);
 
     final readBody = _editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
@@ -482,9 +482,8 @@ class _PassageItemState extends State<PassageItem>
             : buildPassageMenuEntries(
                 w: widget,
                 l10n: l10n,
-                isAssistant: isAssistant,
                 onStartEdit: _startEdit,
-                onRegenerateWithModel: _openModelPicker(phone),
+                onRegenerateWithModel: _openModelPicker,
               ),
         child: isTouchPlatform
             ? GestureDetector(
@@ -736,7 +735,6 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-    bool phone,
   ) {
     final btn = passageActionBuilder(l10n);
     final branch = widget.branchInfo;
@@ -789,16 +787,13 @@ class _PassageItemState extends State<PassageItem>
             size: 14,
             color: copiedFeedback ? theme.accentBrass : null,
           ),
-          ?btn(
-            widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
-            widget.isSpeaking
-                ? L10nKey.chatActionStop
-                : L10nKey.chatActionListen,
-            widget.onSpeak,
-            size: 14,
-            active: widget.isSpeaking,
-            color: widget.isSpeaking ? theme.accentWax : null,
-          ),
+          if (widget.onSpeak case final onSpeak?)
+            buildPassageSpeakButton(
+              widget.node.id,
+              widget.isSpeaking,
+              widget.speakingNodeIdListenable,
+              onSpeak,
+            ),
           if (widget.onRegenerate case final regenerate?)
             ?btn(
               _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
@@ -806,13 +801,10 @@ class _PassageItemState extends State<PassageItem>
                   ? L10nKey.chatActionRegenerateConfirm
                   : L10nKey.chatActionRegenerate,
               () {
-                if (widget.prefs.confirmBeforeRegenerating &&
-                    !_regenerateArmed) {
-                  setState(() => _regenerateArmed = true);
-                  return;
-                }
-                setState(() => _regenerateArmed = false);
-                regenerate();
+                final arm =
+                    widget.prefs.confirmBeforeRegenerating && !_regenerateArmed;
+                setState(() => _regenerateArmed = arm);
+                if (!arm) regenerate();
               },
               size: 14,
               color: _regenerateArmed ? theme.accentWax : null,
@@ -820,9 +812,9 @@ class _PassageItemState extends State<PassageItem>
           if (isAssistant && _canRegenerateWithModel)
             regenerateWithModelTrigger(
               controller: widget.controller!,
-              overlayController: phone ? _phonePickerCtrl : _headerPickerCtrl,
-              link: phone ? _phonePickerLink : _headerPickerLink,
-              anchorKey: phone ? _phonePickerKey : _headerPickerKey,
+              overlayController: _pickerCtrl,
+              link: _pickerLink,
+              anchorKey: _pickerKey,
               onModelSelected: _handleRegenerateWithModel,
             ),
           if (_moreActionsOpen)
@@ -830,10 +822,9 @@ class _PassageItemState extends State<PassageItem>
               l10n,
               w: widget,
               theme: theme,
-              isAssistant: isAssistant,
               editing: _editing,
               onStartEdit: _startEdit,
-              onRegenerateWithModel: _openModelPicker(phone),
+              onRegenerateWithModel: _openModelPicker,
             ),
           ?btn(
             _moreActionsOpen ? BistreUiIcon.chevronEnd : BistreUiIcon.sliders,
