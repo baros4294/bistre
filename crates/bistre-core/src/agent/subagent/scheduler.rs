@@ -163,7 +163,7 @@ impl WorkspaceEnvRegistry {
         }
         lines.sort();
         Some(format!(
-            "[Workspace environment status — do not retry unavailable probes]\n{}",
+            "[Workspace environment status: do not retry unavailable probes]\n{}",
             lines.join("\n")
         ))
     }
