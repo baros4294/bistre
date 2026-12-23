@@ -126,6 +126,7 @@ impl StorageHandle {
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.write_commits.fetch_add(1, Ordering::Release);
         self.fts_repair
             .set_secure_delete_status(swapped.fts_secure_delete);
         self.has_pre_migration_backups

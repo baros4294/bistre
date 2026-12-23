@@ -121,7 +121,7 @@ fn split_dart_top_level_args(inner: &str) -> Vec<&str> {
     args
 }
 
-fn skip_dart_non_code(bytes: &[u8], i: usize) -> usize {
+pub(crate) fn skip_dart_non_code(bytes: &[u8], i: usize) -> usize {
     let Some(&b) = bytes.get(i) else { return i };
     if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
         let mut j = i + 2;
@@ -163,4 +163,215 @@ fn skip_dart_non_code(bytes: &[u8], i: usize) -> usize {
         return bytes.len();
     }
     i
+}
+
+const DART_KEYWORDS: &[&str] = &[
+    "abstract",
+    "as",
+    "assert",
+    "async",
+    "await",
+    "base",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "covariant",
+    "default",
+    "deferred",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "extension",
+    "external",
+    "factory",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "get",
+    "hide",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "interface",
+    "is",
+    "late",
+    "library",
+    "mixin",
+    "new",
+    "null",
+    "on",
+    "operator",
+    "part",
+    "required",
+    "rethrow",
+    "return",
+    "sealed",
+    "set",
+    "show",
+    "static",
+    "super",
+    "switch",
+    "sync",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "var",
+    "void",
+    "when",
+    "while",
+    "with",
+    "yield",
+];
+
+/// Extracted Dart type or function/method declaration `(line, kind, name)`.
+pub(crate) fn extract_dart_decls(text: &str) -> Vec<(usize, &'static str, &str)> {
+    let mut decls = Vec::new();
+    let bytes = text.as_bytes();
+    let mut brace_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let mut i = 0usize;
+    let mut prev_word: Option<&str> = None;
+
+    while i < bytes.len() {
+        let skip = skip_dart_non_code(bytes, i);
+        if skip > i {
+            i = skip;
+            continue;
+        }
+        let Some(&b) = bytes.get(i) else { break };
+        match b {
+            b'{' => {
+                brace_depth += 1;
+                prev_word = None;
+                i += 1;
+            }
+            b'}' => {
+                brace_depth = brace_depth.saturating_sub(1);
+                prev_word = None;
+                i += 1;
+            }
+            b'(' => {
+                paren_depth += 1;
+                prev_word = None;
+                i += 1;
+            }
+            b')' => {
+                paren_depth = paren_depth.saturating_sub(1);
+                prev_word = None;
+                i += 1;
+            }
+            b';' | b',' => {
+                prev_word = None;
+                i += 1;
+            }
+            c if is_dart_ident_start(c) => {
+                let start = i;
+                i += 1;
+                while bytes.get(i).is_some_and(|&ch| is_dart_ident_continue(ch)) {
+                    i += 1;
+                }
+                let word = text.get(start..i).unwrap_or("");
+                if paren_depth == 0
+                    && brace_depth <= 1
+                    && let Some(kind) = classify_dart_decl(text, i, word, prev_word, brace_depth)
+                {
+                    decls.push((line_number_at(text, start), kind, word));
+                }
+                prev_word = Some(word);
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+    decls
+}
+
+fn classify_dart_decl(
+    text: &str,
+    end: usize,
+    word: &str,
+    prev_word: Option<&str>,
+    brace_depth: usize,
+) -> Option<&'static str> {
+    if matches!(
+        prev_word,
+        Some("class" | "enum" | "mixin" | "typedef" | "extension")
+    ) {
+        if (word == "type" && prev_word == Some("extension")) || DART_KEYWORDS.contains(&word) {
+            return None;
+        }
+        return Some("type");
+    }
+    if prev_word == Some("type") && !DART_KEYWORDS.contains(&word) && brace_depth == 0 {
+        return Some("type");
+    }
+    if DART_KEYWORDS.contains(&word) {
+        return None;
+    }
+    is_dart_fn_decl_tail(text.as_bytes(), end).then_some("fn")
+}
+
+fn is_dart_fn_decl_tail(bytes: &[u8], mut i: usize) -> bool {
+    i = skip_ws(bytes, i);
+    if bytes.get(i) == Some(&b'<') {
+        i = skip_balanced_angles(bytes, i);
+        i = skip_ws(bytes, i);
+    }
+    if bytes.get(i) != Some(&b'(') {
+        return false;
+    }
+    let after_paren = match_dart_balanced_paren(bytes, i);
+    let next = skip_ws(bytes, after_paren);
+    match bytes.get(next) {
+        Some(b'{') => true,
+        Some(b'=') => bytes.get(next + 1) == Some(&b'>'),
+        Some(b'a') => bytes.get(next..next + 5) == Some(b"async"),
+        Some(b's') => bytes.get(next..next + 4) == Some(b"sync"),
+        _ => false,
+    }
+}
+
+fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i += 1;
+    }
+    i
+}
+
+fn skip_balanced_angles(bytes: &[u8], open_idx: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = open_idx;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(b'<') => depth += 1,
+            Some(b'>') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            Some(b';' | b'{' | b'}') => return i,
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+
+const fn is_dart_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+const fn is_dart_ident_continue(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
 }

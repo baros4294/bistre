@@ -69,10 +69,8 @@ class BistreDesktopHost {
     return () => listeners.remove(callback);
   }
 
-  static void _notifyVoid(Set<VoidCallback> listeners) {
-    for (final listener in List<VoidCallback>.of(listeners)) {
-      listener();
-    }
+  static void _notifyVoid(Set<VoidCallback> ls) {
+    for (final l in List<VoidCallback>.of(ls)) l();
   }
 
   static void _notify<T>(Set<void Function(T)> listeners, T value) =>
@@ -220,22 +218,23 @@ class BistreDesktopHost {
     }
     if (!_isWinOrAndroid) return (files: const <String>[], png: null);
     final raw = await _invoke<Object?>('clipboardAttachments', null);
-    final files = <String>[];
+    if (raw is! Map<Object?, Object?>) {
+      return (files: const <String>[], png: null);
+    }
+    final files = [
+      if (raw['files'] case final List<Object?> listed)
+        ...listed.whereType<String>().where((p) => p.isNotEmpty),
+    ];
     Uint8List? png;
-    if (raw is Map<Object?, Object?>) {
-      if (raw['files'] case final List<Object?> listed) {
-        files.addAll(listed.whereType<String>().where((p) => p.isNotEmpty));
-      }
-      final b64 = raw['png'];
-      // Base64 holds 3 bytes in every 4 characters.
-      if (b64 is String &&
-          b64.isNotEmpty &&
-          b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
-        try {
-          png = base64Decode(b64);
-        } on FormatException catch (e) {
-          _logNonFatal('clipboard_base64', e.message);
-        }
+    final b64 = raw['png'];
+    // Base64 holds 3 bytes in every 4 characters.
+    if (b64 is String &&
+        b64.isNotEmpty &&
+        b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
+      try {
+        png = base64Decode(b64);
+      } on FormatException catch (e) {
+        _logNonFatal('clipboard_base64', e.message);
       }
     }
     return (files: files, png: png);
@@ -286,27 +285,29 @@ class BistreDesktopHost {
   /// `IFileDialog`, Linux GTK, Android SAF); elsewhere [pickLocalFile] and [saveLocalFile] return null.
   static bool get canSaveFiles => _isSupportedHost;
 
+  static Future<String?> _fileDialog(
+    String method,
+    Map<String, Object?> args,
+  ) => _isSupportedHost ? _invoke<String?>(method, null, args) : Future.value();
+
   /// Opens a native OS file picker for local fonts (`.ttf`/`.otf`) or custom icons.
   static Future<String?> pickLocalFile({
     required String title,
     required String filterLabel,
     required String filterSpec,
-  }) async => canSaveFiles
-      ? _invoke<String?>('pickLocalFile', null, {
-          'title': title,
-          'filterLabel': filterLabel,
-          'filterSpec': filterSpec,
-        })
-      : null;
+  }) => _fileDialog('pickLocalFile', {
+    'title': title,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
 
   /// Opens a native OS folder picker (Windows `IFileOpenDialog` `FOS_PICKFOLDERS`,
   /// Android `ACTION_OPEN_DOCUMENT_TREE`, Linux parent-attached `GtkFileChooserNative`).
   static Future<String?> pickLocalFolder({required String title}) async {
-    if (!canSaveFiles) return null;
-    final chosen = await _invoke<String?>('pickLocalFolder', null, {
+    final chosen = (await _fileDialog('pickLocalFolder', {
       'title': title,
-    });
-    return chosen != null && chosen.trim().isNotEmpty ? chosen.trim() : null;
+    }))?.trim();
+    return chosen != null && chosen.isNotEmpty ? chosen : null;
   }
 
   /// Whether the native desktop window is currently the OS foreground window.
@@ -324,19 +325,28 @@ class BistreDesktopHost {
     required String title,
     required String body,
     bool playSound = false,
+    String urgency = 'normal',
+    String? threadId,
   }) async {
+    final level = urgency == 'critical' ? 'critical' : 'normal';
     if (_isWinOrAndroid) {
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
         'playSound': playSound,
+        'urgency': level,
+        if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
       });
     } else if (Platform.isLinux) {
+      if (level == 'critical') {
+        await _invokeBool('setWindowUrgent', {'urgent': true});
+      }
       // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
       await _invokeHostOrLinux('showNotification', 'notify', {
         'title': title,
         'body': body,
         'play_sound': false,
+        'urgency': level,
       });
       if (playSound) unawaited(playNotificationSound());
     }
@@ -349,15 +359,13 @@ class BistreDesktopHost {
     Map<String, String>? environment,
     String? resolvedExecutable,
   }) {
-    final env = environment ?? Platform.environment;
-    final appImage = (env['APPIMAGE'] ?? '').trim();
-    if (appImage.isNotEmpty &&
-        appImage.startsWith('/') &&
-        !appImage.startsWith('/tmp/.mount_') &&
-        !RegExp(r'[\r\n\x00]').hasMatch(appImage)) {
-      return appImage;
-    }
-    return resolvedExecutable ?? Platform.resolvedExecutable;
+    final appImage = ((environment ?? Platform.environment)['APPIMAGE'] ?? '')
+        .trim();
+    return appImage.startsWith('/') &&
+            !appImage.startsWith('/tmp/.mount_') &&
+            !RegExp(r'[\r\n\x00]').hasMatch(appImage)
+        ? appImage
+        : (resolvedExecutable ?? Platform.resolvedExecutable);
   }
 
   static bool _writeLinuxAutostartSync(String configDir, String? content) {
@@ -410,13 +418,13 @@ class BistreDesktopHost {
         open: open,
         quit: quit,
       );
+    } else if (Platform.isWindows) {
+      await _invokeBool('setTrayLabels', {
+        'quickAsk': quickAsk,
+        'open': open,
+        'quit': quit,
+      });
     }
-    if (!Platform.isWindows) return;
-    await _invokeBool('setTrayLabels', {
-      'quickAsk': quickAsk,
-      'open': open,
-      'quit': quit,
-    });
   }
 
   /// Enables or disables the native system tray icon.
@@ -431,14 +439,12 @@ class BistreDesktopHost {
     required String defaultName,
     required String filterLabel,
     required String filterSpec,
-  }) async => canSaveFiles
-      ? _invoke<String?>('saveLocalFile', null, {
-          'title': title,
-          'defaultName': defaultName,
-          'filterLabel': filterLabel,
-          'filterSpec': filterSpec,
-        })
-      : null;
+  }) => _fileDialog('saveLocalFile', {
+    'title': title,
+    'defaultName': defaultName,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
 
   /// Extensions never handed to the OS "open" verb (mirrors Rust
   /// `process_util::BLOCKED_OPEN_EXTENSIONS` and Windows runner `IsBlockedOpenExtension`).
@@ -535,14 +541,13 @@ class BistreDesktopHost {
   /// The normalized link when [url] is `http(s)` with a host and no login, the only links
   /// Bistre hands to a browser; `null` otherwise.
   static String? webLink(String url) {
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty) {
-      return null;
-    }
-    return uri.toString();
+    final u = Uri.tryParse(url.trim());
+    return u != null &&
+            (u.scheme == 'http' || u.scheme == 'https') &&
+            u.host.isNotEmpty &&
+            u.userInfo.isEmpty
+        ? u.toString()
+        : null;
   }
 
   /// Opens a web page in the default browser; `false` when it was not opened.
@@ -622,13 +627,11 @@ class BistreDesktopHost {
       final scale = side > kMaxCopiedPictureSidePx
           ? kMaxCopiedPictureSidePx / side
           : 1.0;
+      int dim(int d) =>
+          side <= 0 ? d : (d * scale).round().clamp(1, kMaxCopiedPictureSidePx);
       codec = await descriptor.instantiateCodec(
-        targetWidth: side <= 0
-            ? w
-            : (w * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-        targetHeight: side <= 0
-            ? h
-            : (h * scale).round().clamp(1, kMaxCopiedPictureSidePx),
+        targetWidth: dim(w),
+        targetHeight: dim(h),
       );
       image = (await codec.getNextFrame()).image;
       final rgba = await image.toByteData(

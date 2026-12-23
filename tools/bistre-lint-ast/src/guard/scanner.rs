@@ -11,6 +11,7 @@ use crate::guard::fs_util::{file_stat_key, has_ext_ci, read_bytes_opt, sha256_he
 use crate::guard::gates::code_gates::{
     check_error_silencing_file, check_process_spawn_and_mmap_file, check_rust_ffi_and_sqlite_file,
 };
+use crate::guard::gates::naming_gates::{scan_dart_ident_naming, scan_rust_ident_naming};
 use crate::guard::gates::rust_perf_gates::check_rust_static_perf_slop_file;
 use crate::guard::gates::sprawl_gates::has_dart_part_of;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
@@ -41,6 +42,7 @@ pub(crate) struct AggregatedScan {
     pub(crate) cached_ast: BTreeMap<String, (Option<bool>, Vec<Finding>)>,
     pub(crate) fresh_ast_hits: BTreeMap<String, (Vec<Finding>, Vec<Finding>)>,
     pub(crate) prod_silencing: Vec<(String, Vec<Finding>)>,
+    pub(crate) ident_naming: BTreeMap<String, Vec<Finding>>,
     pub(crate) cache_hits: usize,
 }
 
@@ -127,6 +129,7 @@ pub(crate) fn aggregate_scan_outputs(
         cached_ast: BTreeMap::new(),
         fresh_ast_hits: BTreeMap::new(),
         prod_silencing: Vec::new(),
+        ident_naming: BTreeMap::new(),
         cache_hits: 0,
     };
     for item in outputs {
@@ -162,6 +165,10 @@ pub(crate) fn aggregate_scan_outputs(
                 item.rel.clone(),
                 (entry.ast_is_test, entry.ast_findings.clone()),
             );
+        }
+        if !entry.ident_naming_hits.is_empty() {
+            agg.ident_naming
+                .insert(item.rel.clone(), entry.ident_naming_hits.clone());
         }
         agg.metrics.insert(
             item.rel.clone(),
@@ -247,6 +254,7 @@ fn scan_binary_file(
             ast_mod_decls: Vec::new(),
             ast_is_test: None,
             ast_findings: Vec::new(),
+            ident_naming_hits: Vec::new(),
         }),
         fresh_ast_hits: None,
     }
@@ -287,6 +295,7 @@ fn scan_text_file(
         ast_mod_decls: Vec::new(),
         ast_is_test: None,
         ast_findings: Vec::new(),
+        ident_naming_hits: Vec::new(),
     };
     let mut fresh_ast_hits = None;
 
@@ -325,6 +334,9 @@ fn scan_text_file(
             check_rust_ffi_and_sqlite_file(rel, text, &prod, &mut entry.single_file_findings);
             check_rust_static_perf_slop_file(rel, text, &prod, &mut raw_hits);
         }
+        if has_ext_ci(rel, "dart") && not_gen && is_dart_ident_target(rel) {
+            entry.ident_naming_hits = scan_dart_ident_naming(rel, text);
+        }
         fresh_ast_hits = parse_ast_if_needed(rel, text, include_ast && not_gen, &mut entry);
     }
     entry.rust_prod_silencing = rust_prod_silencing;
@@ -335,6 +347,10 @@ fn scan_text_file(
         entry: Some(entry),
         fresh_ast_hits,
     }
+}
+
+fn is_dart_ident_target(rel: &str) -> bool {
+    rel.starts_with("apps/bistre_app/") || rel.starts_with("tools/")
 }
 
 fn parse_ast_if_needed(
@@ -352,6 +368,7 @@ fn parse_ast_if_needed(
     match syn::parse_file(text) {
         Ok(ast) => {
             entry.ast_mod_decls = collect_file_mod_decls(rel, &ast);
+            entry.ident_naming_hits = scan_rust_ident_naming(rel, &ast);
             let prod_hits = if is_integration_test_path(rel) {
                 Vec::new()
             } else {

@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
@@ -18,22 +18,15 @@ const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
 /// `Skia.setResourceCacheMaxBytes`). No-op on backends that do not expose the channel.
-Future<void> configureGpuResourceCacheCap({required bool lowMemory}) async {
-  final limitBytes = lowMemory
-      ? kGpuResourceCacheLowMemoryBytes
-      : kGpuResourceCacheNormalBytes;
-  try {
-    await SystemChannels.skia.invokeMethod<void>(
+Future<void> configureGpuResourceCacheCap({required bool lowMemory}) =>
+    invokeHostChannel<void>(
+      SystemChannels.skia,
       'Skia.setResourceCacheMaxBytes',
-      limitBytes,
+      null,
+      args: lowMemory
+          ? kGpuResourceCacheLowMemoryBytes
+          : kGpuResourceCacheNormalBytes,
     );
-  } on MissingPluginException {
-    // Tests and non-Skia backends may not register `flutter/skia`.
-    return;
-  } on PlatformException catch (e) {
-    debugPrint('[bistre] skia resource cache cap skipped: ${e.code}');
-  }
-}
 
 /// Detects low-memory hardware: `< 4 GB` RAM (Windows/Linux) or Android `isLowRamDevice`.
 /// Unknown memory is treated as normal (never degrade a capable machine on a failed probe).

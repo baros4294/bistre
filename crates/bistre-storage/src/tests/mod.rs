@@ -4,7 +4,7 @@ mod durability_tests;
 mod export_tests;
 mod fts_repair_tests;
 mod grounding_query_tests;
-mod pool_and_v16_tests;
+mod pool_v16_tests;
 mod post_boot_tests;
 mod query_plan_tests;
 mod restore_tests;
