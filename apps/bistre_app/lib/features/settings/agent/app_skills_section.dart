@@ -142,7 +142,6 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                   const SizedBox(width: 6),
                   BistreTwoPressConfirmButton.icon(
                     key: ValueKey('skill_remove_${sk.path}'),
-                    icon: BistreUiIcon.trash,
                     semanticsLabel: l10n.t(L10nKey.skillsRemove, {
                       'name': sk.name,
                     }),
