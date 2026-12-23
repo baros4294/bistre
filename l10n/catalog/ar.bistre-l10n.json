@@ -10305,7 +10305,7 @@
       "placeholders": {}
     },
     "settings.sync.secret_saved_hint": {
-      "message": "محفوظ في الخزنة — اتركه فارغاً للإبقاء عليه",
+      "message": "محفوظ في الخزنة. اتركه فارغاً للإبقاء عليه",
       "context": "Placeholder hint when a secret is already stored in the OS vault",
       "tone": "calm_editorial",
       "max_chars": 80,
