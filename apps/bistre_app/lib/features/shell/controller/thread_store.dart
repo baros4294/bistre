@@ -155,7 +155,7 @@ class ThreadStore extends ChangeNotifier {
   void syncActiveThreadFromList() {
     final activeId = activeThread?.id;
     if (activeId == null) return;
-    final refreshed = threads.where((t) => t.id == activeId).firstOrNull;
+    final refreshed = findThread(activeId);
     if (refreshed != null) activeThread = refreshed;
   }
 

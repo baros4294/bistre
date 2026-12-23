@@ -1,9 +1,9 @@
-# ADR-0004: Bundled SQLite WAL Single-Writer Actor & Expand-Contract Migrations
+# ADR-0004: Bundled SQLite WAL Single-Writer Actor, Expand-Contract Migrations
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Production SQLite WAL analyses (Oct–Nov 2026) confirm two dominant embedded failure modes: (a) concurrent write transactions causing `SQLITE_BUSY` errors, and (b) long-lived read transactions starving `PASSIVE` checkpoints so `-wal` grows to gigabytes.
 - After a Track-B OTA binary update, a forward-migrated database can brick the app if the user reinstalls the previous `N-1` build and it cannot open the `N` schema.
 

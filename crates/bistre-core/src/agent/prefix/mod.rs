@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use bistre_protocol::{NodeRecord, ThreadMode, TrustPreset};
-use bistre_storage::StorageHandle;
+use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
@@ -15,10 +15,18 @@ fn eligible_memory_entries(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> Vec<(String, String, String)> {
-    match storage.list_memory_entries(None) {
+    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id)
+        .unwrap_or_else(|err| {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "thread project lookup unavailable for saved memory snapshot"
+            );
+            None
+        });
+    let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
+    match storage.list_memory_entries_scoped(None, &access) {
         Ok(entries) => entries
             .into_iter()
-            .filter(|e| e.scope == "global" || e.scope_id == thread_id || e.pinned)
             .map(|e| (e.id, e.key, e.content.trim().to_owned()))
             .collect(),
         Err(err) => {
