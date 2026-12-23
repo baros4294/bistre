@@ -16,15 +16,13 @@ const REPLAY_PAGE: u32 = 200;
 /// runs stand now (the app reloads its chats from storage anyway).
 pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
 
-pub(crate) async fn handle_subscribe_rpc<S>(
+pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     stream: S,
     params: serde_json::Value,
     apps: &AttachedApps,
     shutdown_rx: Option<watch::Receiver<bool>>,
-) where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
+) {
     let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
         Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
         Err(_) => Err(crate::tool_spill::err_invalid("rpc_params")),
@@ -37,16 +35,13 @@ pub(crate) async fn handle_subscribe_rpc<S>(
 /// Delivers one live non-streamed-only event alongside any persisted log rows after `cursor`,
 /// matching `event.without_content()` against persisted records so content-bearing events are
 /// sent once with intact live content instead of a blank-content replay copy plus a duplicate.
-async fn deliver_live_logged_event<W>(
+async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     writer: &mut W,
     daemon_epoch: u64,
     cursor: &mut u64,
     event: EngineEvent,
-) -> BistreResult<()>
-where
-    W: AsyncWrite + Unpin + Send,
-{
+) -> BistreResult<()> {
     let logged = engine.replay_events_after(*cursor, REPLAY_PAGE).await?;
     let stripped = event.without_content();
     let mut live_event = Some(event);
@@ -71,16 +66,13 @@ where
 /// event is queued, so a reconnect replays from there; an event logged in the instant between
 /// its log write and its broadcast, exactly when the connection drops, can be missed (the app
 /// reloads chats and runs from storage, so nothing is lost from history).
-async fn stream_events<S>(
+async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     stream: S,
     after: Option<u64>,
     apps: &AttachedApps,
     mut shutdown_rx: Option<watch::Receiver<bool>>,
-) -> BistreResult<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
+) -> BistreResult<()> {
     // Subscribe before reading the log, so nothing logged after the read is missed.
     let mut rx = engine.subscribe_events();
     let _attached = apps.attach();
@@ -123,15 +115,12 @@ where
 /// Sends the newest [`MAX_REPLAY_EVENTS`] events logged after `after` and returns the cursor
 /// reached. Cursors are `AUTOINCREMENT` row ids, so starting at `latest - MAX_REPLAY_EVENTS`
 /// skips only the oldest backlog.
-async fn replay<W>(
+async fn replay<W: AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     after: u64,
     daemon_epoch: u64,
     writer: &mut W,
-) -> BistreResult<u64>
-where
-    W: AsyncWrite + Unpin + Send,
-{
+) -> BistreResult<u64> {
     let latest = engine.latest_event_cursor().await?;
     let mut cursor = after.max(latest.saturating_sub(MAX_REPLAY_EVENTS));
     if cursor > after {
@@ -165,15 +154,12 @@ where
 
 /// Writes one frame, giving up after [`IPC_FRAME_TIMEOUT`] so an app that stopped reading
 /// cannot hold the stream.
-async fn send<W>(
+async fn send<W: AsyncWrite + Unpin + Send>(
     writer: &mut W,
     daemon_epoch: u64,
     cursor: u64,
     event: Option<EngineEvent>,
-) -> BistreResult<()>
-where
-    W: AsyncWrite + Unpin + Send,
-{
+) -> BistreResult<()> {
     let frame = DaemonEventFrame {
         protocol_version: IPC_PROTOCOL_VERSION,
         daemon_epoch,
