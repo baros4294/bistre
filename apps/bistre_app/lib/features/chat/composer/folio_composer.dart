@@ -46,8 +46,6 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
-  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
-
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false, _focused = false;
 
@@ -122,7 +120,7 @@ class _FolioComposerState extends State<FolioComposer> {
     _clearTriggerMenu();
     if (token == '@mount') {
       _textController.setTextCollapsed(
-        _textController.text.replaceFirst(_mentionTailRe, ''),
+        replaceComposerMentionToken(_textController.text, ''),
       );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
@@ -140,7 +138,7 @@ class _FolioComposerState extends State<FolioComposer> {
       return;
     }
     _textController.setTextCollapsed(
-      _textController.text.replaceFirst(_mentionTailRe, token),
+      replaceComposerMentionToken(_textController.text, token),
     );
     widget.focusNode.requestFocus();
   }
@@ -258,12 +256,11 @@ class _FolioComposerState extends State<FolioComposer> {
 
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => buildComposerTriggerItems(
     prefix: _triggerPrefix,
     query: _triggerQuery,
     l10n: l10n,
-    ctrl: ctrl,
+    ctrl: widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -284,7 +281,7 @@ class _FolioComposerState extends State<FolioComposer> {
       if (isImeComposing(_textController.value) ||
           _imeGuard.recentlyEndedComposing())
         return;
-      final items = _buildTriggerItems(l10n, widget.controller);
+      final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -330,7 +327,7 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     Widget liveButton() => ValueListenableBuilder<int>(
-      valueListenable: ctrl.voiceState,
+      valueListenable: ctrl.voiceControlsState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
         size: 15,
@@ -372,7 +369,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
-        valueListenable: ctrl.voiceState,
+        valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
@@ -413,7 +410,7 @@ class _FolioComposerState extends State<FolioComposer> {
           return KeyEventResult.handled;
         }
         if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;
-        final items = _buildTriggerItems(l10n, ctrl);
+        final items = _buildTriggerItems(l10n);
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
@@ -535,7 +532,7 @@ class _FolioComposerState extends State<FolioComposer> {
                           ListenableBuilder(
                             listenable: ctrl.catalog,
                             builder: (context, _) {
-                              final items = _buildTriggerItems(l10n, ctrl);
+                              final items = _buildTriggerItems(l10n);
                               if (items.isEmpty) return const SizedBox.shrink();
                               final safeIdx = _triggerSelectedIndex.clamp(
                                 0,
@@ -652,7 +649,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ListenableBuilder(
                                           listenable: Listenable.merge([
                                             _textController,
-                                            ctrl.voiceState,
+                                            ctrl.voiceControlsState,
                                           ]),
                                           builder: (context, _) {
                                             final hasText =

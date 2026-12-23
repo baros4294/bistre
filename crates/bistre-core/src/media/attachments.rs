@@ -522,10 +522,7 @@ pub fn ingest_attachment(
 ) -> BistreResult<StoredAttachment> {
     let local = input.local_path.trim();
     if local.is_empty() || is_windows_unc_path(local) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "attachment_path_rejected",
-        ));
+        return Err(crate::tool_spill::err_invalid("attachment_path_rejected"));
     }
     let src_path = Path::new(local);
     let bytes =
@@ -561,10 +558,7 @@ pub fn store_attachment_bytes(
         && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
     {
         tracing::debug!(error = %err, "atomic attachment write failed");
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "attachment_store",
-        ));
+        return Err(crate::tool_spill::err_internal("attachment_store"));
     }
     Ok(StoredAttachment {
         id: format!("att_{}", Uuid::now_v7()),
