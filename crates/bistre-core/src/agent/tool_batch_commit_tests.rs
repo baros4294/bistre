@@ -445,7 +445,7 @@ async fn rejection_feedback_is_delivered_on_deny_and_stop() -> Result<(), Box<dy
 }
 
 #[test]
-fn append_approval_feedback_handles_empty_and_non_empty_output() {
+fn append_approval_feedback_formats_outputs() {
     use crate::agent::shell_prefix_allowlist::append_approval_feedback;
     assert_eq!(
         append_approval_feedback(String::new(), Some("  focus on tests  ")),

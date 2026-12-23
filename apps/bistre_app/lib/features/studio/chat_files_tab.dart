@@ -47,7 +47,13 @@ class ChatFilesTab extends StatefulWidget {
 }
 
 class _ChatFilesTabState extends State<ChatFilesTab> {
-  ChatFileFilter _filter = ChatFileFilter.all;
+  final Set<String> _expandedDiffIds = <String>{};
+  final Map<String, String?> _loadedDiffs = <String, String?>{};
+  final Set<String> _loadingDiffIds = <String>{};
+
+  ChatFileFilter get _filter =>
+      ChatFileFilter.values.asNameMap()[widget.controller.studioFilesFilter] ??
+      ChatFileFilter.all;
 
   @override
   void initState() {
@@ -65,6 +71,32 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   void _refresh() {
     unawaited(widget.controller.refreshChatFiles());
     unawaited(widget.controller.refreshCheckpoints());
+  }
+
+  String? _diffForCheckpoint(EngineCheckpoint cp) {
+    for (final e in widget.controller.toolActivities.reversed) {
+      if (e.checkpointId == cp.id && (e.diffText?.trim().isNotEmpty ?? false)) {
+        return e.diffText;
+      }
+    }
+    if (_loadedDiffs.containsKey(cp.id)) return _loadedDiffs[cp.id];
+    if (_loadingDiffIds.length < 20 && _loadingDiffIds.add(cp.id)) {
+      unawaited(_fetchCheckpointDiff(cp.id));
+    }
+    return null;
+  }
+
+  Future<void> _fetchCheckpointDiff(String checkpointId) async {
+    try {
+      final diff = await widget.controller.loadCheckpointDiff(checkpointId);
+      _loadedDiffs[checkpointId] = diff;
+      if (mounted && diff != null && diff.trim().isNotEmpty) setState(() {});
+    } catch (e) {
+      widget.controller.noteNonFatal('checkpoint_diff', e);
+      _loadedDiffs[checkpointId] = null;
+    } finally {
+      _loadingDiffIds.remove(checkpointId);
+    }
   }
 
   Widget _buildItems(
@@ -105,14 +137,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final checkpoints = switch (_filter) {
       ChatFileFilter.all => ctrl.checkpoints,
       ChatFileFilter.sent => const <EngineCheckpoint>[],
-      ChatFileFilter.made =>
-        ctrl.checkpoints
-            .where((cp) => cp.preHashBlake3 == kAbsentFileDigest)
-            .toList(),
-      ChatFileFilter.edited =>
-        ctrl.checkpoints
-            .where((cp) => cp.preHashBlake3 != kAbsentFileDigest)
-            .toList(),
+      ChatFileFilter.made => [
+        for (final cp in ctrl.checkpoints)
+          if (cp.preHashBlake3 == kAbsentFileDigest) cp,
+      ],
+      ChatFileFilter.edited => [
+        for (final cp in ctrl.checkpoints)
+          if (cp.preHashBlake3 != kAbsentFileDigest) cp,
+      ],
     };
     final isLoading = ctrl.chatFilesLoading || ctrl.checkpointsLoading;
     final error = ctrl.chatFilesError ?? ctrl.checkpointsError;
@@ -147,7 +179,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           alignStart: true,
           semanticsLabel: l10n.t(L10nKey.studioTabFiles),
           selected: _filter,
-          onSelected: (v) => setState(() => _filter = v),
+          onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
           options: [
             for (final (v, k) in const [
               (ChatFileFilter.all, L10nKey.studioFilesAll),
@@ -198,10 +230,27 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ),
       if (range.isNotEmpty) range,
     ]);
+    final diff = _diffForCheckpoint(cp);
+    final hasDiff = diff != null && diff.trim().isNotEmpty;
+    final counts = hasDiff ? memoizedDiffLineCounts(cp.id, diff) : null;
+    final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
+    Widget btn(
+      L10nKey k,
+      VoidCallback onPressed, {
+      Key? key,
+      BistreUiIcon? icon,
+    }) => EngravedButton(
+      key: key,
+      label: l10n.t(k),
+      compact: true,
+      leading: icon?.glyph(12, theme.inkSecondary),
+      onPressed: onPressed,
+    );
     return FolioSurface(
       tone: FolioTone.elevated,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
         children: [
           Row(
             spacing: 7,
@@ -217,7 +266,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ).exp,
             ],
           ),
-          const SizedBox(height: 4),
           Wrap(
             spacing: 8,
             runSpacing: 2,
@@ -231,32 +279,53 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 ),
                 color: accent,
               ),
+              if (counts != null) ...[
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
+                  color: theme.statusOk,
+                ),
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
+                  color: theme.statusErr,
+                ),
+              ],
               if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              EngravedButton(
-                label: l10n.t(L10nKey.studioCommentAdd),
-                compact: true,
-                onPressed: () => widget.controller.attachInlineFileComment(
+              if (hasDiff)
+                btn(
+                  expanded
+                      ? L10nKey.studioFilesHideDiff
+                      : L10nKey.studioFilesShowDiff,
+                  () => setState(() {
+                    if (!_expandedDiffIds.remove(cp.id)) {
+                      _expandedDiffIds.add(cp.id);
+                    }
+                  }),
+                  key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
+                  icon: BistreUiIcon.code,
+                ),
+              btn(
+                L10nKey.studioCommentAdd,
+                () => widget.controller.attachInlineFileComment(
                   cp.filePath,
                   range,
                 ),
               ),
-              EngravedButton(
+              btn(
+                L10nKey.toolRewind,
+                () => widget.controller.openRewindMenu(checkpointId: cp.id),
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                label: l10n.t(L10nKey.toolRewind),
-                compact: true,
-                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
-                onPressed: () =>
-                    widget.controller.openRewindMenu(checkpointId: cp.id),
+                icon: BistreUiIcon.rewind,
               ),
             ],
           ),
+          if (expanded)
+            ToolDiffViewer(diffText: diff, callId: cp.id, maxHeight: 240),
         ],
       ),
     );

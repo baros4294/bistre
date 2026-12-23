@@ -7,7 +7,7 @@
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
     SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
-    WalletSpendBreakdown, WorktreeConflictResult,
+    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult,
 };
 
 use crate::chat_files::ChatFile;
@@ -307,6 +307,9 @@ macro_rules! with_engine_rpc_table {
                 action: String,
                 sub_run_id: Option<String>,
             ) -> WorktreeConflictResult;
+            Work Idempotent fn preview_subagent_worktree(
+                sub_run_id: String,
+            ) -> WorktreePreviewResult;
             Reply Idempotent fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
             Reply Mutating fn set_skill_enabled(
                 slug: String,

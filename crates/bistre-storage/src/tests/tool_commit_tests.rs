@@ -474,7 +474,7 @@ fn import_settings_bundle_rejects_assistant_with_empty_id_or_name() -> TestRes {
 }
 
 #[test]
-fn event_replay_ring_read_after_purge_thread_and_clear_boundaries() {
+fn event_replay_ring_purge_clear_boundaries() {
     let ring = EventReplayRing::default();
     let make_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
         cursor,
@@ -527,7 +527,7 @@ fn event_replay_ring_read_after_purge_thread_and_clear_boundaries() {
 }
 
 #[test]
-fn recover_interrupted_runs_prunes_event_log_strictly_above_retention() -> TestRes {
+fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("recovery_prune.sqlite"))?;
     let seed = |conn: &rusqlite::Connection, cursor: i64| -> rusqlite::Result<()> {
@@ -583,8 +583,7 @@ fn recover_interrupted_runs_prunes_event_log_strictly_above_retention() -> TestR
 }
 
 #[test]
-fn replay_live_events_after_sqlite_fallback_emits_resync_only_when_stripped_events_skipped()
--> TestRes {
+fn replay_live_events_sqlite_fallback_resync() -> TestRes {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("replay_fallback.sqlite"))?;
 
