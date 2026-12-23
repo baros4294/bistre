@@ -6,11 +6,13 @@ use std::io::ErrorKind;
 use serde_json::{Value, json};
 
 use super::{
-    DEFAULT_ANDROID_HOOK_TIMEOUT_MS, MAX_ANDROID_HOOK_TIMEOUT_MS, build_cancel_runtime,
-    cancel_active_runs_bounded, flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
+    MAX_ANDROID_HOOK_TIMEOUT_MS, build_cancel_runtime, cancel_active_runs_bounded,
+    flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
 };
 use crate::api::{init_runtime, rpc_call, shutdown_runtime};
 use crate::state::{TEST_ENGINE_SERIAL_LOCK, current_in_process_direct};
+
+const TEST_ANDROID_HOOK_TIMEOUT_MS: u64 = 1_500;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -75,14 +77,9 @@ fn secret_path_ffi_blocks_secrets_traversal_and_allows_normal_workspace_files() 
 async fn flush_wal_checkpoint_fails_closed_when_uninitialized_or_zero_budget() -> TestResult {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     shutdown_runtime().await?;
-    assert!(!flush_wal_checkpoint_bounded(
-        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
-    ));
+    assert!(!flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
     assert!(!flush_wal_checkpoint_bounded(0));
-    assert_eq!(
-        cancel_active_runs_bounded(DEFAULT_ANDROID_HOOK_TIMEOUT_MS),
-        0
-    );
+    assert_eq!(cancel_active_runs_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS), 0);
     assert_eq!(cancel_active_runs_bounded(0), 0);
     Ok(())
 }
@@ -123,10 +120,7 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
     // Zero timeout budget must fail closed even with a live in-process engine.
     assert!(!flush_wal_checkpoint_bounded(0));
     assert!(flush_wal_checkpoint_bounded(MAX_ANDROID_HOOK_TIMEOUT_MS));
-    assert_eq!(
-        cancel_active_runs_bounded(DEFAULT_ANDROID_HOOK_TIMEOUT_MS),
-        0
-    );
+    assert_eq!(cancel_active_runs_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS), 0);
 
     let wal_path = dir.path().join("bistre.sqlite-wal");
     match std::fs::symlink_metadata(&wal_path) {
@@ -140,9 +134,7 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
     }
 
     shutdown_runtime().await?;
-    assert!(!flush_wal_checkpoint_bounded(
-        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
-    ));
+    assert!(!flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
 
     init_runtime(data_dir, Some(key)).await?;
     let nodes: Value = serde_json::from_str(
@@ -171,9 +163,7 @@ async fn flush_wal_checkpoint_skips_forensic_scrub_unlike_reclaim_storage() -> T
         .storage()
         .set_kv_meta("storage.forensic_scrub_pending".to_owned(), "1".to_owned())?;
 
-    assert!(flush_wal_checkpoint_bounded(
-        DEFAULT_ANDROID_HOOK_TIMEOUT_MS
-    ));
+    assert!(flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
 
     let wal_path = dir.path().join("bistre.sqlite-wal");
     match std::fs::symlink_metadata(&wal_path) {
