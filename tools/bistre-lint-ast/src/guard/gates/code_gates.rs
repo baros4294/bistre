@@ -365,7 +365,7 @@ pub(crate) fn check_audit_id_comments(
                 .then(|| re.find(trimmed).map(|m| m.as_str()))
                 .flatten()
         } else {
-            find_audit_id_in_c_style_comments(line, single_quote_strings, &mut in_block, re)
+            find_audit_id_c_comments(line, single_quote_strings, &mut in_block, re)
         };
         if let Some(id) = matched {
             findings.push(Finding::error(
@@ -405,7 +405,7 @@ fn extract_hash_comment(line: &str) -> Option<&str> {
     None
 }
 
-fn find_audit_id_in_c_style_comments<'a>(
+fn find_audit_id_c_comments<'a>(
     line: &'a str,
     single_quote_strings: bool,
     in_block: &mut bool,

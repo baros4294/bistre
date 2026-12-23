@@ -66,12 +66,7 @@ class EngineRewindPreview {
 
   static EngineRewindPreview fromJson(Map<String, Object?> m) =>
       EngineRewindPreview(
-        files: [
-          if (m['files'] case final List<Object?> raw)
-            for (final item in raw)
-              if (item is Map<String, Object?>)
-                EngineRewindFilePreview.fromJson(item),
-        ],
+        files: jsonMapList(m['files'], EngineRewindFilePreview.fromJson),
         activeRunBlocking: jsonBool(m, 'active_run_blocking'),
       );
 }
@@ -97,6 +92,10 @@ abstract interface class EngineRewindGateway {
     required String threadId,
     required String workspaceRoot,
     required EngineRewindTarget target,
+  });
+  Future<String?> getCheckpointDiff({
+    required String workspaceRoot,
+    required String checkpointId,
   });
   Future<EngineRewindResult> executeRewind({
     required String threadId,
@@ -125,6 +124,12 @@ mixin FrbRewindRpcMixin {
     workspaceRoot,
     target.toJson(),
   ]);
+  Future<String?> getCheckpointDiff({
+    required String workspaceRoot,
+    required String checkpointId,
+  }) async =>
+      (await frbRpcRaw('get_checkpoint_diff', [workspaceRoot, checkpointId]))
+          as String?;
 
   Future<EngineRewindResult> executeRewind({
     required String threadId,

@@ -345,17 +345,13 @@ impl HostActionBroker {
             output_text.truncate(cut);
             output_text.push_str("\n...[output truncated]");
         }
-        Ok(ToolExecutionOutput {
-            tool_name: "shell".to_owned(),
-            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-            ok: response.ok,
-            summary: format!("termux shell ({} chars)", cmd.chars().count()),
+        Ok(ToolExecutionOutput::simple(
+            "shell",
+            ToolRiskTier::Tier2ExternalSideEffect,
+            response.ok,
+            format!("termux shell ({} chars)", cmd.chars().count()),
             output_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        })
+        ))
     }
 
     /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing

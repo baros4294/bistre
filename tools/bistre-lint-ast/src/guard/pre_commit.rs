@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use crate::Finding;
 use crate::guard::fs_util::{has_ext_ci, run_cli_command, run_cli_command_with_stdin, sha256_hex};
+use crate::guard::gates::naming_gates::check_staged_file_names;
 use crate::guard::policy_lock::{
     POLICY_LOCK_REL_PATH, check_generated_file_headers_from_blobs, check_policy_lock_mode,
     is_policy_covered_file, parse_policy_lock_bytes,
@@ -118,6 +119,7 @@ pub(crate) fn run_pre_commit_on_staged_with_deletions(
         &mut infos,
     );
     check_generated_file_headers_from_blobs(&blobs, staged, &mut findings);
+    check_staged_file_names(staged, lock.as_ref(), &mut findings);
 
     let ast_sources = collect_touched_crate_rs_sources(&index_files, &touched_crates, &blobs);
     let cfg_test_targets = resolve_staged_cfg_test_targets(&ast_sources);
