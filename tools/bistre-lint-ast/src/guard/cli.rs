@@ -20,9 +20,9 @@ use crate::guard::terminal_ui::{
 };
 use crate::guard::{
     FLAG_GH_ANNOTATIONS, FLAG_I18N, FLAG_I18N_ONLY, FLAG_JSON, FLAG_JSONL, FLAG_POLICY_LOCK,
-    FLAG_POLICY_REHASH, FLAG_POLICY_REHASH_YES, FLAG_POLICY_VERIFY_ONLY, FLAG_PRE_COMMIT,
-    FLAG_RUST_AST, FLAG_TIMINGS, FLAG_USE_CACHE, FLAG_VERBOSE, FLAG_WITH_FMT, GuardOptions,
-    GuardReport, PhaseTimings, run_repo_guards,
+    FLAG_POLICY_REHASH, FLAG_POLICY_VERIFY_ONLY, FLAG_PRE_COMMIT, FLAG_RUST_AST, FLAG_TIMINGS,
+    FLAG_USE_CACHE, FLAG_VERBOSE, FLAG_WITH_FMT, GuardOptions, GuardReport, PhaseTimings,
+    run_repo_guards,
 };
 
 /// Parses `--guard` CLI arguments and runs the requested guard mode, returning process exit code.
@@ -40,7 +40,7 @@ pub fn run_guard_cli(args: &[String]) -> Result<usize, String> {
         return Ok(usize::from(any_bad));
     }
     if opts.has(FLAG_POLICY_REHASH) {
-        return run_policy_rehash_mode(&opts.repo_root, opts.has(FLAG_POLICY_REHASH_YES));
+        return run_policy_rehash_mode(&opts.repo_root);
     }
     if opts.has(FLAG_PRE_COMMIT) {
         return run_pre_commit_mode(&opts);
@@ -101,7 +101,7 @@ fn apply_guard_flag(
         return Ok(Some(1));
     }
     let step = match arg {
-        "--guard" | "guard" => 1,
+        "--guard" | "guard" | "--yes" | "-y" | "--non-interactive" => 1,
         "--root" => {
             let val = next.ok_or_else(|| "--root requires a directory path".to_owned())?;
             opts.repo_root = PathBuf::from(val);
@@ -150,7 +150,6 @@ fn bool_flag_for(arg: &str) -> Option<(u16, bool)> {
         "--i18n-check" | "i18n-check" => Some((FLAG_I18N_ONLY, true)),
         "--pre-commit" | "pre-commit" => Some((FLAG_PRE_COMMIT, true)),
         "--policy-rehash" | "policy-rehash" => Some((FLAG_POLICY_REHASH, true)),
-        "--yes" | "-y" | "--non-interactive" => Some((FLAG_POLICY_REHASH_YES, true)),
         _ => None,
     }
 }

@@ -78,7 +78,7 @@ class GuardViolation {
 /// Returns a deterministic self-steering remediation hint for each guard rule.
 String fixHintForRule(String rule) {
   return switch (rule) {
-    'policy-lock' => 'Revert unauthorized guard/lint/hook/config edits; never modify policy files to silence a check (approved policy updates use interactive TTY `just policy-rehash`).',
+    'policy-lock' => 'Revert unauthorized guard/lint/hook/config edits; never modify policy files to silence a check (approved policy updates use `just policy-rehash`).',
     'ratchet-dir-files' => 'Group new files into a cohesive domain subdirectory so directory file counts stay <= 25; do not merge unrelated code to dodge directory caps.',
     'ratchet-file-lines' || 'ratchet-file-sloc' => 'Split by domain behavior into a cohesive sibling module (<= 450 production SLOC, <= 650 test SLOC); do not delete assertions, pack lines, golf identifiers, spill into test/support/, or create <30-SLOC pass-through wrappers.',
     'ratchet-subsystem-sloc' => 'Remove duplicate or dead code and reuse shared helpers instead of growing subsystem total SLOC; never strip comments or pack lines.',

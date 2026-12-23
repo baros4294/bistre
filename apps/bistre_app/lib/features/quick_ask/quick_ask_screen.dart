@@ -195,8 +195,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
@@ -315,12 +315,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming
-      ? (const EdgeInsets.symmetric(horizontal: 24))
+      ? const EdgeInsets.symmetric(horizontal: 24)
             .pad(
               Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 6,
-                children: <Widget>[
+                children: [
                   InkText.title(
                     l10n.t(L10nKey.quickAskTitle),
                     textAlign: TextAlign.center,
