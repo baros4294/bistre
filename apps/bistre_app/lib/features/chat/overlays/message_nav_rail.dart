@@ -68,13 +68,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
-  bool _hasAtLeastTwoTurns() {
-    var c = 0;
-    for (final n in widget.nodes) {
-      if (!isToolStepNode(n) && ++c >= 2) return true;
-    }
-    return false;
-  }
+  bool _hasAtLeastTwoTurns() =>
+      widget.nodes.where((n) => !isToolStepNode(n)).take(2).length == 2;
 
   List<(int, int, EngineNode)> _visibleTurns() {
     var n = 0;
@@ -84,12 +79,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
     ];
   }
 
-  List<(int, int, EngineNode)> _filteredEntries(
-    List<(int, int, EngineNode)> visible,
-  ) {
+  List<(int, int, EngineNode)> _filtered(List<(int, int, EngineNode)> turns) {
     final q = _filterCtrl.text.trim().toLowerCase();
     return [
-      for (final e in visible)
+      for (final e in turns)
         if ((!_promptsOnly || e.$3.role == 'user') &&
             (q.isEmpty || e.$3.content.toLowerCase().contains(q)))
           e,
@@ -109,33 +102,49 @@ class _MessageNavRailState extends State<MessageNavRail> {
     gap: 10,
   );
 
+  List<Widget> _railButtons(BistreLocalizationController l10n) {
+    final w = widget;
+    Widget btn(
+      BistreUiIcon icon,
+      L10nKey key,
+      VoidCallback onPressed, [
+      double size = 13,
+      bool? open,
+    ]) => BistreIconButton(
+      icon: icon,
+      size: size,
+      dimension: 28,
+      active: open,
+      expanded: open,
+      semanticsLabel: l10n.t(key),
+      onPressed: onPressed,
+    );
+    return [
+      btn(BistreUiIcon.chevronUp, L10nKey.chatNavTop, w.onJumpTop),
+      btn(BistreUiIcon.chevronStart, L10nKey.chatNavPrev, w.onJumpPrev, 12),
+      ValueListenableBuilder<bool>(
+        valueListenable: _mapOverlay.openListenable,
+        builder: (_, open, _) => btn(
+          BistreUiIcon.branchTree,
+          L10nKey.chatNavMap,
+          _toggleMap,
+          13,
+          open,
+        ),
+      ),
+      btn(BistreUiIcon.chevronEnd, L10nKey.chatNavNext, w.onJumpNext, 12),
+      btn(BistreUiIcon.chevronDown, L10nKey.chatJumpToLatest, w.onJumpLatest),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
     final showRail =
         widget.visible ||
         (widget.revealOnFocus && _hasFocus) ||
         _mapOverlay.isShowing;
-
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    Widget btn(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback fn, {
-      double size = 13,
-      bool? active,
-      bool? expanded,
-    }) => BistreIconButton(
-      icon: icon,
-      size: size,
-      dimension: 28,
-      active: active,
-      expanded: expanded,
-      semanticsLabel: l10n.t(key),
-      onPressed: fn,
-    );
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
@@ -164,44 +173,11 @@ class _MessageNavRailState extends State<MessageNavRail> {
                     tone: FolioTone.elevated,
                     padding: BistreSpacing.xy(3, 4),
                     borderRadius: 12,
-                    boxShadow: theme.cardShadow,
+                    boxShadow: BistreTheme.of(context).cardShadow,
                     child: SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        children: [
-                          btn(
-                            BistreUiIcon.chevronUp,
-                            L10nKey.chatNavTop,
-                            widget.onJumpTop,
-                          ),
-                          btn(
-                            BistreUiIcon.chevronStart,
-                            L10nKey.chatNavPrev,
-                            widget.onJumpPrev,
-                            size: 12,
-                          ),
-                          ValueListenableBuilder<bool>(
-                            valueListenable: _mapOverlay.openListenable,
-                            builder: (_, open, _) => btn(
-                              BistreUiIcon.branchTree,
-                              L10nKey.chatNavMap,
-                              _toggleMap,
-                              active: open,
-                              expanded: open,
-                            ),
-                          ),
-                          btn(
-                            BistreUiIcon.chevronEnd,
-                            L10nKey.chatNavNext,
-                            widget.onJumpNext,
-                            size: 12,
-                          ),
-                          btn(
-                            BistreUiIcon.chevronDown,
-                            L10nKey.chatJumpToLatest,
-                            widget.onJumpLatest,
-                          ),
-                        ],
+                        children: _railButtons(BistreLocalizations.of(context)),
                       ),
                     ),
                   ),
@@ -270,7 +246,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
     final visible = _visibleTurns();
-    final entries = _filteredEntries(visible);
+    final entries = _filtered(visible);
     _selectedRow = entries.isEmpty
         ? 0
         : _selectedRow.clamp(0, entries.length - 1);
@@ -351,9 +327,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                               onChanged: (_) =>
                                   setState(() => _selectedRow = 0),
                               onSubmitted: () {
-                                if (entries.isNotEmpty) {
+                                if (entries.isNotEmpty)
                                   _jumpAndHide(entries[_selectedRow].$1);
-                                }
                               },
                             ),
                             const SizedBox(height: 8),
@@ -414,8 +389,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
   ) {
     final (nodeIdx, visibleNum, node) = entry;
     final isUser = node.role == 'user';
-    final turnNum = '#$visibleNum';
-    final preview = _turnPreview(l10n, node);
+    final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
     return BistreInteractive(
       semanticsLabel: '$turnNum $preview',
       selected: rowIdx == _selectedRow,
