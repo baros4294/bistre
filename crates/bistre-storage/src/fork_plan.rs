@@ -7,7 +7,7 @@ use bistre_protocol::{BistreResult, IdRefRewriter, NodeRecord};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use crate::durability::map_sqlite_err;
+use crate::thread_repo::exec_cached;
 
 /// Attachment row prepared for batch insertion during `fork_thread`.
 pub(crate) struct ForkAttachmentRow {
@@ -66,9 +66,12 @@ pub(crate) fn prepare_fork_plan_on(
     let mut replacements: Vec<(String, String)> =
         Vec::with_capacity(branch.len() + att_replacements.len() + 1);
     replacements.push((thread_id.to_owned(), new_thread_id.clone()));
-    for (old, new) in branch.iter().zip(&new_node_ids) {
-        replacements.push((old.id.clone(), new.clone()));
-    }
+    replacements.extend(
+        branch
+            .iter()
+            .zip(&new_node_ids)
+            .map(|(o, n)| (o.id.clone(), n.clone())),
+    );
     replacements.extend(att_replacements);
     let rewriter = IdRefRewriter::new(&replacements);
 
@@ -164,46 +167,40 @@ pub(crate) fn insert_fork_plan_rows(
     tx: &rusqlite::Transaction<'_>,
     plan: &PreparedForkPlan,
 ) -> BistreResult<()> {
-    if !plan.nodes.is_empty() {
-        let mut ins_node = tx
-            .prepare_cached("INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-            .map_err(map_sqlite_err)?;
-        for node in &plan.nodes {
-            ins_node
-                .execute(params![
-                    &node.id,
-                    &plan.new_thread_id,
-                    &node.parent_id,
-                    node.role,
-                    &node.content,
-                    &node.provider_meta_json,
-                    node.created_at_ms
-                ])
-                .map_err(map_sqlite_err)?;
-            crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
-        }
+    for node in &plan.nodes {
+        exec_cached(
+            tx,
+            "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                &node.id,
+                &plan.new_thread_id,
+                &node.parent_id,
+                node.role,
+                &node.content,
+                &node.provider_meta_json,
+                node.created_at_ms
+            ],
+        )?;
+        crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
     }
-    if !plan.attachments.is_empty() {
-        let mut ins_att = tx
-            .prepare_cached("INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
-            .map_err(map_sqlite_err)?;
-        for att in &plan.attachments {
-            ins_att
-                .execute(params![
-                    &att.id,
-                    &plan.new_thread_id,
-                    &att.node_id,
-                    &att.kind,
-                    &att.filename,
-                    &att.mime_type,
-                    att.byte_len,
-                    &att.sha256,
-                    &att.storage_rel_path,
-                    &att.extracted_text,
-                    att.created_at_ms
-                ])
-                .map_err(map_sqlite_err)?;
-        }
+    for att in &plan.attachments {
+        exec_cached(
+            tx,
+            "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                &att.id,
+                &plan.new_thread_id,
+                &att.node_id,
+                &att.kind,
+                &att.filename,
+                &att.mime_type,
+                att.byte_len,
+                &att.sha256,
+                &att.storage_rel_path,
+                &att.extracted_text,
+                att.created_at_ms
+            ],
+        )?;
     }
     for (key, value) in &plan.carried_kv {
         crate::boot_snapshot::set_kv_meta_on(tx, key, value)?;
