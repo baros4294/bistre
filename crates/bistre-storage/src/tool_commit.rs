@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::harness::{MAX_RETAINED_EVENT_LOG_ROWS, spill_step_output};
 use crate::schema_v18::{transition_tool_intent_on, upsert_tool_intent_on};
-use crate::thread_commit::insert_node_and_advance_head;
+use crate::thread_commit::append_thread_node;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 
@@ -272,7 +272,7 @@ impl StorageHandle {
                     &failed_step_id,
                     commit.now_ms,
                 )?;
-                insert_node_and_advance_head(tx, &node)?;
+                append_thread_node(tx, &node)?;
                 append_event_log_on(tx, Some(&node.thread_id), &event_json, commit.now_ms)
             })?;
             publish_cursor_event(

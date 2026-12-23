@@ -622,7 +622,7 @@
       "placeholders": {}
     },
     "chat.action.save_resend": {
-      "message": "Save & resend",
+      "message": "Resend edited",
       "context": "Confirm edited user prompt and regenerate reply",
       "tone": "concise_action",
       "max_chars": 32,
@@ -1734,7 +1734,7 @@
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
-      "message": "Raise & retry",
+      "message": "Raise limit",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
       "tone": "concise_action",
       "max_chars": 28,
@@ -1949,7 +1949,7 @@
       "placeholders": {}
     },
     "chat.inspector.usage_spend_limit": {
-      "message": "Usage & spend limit",
+      "message": "Spend limit",
       "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -5438,7 +5438,7 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Verify & connect",
+      "message": "Connect",
       "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
@@ -5816,7 +5816,7 @@
       "placeholders": {}
     },
     "rewind.restore_both": {
-      "message": "Restore code and conversation",
+      "message": "Restore all",
       "context": "Primary rewind action that restores workspace files and conversation branch",
       "tone": "concise_action",
       "max_chars": 40,
@@ -6866,7 +6866,7 @@
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
-      "message": "Saturation and brightness",
+      "message": "Saturation / brightness",
       "context": "Accessible label for 2D saturation-value color pad",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -7134,7 +7134,7 @@
       "placeholders": {}
     },
     "settings.appearance.prose_font": {
-      "message": "Reading & UI font",
+      "message": "Interface font",
       "context": "Label for local UI/reading font selector",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -7167,14 +7167,14 @@
       }
     },
     "settings.appearance.show_tokens": {
-      "message": "Show token & cost details",
+      "message": "Show usage details",
       "context": "Toggle displaying model token counts and estimated cost below replies",
       "tone": "calm_editorial",
       "max_chars": 56,
       "placeholders": {}
     },
     "settings.appearance.surface_group_accents": {
-      "message": "Accents & borders",
+      "message": "Accents",
       "context": "Group header for accent and border colors in theme customizer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7223,7 +7223,7 @@
       "placeholders": {}
     },
     "settings.appearance.theme_section": {
-      "message": "Theme & Layout",
+      "message": "Theme",
       "context": "Appearance section header for theme and layout",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7251,14 +7251,14 @@
       "placeholders": {}
     },
     "settings.appearance.token_bg_elevated": {
-      "message": "Composer & popups",
+      "message": "Elevated surfaces",
       "context": "Label for elevated composer and popup surface color token",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.appearance.token_bg_surface": {
-      "message": "Sidebar & cards",
+      "message": "Panels",
       "context": "Label for sidebar and card surface color token",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7314,7 +7314,7 @@
       "placeholders": {}
     },
     "settings.appearance.typography_section": {
-      "message": "Typography & Fonts",
+      "message": "Typography",
       "context": "Section heading for font family and size controls",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7349,7 +7349,7 @@
       "placeholders": {}
     },
     "settings.assistant.tools_heading": {
-      "message": "Tools & Agent",
+      "message": "Agent tools",
       "context": "Section heading in assistant editor for per-assistant tool settings",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -8559,7 +8559,7 @@
       "placeholders": {}
     },
     "settings.ota.section_title": {
-      "message": "Software & Data Updates",
+      "message": "App Updates",
       "context": "OTA updates section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -8635,7 +8635,7 @@
       }
     },
     "settings.prefs.behavior_heading": {
-      "message": "Behavior & instructions",
+      "message": "Behavior",
       "context": "Behavior and global instructions section heading",
       "tone": "calm_editorial",
       "max_chars": 35,
@@ -8754,7 +8754,7 @@
       "placeholders": {}
     },
     "settings.prefs.rendering_heading": {
-      "message": "Rendering & code",
+      "message": "Rendering",
       "context": "Rendering preferences section heading",
       "tone": "calm_editorial",
       "max_chars": 28,
@@ -9146,7 +9146,7 @@
       "placeholders": {}
     },
     "settings.provider.background_private_locked": {
-      "message": "Turn off Private requests in Safety & Budget to allow server-side background mode.",
+      "message": "Turn off Private requests in Safety to allow server-side background mode.",
       "context": "Notice shown when background long decode is disabled by Private requests",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9283,7 +9283,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "API format & authentication",
+      "message": "Connection",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 37,
@@ -9362,7 +9362,7 @@
       "placeholders": {}
     },
     "settings.provider.store_server_private": {
-      "message": "Off while Private requests is on in Safety & Budget.",
+      "message": "Off while Private requests is on in Safety.",
       "context": "Provider Advanced settings, under Allow server-side storage while Private requests is on in Safety & Budget (the switch is hidden then)",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -9568,14 +9568,14 @@
       "placeholders": {}
     },
     "settings.sleep.policy_deny": {
-      "message": "Skip & continue",
+      "message": "Skip tool",
       "context": "Unattended policy option to deny external actions and continue",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.sleep.policy_pause": {
-      "message": "Pause & notify",
+      "message": "Pause run",
       "context": "Unattended policy option to pause and alert user",
       "tone": "concise_action",
       "max_chars": 24,
@@ -9596,7 +9596,7 @@
       "placeholders": {}
     },
     "settings.sleep.section_title": {
-      "message": "Background & sleep survival",
+      "message": "Background survival",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -9818,7 +9818,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_title": {
-      "message": "Export & import",
+      "message": "Data transfer",
       "context": "Section heading for Export & Import in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -9928,7 +9928,7 @@
       }
     },
     "settings.storage.section_title": {
-      "message": "Local Storage & Backups",
+      "message": "Local Storage",
       "context": "Storage section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -10006,42 +10006,42 @@
       "placeholders": {}
     },
     "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP & Runtime",
+      "message": "MCP",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.memory_schedules": {
-      "message": "Memory & Schedules",
+      "message": "Memory",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.workspace_tools": {
-      "message": "Workspace & Tools",
+      "message": "Workspace",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.profile_language": {
-      "message": "Profile & Language",
+      "message": "Profile",
       "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.typography_theme": {
-      "message": "Typography & Theme",
+      "message": "Theme",
       "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.updates.storage_backup": {
-      "message": "Storage & Backup",
+      "message": "Storage",
       "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10186,14 +10186,14 @@
       "placeholders": {}
     },
     "settings.sync.pull": {
-      "message": "Pull & restore",
+      "message": "Restore snapshot",
       "context": "Button label to download, decrypt, and restore the remote snapshot",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.sync.pull_confirm": {
-      "message": "Confirm pull & replace local data",
+      "message": "Confirm snapshot restore",
       "context": "Second-step confirmation label before pulling and replacing local data",
       "tone": "concise_action",
       "max_chars": 64,
@@ -10289,14 +10289,14 @@
       "placeholders": {}
     },
     "settings.tab.agent": {
-      "message": "Agent, Tools & Schedules",
+      "message": "Agent",
       "context": "Settings navigation tab for workspace tools, MCP, and search",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
     "settings.tab.appearance": {
-      "message": "Appearance & Language",
+      "message": "Appearance",
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
@@ -10317,7 +10317,7 @@
       "placeholders": {}
     },
     "settings.tab.memory": {
-      "message": "Memory & Skills",
+      "message": "Memory",
       "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10331,7 +10331,7 @@
       "placeholders": {}
     },
     "settings.tab.providers": {
-      "message": "Providers & Keys",
+      "message": "Providers",
       "context": "Settings tab 1 label for API keys and models",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10345,14 +10345,14 @@
       "placeholders": {}
     },
     "settings.tab.trust": {
-      "message": "Safety & Budget",
+      "message": "Safety",
       "context": "Settings tab label for permissions and spend limits",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.tab.updates": {
-      "message": "Updates & Storage",
+      "message": "System",
       "context": "Settings navigation tab combining OTA updates and local storage",
       "tone": "concise_action",
       "max_chars": 40,
@@ -10408,7 +10408,7 @@
       "placeholders": {}
     },
     "settings.trust.mask_titles": {
-      "message": "Hide chat titles in window & notifications",
+      "message": "Hide chat titles outside app",
       "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11780,14 +11780,14 @@
       "placeholders": {}
     },
     "subagent.action.interrupt_continue": {
-      "message": "Interrupt & continue",
+      "message": "Interrupt",
       "context": "Button to interrupt a running subagent and continue with new guidance",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "subagent.action.redirect": {
-      "message": "Send & continue",
+      "message": "Redirect",
       "context": "Button to send guidance and resume a stopped subagent",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11838,7 +11838,7 @@
       "placeholders": {}
     },
     "subagent.composer.placeholder_stopped": {
-      "message": "Redirect and continue...",
+      "message": "Redirect helper...",
       "context": "Input placeholder when redirecting a stopped or finished subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11859,7 +11859,7 @@
       "placeholders": {}
     },
     "subagent.conflict.discard": {
-      "message": "Discard & clean up",
+      "message": "Discard changes",
       "context": "Button to discard a conflicted worktree and clean up stale worktrees",
       "tone": "concise_action",
       "max_chars": 26,

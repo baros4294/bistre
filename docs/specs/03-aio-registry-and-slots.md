@@ -1,4 +1,4 @@
-# Spec 03: Synthesized AIO Model Registry, Task Slots
+# Spec 03: Synthesized AIO Model Registry / Task Slots
 
 ## 1. Zero Hardcoded Models
 Bistre ships zero hardcoded model IDs or pricing tables. Live loading (`crates/bistre-core/src/catalog/registry.rs`) uses four `PRICING_SOURCES` (`openrouter`, `openrouter_images`, `openrouter_videos`, `litellm`) plus user overrides. Target layered model:
@@ -12,7 +12,7 @@ Bistre ships zero hardcoded model IDs or pricing tables. Live loading (`crates/b
 Merged prices normalize to integer `MoneyMicros(i64)` per 1M tokens (or per media unit) at ingest; invalid/NaN values are rejected.
 
 ## 3. Default Models
-Settings > Default models holds one app-wide chat choice and one per background `UtilitySlot` (`crates/bistre-core/src/catalog/utility.rs`: titles, summaries, translations); unset tasks follow the chat default, and side questions use the chat's model. A chat or assistant override wins (see below). Media models answer as the chat's model (Spec 02). When Prefer free local models is on, default-following background tasks use an enabled local provider (Spec 06).
+Settings > Default models holds one app-wide chat choice and one per background `UtilitySlot` (`crates/bistre-core/src/catalog/utility.rs`: titles, summaries, translations); unset tasks follow the chat default, and side questions use the chat's model. A chat or assistant override wins (see below). Media models answer as the chat's model (Spec 02). When Settings > Safety > Prefer free local models is on, default-following background tasks use an enabled local provider (Spec 06).
 
 ## Live Model Catalog (`registry.rs`, `registry_parse.rs`)
 - Single-flight background sync reads four public lists in order: OpenRouter `GET /api/v1/models?output_modalities=all`, `GET /api/v1/images/models` (aspect ratios/resolutions from `supported_parameters.aspect_ratio|resolution.values`; no prices), `GET /api/v1/videos/models` (`pricing_skus`, `supported_durations`), and LiteLLM `model_prices_and_context_window.json`. Earlier sources win per field; later fill gaps. Vercel AI Gateway and models.dev are omitted as redundant.
@@ -25,7 +25,7 @@ Settings > Default models holds one app-wide chat choice and one per background 
 - Settings > Providers > model > Fill from catalog uses `lookup_model_catalog_info(provider_id, model_id)` for limits, token prices, and exact cache rates (`microsAsDollars`, e.g. 0.075). Non-text models fill no token prices.
 
 ## Pricing Refresh Policy
-- `PRICING_SOURCES` fetch at most once per 24 h: on startup when `AppSettings.pricing_auto_refresh` is on (default), or via Update prices now (Settings → Safety & Budget). Runs never trigger fetches.
+- `PRICING_SOURCES` fetch at most once per 24 h: on startup when `AppSettings.pricing_auto_refresh` is on (default), or via Update prices now (Settings → Safety). Runs never trigger fetches.
 - Merged rates, voices, format choices, and namespaces cache atomically (temp → `sync_all` → rename) in `<data_dir>/pricing_cache.json` with `PRICE_CACHE_FORMAT` (10); mismatched versions rebuild.
 - With auto-refresh off and no cache, unknown prices show "price unavailable" and block under an active spend cap until allowed once (Spec 06).
 - `EngineClient::model_context_tokens(provider_id, model)` serves the composer ring (per-model override, else scoped catalog window).

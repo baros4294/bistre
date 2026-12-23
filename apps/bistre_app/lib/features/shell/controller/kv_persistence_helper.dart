@@ -63,7 +63,7 @@ Future<void> reloadBranchAfterMutation(
 }
 
 /// Refreshes engine health and storage stats concurrently unless disposed.
-Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
+Future<void> refreshStorageHealth(FolioControllerBase ctrl) async {
   final (health, stats) = await (
     ctrl.gateway.getHealth(),
     ctrl.gateway.getStorageStats(),

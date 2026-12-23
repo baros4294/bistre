@@ -1,4 +1,4 @@
-# ADR-0016: Build/Storage QC Control, Single-Run Lock, Verification Ledger
+# ADR-0016: Build Storage QC Control, Single-Run Lock, Verification Ledger
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

@@ -173,7 +173,7 @@ Widget _mobileMatchChip(
   ),
 );
 
-/// Secret-redacted in-memory app log row inside Settings > Updates & Storage:
+/// Secret-redacted in-memory app log row inside Settings > Updates:
 /// one-tap Copy log for bug reports, plus a collapsible monospace preview and Clear action.
 class DiagnosticLogCard extends StatefulWidget {
   const DiagnosticLogCard({super.key, required this.controller});
