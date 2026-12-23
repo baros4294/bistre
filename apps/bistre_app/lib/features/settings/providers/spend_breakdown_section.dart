@@ -79,24 +79,21 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     };
   }
 
-  static bool _isEmptyBreakdown(EngineWalletSpendBreakdown data) =>
-      data.byModel.isEmpty &&
-      data.byProvider.isEmpty &&
-      data.byPurpose.isEmpty &&
-      data.byDay.isEmpty &&
-      data.totalCostMicros == 0;
+  static bool _isEmptyBreakdown(EngineWalletSpendBreakdown d) =>
+      d.totalCostMicros == 0 &&
+      d.byModel.isEmpty &&
+      d.byProvider.isEmpty &&
+      d.byPurpose.isEmpty &&
+      d.byDay.isEmpty;
 
   Future<void> _loadRange(
     SpendBreakdownRange range, {
     bool fromInit = false,
   }) async {
-    final seq = ++_loadSeq, prior = _state.dataOrNull;
-    final next = prior != null
-        ? _SpendState.refreshing(prior)
-        : const _SpendState.loading();
+    final seq = ++_loadSeq;
     void set(_SpendState s, {bool raw = false}) =>
         raw || !mounted ? _state = s : setState(() => _state = s);
-    set(next, raw: fromInit);
+    set(_state.busy, raw: fromInit);
     try {
       final d = await widget.controller.gateway.getWalletSpendBreakdown(
         _sinceFor(range),
