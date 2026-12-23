@@ -9,6 +9,9 @@ pub(crate) mod i18n_catalog;
 pub(crate) mod i18n_icu;
 pub(crate) mod i18n_sync;
 pub(crate) mod manifest_gates;
+pub(crate) mod naming_gates;
+#[cfg(test)]
+mod naming_gates_tests;
 pub(crate) mod rust_perf_gates;
 pub(crate) mod spec_parity;
 pub(crate) mod sprawl_gates;

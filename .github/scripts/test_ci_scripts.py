@@ -250,7 +250,7 @@ class CiSummaryTests(unittest.TestCase):
             newline="\n",
         )
         and_fail_log = self.tmp / "android_fail.log"
-        and_fail_log.write_text("SecurityAndStorageTest > fails FAILED\n", encoding="utf-8", newline="\n")
+        and_fail_log.write_text("SecurityStorageTest > fails FAILED\n", encoding="utf-8", newline="\n")
         md_and_fail, _, _ = ci_summary.dispatch(
             [
                 "android",
@@ -1456,7 +1456,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     f'elif [ "{mode}" = "transient" ]; then\n'
                     "  exit 0\n"
                     "else\n"
-                    '  echo "SecurityAndStorageTest > fails FAILED" >&2\n'
+                    '  echo "SecurityStorageTest > fails FAILED" >&2\n'
                     "  exit 1\n"
                     "fi\n",
                     encoding="utf-8",
