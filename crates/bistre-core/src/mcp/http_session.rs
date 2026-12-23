@@ -158,7 +158,6 @@ impl<'a> McpSession<'a> {
         &self,
         method: &str,
         tool_name: Option<&str>,
-        session_id: Option<&str>,
         bearer: Option<&str>,
         has_json_body: bool,
         last_event_id: Option<&str>,
@@ -166,7 +165,7 @@ impl<'a> McpSession<'a> {
         let spec = McpHeaderSpec {
             method,
             tool_name,
-            session_id,
+            session_id: self.session_id.as_deref(),
             protocol_version: &self.protocol_version,
             has_json_body,
             last_event_id,
@@ -289,14 +288,8 @@ impl<'a> McpSession<'a> {
             }
             let sent_sid = self.session_id.clone();
             let sent_bearer = self.resolve_bearer().await?;
-            let headers = self.build_headers(
-                method,
-                tool_name,
-                sent_sid.as_deref(),
-                sent_bearer.as_deref(),
-                true,
-                None,
-            )?;
+            let headers =
+                self.build_headers(method, tool_name, sent_bearer.as_deref(), true, None)?;
             let resp = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
@@ -393,7 +386,6 @@ impl<'a> McpSession<'a> {
                     let headers = self.build_headers(
                         method,
                         tool_name,
-                        self.session_id.as_deref(),
                         bearer.as_deref(),
                         false,
                         last_event_id.as_deref(),
@@ -438,7 +430,6 @@ impl<'a> McpSession<'a> {
         if let Ok(headers) = self.build_headers(
             "notifications/initialized",
             None,
-            self.session_id.as_deref(),
             bearer.as_deref(),
             true,
             None,
@@ -456,9 +447,9 @@ impl<'a> McpSession<'a> {
     }
 
     pub(super) async fn close(&mut self) {
-        let Some(id) = self.session_id.take() else {
+        if self.session_id.is_none() {
             return;
-        };
+        }
         let bearer = match self.resolve_bearer().await {
             Ok(b) => b,
             Err(err) => {
@@ -466,14 +457,9 @@ impl<'a> McpSession<'a> {
                 None
             }
         };
-        let headers = match self.build_headers(
-            "session/close",
-            None,
-            Some(&id),
-            bearer.as_deref(),
-            false,
-            None,
-        ) {
+        let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
+        self.session_id = None;
+        let headers = match headers {
             Ok(h) => h,
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "mcp session close skipped");

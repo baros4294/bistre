@@ -258,9 +258,9 @@ pub(crate) fn tools_list_params(cursor: Option<&str>) -> Value {
 
 /// How long a tool list may be cached (`2026-07-28` `CacheableResult`), over every page read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ListCache {
-    pub ttl_ms: Option<u64>,
-    pub private: bool,
+pub(crate) struct ListCache {
+    pub(crate) ttl_ms: Option<u64>,
+    pub(crate) private: bool,
 }
 
 impl ListCache {

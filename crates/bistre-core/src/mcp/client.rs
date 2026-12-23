@@ -105,7 +105,8 @@ pub struct McpDiscoveryReport {
 }
 
 /// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn.
-pub fn normalize_and_sort_tools(
+#[cfg(test)]
+pub(super) fn normalize_and_sort_tools(
     server_id: &str,
     raw_tools: &[Value],
     cache: crate::mcp_era::ListCache,
