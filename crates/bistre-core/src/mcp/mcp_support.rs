@@ -260,14 +260,9 @@ impl<V> BoundedLru<V> {
     where
         F: FnMut(&str, &V) -> bool,
     {
-        let gone: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|(k, (v, _))| pred(k, v))
-            .map(|(k, _)| k.clone())
-            .collect();
-        gone.into_iter()
-            .filter_map(|k| self.entries.remove(&k).map(|(v, _)| (k, v)))
+        self.entries
+            .extract_if(|k, (v, _)| pred(k, v))
+            .map(|(k, (v, _))| (k, v))
             .collect()
     }
 }
@@ -354,12 +349,11 @@ pub(super) fn forget_stdio_era(fingerprint: &str) {
 pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
     let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
     let window = map.entry(server_id.to_owned()).or_default();
-    while let Some(&front) = window.front() {
-        if now.saturating_duration_since(front) >= STDIO_RESTART_WINDOW {
-            window.pop_front();
-        } else {
-            break;
-        }
+    while window
+        .front()
+        .is_some_and(|&front| now.saturating_duration_since(front) >= STDIO_RESTART_WINDOW)
+    {
+        window.pop_front();
     }
     if window.len() >= MAX_STDIO_STARTS_PER_WINDOW {
         return Err(mcp_err("mcp_restart_budget_exhausted"));
