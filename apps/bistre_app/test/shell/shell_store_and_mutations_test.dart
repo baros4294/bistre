@@ -12,10 +12,11 @@ import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../search/inline_find_and_global_search_cases.dart';
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'onboarding_verify_and_picker_cases.dart';
+import 'shell_nav_and_notice_test_cases.dart';
 
 Future<void> _drainMicrotasks() async {
   for (var i = 0; i < 8; i++) {
@@ -624,7 +625,8 @@ void main() {
     );
   });
 
-  registerInlineFindAndGlobalSearchTests();
+  registerOnboardingVerifyAndPickerTests();
+  registerShellNoticeActionTests();
 }
 
 class _CountingFolioController extends FolioController {
