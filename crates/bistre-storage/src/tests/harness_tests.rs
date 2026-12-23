@@ -374,7 +374,7 @@ fn memory_access_scope_allows_and_scoped_upsert_permit_global_and_own_project() 
 }
 
 #[test]
-fn event_replay_ring_purge_thread_and_clear_drop_matching_entries() {
+fn replay_ring_purge_drops_matching_entries() {
     let ring = crate::harness_recovery::EventReplayRing::default();
     let mk_record = |cursor: u64, thread_id: Option<&str>| CursorEventRecord {
         cursor,
@@ -401,7 +401,7 @@ fn event_replay_ring_purge_thread_and_clear_drop_matching_entries() {
 }
 
 #[test]
-fn event_replay_ring_read_after_excludes_cursor_boundary() {
+fn replay_ring_read_excludes_cursor_boundary() {
     let ring = crate::harness_recovery::EventReplayRing::default();
     let mk_record = |cursor: u64| CursorEventRecord {
         cursor,

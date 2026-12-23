@@ -471,7 +471,7 @@ fn delete_threads_batch_offloads_to_blocking_pool_and_queries_live_attachments_o
 }
 
 #[test]
-fn replay_events_after_offloads_ring_miss_to_blocking_pool() -> TestResult {
+fn replay_ring_miss_uses_blocking_pool() -> TestResult {
     let dir = tempfile::tempdir()?;
     {
         let seeded = open_test_engine(dir.path())?;
@@ -495,7 +495,7 @@ fn replay_events_after_offloads_ring_miss_to_blocking_pool() -> TestResult {
 }
 
 #[test]
-fn two_worker_runtime_avoids_stalls_during_ring_miss_replay() -> TestResult {
+fn two_worker_ring_miss_avoids_stalls() -> TestResult {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

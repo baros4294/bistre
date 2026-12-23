@@ -701,7 +701,7 @@ async fn stream_events_live_throughput_probe() -> TestResult {
 /// broadcast event so subscribers receive exactly ONE frame with intact content and never a
 /// blank-content replay copy preceding it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn content_bearing_live_event_is_delivered_once_with_intact_content() -> TestResult {
+async fn live_event_dedupes_preserving_content() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let endpoint = test_endpoint(dir.path());
