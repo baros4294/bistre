@@ -75,7 +75,7 @@ fn replay_raw_bytes(
 
 #[test]
 fn replays_sse_event_error_and_numeric_502_with_headers() -> TestResult {
-    let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_sse_event_error_502")?;
+    let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_sse_error_502")?;
     for chunk_size in [7, raw.len()] {
         let (state, emitted, _, _) =
             replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
@@ -91,10 +91,7 @@ fn replays_sse_event_error_and_numeric_502_with_headers() -> TestResult {
 
 #[test]
 fn replays_openrouter_redacted_placeholder_and_finish_reason_error() -> TestResult {
-    let raw = read_fixture(
-        ProviderDialect::CustomOpenAi,
-        "quirk_openrouter_finish_error_and_redacted",
-    )?;
+    let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_openrouter_finish_err")?;
     for chunk_size in [11, raw.len()] {
         let (state, _, text, thinking) =
             replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
@@ -131,10 +128,7 @@ fn replays_string_error_envelope_and_openai_response_error_429() -> TestResult {
 
 #[test]
 fn replays_chat_tool_index_reset_repeated_prefix_and_json_repair_without_done() -> TestResult {
-    let raw = read_fixture(
-        ProviderDialect::CustomOpenAi,
-        "quirk_tool_index_reset_and_repeated_prefix",
-    )?;
+    let raw = read_fixture(ProviderDialect::CustomOpenAi, "quirk_tool_index_reset")?;
     for chunk_size in [13, raw.len()] {
         let (state, _, _, _) = replay_raw_bytes(ProviderDialect::CustomOpenAi, &raw, chunk_size)?;
         assert!(state.terminal.is_seen());
@@ -173,7 +167,7 @@ fn replays_openai_completed_pending_slots_with_validation_and_repair() -> TestRe
 
 #[test]
 fn replays_anthropic_duplicate_index_flush_and_eof_tool_finalization() -> TestResult {
-    let raw = read_fixture(ProviderDialect::Anthropic, "quirk_dup_index_and_eof_tool")?;
+    let raw = read_fixture(ProviderDialect::Anthropic, "quirk_dup_index_eof")?;
     for chunk_size in [19, raw.len()] {
         let (state, _, _, thinking) =
             replay_raw_bytes(ProviderDialect::Anthropic, &raw, chunk_size)?;

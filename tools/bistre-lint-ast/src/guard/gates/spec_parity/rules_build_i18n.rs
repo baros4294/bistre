@@ -8,7 +8,7 @@ use super::extractors::{
     extract_l10n_catalog_entry_count, extract_mutants_pr_paths, extract_release_daemon_opt_level,
     find_line_containing, parse_usize_opt, yaml_has_job,
 };
-use super::rules_runtime_and_fgs::SPEC_11_PATH;
+use super::rules_runtime_fgs::SPEC_11_PATH;
 use super::{DocCache, push_err, push_parse_error};
 
 const SPEC_09_PATH: &str = "docs/specs/09-i18n-and-ai-translation.md";

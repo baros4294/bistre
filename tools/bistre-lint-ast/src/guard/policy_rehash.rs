@@ -14,6 +14,9 @@ use crate::guard::fs_util::{
     atomic_write_bytes, has_ext_ci, list_workspace_files, read_bytes_opt, read_string_opt,
     sha256_hex,
 };
+use crate::guard::gates::naming_gates::{
+    has_strict_file_name_violation, scan_dart_ident_naming, scan_rust_ident_naming,
+};
 use crate::guard::gates::rust_perf_gates::check_rust_static_perf_slop_file;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
 use crate::guard::policy_lock::{
@@ -38,6 +41,8 @@ pub(crate) struct PolicyLockPayload {
     pub(crate) file_lines_allowlist: BTreeMap<String, usize>,
     pub(crate) pre_2b_ast_allowlist: BTreeMap<String, usize>,
     pub(crate) legacy_hygiene_allowlist: BTreeMap<String, usize>,
+    pub(crate) legacy_file_name_allowlist: Vec<String>,
+    pub(crate) legacy_ident_naming_allowlist: BTreeMap<String, usize>,
     pub(crate) clippy_complexity_baseline: BTreeMap<String, usize>,
     pub(crate) files: BTreeMap<String, String>,
 }
@@ -140,6 +145,13 @@ pub(crate) fn build_policy_lock_payload(
         files,
         existing.map(|e| &e.legacy_hygiene_allowlist),
     );
+    let legacy_file_name_allowlist =
+        prune_legacy_file_name_allowlist(files, existing.map(|e| &e.legacy_file_name_allowlist));
+    let legacy_ident_naming_allowlist = prune_legacy_ident_naming_allowlist(
+        repo_root,
+        files,
+        existing.map(|e| &e.legacy_ident_naming_allowlist),
+    );
     let ratchets: BTreeMap<String, usize> = compiled_numeric_ratchets()
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -158,6 +170,8 @@ pub(crate) fn build_policy_lock_payload(
         file_lines_allowlist,
         pre_2b_ast_allowlist: existing.map_or_default(|e| e.pre_2b_ast_allowlist.clone()),
         legacy_hygiene_allowlist,
+        legacy_file_name_allowlist,
+        legacy_ident_naming_allowlist,
         clippy_complexity_baseline: existing
             .map_or_default(|e| e.clippy_complexity_baseline.clone()),
         files: file_hashes,
@@ -260,6 +274,83 @@ fn prune_legacy_hygiene_allowlist(
         }
     }
     out
+}
+
+fn is_contract_legacy_path(rel: &str) -> bool {
+    rel.starts_with("docs/adr/")
+        || rel.starts_with("docs/specs/")
+        || rel.starts_with("apps/bistre_app/test/goldens/")
+}
+
+fn prune_legacy_file_name_allowlist(
+    files: &[String],
+    existing: Option<&BTreeSet<String>>,
+) -> Vec<String> {
+    let present: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let mut kept = Vec::new();
+    match existing {
+        Some(prev) if !prev.is_empty() => {
+            for rel in prev {
+                if present.contains(rel.as_str()) && has_strict_file_name_violation(rel) {
+                    kept.push(rel.clone());
+                }
+            }
+        }
+        _ => {
+            for rel in files {
+                if is_contract_legacy_path(rel) && has_strict_file_name_violation(rel) {
+                    kept.push(rel.clone());
+                }
+            }
+        }
+    }
+    kept.sort();
+    kept
+}
+
+fn prune_legacy_ident_naming_allowlist(
+    repo_root: &Path,
+    files: &[String],
+    existing: Option<&BTreeMap<String, usize>>,
+) -> BTreeMap<String, usize> {
+    let mut measured: BTreeMap<String, usize> = BTreeMap::new();
+    for rel in files {
+        if EXACT_GENERATED_FILES.contains(&rel.as_str()) {
+            continue;
+        }
+        let is_rs = has_ext_ci(rel, "rs")
+            && (rel.starts_with("crates/") || rel.starts_with("tools/bistre-lint-ast/"));
+        let is_dart = has_ext_ci(rel, "dart")
+            && (rel.starts_with("apps/bistre_app/") || rel.starts_with("tools/"));
+        if !is_rs && !is_dart {
+            continue;
+        }
+        let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        let count = if is_rs {
+            syn::parse_file(&text).map_or(0, |ast| scan_rust_ident_naming(rel, &ast).len())
+        } else {
+            scan_dart_ident_naming(rel, &text).len()
+        };
+        if count > 0 {
+            measured.insert(rel.clone(), count);
+        }
+    }
+    match existing {
+        Some(prev) if !prev.is_empty() => {
+            let mut out = BTreeMap::new();
+            for (rel, &cap) in prev {
+                let actual = measured.get(rel).copied().unwrap_or(0);
+                let next = actual.min(cap);
+                if next > 0 {
+                    out.insert(rel.clone(), next);
+                }
+            }
+            out
+        }
+        _ => measured,
+    }
 }
 
 fn diff_locked_files(
