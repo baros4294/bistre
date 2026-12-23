@@ -193,12 +193,12 @@ pub(crate) async fn execute_tool_batch(
             },
         )
     };
-    let commit_rejected = |p: &str, c: &StoredToolCall, r: ToolRiskTier, out: &str| {
-        commit_failed(p, c, r, None, ToolStepSettlement::Skip, out, 0)
-    };
     let last_idx = calls.len().saturating_sub(1);
 
     for (call_idx, call) in calls.iter().enumerate() {
+        let reject = |p: &str, r: ToolRiskTier, out: &str| {
+            commit_failed(p, call, r, None, ToolStepSettlement::Skip, out, 0)
+        };
         let append_meter = |mut text: String| -> String {
             if call_idx == last_idx
                 && let Some(meter) = meter_footer
@@ -215,12 +215,8 @@ pub(crate) async fn execute_tool_batch(
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
         let Some(parsed_args) = parse_tool_arguments(&call.arguments_json) else {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                ToolRiskTier::Tier0ReadOnly,
-                "Tool arguments are not valid JSON; the call was not run.",
-            );
+            let msg = "Tool arguments are not valid JSON; the call was not run.";
+            parent_id = reject(&parent_id, ToolRiskTier::Tier0ReadOnly, msg);
             continue;
         };
         let risk = if call.name == "mcp_schema" {
@@ -237,16 +233,13 @@ pub(crate) async fn execute_tool_batch(
             } else {
                 "Cancelled by user before tool execution."
             };
-            parent_id = commit_rejected(&parent_id, call, risk, msg);
+            parent_id = reject(&parent_id, risk, msg);
             continue;
         }
         if catalog.read_only && risk != ToolRiskTier::Tier0ReadOnly {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                risk,
-                "Refused: this chat is in read-only Plan mode, so only tools that read may run.",
-            );
+            let msg =
+                "Refused: this chat is in read-only Plan mode, so only tools that read may run.";
+            parent_id = reject(&parent_id, risk, msg);
             continue;
         }
         let (tool_name, explicit_perm) =
@@ -256,12 +249,8 @@ pub(crate) async fn execute_tool_batch(
             || explicit_perm == Some(ToolPermission::Off)
             || (catalog.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                risk,
-                "Tool execution blocked by security policy or trust preset.",
-            );
+            let msg = "Tool execution blocked by security policy or trust preset.";
+            parent_id = reject(&parent_id, risk, msg);
             continue;
         }
 
@@ -275,12 +264,8 @@ pub(crate) async fn execute_tool_batch(
             )
         };
         if denied_earlier {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                risk,
-                "Tool call already denied by user earlier in this run.",
-            );
+            let msg = "Tool call already denied by user earlier in this run.";
+            parent_id = reject(&parent_id, risk, msg);
             continue;
         }
         let shell_ctx = resolve_shell_approval_context(
@@ -297,12 +282,8 @@ pub(crate) async fn execute_tool_batch(
         // A scheduled run follows its job's policy for a call that would wait for approval.
         let unattended = (!shell_ctx.auto_approve).then(|| run_policy.decide(tool_name));
         if unattended == Some(UnattendedApproval::Skip) {
-            parent_id = commit_rejected(
-                &parent_id,
-                call,
-                risk,
-                "Not run: this scheduled run skips actions that need approval.",
-            );
+            let msg = "Not run: this scheduled run skips actions that need approval.";
+            parent_id = reject(&parent_id, risk, msg);
             continue;
         }
         let (permit, approval_feedback) =
@@ -402,7 +383,7 @@ pub(crate) async fn execute_tool_batch(
                             response.feedback.as_deref(),
                             !cancelled || is_stop,
                         );
-                        parent_id = commit_rejected(&parent_id, call, risk, &msg);
+                        parent_id = reject(&parent_id, risk, &msg);
                         continue;
                     }
                 }
@@ -412,9 +393,8 @@ pub(crate) async fn execute_tool_batch(
             .broker
             .claim(&permit, thread_id, tool_name, &parsed_args)
         {
-            parent_id = commit_rejected(
+            parent_id = reject(
                 &parent_id,
-                call,
                 risk,
                 &format!("Approval permit rejected: {err}"),
             );
@@ -509,12 +489,8 @@ pub(crate) async fn execute_tool_batch(
             Ok(outcome) => outcome,
             Err(err) => {
                 note_write::<()>("tool_pre_dispatch", Err(err));
-                parent_id = commit_rejected(
-                    &parent_id,
-                    call,
-                    risk,
-                    "Tool execution aborted: durable intent journal unavailable.",
-                );
+                let msg = "Tool execution aborted: durable intent journal unavailable.";
+                parent_id = reject(&parent_id, risk, msg);
                 continue;
             }
         };
