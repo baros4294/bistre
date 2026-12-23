@@ -101,14 +101,14 @@ Widget buildSettingsModalDialog(
 
 Widget _modalBtn(
   BistreLocalizationController l10n,
-  L10nKey key,
-  Future<void> Function() fn, {
+  L10nKey label,
+  Future<void> Function() action, {
   bool primary = false,
 }) => EngravedButton(
-  label: l10n.t(key),
+  label: l10n.t(label),
   primary: primary,
   compact: true,
-  onPressed: () => unawaited(fn()),
+  onPressed: () => unawaited(action()),
 );
 
 Widget _androidPhoneUseSetupModal(

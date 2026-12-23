@@ -345,37 +345,32 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     _syncedSubtitle = subtitle;
     _syncedPrompt = prompt;
     _syncedModel = defaultModelId;
-    if (widget.inlineModal) {
-      final ok = await ctrl.updateAssistant(
-        assistantId: selectedId,
-        name: name,
-        roleSubtitle: subtitle,
-        systemPrompt: prompt,
-        defaultProviderId: defaultProviderId,
-        defaultModelId: defaultModelId,
-      );
-      if (ok && mounted) ctrl.closeInlineEditor(project: false);
-      return;
+    if (!widget.inlineModal) {
+      _syncedMaxTokens = parsedMaxTokens?.toString() ?? '';
+      await ctrl.setAssistantGreeting(selectedId, greeting);
+      await ctrl.saveAssistantTools(selectedId, toolConfig);
     }
-    _syncedMaxTokens = parsedMaxTokens?.toString() ?? '';
-    await ctrl.setAssistantGreeting(selectedId, greeting);
-    await ctrl.saveAssistantTools(selectedId, toolConfig);
-    await ctrl.updateAssistant(
+    final ok = await ctrl.updateAssistant(
       assistantId: selectedId,
       name: name,
       roleSubtitle: subtitle,
       systemPrompt: prompt,
-      iconSlug: iconSlug,
+      iconSlug: widget.inlineModal ? null : iconSlug,
       defaultProviderId: defaultProviderId,
       defaultModelId: defaultModelId,
-      temperatureMilli: temperatureMilli,
-      clearTemperature: temperatureMilli == null,
-      maxOutputTokens: parsedMaxTokens,
-      clearMaxOutputTokens: parsedMaxTokens == null,
-      topPMilli: topPMilli,
-      clearTopP: topPMilli == null,
+      temperatureMilli: widget.inlineModal ? null : temperatureMilli,
+      clearTemperature: !widget.inlineModal && temperatureMilli == null,
+      maxOutputTokens: widget.inlineModal ? null : parsedMaxTokens,
+      clearMaxOutputTokens: !widget.inlineModal && parsedMaxTokens == null,
+      topPMilli: widget.inlineModal ? null : topPMilli,
+      clearTopP: !widget.inlineModal && topPMilli == null,
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (widget.inlineModal) {
+      if (ok) ctrl.closeInlineEditor(project: false);
+    } else {
+      setState(() {});
+    }
   }
 
   String _editorTitle(BistreLocalizationController l10n) => _creating

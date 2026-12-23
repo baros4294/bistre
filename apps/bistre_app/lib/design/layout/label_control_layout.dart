@@ -53,192 +53,79 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
   /// When non-null, overrides per-row auto-stacking so a group of sibling rows aligns uniformly.
   final bool? forceStacked;
 
+  _LabelControlCfg _cfg(BuildContext context) => (
+    dir: Directionality.of(context),
+    scale: MediaQuery.textScalerOf(context).scale(14) / 14,
+    gap: gap,
+    stackGap: stackGap,
+    minLabelW: minLabelWidth,
+    forceStacked: forceStacked,
+  );
+
   @override
   RenderLabelControlLayout createRenderObject(BuildContext context) =>
-      RenderLabelControlLayout(
-        textDirection: Directionality.of(context),
-        textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
-        gap: gap,
-        stackGap: stackGap,
-        minLabelWidth: minLabelWidth,
-        forceStacked: forceStacked,
-      );
+      RenderLabelControlLayout(_cfg(context));
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderLabelControlLayout renderObject,
-  ) {
-    renderObject
-      ..textDirection = Directionality.of(context)
-      ..textScale = MediaQuery.textScalerOf(context).scale(14) / 14
-      ..gap = gap
-      ..stackGap = stackGap
-      ..minLabelWidth = minLabelWidth
-      ..forceStacked = forceStacked;
-  }
+  ) => renderObject.cfg = _cfg(context);
 }
 
-class _LabelControlParentData extends ContainerBoxParentData<RenderBox> {}
+typedef _LabelControlCfg = ({
+  TextDirection dir,
+  double scale,
+  double gap,
+  double stackGap,
+  double minLabelW,
+  bool? forceStacked,
+});
 
-/// Render object for [LabelControlLayout]; [isStacked] reports the last layout.
-class RenderLabelControlLayout extends RenderBox
+/// Shared parent data for [BistreMultiChildRenderBox] subclasses.
+class MultiChildBoxParentData extends ContainerBoxParentData<RenderBox> {}
+
+/// Shared base class for multi-child `RenderBox` layouts supporting dry layout,
+/// intrinsic sizing, default painting, and hit-testing without repeating boilerplate.
+abstract class BistreMultiChildRenderBox extends RenderBox
     with
-        ContainerRenderObjectMixin<RenderBox, _LabelControlParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _LabelControlParentData> {
-  RenderLabelControlLayout({
-    required TextDirection textDirection,
-    required double textScale,
-    required double gap,
-    required double stackGap,
-    required double minLabelWidth,
-    bool? forceStacked,
-  }) : _textDirection = textDirection,
-       _textScale = textScale,
-       _gap = gap,
-       _stackGap = stackGap,
-       _minLabelWidth = minLabelWidth,
-       _forceStacked = forceStacked;
-
-  TextDirection _textDirection;
-  set textDirection(TextDirection v) {
-    if (v == _textDirection) return;
-    _textDirection = v;
-    markNeedsLayout();
-  }
-
-  double _textScale;
-  set textScale(double v) {
-    if (v == _textScale) return;
-    _textScale = v;
-    markNeedsLayout();
-  }
-
-  double _gap;
-  set gap(double v) {
-    if (v == _gap) return;
-    _gap = v;
-    markNeedsLayout();
-  }
-
-  double _stackGap;
-  set stackGap(double v) {
-    if (v == _stackGap) return;
-    _stackGap = v;
-    markNeedsLayout();
-  }
-
-  double _minLabelWidth;
-  set minLabelWidth(double v) {
-    if (v == _minLabelWidth) return;
-    _minLabelWidth = v;
-    markNeedsLayout();
-  }
-
-  bool? _forceStacked;
-  set forceStacked(bool? v) {
-    if (v == _forceStacked) return;
-    _forceStacked = v;
-    markNeedsLayout();
-  }
-
-  bool _stacked = false;
-
-  /// Whether the last layout put the control below the label.
-  bool get isStacked => _stacked;
-
+        ContainerRenderObjectMixin<RenderBox, MultiChildBoxParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, MultiChildBoxParentData> {
   @override
   void setupParentData(RenderBox child) {
-    if (child.parentData is! _LabelControlParentData) {
-      child.parentData = _LabelControlParentData();
+    if (child.parentData is! MultiChildBoxParentData) {
+      child.parentData = MultiChildBoxParentData();
     }
   }
+
+  /// Measures [child] using `getDryLayout` when [dry] is true, or `layout` otherwise.
+  Size measureChild(RenderBox child, BoxConstraints c, bool dry) => dry
+      ? child.getDryLayout(c)
+      : (child..layout(c, parentUsesSize: true)).size;
+
+  /// Sets the child's painted offset during a non-dry layout pass.
+  void placeChild(RenderBox child, double dx, double dy) {
+    (child.parentData! as MultiChildBoxParentData).offset = Offset(dx, dy);
+  }
+
+  /// Shared layout implementation invoked by both [computeDryLayout] and [performLayout].
+  Size layoutChildren(BoxConstraints constraints, {required bool dry}) =>
+      super.computeDryLayout(constraints);
 
   @override
   Size computeDryLayout(BoxConstraints constraints) =>
-      _layout(constraints, dry: true);
+      layoutChildren(constraints, dry: true);
 
   @override
   void performLayout() {
-    size = _layout(constraints, dry: false);
-  }
-
-  Size _layout(BoxConstraints constraints, {required bool dry}) {
-    final kids = getChildrenAsList();
-    if (kids.length != 2) return constraints.smallest;
-    final [label, control] = kids;
-    final maxW = constraints.maxWidth;
-    final controlW = math.min(
-      control.getMaxIntrinsicWidth(double.infinity),
-      maxW,
-    );
-    final labelNeed = math.min(
-      label.getMaxIntrinsicWidth(double.infinity),
-      _minLabelWidth * _textScale,
-    );
-    final stacked = _forceStacked ?? (labelNeed + _gap + controlW > maxW);
-
-    Size measure(RenderBox child, BoxConstraints c) => dry
-        ? child.getDryLayout(c)
-        : (child..layout(c, parentUsesSize: true)).size;
-
-    final rtl = _textDirection == TextDirection.rtl;
-    double x(double start, double w) => rtl ? maxW - start - w : start;
-
-    late final double height;
-    if (!stacked) {
-      // All the room beside the label: a `Wrap`'s intrinsic width leaves out its spacing,
-      // so exactly that width would wrap it onto a second line.
-      final controlSize = measure(
-        control,
-        BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - _gap)),
-      );
-      final effectiveGap = controlSize.width > 0 ? _gap : 0.0;
-      final labelSize = measure(
-        label,
-        BoxConstraints(
-          maxWidth: math.max(0, maxW - effectiveGap - controlSize.width),
-        ),
-      );
-      height = math.max(labelSize.height, controlSize.height);
-      if (!dry) {
-        _place(label, x(0, labelSize.width), (height - labelSize.height) / 2);
-        _place(
-          control,
-          x(maxW - controlSize.width, controlSize.width),
-          (height - controlSize.height) / 2,
-        );
-      }
-    } else {
-      final labelSize = measure(label, BoxConstraints(maxWidth: maxW));
-      final controlSize = measure(control, BoxConstraints(maxWidth: maxW));
-      height = labelSize.height + _stackGap + controlSize.height;
-      if (!dry) {
-        _place(label, x(0, labelSize.width), 0);
-        _place(control, x(0, controlSize.width), labelSize.height + _stackGap);
-      }
-    }
-    if (!dry) _stacked = stacked;
-    return constraints.constrain(Size(maxW, height));
-  }
-
-  void _place(RenderBox child, double dx, double dy) {
-    (child.parentData! as _LabelControlParentData).offset = Offset(dx, dy);
+    size = layoutChildren(constraints, dry: false);
   }
 
   @override
   double computeMinIntrinsicWidth(double height) => getChildrenAsList().fold(
-    0,
+    0.0,
     (w, c) => math.max(w, c.getMinIntrinsicWidth(height)),
   );
-
-  @override
-  double computeMaxIntrinsicWidth(double height) =>
-      getChildrenAsList().fold(
-        0.0,
-        (w, c) => w + c.getMaxIntrinsicWidth(height),
-      ) +
-      _gap;
 
   @override
   double computeMinIntrinsicHeight(double width) =>
@@ -255,4 +142,103 @@ class RenderLabelControlLayout extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+/// Render object for [LabelControlLayout]; [isStacked] reports the last layout.
+class RenderLabelControlLayout extends BistreMultiChildRenderBox {
+  RenderLabelControlLayout(this._cfg);
+
+  _LabelControlCfg _cfg;
+  bool _stacked = false;
+
+  /// Whether the last layout put the control below the label.
+  bool get isStacked => _stacked;
+
+  set cfg(_LabelControlCfg v) {
+    if (v == _cfg) return;
+    _cfg = v;
+    markNeedsLayout();
+  }
+
+  @override
+  Size layoutChildren(BoxConstraints constraints, {required bool dry}) {
+    final kids = getChildrenAsList();
+    if (kids.length != 2) return constraints.smallest;
+    final [label, control] = kids;
+    final maxW = constraints.maxWidth;
+    final (:dir, :scale, :gap, :stackGap, :minLabelW, :forceStacked) = _cfg;
+    final controlW = math.min(
+      control.getMaxIntrinsicWidth(double.infinity),
+      maxW,
+    );
+    final labelNeed = math.min(
+      label.getMaxIntrinsicWidth(double.infinity),
+      minLabelW * scale,
+    );
+    final stacked = forceStacked ?? (labelNeed + gap + controlW > maxW);
+    final rtl = dir == TextDirection.rtl;
+    double x(double start, double w) => rtl ? maxW - start - w : start;
+
+    late final double height;
+    if (!stacked) {
+      // All the room beside the label: a `Wrap`'s intrinsic width leaves out its spacing,
+      // so exactly that width would wrap it onto a second line.
+      final controlSize = measureChild(
+        control,
+        BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - gap)),
+        dry,
+      );
+      final effectiveGap = controlSize.width > 0 ? gap : 0.0;
+      final labelSize = measureChild(
+        label,
+        BoxConstraints(
+          maxWidth: math.max(0, maxW - effectiveGap - controlSize.width),
+        ),
+        dry,
+      );
+      height = math.max(labelSize.height, controlSize.height);
+      if (!dry) {
+        placeChild(
+          label,
+          x(0, labelSize.width),
+          (height - labelSize.height) / 2,
+        );
+        placeChild(
+          control,
+          x(maxW - controlSize.width, controlSize.width),
+          (height - controlSize.height) / 2,
+        );
+      }
+    } else {
+      final labelSize = measureChild(
+        label,
+        BoxConstraints(maxWidth: maxW),
+        dry,
+      );
+      final controlSize = measureChild(
+        control,
+        BoxConstraints(maxWidth: maxW),
+        dry,
+      );
+      height = labelSize.height + stackGap + controlSize.height;
+      if (!dry) {
+        placeChild(label, x(0, labelSize.width), 0);
+        placeChild(
+          control,
+          x(0, controlSize.width),
+          labelSize.height + stackGap,
+        );
+      }
+    }
+    if (!dry) _stacked = stacked;
+    return constraints.constrain(Size(maxW, height));
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      getChildrenAsList().fold(
+        0.0,
+        (w, c) => w + c.getMaxIntrinsicWidth(height),
+      ) +
+      _cfg.gap;
 }
