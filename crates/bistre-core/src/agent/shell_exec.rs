@@ -8,7 +8,7 @@ pub use crate::agent::shell_launch::{
     resolve_exe_in_path_dirs, resolve_exe_outside_workspace, should_auto_approve_tool,
 };
 pub use crate::agent_tools::ToolPermission;
-use crate::tools::secret_paths::is_forbidden_secret_path;
+use crate::tools::secret_paths::{is_forbidden_secret_path, token_path_candidates};
 
 const SCRIPT_SHIM_EXTENSIONS: &[&str] = &[
     "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "com", "hta", "msc",
@@ -162,28 +162,10 @@ fn is_unsafe_path_token(exe: &str, raw: &str) -> bool {
 
 fn has_unsafe_arg(exe: &str, argv: &[&str]) -> bool {
     argv.iter().filter(|a| **a != "--").any(|arg| {
-        if arg.starts_with('@') {
-            return true;
+        if let Some((_, val)) = arg.strip_prefix('-').and_then(|r| r.split_once('=')) {
+            return is_unsafe_path_token(exe, val);
         }
-        if let Some(rest) = arg.strip_prefix('-') {
-            if let Some((_, val)) = rest.split_once('=') {
-                return is_unsafe_path_token(exe, val);
-            }
-            if !rest.starts_with('-') {
-                let mut chars = rest.chars();
-                let single_tail = chars
-                    .next()
-                    .filter(char::is_ascii_alphabetic)
-                    .map(|_| chars.as_str());
-                let after_alpha = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-                if single_tail.is_some_and(|v| is_unsafe_path_token(exe, v))
-                    || (!after_alpha.is_empty() && is_unsafe_path_token(exe, after_alpha))
-                {
-                    return true;
-                }
-            }
-        }
-        is_unsafe_path_token(exe, arg)
+        token_path_candidates(arg).any(|cand| is_unsafe_path_token(exe, cand))
     })
 }
 
