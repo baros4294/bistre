@@ -7,8 +7,8 @@ use crate::thread_repo::exec_cached;
 use super::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
     DEFAULT_TOPIC, DEFAULT_WORKSPACE_ID, DiagnosticKey, KV_APP_SETTINGS_KEY, ProviderDialect,
-    ProviderPatch, ProviderProfile, StorageHandle, ThreadMode, Uuid, map_sqlite_err, now_unix_ms,
-    opt_i64_to_u32, params,
+    ProviderPatch, ProviderProfile, StorageHandle, ThreadMode, Uuid, now_unix_ms, opt_i64_to_u32,
+    params,
 };
 
 const PROVIDER_SELECT: &str = "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms FROM providers";
@@ -72,7 +72,7 @@ pub(crate) fn upsert_assistant_on(
             normalized.max_output_tokens.map(i64::from),
             normalized.top_p_milli.map(i64::from),
             i64::from(normalized.is_builtin),
-            normalized.created_at_ms,
+            normalized.created_at_ms
         ],
     )?;
     Ok(normalized)
@@ -81,15 +81,13 @@ pub(crate) fn upsert_assistant_on(
 impl StorageHandle {
     /// Lists all configured provider profiles (fully user-manageable & deletable).
     pub fn list_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
-        let conn = self.open_reader()?;
-        list_providers_on(&conn)
+        list_providers_on(&*self.open_reader()?)
     }
 
     /// Fetches a single provider profile by ID.
     pub fn get_provider(&self, provider_id: &str) -> BistreResult<Option<ProviderProfile>> {
-        let conn = self.open_reader()?;
         crate::query_opt(
-            &conn,
+            &*self.open_reader()?,
             &format!("{PROVIDER_SELECT} WHERE id = ?1"),
             [provider_id],
             map_provider_row,
@@ -122,16 +120,7 @@ impl StorageHandle {
             exec_cached(
                 conn,
                 "INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, '', 1, 0, 0, ?6, ?7, ?8, ?8)",
-                params![
-                    id,
-                    clean_name,
-                    dialect.as_str(),
-                    clean_url,
-                    clean_model,
-                    resolved_slug,
-                    clean_custom_icon,
-                    now
-                ],
+                params![id, clean_name, dialect.as_str(), clean_url, clean_model, resolved_slug, clean_custom_icon, now],
             )?;
             Ok(ProviderProfile {
                 id,
@@ -172,18 +161,7 @@ impl StorageHandle {
             exec_cached(
                 tx,
                 "UPDATE providers SET name = ?1, base_url = ?2, default_model = ?3, key_hint = ?4, is_enabled = ?5, use_server_state_cache = ?6, icon_slug = ?7, custom_icon_path = ?8, updated_at_ms = ?9 WHERE id = ?10",
-                params![
-                    updated.name,
-                    updated.base_url,
-                    updated.default_model,
-                    updated.key_hint,
-                    i64::from(updated.is_enabled),
-                    i64::from(updated.use_server_state_cache),
-                    updated.icon_slug,
-                    updated.custom_icon_path,
-                    now,
-                    provider_id
-                ],
+                params![updated.name, updated.base_url, updated.default_model, updated.key_hint, i64::from(updated.is_enabled), i64::from(updated.use_server_state_cache), updated.icon_slug, updated.custom_icon_path, now, provider_id],
             )?;
             Ok(updated)
         })
@@ -201,8 +179,7 @@ impl StorageHandle {
 
     /// Lists all assistants ordered built-in default first then creation time.
     pub fn list_assistants(&self) -> BistreResult<Vec<AssistantRecord>> {
-        let conn = self.open_reader()?;
-        list_assistants_on(&conn)
+        list_assistants_on(&*self.open_reader()?)
     }
 
     /// Creates a new user-owned assistant persona persisted in SQLite.
@@ -309,7 +286,7 @@ impl StorageHandle {
         let encoded = serde_json::to_string(&defaults).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             const EXACT_KEYS: &[&str] = &[
                 "settings.ui_prefs",
                 "settings.default_models",
@@ -352,11 +329,10 @@ impl StorageHandle {
                 [DEFAULT_WORKSPACE_ID],
             )?;
             for table in ["memory_entries", "cron_jobs"] {
-                tx.execute(&format!("DELETE FROM {table}"), [])
-                    .map_err(map_sqlite_err)?;
+                exec_cached(tx, &format!("DELETE FROM {table}"), [])?;
             }
             crate::upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded)?;
-            Ok(defaults)
+            Ok(defaults.clone())
         })
     }
 }

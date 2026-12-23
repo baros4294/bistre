@@ -112,9 +112,7 @@ fn load_and_remap_fork_attachments(
 ) -> BistreResult<RemappedAttachments> {
     let rows = crate::query_all(
         conn,
-        "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256,
-                storage_rel_path, extracted_text, created_at_ms
-         FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
+        "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
         [source_thread_id],
         |row| {
             Ok(ForkAttachmentRow {

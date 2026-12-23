@@ -12,7 +12,6 @@ use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
-use crate::durability::map_sqlite_err;
 use crate::harness::{AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
 use crate::harness_recovery::{apply_agent_run_patch, write_agent_run_update};
 use crate::thread_repo::exec_cached;
@@ -44,9 +43,9 @@ pub(crate) fn insert_node_and_advance_head(
     node: &NodeRecord,
 ) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
-    tx.execute(
-        "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    exec_cached(
+        tx,
+        "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             &node.id,
             &node.thread_id,
@@ -54,18 +53,16 @@ pub(crate) fn insert_node_and_advance_head(
             node.role.as_str(),
             &node.content,
             &node.provider_meta_json,
-            node.created_at_ms,
+            node.created_at_ms
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
-    let updated = tx
-        .execute(
-            "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![&node.id, node.created_at_ms, &node.thread_id],
-        )
-        .map_err(map_sqlite_err)?;
-    if updated == 0 {
+    if exec_cached(
+        tx,
+        "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
+        params![&node.id, node.created_at_ms, &node.thread_id],
+    )? == 0
+    {
         return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
     Ok(())
@@ -89,8 +86,8 @@ fn update_assistant_node_in_place(
         tx,
         "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
         params![updated_at_ms, thread_id],
-    )?;
-    Ok(())
+    )
+    .map(|_| ())
 }
 
 fn load_manual_continue_source(

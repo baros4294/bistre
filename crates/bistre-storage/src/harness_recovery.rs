@@ -18,17 +18,17 @@ use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
 use crate::harness::{AgentRunUpdate, map_agent_run_row};
+use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let raw: i64 = conn
-        .query_row(
-            "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(map_sqlite_err)?;
+    let raw: i64 = crate::query_one(
+        conn,
+        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
+        [],
+        |row| row.get(0),
+    )?;
     Ok(u64::try_from(raw).unwrap_or(0))
 }
 
@@ -67,7 +67,8 @@ pub(crate) fn write_agent_run_update(
     touch_buffers: bool,
     clear_chunks: bool,
 ) -> BistreResult<()> {
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
         params![
             updated.status.as_str(),
@@ -87,14 +88,13 @@ pub(crate) fn write_agent_run_update(
             &updated.id,
             i64::from(touch_buffers),
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     if clear_chunks {
-        tx.execute(
+        exec_cached(
+            tx,
             "DELETE FROM agent_run_chunks WHERE run_id = ?1",
             [&updated.id],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
     Ok(())
 }
@@ -229,12 +229,11 @@ impl StorageHandle {
                 let (indeterminate_tool_intents, replayable_tool_intents) =
                     crate::schema_v18::recover_tool_intents_in_tx(tx, now)?;
 
-                let recovered_cron = tx
-                    .execute(
-                        "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')",
-                        [],
-                    )
-                    .map_err(map_sqlite_err)?;
+                let recovered_cron = exec_cached(
+                    tx,
+                    "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')",
+                    [],
+                )?;
 
                 Ok((
                     InterruptedRecoveryBatch {
@@ -354,12 +353,12 @@ fn interrupt_running_tool_steps(
 fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()> {
     // Unfinished active subagent writers transition to `interrupted` while `stopped` children
     // stay parked with their durable mailbox intact.
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 fn append_recovery_event_logs(
@@ -391,31 +390,25 @@ pub(crate) fn hydrate_runs_chunks_batch(
     if runs.is_empty() {
         return Ok(());
     }
-    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(runs.len());
-    for (idx, run) in runs.iter().enumerate() {
-        by_id.insert(run.id.clone(), idx);
-    }
+    let by_id: HashMap<String, usize> = runs
+        .iter()
+        .enumerate()
+        .map(|(idx, r)| (r.id.clone(), idx))
+        .collect();
     // Chunk IN-clauses to 64 IDs per query to stay strictly below SQLite parameter limits.
     let ids: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
     for chunk_ids in ids.chunks(64) {
         let placeholders = vec!["?"; chunk_ids.len()].join(", ");
         let sql = format!(
-            "SELECT run_id, kind, chunk FROM agent_run_chunks
-             WHERE run_id IN ({placeholders})
-             ORDER BY run_id ASC, kind ASC, seq ASC"
+            "SELECT run_id, kind, chunk FROM agent_run_chunks WHERE run_id IN ({placeholders}) ORDER BY run_id ASC, kind ASC, seq ASC"
         );
-        let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
-        let rows = stmt
-            .query_map(rusqlite::params_from_iter(chunk_ids.iter()), |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(map_sqlite_err)?;
-        for row in rows {
-            let (run_id, kind, payload) = row.map_err(map_sqlite_err)?;
+        let rows: Vec<(String, String, String)> = crate::query_all(
+            conn,
+            &sql,
+            rusqlite::params_from_iter(chunk_ids.iter()),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        for (run_id, kind, payload) in rows {
             if let Some(&idx) = by_id.get(&run_id)
                 && let Some(run) = runs.get_mut(idx)
             {

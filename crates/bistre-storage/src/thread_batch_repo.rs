@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use super::boot_snapshot::delete_thread_kv_meta_batched;
 use super::durability::{immediate_tx, query_exists};
 use super::thread_repo::exec_cached;
 use super::{
@@ -52,7 +53,7 @@ pub(crate) fn delete_thread_rows_in_tx(
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(None);
     }
-    crate::boot_snapshot::delete_thread_kv_meta_batched(tx, thread_id)?;
+    delete_thread_kv_meta_batched(tx, thread_id)?;
     Ok(Some(had_nodes))
 }
 

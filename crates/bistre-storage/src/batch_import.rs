@@ -133,7 +133,7 @@ impl StorageHandle {
             BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
         })?;
         let now = now_unix_ms();
-        self.write_tx(move |tx| {
+        self.write_node_change_tx(move |tx| {
             upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded_settings)?;
             apply_kv_mutations(tx, &input.kv_sets, &input.kv_deletes)?;
             for asst in &input.assistants {
@@ -142,7 +142,7 @@ impl StorageHandle {
             apply_projects(tx, &input.projects, now)?;
             apply_memories(tx, &input.memories, now)?;
             apply_cron_jobs(tx, &input.cron_jobs)?;
-            Ok(input.settings)
+            Ok(input.settings.clone())
         })
     }
 }
@@ -174,7 +174,7 @@ fn insert_imported_thread(
             topic,
             DEFAULT_ASSISTANT_ID,
             i64::from(bundle.is_pinned),
-            now,
+            now
         ],
     )?;
 
@@ -201,7 +201,7 @@ fn insert_imported_thread(
                 node.role.as_str(),
                 &node.content,
                 node.provider_meta_json.as_deref(),
-                now,
+                now
             ],
         )?;
         crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
