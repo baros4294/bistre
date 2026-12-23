@@ -1,22 +1,23 @@
 name: Dependabot auto-merge
 
 # Zero-checkout, two-stage Dependabot auto-merge driven exclusively by workflow_run:
-# 1. `validate-metadata` runs on workflow_run (CI, CodeQL), parses
+# 1. `validate-metadata` runs on workflow_run (CI, CodeQL) for dependabot[bot] PRs, parses
 #    Dependabot PR metadata, commit trailers, and structured PR tables via the GitHub API
 #    (refusing major bumps, 0.x minor bumps, unparseable versions, forks, and drafts
 #    fail-closed), and records `bistre/dependabot-metadata` on the exact PR head SHA.
 # 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head,
-#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact
-#    SHA before rebasing and dispatching CI on main.
+#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact SHA
+#    before rebasing and dispatching CI on main.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested SHAs
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested Dependabot SHAs
     workflows: ["CI", "CodeQL"]
     types: [completed]
 
 permissions: {}
 
 concurrency:
-  group: dependabot-automerge
+  group: >-
+    ${{ github.event.workflow_run.actor.login == 'dependabot[bot]' && 'dependabot-automerge' || format('dependabot-automerge-skip-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -24,8 +25,8 @@ jobs:
     name: validate-metadata
     if: >-
       github.event_name == 'workflow_run' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -290,8 +291,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
