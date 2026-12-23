@@ -592,6 +592,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final (ctrl, focus) = _fields[field]!;
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
         QuillInput(
           controller: ctrl,
@@ -603,7 +604,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           submitOnEnter: maxLines == 1,
           onSubmitted: () => onApply(ctrl.text.trim()),
         ).exp,
-        const SizedBox(width: BistreSpacing.s8),
         EngravedButton(
           label: l10n.t(L10nKey.chatThinkingCustomApply),
           compact: true,

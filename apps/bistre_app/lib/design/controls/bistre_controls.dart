@@ -667,24 +667,23 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                 : double.infinity;
             final fitsSingleRow = totalNeeded <= avail;
 
-            Widget tile(BistreSegmentedOption<T> opt) => _SegmentTile<T>(
-              option: opt,
-              selected: opt.value == selected,
-              onTap: () => onSelected(opt.value),
+            Widget tile(BistreSegmentedOption<T> opt) => _buildSegmentTile<T>(
+              theme,
+              opt,
+              opt.value == selected,
+              () => onSelected(opt.value),
             );
             Widget row(bool useExpand) => Row(
               mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
+              spacing: _tileGap,
               children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  if (i > 0) const SizedBox(width: _tileGap),
-                  if (useExpand)
-                    Expanded(
-                      flex: naturalWidths[i].ceil().clamp(1, 10000),
-                      child: tile(options[i]),
-                    )
-                  else
-                    tile(options[i]),
-                ],
+                for (var i = 0; i < options.length; i++)
+                  useExpand
+                      ? Expanded(
+                          flex: naturalWidths[i].ceil().clamp(1, 10000),
+                          child: tile(options[i]),
+                        )
+                      : tile(options[i]),
               ],
             );
             final content = fitsSingleRow
@@ -754,62 +753,49 @@ class _RenderIntrinsicHintBox extends RenderProxyBox {
       constraints.constrain(_intrinsicSize);
 }
 
-class _SegmentTile<T> extends StatelessWidget {
-  const _SegmentTile({
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final BistreSegmentedOption<T> option;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      onTap: () {
-        BistreHaptics.selection();
-        onTap();
-      },
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      semanticsLabel: option.label,
-      pressScale: 1.0,
-      focusBorderRadius: BistreRadius.r6,
-      builder: (context, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.bgElevated
-              : (hovered ? theme.hoverTint : null),
-          borderRadius: BistreRadius.chip,
-          border: Border.all(
-            color: selected && theme.cardShadow.isEmpty
-                ? theme.borderControl
-                : theme.borderControl.withValues(alpha: 0),
-          ),
-          boxShadow: selected ? theme.cardShadow : null,
-        ),
-        child: BistreSpacing.xy(9, 6)
-            .pad(
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 5,
-                children: [
-                  if (option.leading != null) option.leading!,
-                  InkText.caption(
-                    option.label,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    singleLine: true,
-                  ).flexible,
-                ],
-              ),
-            )
-            .constrain(minHeight: 32),
+Widget _buildSegmentTile<T>(
+  BistreThemeData theme,
+  BistreSegmentedOption<T> option,
+  bool selected,
+  VoidCallback onTap,
+) => BistreInteractive(
+  onTap: () {
+    BistreHaptics.selection();
+    onTap();
+  },
+  selected: selected,
+  inMutuallyExclusiveGroup: true,
+  semanticsLabel: option.label,
+  pressScale: 1.0,
+  focusBorderRadius: BistreRadius.r6,
+  builder: (context, hovered, _) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      borderRadius: BistreRadius.chip,
+      border: Border.all(
+        color: selected && theme.cardShadow.isEmpty
+            ? theme.borderControl
+            : theme.borderControl.withValues(alpha: 0),
       ),
-    );
-  }
-}
+      boxShadow: selected ? theme.cardShadow : null,
+    ),
+    child: BistreSpacing.xy(9, 6)
+        .pad(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 5,
+            children: [
+              if (option.leading != null) option.leading!,
+              InkText.caption(
+                option.label,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                singleLine: true,
+              ).flexible,
+            ],
+          ),
+        )
+        .constrain(minHeight: 32),
+  ),
+);

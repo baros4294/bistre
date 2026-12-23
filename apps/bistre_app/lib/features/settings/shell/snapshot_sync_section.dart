@@ -269,6 +269,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
         children: [
           InkText.caption(
             l10n.t(L10nKey.settingsSyncConflictBanner, {
@@ -277,7 +278,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             }),
             color: theme.statusWarn,
           ),
-          const SizedBox(height: 10),
           BistreActionBar(
             primary: EngravedButton(
               key: const Key('sync.conflict.pull'),

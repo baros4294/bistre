@@ -281,9 +281,9 @@ Widget _detailRow(
   required String value,
   bool accent = false,
 }) => Row(
+  spacing: 8,
   children: [
     InkText.caption(label, color: theme.inkSecondary).exp,
-    const SizedBox(width: 8),
     InkText.caption(
       value,
       color: accent ? theme.accentBrass : theme.inkPrimary,

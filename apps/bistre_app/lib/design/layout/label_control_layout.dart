@@ -53,30 +53,34 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
   /// When non-null, overrides per-row auto-stacking so a group of sibling rows aligns uniformly.
   final bool? forceStacked;
 
+  _LabelControlCfg _cfg(BuildContext context) => (
+    dir: Directionality.of(context),
+    scale: MediaQuery.textScalerOf(context).scale(14) / 14,
+    gap: gap,
+    stackGap: stackGap,
+    minLabelW: minLabelWidth,
+    forceStacked: forceStacked,
+  );
+
   @override
   RenderLabelControlLayout createRenderObject(BuildContext context) =>
-      RenderLabelControlLayout(
-        textDirection: Directionality.of(context),
-        textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
-        gap: gap,
-        stackGap: stackGap,
-        minLabelWidth: minLabelWidth,
-        forceStacked: forceStacked,
-      );
+      RenderLabelControlLayout(_cfg(context));
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderLabelControlLayout renderObject,
-  ) => renderObject.update(
-    textDirection: Directionality.of(context),
-    textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
-    gap: gap,
-    stackGap: stackGap,
-    minLabelWidth: minLabelWidth,
-    forceStacked: forceStacked,
-  );
+  ) => renderObject.cfg = _cfg(context);
 }
+
+typedef _LabelControlCfg = ({
+  TextDirection dir,
+  double scale,
+  double gap,
+  double stackGap,
+  double minLabelW,
+  bool? forceStacked,
+});
 
 /// Shared parent data for [BistreMultiChildRenderBox] subclasses.
 class MultiChildBoxParentData extends ContainerBoxParentData<RenderBox> {}
@@ -142,50 +146,17 @@ abstract class BistreMultiChildRenderBox extends RenderBox
 
 /// Render object for [LabelControlLayout]; [isStacked] reports the last layout.
 class RenderLabelControlLayout extends BistreMultiChildRenderBox {
-  RenderLabelControlLayout({
-    required TextDirection textDirection,
-    required double textScale,
-    required double gap,
-    required double stackGap,
-    required double minLabelWidth,
-    bool? forceStacked,
-  }) : _textDirection = textDirection,
-       _textScale = textScale,
-       _gap = gap,
-       _stackGap = stackGap,
-       _minLabelWidth = minLabelWidth,
-       _forceStacked = forceStacked;
+  RenderLabelControlLayout(this._cfg);
 
-  TextDirection _textDirection;
-  double _textScale, _gap, _stackGap, _minLabelWidth;
-  bool? _forceStacked;
+  _LabelControlCfg _cfg;
   bool _stacked = false;
 
   /// Whether the last layout put the control below the label.
   bool get isStacked => _stacked;
 
-  void update({
-    required TextDirection textDirection,
-    required double textScale,
-    required double gap,
-    required double stackGap,
-    required double minLabelWidth,
-    required bool? forceStacked,
-  }) {
-    if (textDirection == _textDirection &&
-        textScale == _textScale &&
-        gap == _gap &&
-        stackGap == _stackGap &&
-        minLabelWidth == _minLabelWidth &&
-        forceStacked == _forceStacked) {
-      return;
-    }
-    _textDirection = textDirection;
-    _textScale = textScale;
-    _gap = gap;
-    _stackGap = stackGap;
-    _minLabelWidth = minLabelWidth;
-    _forceStacked = forceStacked;
+  set cfg(_LabelControlCfg v) {
+    if (v == _cfg) return;
+    _cfg = v;
     markNeedsLayout();
   }
 
@@ -195,16 +166,17 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
     if (kids.length != 2) return constraints.smallest;
     final [label, control] = kids;
     final maxW = constraints.maxWidth;
+    final (:dir, :scale, :gap, :stackGap, :minLabelW, :forceStacked) = _cfg;
     final controlW = math.min(
       control.getMaxIntrinsicWidth(double.infinity),
       maxW,
     );
     final labelNeed = math.min(
       label.getMaxIntrinsicWidth(double.infinity),
-      _minLabelWidth * _textScale,
+      minLabelW * scale,
     );
-    final stacked = _forceStacked ?? (labelNeed + _gap + controlW > maxW);
-    final rtl = _textDirection == TextDirection.rtl;
+    final stacked = forceStacked ?? (labelNeed + gap + controlW > maxW);
+    final rtl = dir == TextDirection.rtl;
     double x(double start, double w) => rtl ? maxW - start - w : start;
 
     late final double height;
@@ -213,10 +185,10 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       // so exactly that width would wrap it onto a second line.
       final controlSize = measureChild(
         control,
-        BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - _gap)),
+        BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - gap)),
         dry,
       );
-      final effectiveGap = controlSize.width > 0 ? _gap : 0.0;
+      final effectiveGap = controlSize.width > 0 ? gap : 0.0;
       final labelSize = measureChild(
         label,
         BoxConstraints(
@@ -248,13 +220,13 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
         BoxConstraints(maxWidth: maxW),
         dry,
       );
-      height = labelSize.height + _stackGap + controlSize.height;
+      height = labelSize.height + stackGap + controlSize.height;
       if (!dry) {
         placeChild(label, x(0, labelSize.width), 0);
         placeChild(
           control,
           x(0, controlSize.width),
-          labelSize.height + _stackGap,
+          labelSize.height + stackGap,
         );
       }
     }
@@ -268,5 +240,5 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
         0.0,
         (w, c) => w + c.getMaxIntrinsicWidth(height),
       ) +
-      _gap;
+      _cfg.gap;
 }

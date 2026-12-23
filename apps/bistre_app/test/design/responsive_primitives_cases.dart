@@ -5,6 +5,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -223,27 +224,37 @@ void registerResponsivePrimitivesCases() {
   });
 
   testWidgets(
-    'DiagnosticBannerSurface aligns status dot with first line of message on tall stacked banners',
+    'buildDiagnosticBannerSurface aligns status dot with first line of message on tall stacked banners',
     (tester) async {
+      const bannerKey = Key('diagnostic-banner');
       await pumpThemed(
         tester,
         SizedBox(
+          key: bannerKey,
           width: 340,
-          child: DiagnosticBannerSurface(
-            dotColor: BistreThemeData.warmSepia.statusErr,
-            message: 'Request blocked: daily spending limit reached.',
-            onDismiss: () {},
-            reduceMotionOverride: true,
-            actions: [
-              for (final label in const ['+\$1.00', '+\$5.00', 'Raise & retry'])
-                EngravedButton(label: label, compact: true, onPressed: () {}),
-            ],
+          child: Builder(
+            builder: (ctx) => buildDiagnosticBannerSurface(
+              BistreTheme.of(ctx),
+              BistreLocalizations.of(ctx),
+              dotColor: BistreThemeData.warmSepia.statusErr,
+              message: 'Request blocked: daily spending limit reached.',
+              onDismiss: () {},
+              reduceMotionOverride: true,
+              actions: [
+                for (final label in const [
+                  '+\$1.00',
+                  '+\$5.00',
+                  'Raise & retry',
+                ])
+                  EngravedButton(label: label, compact: true, onPressed: () {}),
+              ],
+            ),
           ),
         ),
         withOverlay: false,
         settle: true,
       );
-      final bannerRect = tester.getRect(find.byType(DiagnosticBannerSurface));
+      final bannerRect = tester.getRect(find.byKey(bannerKey));
       final msgRect = tester.getRect(
         find.text('Request blocked: daily spending limit reached.'),
       );

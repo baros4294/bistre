@@ -51,9 +51,9 @@ class SettingsPageHeader extends StatelessWidget {
       overflow: overflow,
       isHeader: true,
     );
-    final node = focusNode;
-    if (node == null) return heading;
-    return Focus(focusNode: node, skipTraversal: true, child: heading);
+    return focusNode == null
+        ? heading
+        : Focus(focusNode: focusNode, skipTraversal: true, child: heading);
   }
 }
 
@@ -116,12 +116,13 @@ class BistreSettingsSection extends StatelessWidget {
         ],
       ),
     );
-    if (anchorKey == null) return section;
-    return BistreSettingAnchor(
-      anchorKey: anchorKey!,
-      borderRadius: BorderRadius.circular(12),
-      child: section,
-    );
+    return anchorKey == null
+        ? section
+        : BistreSettingAnchor(
+            anchorKey: anchorKey!,
+            borderRadius: BorderRadius.circular(12),
+            child: section,
+          );
   }
 }
 
@@ -227,8 +228,9 @@ class BistreSettingRow extends StatelessWidget {
         ],
       ),
     );
-    if (anchorKey == null) return row;
-    return BistreSettingAnchor(anchorKey: anchorKey!, child: row);
+    return anchorKey == null
+        ? row
+        : BistreSettingAnchor(anchorKey: anchorKey!, child: row);
   }
 }
 
@@ -247,22 +249,22 @@ class BistreStatusNote extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final iconColor = color ?? theme.statusOk;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        BistreIcon(icon, size: 13, color: iconColor),
-        const SizedBox(width: 5),
-        InkText.caption(
-          label,
-          color: theme.inkSecondary,
-          singleLine: true,
-        ).flexible,
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 5,
+    children: [
+      BistreIcon(
+        icon,
+        size: 13,
+        color: color ?? BistreTheme.of(context).statusOk,
+      ),
+      InkText.caption(
+        label,
+        color: BistreTheme.of(context).inkSecondary,
+        singleLine: true,
+      ).flexible,
+    ],
+  );
 }
 
 /// Layout mode chosen by [BistreActionBar] from measured intrinsic child widths.
@@ -285,49 +287,38 @@ class BistreActionBar extends MultiChildRenderObjectWidget {
   final List<Widget> secondary;
   final double spacing;
 
+  _ActionBarCfg _cfg(BuildContext context) => (
+    dir: Directionality.of(context),
+    spacing: spacing,
+    hasPrimary: primary != null,
+  );
+
   @override
   RenderBistreActionBar createRenderObject(BuildContext context) =>
-      RenderBistreActionBar(
-        textDirection: Directionality.of(context),
-        spacing: spacing,
-        hasPrimary: primary != null,
-      );
+      RenderBistreActionBar(_cfg(context));
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderBistreActionBar renderObject,
-  ) =>
-      renderObject.update(Directionality.of(context), spacing, primary != null);
+  ) => renderObject.cfg = _cfg(context);
 }
+
+typedef _ActionBarCfg = ({TextDirection dir, double spacing, bool hasPrimary});
 
 /// Render object for [BistreActionBar]; [mode] reports the last measured layout mode.
 class RenderBistreActionBar extends BistreMultiChildRenderBox {
-  RenderBistreActionBar({
-    required TextDirection textDirection,
-    required double spacing,
-    required bool hasPrimary,
-  }) : _textDirection = textDirection,
-       _spacing = spacing,
-       _hasPrimary = hasPrimary;
+  RenderBistreActionBar(this._cfg);
 
-  TextDirection _textDirection;
-  double _spacing;
-  bool _hasPrimary;
+  _ActionBarCfg _cfg;
   BistreActionBarMode _mode = BistreActionBarMode.inline;
 
   /// Layout mode selected on the most recent layout pass.
   BistreActionBarMode get mode => _mode;
 
-  void update(TextDirection dir, double spacing, bool hasPrimary) {
-    if (dir == _textDirection &&
-        spacing == _spacing &&
-        hasPrimary == _hasPrimary) {
-      return;
-    }
-    _textDirection = dir;
-    _spacing = spacing;
-    _hasPrimary = hasPrimary;
+  set cfg(_ActionBarCfg v) {
+    if (v == _cfg) return;
+    _cfg = v;
     markNeedsLayout();
   }
 
@@ -337,12 +328,12 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
       for (final c in kids) c.getMaxIntrinsicWidth(double.infinity),
     ];
     final inlineW =
-        widths.fold(0.0, (s, w) => s + w) + (kids.length - 1) * _spacing;
+        widths.fold(0.0, (s, w) => s + w) + (kids.length - 1) * _cfg.spacing;
     if (inlineW <= maxW) return BistreActionBarMode.inline;
-    final secStart = _hasPrimary ? 1 : 0;
+    final secStart = _cfg.hasPrimary ? 1 : 0;
     final secCount = kids.length - secStart;
     if (secCount < 2) return BistreActionBarMode.stacked;
-    final colW = math.max(0.0, (maxW - _spacing) / 2);
+    final colW = math.max(0.0, (maxW - _cfg.spacing) / 2);
     for (var i = 0; i + 1 < secCount; i += 2) {
       if (widths[secStart + i] > colW || widths[secStart + i + 1] > colW) {
         return BistreActionBarMode.stacked;
@@ -357,11 +348,12 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
         measureChild(k, BoxConstraints(maxWidth: c.maxWidth), dry),
     ];
     final totalW =
-        sizes.fold(0.0, (s, sz) => s + sz.width) + (kids.length - 1) * _spacing;
+        sizes.fold(0.0, (s, sz) => s + sz.width) +
+        (kids.length - 1) * _cfg.spacing;
     final rowH = sizes.fold(0.0, (h, sz) => math.max(h, sz.height));
     final outW = c.constrainWidth(totalW);
     if (!dry) {
-      final rtl = _textDirection == TextDirection.rtl;
+      final rtl = _cfg.dir == TextDirection.rtl;
       var x = 0.0;
       for (var i = 0; i < kids.length; i++) {
         final sz = sizes[i];
@@ -370,7 +362,7 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
           rtl ? outW - x - sz.width : x,
           (rowH - sz.height) / 2,
         );
-        x += sz.width + _spacing;
+        x += sz.width + _cfg.spacing;
       }
     }
     return c.constrain(Size(outW, rowH));
@@ -383,34 +375,33 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
     bool dry,
   ) {
     final maxW = c.maxWidth;
-    final rtl = _textDirection == TextDirection.rtl;
+    final rtl = _cfg.dir == TextDirection.rtl;
+    final sp = _cfg.spacing;
     var y = 0.0;
     final fullC = BoxConstraints.tightFor(width: maxW);
     void placeFull(RenderBox k) {
-      if (y > 0) y += _spacing;
+      if (y > 0) y += sp;
       final sz = measureChild(k, fullC, dry);
       if (!dry) placeChild(k, 0, y);
       y += sz.height;
     }
 
     var idx = 0;
-    if (_hasPrimary) placeFull(kids[idx++]);
+    if (_cfg.hasPrimary) placeFull(kids[idx++]);
     if (chosen == BistreActionBarMode.stacked) {
-      while (idx < kids.length) {
-        placeFull(kids[idx++]);
-      }
+      while (idx < kids.length) placeFull(kids[idx++]);
       return c.constrain(Size(maxW, y));
     }
-    final colW = math.max(0.0, (maxW - _spacing) / 2);
+    final colW = math.max(0.0, (maxW - sp) / 2);
     final colC = BoxConstraints.tightFor(width: colW);
     while (idx + 1 < kids.length) {
-      if (y > 0) y += _spacing;
+      if (y > 0) y += sp;
       final a = kids[idx++], b = kids[idx++];
       final sa = measureChild(a, colC, dry), sb = measureChild(b, colC, dry);
       final rowH = math.max(sa.height, sb.height);
       if (!dry) {
         placeChild(a, rtl ? maxW - colW : 0, y + (rowH - sa.height) / 2);
-        placeChild(b, rtl ? 0 : colW + _spacing, y + (rowH - sb.height) / 2);
+        placeChild(b, rtl ? 0 : colW + sp, y + (rowH - sb.height) / 2);
       }
       y += rowH;
     }
@@ -437,6 +428,6 @@ class RenderBistreActionBar extends BistreMultiChildRenderBox {
     final kids = getChildrenAsList();
     if (kids.isEmpty) return 0.0;
     return kids.fold(0.0, (w, c) => w + c.getMaxIntrinsicWidth(height)) +
-        (kids.length - 1) * _spacing;
+        (kids.length - 1) * _cfg.spacing;
   }
 }
