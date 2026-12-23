@@ -61,14 +61,19 @@ pub fn folder_picker_commands(title: &str) -> [(&'static str, Vec<String>); 2] {
 /// shown as text. When `play_sound` is false, `suppress-sound:true` silences the daemon's
 /// default chime so Bistre's own calm chime plays cleanly without overlap.
 #[must_use]
-pub fn notification_args(title: &str, body: &str, play_sound: bool) -> Vec<String> {
+pub fn notification_args(title: &str, body: &str, play_sound: bool, urgency: &str) -> Vec<String> {
+    let urg = if urgency == "critical" {
+        "--urgency=critical"
+    } else {
+        "--urgency=normal"
+    };
     let hint = if play_sound {
         "string:sound-name:message-new-instant"
     } else {
         "boolean:suppress-sound:true"
     };
     let (t, b) = (clip(title), clip(body));
-    owned(&["--app-name=Bistre", "--hint", hint, "--", &t, &b])
+    owned(&["--app-name=Bistre", urg, "--hint", hint, "--", &t, &b])
 }
 
 fn clip(text: &str) -> String {
@@ -102,8 +107,8 @@ pub async fn pick_folder(title: &str) -> BistreResult<Option<String>> {
 }
 
 /// Shows a desktop notification through `notify-send`.
-pub async fn notify(title: &str, body: &str, play_sound: bool) -> BistreResult<()> {
-    let args = notification_args(title, body, play_sound);
+pub async fn notify(title: &str, body: &str, play_sound: bool, urgency: &str) -> BistreResult<()> {
+    let args = notification_args(title, body, play_sound, urgency);
     let out = run_helper("notify-send", &args, HANDOFF_TIMEOUT).await?;
     finished_ok(&out, "notify_send_failed")
 }

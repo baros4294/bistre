@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
+import 'folio_controller_models.dart';
 import 'session_store.dart';
 import 'stores/thread_workspace_helpers.dart';
 
@@ -42,6 +43,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     switch (event) {
       case RunStartedEvent():
         session.clearBackoffFor(event.threadId);
+        BistreQuickAskHost.clearFailureAlertForThread(event.threadId);
         onRunStarted(event.threadId, event.nodeId);
         if (!threadStore.threads.any((t) => t.id == event.threadId)) {
           unawaited(_refreshAfterRun(event.threadId));
@@ -102,17 +104,14 @@ mixin FolioSessionMixin on FolioControllerBase {
           unawaited(refreshCheckpoints());
         }
         unawaited(syncAndroidService());
-        if (!event.cancelled && prefs.uiPrefs.desktopNotifyOnComplete) {
-          final body = prefs.settings.maskWindowTitleAndNotifications
-              ? ''
-              : (threadStore.findThread(event.threadId)?.title ??
-                    threadStore.defaultThreadTitle);
-          unawaited(
-            BistreQuickAskHost.notifyIfUnfocused(
-              body: body,
-              playSound: prefs.uiPrefs.desktopNotifySound,
-              shouldSkip: () => session.disposed,
-            ),
+        if (!event.cancelled &&
+            (event.failed
+                ? prefs.uiPrefs.desktopNotifyOnFailure
+                : prefs.uiPrefs.desktopNotifyOnComplete)) {
+          notifyDesktopAlert(
+            event.failed ? 'failure' : 'complete',
+            event.threadId,
+            key: event.nodeId,
           );
         }
         unawaited(_refreshAfterRun(event.threadId));

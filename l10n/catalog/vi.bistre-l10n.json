@@ -8095,6 +8095,20 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "settings.desktop.notify_approval": {
+      "message": "Thông báo khi công cụ cần duyệt",
+      "context": "OS desktop notification toggle for tool approval prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.desktop.notify_failure": {
+      "message": "Thông báo khi tác vụ nền thất bại",
+      "context": "OS desktop notification toggle for failed background runs",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "settings.desktop.notify_preview": {
       "message": "Nghe thử",
       "context": "Button next to notification sound toggle that plays a test chime",

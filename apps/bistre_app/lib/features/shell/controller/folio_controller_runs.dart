@@ -209,12 +209,11 @@ mixin FolioRunsMixin on FolioControllerBase {
             event.callId,
           ) =>
         (() {
-          recordToolActivity(
-            SessionStore.entryFromApproval(
-              event,
-              approvalSummary(event.toolName, event.argumentsJson),
-            ),
-          );
+          final summary = approvalSummary(event.toolName, event.argumentsJson);
+          recordToolActivity(SessionStore.entryFromApproval(event, summary));
+          if (prefs.uiPrefs.desktopNotifyOnApproval) {
+            notifyDesktopAlert('approval', event.threadId, detail: summary);
+          }
           return (event.threadId, event.runId, event.toolName, true);
         })(),
       ToolExecutionUpdatedEvent() => (() {

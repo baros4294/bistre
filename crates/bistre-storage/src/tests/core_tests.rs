@@ -456,22 +456,19 @@ fn schema_v6_checkpoints_memory_cron_and_event_cursor_replay() -> TestResult {
     );
     assert_eq!(storage.count_enabled_cron_jobs()?, 1);
 
-    let c1 = storage.append_engine_event_log(
-        Some(thread.id.clone()),
-        &EngineEvent::RunStarted {
-            thread_id: thread.id.clone(),
-            node_id: "n1".to_owned(),
-        },
-    )?;
-    let c2 = storage.append_engine_event_log(
-        Some(thread.id.clone()),
-        &EngineEvent::RunFinished {
-            thread_id: thread.id,
-            node_id: "n1".to_owned(),
-            cancelled: false,
-        },
-    )?;
-    assert!(c2 > c1);
+    let (tid, n1) = (thread.id, "n1".to_owned());
+    let ev1 = EngineEvent::RunStarted {
+        thread_id: tid.clone(),
+        node_id: n1.clone(),
+    };
+    let ev2 = EngineEvent::RunFinished {
+        thread_id: tid.clone(),
+        node_id: n1,
+        cancelled: false,
+        failed: false,
+    };
+    let c1 = storage.append_engine_event_log(Some(tid.clone()), &ev1)?;
+    assert!(storage.append_engine_event_log(Some(tid), &ev2)? > c1);
     assert_eq!(storage.read_engine_events_after(c1, 10)?.len(), 1);
     Ok(())
 }
