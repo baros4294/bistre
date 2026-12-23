@@ -21,14 +21,12 @@ use bistre_storage::{SettingsBundleTxInput, StorageHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{
-    assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides},
-    catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety},
-    chat_extras::GREETING_KEY_PREFIX,
-    mcp::McpServerConfig,
-    net::is_windows_unc_path,
-    storage_files::MAX_IMPORT_JSON_BYTES,
-};
+use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
+use crate::catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety};
+use crate::chat_extras::GREETING_KEY_PREFIX;
+use crate::mcp::McpServerConfig;
+use crate::net::is_windows_unc_path;
+use crate::storage_files::MAX_IMPORT_JSON_BYTES;
 
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
@@ -40,7 +38,7 @@ const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(crate) struct SettingsBundleV2 {
     pub(crate) version: u32,
     pub(crate) settings: AppSettings,
@@ -58,7 +56,6 @@ pub(crate) struct SettingsBundleV2 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ExportedAssistant {
     #[serde(flatten)]
     pub(crate) record: AssistantRecord,
@@ -69,7 +66,7 @@ pub(crate) struct ExportedAssistant {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,
     pub(crate) tool_permissions: Option<Value>,
@@ -77,28 +74,19 @@ pub(crate) struct ExportedAgentSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ExportedAppSkill {
     pub(crate) slug: String,
     pub(crate) skill_md: String,
-}
-
-fn invalid_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_invalid(detail)
-}
-
-fn internal_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_internal(detail)
 }
 
 pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
     let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
-    Ok(match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    })
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(val) => Ok(Some(val)),
+        Err(_) => Ok(None),
+    }
 }
 
 fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssistant>> {
@@ -191,7 +179,8 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         app_skills,
         schedules,
     };
-    serde_json::to_string_pretty(&bundle).map_err(|_| internal_err("export_settings_json"))
+    serde_json::to_string_pretty(&bundle)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "export_settings_json"))
 }
 
 /// Imports either a v2 settings bundle or legacy v1 flat `AppSettings` JSON with strict field
@@ -202,12 +191,13 @@ pub fn import_settings_json(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(invalid_err("import_too_large"));
+        return Err(crate::tool_spill::err_invalid("import_too_large"));
     }
-    let mut value: Value =
-        serde_json::from_str(raw_json).map_err(|_| invalid_err("import_settings_invalid_json"))?;
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let mut value: Value = serde_json::from_str(raw_json).map_err(|_| invalid())?;
     let Some(obj) = value.as_object_mut() else {
-        return Err(invalid_err("import_settings_invalid_json"));
+        return Err(invalid());
     };
     if obj.contains_key("version") {
         // Older v2 bundles may carry removed worldbook/card or legacy agent keys; ignore them cleanly.
@@ -226,15 +216,16 @@ fn import_v1_flat(
     value: Value,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let bad = || invalid_err("import_settings_invalid_json");
-    let known = serde_json::to_value(AppSettings::default()).map_err(|_| bad())?;
+    let invalid =
+        || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
+    let known = serde_json::to_value(AppSettings::default()).map_err(|_| invalid())?;
     let (Some(fields), Some(known_fields)) = (value.as_object(), known.as_object()) else {
-        return Err(bad());
+        return Err(invalid());
     };
     if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(invalid_err("import_unknown_field"));
+        return Err(crate::tool_spill::err_invalid("import_unknown_field"));
     }
-    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| bad())?;
+    let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
     let loosens = storage
         .load_settings()
         .map_or(true, |current| loosens_app_safety(&current, &incoming));
@@ -250,15 +241,11 @@ fn import_v2_bundle(
     value: Value,
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
-    let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|err| {
-        invalid_err(if err.to_string().contains("unknown field") {
-            "import_unknown_field"
-        } else {
-            "import_settings_invalid_json"
-        })
+    let bundle: SettingsBundleV2 = serde_json::from_value(value).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json")
     })?;
     if bundle.version != BUNDLE_VERSION {
-        return Err(invalid_err("import_unsupported_version"));
+        return Err(crate::tool_spill::err_invalid("import_unsupported_version"));
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
         || bundle.projects.len() > MAX_PROJECTS
@@ -267,7 +254,7 @@ fn import_v2_bundle(
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
     {
-        return Err(invalid_err("import_too_large"));
+        return Err(crate::tool_spill::err_invalid("import_too_large"));
     }
 
     let current_settings = storage.load_settings();
@@ -297,17 +284,25 @@ fn import_v2_bundle(
 
     let mut kv_sets: Vec<(String, String)> = Vec::new();
     let mut kv_deletes: Vec<String> = Vec::new();
-    for (k, v) in [
-        ("settings.ui_prefs", bundle.ui_prefs.as_ref()),
-        ("settings.default_models", bundle.default_models.as_ref()),
-        ("settings.media_options", bundle.media_options.as_ref()),
-        ("settings.prompt_presets", bundle.prompt_presets.as_ref()),
-    ] {
-        push_optional_json_kv(&mut kv_sets, k, v)?;
-    }
+    push_optional_json_kv(&mut kv_sets, "settings.ui_prefs", bundle.ui_prefs.as_ref())?;
+    push_optional_json_kv(
+        &mut kv_sets,
+        "settings.default_models",
+        bundle.default_models.as_ref(),
+    )?;
     if let Some(limit) = bundle.history_message_limit {
         kv_sets.push(("settings.history_message_limit".to_owned(), limit));
     }
+    push_optional_json_kv(
+        &mut kv_sets,
+        "settings.media_options",
+        bundle.media_options.as_ref(),
+    )?;
+    push_optional_json_kv(
+        &mut kv_sets,
+        "settings.prompt_presets",
+        bundle.prompt_presets.as_ref(),
+    )?;
     collect_agent_kv(storage, bundle.agent, &mut kv_sets)?;
     let assistants = collect_assistants_and_kv(bundle.assistants, &mut kv_sets, &mut kv_deletes)?;
     let projects: Vec<ProjectRecord> = bundle
@@ -360,7 +355,8 @@ fn push_optional_json_kv(
     let Some(val) = value else {
         return Ok(());
     };
-    let encoded = serde_json::to_string(val).map_err(|_| internal_err("serialize_kv"))?;
+    let encoded = serde_json::to_string(val)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_kv"))?;
     kv_sets.push((key.to_owned(), encoded));
     Ok(())
 }
@@ -383,7 +379,8 @@ fn collect_agent_kv(
             read_mcp_servers(storage)?,
             agent.mcp_servers,
         );
-        let encoded = serde_json::to_string(&merged).map_err(|_| internal_err("serialize_mcp"))?;
+        let encoded = serde_json::to_string(&merged)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp"))?;
         kv_sets.push(("agent.mcp_servers".to_owned(), encoded));
     }
     Ok(())
@@ -411,7 +408,7 @@ fn collect_assistants_and_kv(
                 kv_deletes.push(tools_key);
             } else {
                 let encoded = serde_json::to_string(&ov)
-                    .map_err(|_| internal_err("serialize_assistant_tools"))?;
+                    .map_err(|_| crate::tool_spill::err_internal("serialize_assistant_tools"))?;
                 kv_sets.push((tools_key, encoded));
             }
         }

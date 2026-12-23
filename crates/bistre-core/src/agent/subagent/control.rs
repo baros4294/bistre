@@ -121,10 +121,11 @@ pub(crate) fn reconcile_stopped_transcript(
     let Some(last) = history.last_mut().filter(|n| n.role == NodeRole::Assistant) else {
         return;
     };
-    let Some(raw_meta) = last.provider_meta_json.as_deref() else {
-        return;
-    };
-    let Ok(mut meta) = serde_json::from_str::<Value>(raw_meta) else {
+    let Some(Ok(mut meta)) = last
+        .provider_meta_json
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+    else {
         return;
     };
     let Some(calls) = meta
@@ -238,9 +239,9 @@ pub(crate) fn control_subagent(
                 req.max_chars,
             )?;
             let msg = format!("inspected {} transcript entries", slice.total_entries);
-            let mut r = res(run, req.action, true, msg);
-            r.inspect = Some(slice);
-            Ok(r)
+            let mut res = ok_result(run, req.action, None, msg);
+            res.inspect = Some(slice);
+            Ok(res)
         }
         SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
         SubagentControlAction::Continue => ctx.continue_run(run, req),
@@ -257,21 +258,21 @@ struct ControlCtx<'a> {
     actor: ControlActor<'a>,
 }
 
-fn res(
+fn ok_result(
     run: AgentRunRecord,
     action: SubagentControlAction,
-    ok: bool,
-    message: impl Into<String>,
+    mailbox_seq: Option<i64>,
+    message: String,
 ) -> SubagentControlResult {
     SubagentControlResult {
         sub_run_id: run.id,
         action,
-        ok,
+        ok: true,
         status: run.status,
         held_by: run.held_by,
         stop_reason: run.stop_reason,
-        mailbox_seq: None,
-        message: message.into(),
+        mailbox_seq,
+        message,
         inspect: None,
     }
 }
@@ -327,7 +328,12 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
-        Ok(res(updated, SubagentControlAction::Stop, true, reason))
+        Ok(ok_result(
+            updated,
+            SubagentControlAction::Stop,
+            None,
+            reason,
+        ))
     }
 
     fn continue_run(
@@ -335,19 +341,28 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let held = matches!(self.actor, ControlActor::Parent { .. })
-            && run.held_by.as_deref() == Some("user");
-        if held {
-            let msg = "held_by_user: awaiting user continue";
-            return Ok(res(run, req.action, false, msg));
+        if matches!(self.actor, ControlActor::Parent { .. })
+            && run.held_by.as_deref() == Some("user")
+        {
+            let mut res = ok_result(
+                run,
+                req.action,
+                None,
+                "held_by_user: awaiting user continue".to_owned(),
+            );
+            res.ok = false;
+            return Ok(res);
         }
         let seq = trimmed_message(req)
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
             .transpose()?;
         if self.registry.is_active(&run.id) {
-            let mut r = res(run, req.action, true, "already_running");
-            r.mailbox_seq = seq;
-            return Ok(r);
+            return Ok(ok_result(
+                run,
+                req.action,
+                seq,
+                "already_running".to_owned(),
+            ));
         }
         let env = self
             .resume_env
@@ -363,9 +378,7 @@ impl ControlCtx<'_> {
             },
         )?;
         spawn_resumed_subagent(env, updated.clone());
-        let mut r = res(updated, req.action, true, "continued");
-        r.mailbox_seq = seq;
-        Ok(r)
+        Ok(ok_result(updated, req.action, seq, "continued".to_owned()))
     }
 
     fn steer(
@@ -384,9 +397,12 @@ impl ControlCtx<'_> {
         if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
-        let mut r = res(run, req.action, true, format!("queued ({mode})"));
-        r.mailbox_seq = Some(seq);
-        Ok(r)
+        Ok(ok_result(
+            run,
+            req.action,
+            Some(seq),
+            format!("queued ({mode})"),
+        ))
     }
 }
 

@@ -12,30 +12,11 @@ use crate::engine::stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };
 use crate::events::{emit_logged, note_write};
-use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
+use crate::replay_policy::StoredToolCall;
 use crate::turn_context::utc_now_unix_ms;
 use crate::{DiagnosticKey, EngineEvent, MoneyMicros, providers};
 
 impl DurableRun<'_> {
-    pub(super) fn emit_diag(&self, key: DiagnosticKey, detail_code: Option<String>) {
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised { key, detail_code },
-        );
-    }
-
-    fn hop_origin(&self, step: &PreparedStep) -> TurnOriginMeta {
-        TurnOriginMeta {
-            dialect: self.provider.dialect,
-            provider_id: self.provider.id.clone(),
-            model_id: self.model.to_owned(),
-            system_hash: step.replay_ctx.system_hash.clone(),
-            tools_hash: step.replay_ctx.tools_hash.clone(),
-        }
-    }
-
     pub(super) async fn handle_stream_ok(
         &mut self,
         step: &mut PreparedStep,
@@ -44,13 +25,18 @@ impl DurableRun<'_> {
         elapsed_ms: i64,
         mut res: providers::StreamOutcome,
     ) -> StreamOkOutcome {
-        let cost_known =
+        let (cost_known, pending_wallet) =
             self.record_step_usage_and_spend(step, request_id, step_rec_id, elapsed_ms, &mut res);
-        let origin = self.hop_origin(step);
+        let hop_origin = crate::run_commit::fallback_origin(
+            self.provider,
+            self.model,
+            step.replay_ctx.system_hash.clone(),
+            step.replay_ctx.tools_hash.clone(),
+        );
         let mut combined = record_hop_segment_and_stitch(
             &mut self.accumulated_res,
             res,
-            origin,
+            hop_origin,
             step.store_enabled,
             step.active_continuation_plan.as_ref(),
             utc_now_unix_ms(),
@@ -67,6 +53,7 @@ impl DurableRun<'_> {
             .maybe_queue_auto_continuation(step, &mut combined, step_incomplete)
             .await
         {
+            self.settle_pending_wallet(pending_wallet);
             return StreamOkOutcome::ContinueLoop;
         }
         self.auto_continue_count = 0;
@@ -76,24 +63,44 @@ impl DurableRun<'_> {
             self.classify_finish_diagnostics(&combined, step_incomplete);
         let (pending_tool_calls, strip_unexecuted) =
             self.gate_tools_before_commit(&combined, &mut paused_turn);
-        let manual_src = self.manual_continue_source_id.take();
         let strip_tools = strip_unexecuted || combined.cancelled;
-        let committed_assistant_id = self.commit_step_reply_if_nonempty(
+        let run_completion = self.terminal_completion_for_step(
             step,
+            &pending_tool_calls,
+            paused_turn,
+            abnormal_stop,
+        );
+        let committed_assistant_id = self.commit_reply_if_nonempty(
+            Some(step),
             request_id,
             elapsed_ms,
             cost_known,
             &mut combined,
-            manual_src.as_deref(),
             strip_tools,
+            run_completion,
+            pending_wallet,
         );
         self.reset_turn_wal();
-        StreamOkOutcome::Done {
+        StreamOkOutcome::Done(
             committed_assistant_id,
             pending_tool_calls,
             paused_turn,
             abnormal_stop,
-        }
+        )
+    }
+
+    pub(super) fn emit_diagnostic(&self, key: DiagnosticKey, detail_code: Option<String>) {
+        emit_logged(
+            self.storage,
+            self.events_tx,
+            Some(self.thread_id.to_owned()),
+            EngineEvent::DiagnosticRaised { key, detail_code },
+        );
+    }
+
+    pub(super) fn fail_step_diagnostic(&mut self, key: DiagnosticKey, detail_code: String) {
+        self.failed_key = Some(key.as_key().to_owned());
+        self.emit_diagnostic(key, Some(detail_code));
     }
 
     fn gate_tools_before_commit(
@@ -110,10 +117,9 @@ impl DurableRun<'_> {
             && self.step_index >= self.max_steps
             && (!pending.is_empty() || *paused_turn)
         {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            self.emit_diag(
+            self.fail_step_diagnostic(
                 DiagnosticKey::RunStepLimitReached,
-                Some(format!("max_steps={}", self.max_steps)),
+                format!("max_steps={}", self.max_steps),
             );
             *paused_turn = false;
             return (Vec::new(), true);
@@ -121,10 +127,9 @@ impl DurableRun<'_> {
         if !pending.is_empty() {
             let sig = canonical_tool_batch_signature(&pending);
             if detect_tool_cycle(&self.tool_batch_history, &sig) {
-                self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-                self.emit_diag(
+                self.fail_step_diagnostic(
                     DiagnosticKey::InternalError,
-                    Some("tool_loop_breaker".to_owned()),
+                    "tool_loop_breaker".to_owned(),
                 );
                 return (Vec::new(), true);
             }
@@ -140,7 +145,7 @@ impl DurableRun<'_> {
         step_rec_id: Option<&str>,
         elapsed_ms: i64,
         res: &mut providers::StreamOutcome,
-    ) -> bool {
+    ) -> (bool, Option<crate::run_commit::PendingWalletSettlement>) {
         self.retry_attempt = 0;
         self.retry_started = None;
         step.extra_reservations.clear();
@@ -194,18 +199,19 @@ impl DurableRun<'_> {
             .cum_cached_tokens
             .saturating_add(res.usage.cached_input_tokens);
         self.cum_out_tokens = self.cum_out_tokens.saturating_add(res.usage.output_tokens);
-        self.settle_step_spend_if_billable(step, request_id, step_rec_id, elapsed_ms, res);
-        cost.is_some()
+        let pending_wallet =
+            self.build_step_spend_settlement(step, request_id, step_rec_id, elapsed_ms, res);
+        (cost.is_some(), pending_wallet)
     }
 
-    fn settle_step_spend_if_billable(
+    fn build_step_spend_settlement(
         &self,
         step: &mut PreparedStep,
         request_id: &str,
         step_rec_id: Option<&str>,
         elapsed_ms: i64,
         res: &providers::StreamOutcome,
-    ) {
+    ) -> Option<crate::run_commit::PendingWalletSettlement> {
         if let Some(id) = step_rec_id {
             let status = if res.cancelled {
                 "cancelled"
@@ -227,20 +233,17 @@ impl DurableRun<'_> {
             );
         }
         let u = &res.usage;
-        let has_billed_usage = [
-            u.input_tokens,
-            u.output_tokens,
-            u.reasoning_tokens,
-            u.cached_input_tokens,
-            u.cache_creation_input_tokens,
-            u.cache_creation_1h_input_tokens,
-            u.output_image_tokens,
-            u.output_audio_tokens,
-            u.web_searches,
-            u.code_sessions,
-        ]
-        .into_iter()
-        .any(|n| n > 0);
+        let has_billed_usage = (u.input_tokens
+            | u.output_tokens
+            | u.reasoning_tokens
+            | u.cached_input_tokens
+            | u.cache_creation_input_tokens
+            | u.cache_creation_1h_input_tokens
+            | u.output_image_tokens
+            | u.output_audio_tokens
+            | u.web_searches
+            | u.code_sessions)
+            > 0;
         if has_billed_usage
             || res.dispatched
             || !res.full_text.trim().is_empty()
@@ -253,16 +256,24 @@ impl DurableRun<'_> {
             } else {
                 "settled"
             };
-            crate::run_commit::settle_chat_spend(
+            return Some(crate::run_commit::PendingWalletSettlement {
+                reservation: step.reservation.take(),
+                request_id: request_id.to_owned(),
+                usage: res.usage,
+                settle_status,
+            });
+        }
+        None
+    }
+
+    fn settle_pending_wallet(&self, wallet: Option<crate::run_commit::PendingWalletSettlement>) {
+        if let Some(w) = wallet {
+            w.settle(
                 self.storage,
                 self.events_tx,
-                step.reservation.take(),
                 self.thread_id,
                 &self.provider.id,
                 self.model,
-                request_id,
-                &res.usage,
-                settle_status,
             );
         }
     }
@@ -325,7 +336,7 @@ impl DurableRun<'_> {
         }
         self.auto_continue_count = self.auto_continue_count.saturating_add(1);
         self.incomplete_reason = Some(reason);
-        self.emit_diag(
+        self.emit_diagnostic(
             DiagnosticKey::ProviderAutoContinuing,
             Some(format!(
                 "{}/{MAX_AUTO_CONTINUATIONS}",
@@ -342,7 +353,7 @@ impl DurableRun<'_> {
         step_incomplete: Option<IncompleteReason>,
     ) -> (bool, bool) {
         if let Some(reason) = step_incomplete {
-            self.emit_diag(
+            self.emit_diagnostic(
                 reason.diagnostic_key(),
                 reason.detail_code().map(ToOwned::to_owned),
             );
@@ -350,7 +361,7 @@ impl DurableRun<'_> {
         }
         match combined.finish {
             Some(crate::finish::FinishKind::Refusal) => {
-                self.emit_diag(DiagnosticKey::ProviderReplyRefused, None);
+                self.emit_diagnostic(DiagnosticKey::ProviderReplyRefused, None);
                 (false, true)
             }
             Some(crate::finish::FinishKind::PauseTurn) => (true, false),
@@ -360,31 +371,44 @@ impl DurableRun<'_> {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "Explicit commit metadata avoids cloning PreparedStep."
+        reason = "Shared atomic assistant reply commit wrapper on DurableRun."
     )]
-    pub(super) fn commit_step_reply_if_nonempty(
+    pub(super) fn commit_reply_if_nonempty(
         &mut self,
-        step: &PreparedStep,
+        step: Option<&PreparedStep>,
         request_id: &str,
         elapsed_ms: i64,
         cost_known: bool,
         combined: &mut providers::StreamOutcome,
-        manual_continue_source_id: Option<&str>,
         strip_unexecuted_tools: bool,
+        run_completion: Option<bistre_storage::AtomicRunCompletion>,
+        pending_wallet: Option<crate::run_commit::PendingWalletSettlement>,
     ) -> Option<String> {
+        let manual_src = self.manual_continue_source_id.take();
         if combined.full_text.trim().is_empty()
             && combined.thinking_text.trim().is_empty()
             && combined.tool_calls.is_empty()
             && combined.media.is_empty()
         {
+            self.settle_pending_wallet(pending_wallet);
             return None;
         }
-        let origin = combined
-            .origin
-            .clone()
-            .unwrap_or_else(|| self.hop_origin(step));
+        let origin = combined.origin.clone().unwrap_or_else(|| {
+            let (sys_hash, tools_hash) = step.map_or_else(
+                || (String::new(), String::new()),
+                |s| {
+                    (
+                        s.replay_ctx.system_hash.clone(),
+                        s.replay_ctx.tools_hash.clone(),
+                    )
+                },
+            );
+            crate::run_commit::fallback_origin(self.provider, self.model, sys_hash, tools_hash)
+        });
         let store_enabled = combined.store_enabled;
-        crate::run_commit::commit_assistant_reply(
+        let has_completion = run_completion.is_some();
+        let mut commit_fail = None;
+        let committed = crate::run_commit::commit_assistant_reply(
             &crate::run_commit::AssistantCommitArgs {
                 storage: self.storage,
                 services: self.services,
@@ -399,11 +423,19 @@ impl DurableRun<'_> {
                 store_enabled,
                 elapsed_ms,
                 cost_known,
-                manual_continue_source_id,
+                manual_continue_source_id: manual_src.as_deref(),
                 strip_unexecuted_tools,
+                run_completion,
             },
             combined,
-            &mut self.failed_key,
-        )
+            pending_wallet,
+            &mut commit_fail,
+        );
+        if committed.is_some() && has_completion {
+            self.run_finalized_in_commit = true;
+        } else if committed.is_none() && self.failed_key.is_none() {
+            self.failed_key = commit_fail;
+        }
+        committed
     }
 }

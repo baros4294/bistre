@@ -389,11 +389,13 @@ fn write_with_checkpoint(
     after: &str,
 ) -> BistreResult<ToolExecutionOutput> {
     verify_workspace_target_writable(root, rel)?;
-    let (before_digest, before_text) = match before {
-        Some(text) => (bytes_blake3(text.as_bytes()), text),
-        None => (ABSENT_FILE_DIGEST.to_owned(), ""),
-    };
-    let diff = compute_unified_diff(before_text, after);
+    let (before_digest, before_text) = before.map_or_else(
+        || (ABSENT_FILE_DIGEST.to_owned(), ""),
+        |text| (bytes_blake3(text.as_bytes()), text),
+    );
+    create_parent(dir, rel)?;
+    atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
+    bistre_storage::fail_point_bail!("fs_write_before_checkpoint");
     let cp = save_checkpoint(
         storage,
         ids,
@@ -402,14 +404,12 @@ fn write_with_checkpoint(
         bytes_blake3(after.as_bytes()),
         before_text.as_bytes().to_vec(),
     )?;
-    create_parent(dir, rel)?;
-    atomic_write_in_workspace(root, dir, rel, after.as_bytes())?;
     let verb = if before.is_some() { "wrote" } else { "created" };
     Ok(output(
         tool_name,
         ToolRiskTier::Tier1ReversibleEdit,
         format!("{verb} {rel} (checkpoint {})", cp.id),
-        Some(diff),
+        Some(compute_unified_diff(before_text, after)),
         Some(cp.id),
     ))
 }

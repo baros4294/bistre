@@ -1,11 +1,9 @@
 //! Shared secret-path policy, Windows reserved-name/8.3/ADS normalization, and handle-confined
 //! workspace file I/O (`3D D1-03`, `A-051`, `A-052`, `A-054`, `A-176`).
 
-use std::{
-    io::{self, Read as _, Write as _},
-    path::{Component, Path, PathBuf},
-    time::Duration,
-};
+use std::io::{self, Read as _, Write as _};
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use bistre_crypto::fs_confinement::{
     ConfinedOpen, file_link_count, is_path_reparse_or_symlink, normalize_windows_verbatim,
@@ -16,7 +14,9 @@ use cap_std::fs::Dir;
 
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
-const FORBIDDEN_SECRET_FILES: &str = ".env .envrc .gitmodules vault.bin id_rsa id_ed25519 id_ecdsa id_dsa .npmrc .netrc .pypirc kubeconfig minisign.key key.properties secrets.yaml secrets.yml secrets.json credentials.json .htpasswd";
+const FORBIDDEN_SECRET_FILES: &str = ".env .envrc .gitmodules vault.bin id_rsa id_ed25519 \
+    id_ecdsa id_dsa .npmrc .netrc .pypirc kubeconfig minisign.key key.properties secrets.yaml \
+    secrets.yml secrets.json credentials.json .htpasswd";
 
 const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
     &["pem", "key", "p12", "pfx", "jks", "keystore", "kdbx"];
@@ -163,43 +163,62 @@ fn has_forbidden_secret_segment(raw: &str) -> bool {
     })
 }
 
+/// Yields candidate path values from a shell token: the token itself, any value after `=`, and
+/// each non-empty suffix following leading ASCII alphabetic letters of a single-dash short-flag
+/// token (stripping surrounding quotes).
+pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
+    fn strip(s: &str) -> &str {
+        s.trim().trim_matches(['\'', '"']).trim()
+    }
+    let trimmed = token.trim();
+    let eq_val = trimmed.split_once('=').map(|(_, v)| strip(v));
+    let short_rest = trimmed
+        .strip_prefix('-')
+        .filter(|r| !r.is_empty() && !r.starts_with('-'))
+        .unwrap_or("");
+    let mut offset = 0_usize;
+    let short_tails = std::iter::from_fn(move || {
+        let b = *short_rest.as_bytes().get(offset)?;
+        if !b.is_ascii_alphabetic() {
+            offset = short_rest.len();
+            return None;
+        }
+        offset += 1;
+        short_rest.get(offset..).map(strip)
+    });
+    [Some(strip(trimmed)), eq_val]
+        .into_iter()
+        .flatten()
+        .chain(short_tails)
+        .filter(|s| !s.is_empty())
+}
+
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
 pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
-    const BLOCKED_SUBSTRS: &str =
+    const BLOCKED: &str =
         "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
-    BLOCKED_SUBSTRS
+    BLOCKED
         .split_ascii_whitespace()
         .any(|needle| lower.contains(needle))
         || cmd
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
                 let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
-                let eq_val = tok
-                    .split_once('=')
-                    .map(|(_, v)| v.trim_matches(['\'', '"']));
-                let f_val = tok
-                    .strip_prefix("-f")
-                    .map(|r| r.trim_matches(['\'', '"']))
-                    .filter(|r| !r.is_empty());
-                [Some(tok), eq_val, f_val]
-                    .into_iter()
-                    .flatten()
-                    .any(has_forbidden_secret_segment)
+                token_path_candidates(tok).any(has_forbidden_secret_segment)
             })
 }
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
+    use io::ErrorKind::{InvalidData, InvalidInput, PermissionDenied};
     match err.kind() {
-        io::ErrorKind::PermissionDenied => {
-            crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked")
-        }
-        io::ErrorKind::InvalidData => crate::tool_spill::err_invalid("file_too_large"),
-        io::ErrorKind::InvalidInput => crate::tool_spill::err_invalid("not_a_file"),
-        _ => crate::tool_spill::err_not_found(not_found_detail),
+        PermissionDenied => crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked"),
+        InvalidData => crate::tool_spill::err_invalid("file_too_large"),
+        InvalidInput => crate::tool_spill::err_invalid("not_a_file"),
+        _ => BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail),
     }
 }
 
@@ -236,7 +255,7 @@ pub fn open_workspace_file_confined(
     }
     let meta = file
         .metadata()
-        .map_err(|_| crate::tool_spill::err_not_found(not_found_detail))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
     if !meta.is_file() {
         return Err(crate::tool_spill::err_invalid("not_a_file"));
     }
@@ -270,10 +289,10 @@ pub(crate) fn verify_no_reparse_ancestors(
     if is_forbidden_secret_path(trimmed) {
         return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
-    let canon_root = normalize_windows_verbatim(
-        std::fs::canonicalize(workspace_root)
-            .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))?,
-    );
+    let canon_root =
+        normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open")
+        })?);
     let mut cur = canon_root.clone();
     for comp in Path::new(trimmed).components() {
         match comp {
@@ -285,15 +304,11 @@ pub(crate) fn verify_no_reparse_ancestors(
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
-                    Err(_) => {
-                        return Err(crate::tool_spill::err_internal("write_target_check"));
-                    }
+                    Err(_) => return Err(crate::tool_spill::err_internal("write_target_check")),
                 }
             }
             Component::CurDir => {}
-            _ => {
-                return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
-            }
+            _ => return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked")),
         }
     }
     Ok(canon_root)
@@ -326,7 +341,8 @@ pub(crate) fn atomic_write_in_workspace(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let rand_hex = random_hex(16).map_err(|_| crate::tool_spill::err_internal("temp_rng"))?;
+    let rand_hex = random_hex(16)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_rng"))?;
     let tmp_name = format!(".{file_name}.{rand_hex}.tmp");
     let tmp_rel = if parent.as_os_str().is_empty() {
         PathBuf::from(tmp_name)
@@ -339,7 +355,7 @@ pub(crate) fn atomic_write_in_workspace(
         &tmp_rel,
         ConfinedOpen::CreateNew { private: false },
     )
-    .map_err(|_| crate::tool_spill::err_internal("temp_create"))?;
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "temp_create"))?;
     if tmp.write_all(bytes).and_then(|()| tmp.sync_all()).is_err() {
         drop(tmp);
         if dir.remove_file(&tmp_rel).is_err() {
@@ -391,7 +407,7 @@ pub(crate) fn rename_with_rollback(
     let created_parent = parent.is_some_and(|p| dir.symlink_metadata(p).is_err());
     if let Some(p) = parent {
         dir.create_dir_all(p)
-            .map_err(|_| crate::tool_spill::err_internal("parent_create"))?;
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "parent_create"))?;
     }
     let Err(err) = bistre_crypto::fs_confinement::rename_noreplace(
         &canon_root.join(from),

@@ -75,10 +75,8 @@ pub(crate) fn materialize_continuation_turns(
         | ContinuationTier::Tier0TransportResume { .. }
         | ContinuationTier::GeminiContinuationToken { .. }
         | ContinuationTier::Stop => None,
-        ContinuationTier::Tier1AServerChain {
-            previous_id,
-            resume_prompt,
-        } => {
+        ContinuationTier::Tier1AServerChain { resume_prompt, .. }
+        | ContinuationTier::Tier1BCStatelessReplay { resume_prompt } => {
             append_segments_to_history(
                 history,
                 thread_id,
@@ -87,21 +85,13 @@ pub(crate) fn materialize_continuation_turns(
                 fallback_origin,
                 now_ms,
             );
-            Some(ChainPlan {
-                previous_id: previous_id.clone(),
-                first_new_index: history.len().saturating_sub(1),
-            })
-        }
-        ContinuationTier::Tier1BCStatelessReplay { resume_prompt } => {
-            append_segments_to_history(
-                history,
-                thread_id,
-                acc,
-                resume_prompt,
-                fallback_origin,
-                now_ms,
-            );
-            None
+            match &plan.tier {
+                ContinuationTier::Tier1AServerChain { previous_id, .. } => Some(ChainPlan {
+                    previous_id: previous_id.clone(),
+                    first_new_index: history.len().saturating_sub(1),
+                }),
+                _ => None,
+            }
         }
         ContinuationTier::Tier1DUnsignedCarryover {
             thought_notes,
@@ -113,12 +103,50 @@ pub(crate) fn materialize_continuation_turns(
                 acc.origin.as_ref().unwrap_or(fallback_origin),
                 thought_notes,
                 *attach_to_assistant_reasoning,
-                plan.hop_index,
-                now_ms,
+                (plan.hop_index, now_ms),
             );
             None
         }
     }
+}
+
+fn push_synthetic_node(
+    history: &mut Vec<NodeRecord>,
+    thread_id: &str,
+    id: String,
+    role: NodeRole,
+    (content, provider_meta_json): (String, Option<String>),
+    created_at_ms: i64,
+) {
+    let parent_id = history.last().map(|n| n.id.clone());
+    history.push(NodeRecord {
+        id,
+        thread_id: thread_id.to_owned(),
+        parent_id,
+        role,
+        content,
+        provider_meta_json,
+        created_at_ms,
+    });
+}
+
+fn push_synthetic_pair(
+    history: &mut Vec<NodeRecord>,
+    thread_id: &str,
+    (asst_id, user_id): (String, String),
+    asst: (String, Option<String>),
+    user_content: String,
+    ts: i64,
+) {
+    push_synthetic_node(history, thread_id, asst_id, NodeRole::Assistant, asst, ts);
+    push_synthetic_node(
+        history,
+        thread_id,
+        user_id,
+        NodeRole::User,
+        (user_content, None),
+        ts,
+    );
 }
 
 fn append_tier1d_carryover_turns(
@@ -127,62 +155,41 @@ fn append_tier1d_carryover_turns(
     origin: &TurnOriginMeta,
     thought_notes: &str,
     attach_to_assistant_reasoning: bool,
-    hop_index: u32,
-    now_ms: i64,
+    (hop_index, now_ms): (u32, i64),
 ) {
-    let parent_id = history.last().map(|n| n.id.clone());
-    let asst_id = format!("continuation-tier1d-asst-{hop_index}");
-    if attach_to_assistant_reasoning {
-        let meta = json!({
-            "origin": origin,
-            "thinking_text": thought_notes,
-            "replay_reasoning_content": true,
-        })
-        .to_string();
-        history.push(crate::events::make_node(
-            (asst_id.clone(), thread_id, parent_id),
-            NodeRole::Assistant,
-            String::new(),
-            Some(meta),
-            now_ms,
-        ));
-        history.push(crate::events::make_node(
-            (
-                format!("continuation-tier1d-user-{hop_index}"),
-                thread_id,
-                Some(asst_id),
-            ),
-            NodeRole::User,
-            RESUME_PROMPT_THINKING_SIGNED.to_owned(),
-            None,
-            now_ms,
-        ));
-        return;
-    }
-    // Emit placeholder Assistant + separate User turn so role alternation NEVER merges into
-    // the original user message (preserving the byte-identical user prefix).
-    let meta = json!({ "origin": origin }).to_string();
-    history.push(crate::events::make_node(
-        (asst_id.clone(), thread_id, parent_id),
-        NodeRole::Assistant,
-        PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
-        Some(meta),
-        now_ms,
-    ));
-    let user_prompt = format!(
-        "Your previous stream stopped after planning and before emitting the visible answer. Do not re-analyze from scratch; use your prior notes below and write the complete final response now.\n\n[Prior planning notes]\n{thought_notes}"
-    );
-    history.push(crate::events::make_node(
+    // Emit placeholder Assistant + separate User turn when not attaching reasoning_content so role
+    // alternation NEVER merges into the original user message (preserving the byte-identical prefix).
+    let (asst_content, meta, user_prompt) = if attach_to_assistant_reasoning {
         (
+            String::new(),
+            json!({
+                "origin": origin,
+                "thinking_text": thought_notes,
+                "replay_reasoning_content": true,
+            })
+            .to_string(),
+            RESUME_PROMPT_THINKING_SIGNED.to_owned(),
+        )
+    } else {
+        (
+            PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
+            json!({ "origin": origin }).to_string(),
+            format!(
+                "Your previous stream stopped after planning and before emitting the visible answer. Do not re-analyze from scratch; use your prior notes below and write the complete final response now.\n\n[Prior planning notes]\n{thought_notes}"
+            ),
+        )
+    };
+    push_synthetic_pair(
+        history,
+        thread_id,
+        (
+            format!("continuation-tier1d-asst-{hop_index}"),
             format!("continuation-tier1d-user-{hop_index}"),
-            thread_id,
-            Some(asst_id),
         ),
-        NodeRole::User,
+        (asst_content, Some(meta)),
         user_prompt,
-        None,
         now_ms,
-    ));
+    );
 }
 
 fn append_segments_to_history(
@@ -194,25 +201,13 @@ fn append_segments_to_history(
     now_ms: i64,
 ) {
     let segs: Vec<ContinuationSegment> = if acc.continuation_segments.is_empty() {
-        vec![ContinuationSegment {
-            raw_text: acc.full_text.clone(),
-            reasoning_blocks: acc.reasoning_blocks.clone(),
-            origin: acc.origin.clone().or_else(|| Some(fallback_origin.clone())),
-            resume_prompt: None,
-            placeholder_assistant: None,
-            thinking_text: (!acc.thinking_text.trim().is_empty())
-                .then(|| acc.thinking_text.clone()),
-            replay_reasoning_content: false,
-            prune_resume_on_commit: false,
-            created_at_ms: now_ms,
-        }]
+        let origin = acc.origin.clone().or_else(|| Some(fallback_origin.clone()));
+        vec![raw_segment_from_outcome(acc, origin, now_ms)]
     } else {
         acc.continuation_segments.clone()
     };
     let last_idx = segs.len().saturating_sub(1);
     for (seg_i, seg) in segs.iter().enumerate() {
-        let parent_id = history.last().map(|n| n.id.clone());
-        let asst_id = format!("continuation-seg-{seg_i}-asst");
         let content = if !seg.raw_text.is_empty() {
             seg.raw_text.clone()
         } else if let Some(ph) = seg.placeholder_assistant.as_deref() {
@@ -227,13 +222,6 @@ fn append_segments_to_history(
         } else {
             now_ms
         };
-        history.push(crate::events::make_node(
-            (asst_id.clone(), thread_id, parent_id),
-            NodeRole::Assistant,
-            content,
-            segment_node_meta(seg, Some(fallback_origin), None),
-            ts,
-        ));
         let resume = if seg_i == last_idx {
             final_resume_prompt.to_owned()
         } else {
@@ -241,17 +229,17 @@ fn append_segments_to_history(
                 .clone()
                 .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned())
         };
-        history.push(crate::events::make_node(
+        push_synthetic_pair(
+            history,
+            thread_id,
             (
+                format!("continuation-seg-{seg_i}-asst"),
                 format!("continuation-seg-{seg_i}-user"),
-                thread_id,
-                Some(asst_id),
             ),
-            NodeRole::User,
+            (content, segment_node_meta(seg, Some(fallback_origin), None)),
             resume,
-            None,
             ts,
-        ));
+        );
     }
 }
 
@@ -367,11 +355,10 @@ pub(crate) fn prune_segments_for_commit(segments: &mut Vec<ContinuationSegment>)
 }
 
 fn parse_raw_meta_object(raw: Option<&str>) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let text = raw?;
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(text) else {
-        return None;
-    };
-    val.as_object().cloned()
+    match serde_json::from_str::<serde_json::Value>(raw?) {
+        Ok(val) => val.as_object().cloned(),
+        Err(_) => None,
+    }
 }
 
 fn expand_single_assistant_segments(
@@ -393,43 +380,37 @@ fn expand_single_assistant_segments(
         } else {
             node.created_at_ms
         };
-        let content = if !seg.raw_text.is_empty() {
-            seg.raw_text.clone()
-        } else if let Some(ph) = seg.placeholder_assistant.as_deref() {
-            ph.to_owned()
+        let content = if seg.raw_text.is_empty() {
+            seg.placeholder_assistant.clone().unwrap_or_default()
         } else {
-            String::new()
+            seg.raw_text.clone()
         };
         let seg_meta = segment_node_meta(
             seg,
             meta.origin.as_ref(),
             is_last.then_some(raw_extra.as_ref()).flatten(),
         );
-        expanded.push(crate::events::make_node(
-            (
-                asst_id.clone(),
-                &node.thread_id,
-                expanded.last().map(|p| p.id.clone()),
-            ),
+        push_synthetic_node(
+            expanded,
+            &node.thread_id,
+            asst_id,
             NodeRole::Assistant,
-            content,
-            seg_meta,
+            (content, seg_meta),
             ts,
-        ));
+        );
         if !is_last {
-            expanded.push(crate::events::make_node(
-                (
-                    format!("{}:resume:{seg_i}", node.id),
-                    &node.thread_id,
-                    Some(asst_id),
-                ),
+            let resume = seg
+                .resume_prompt
+                .clone()
+                .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned());
+            push_synthetic_node(
+                expanded,
+                &node.thread_id,
+                format!("{}:resume:{seg_i}", node.id),
                 NodeRole::User,
-                seg.resume_prompt
-                    .clone()
-                    .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned()),
-                None,
+                (resume, None),
                 ts,
-            ));
+            );
         }
     }
 }

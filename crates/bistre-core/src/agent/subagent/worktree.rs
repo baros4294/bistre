@@ -260,16 +260,12 @@ pub(crate) async fn apply_worktree_diff(
 }
 
 fn remove_dir_if_present_sync(target: &Path) -> bool {
-    if std::fs::symlink_metadata(target).is_err() {
-        return true;
-    }
-    match std::fs::remove_dir_all(target) {
-        Ok(()) => true,
-        Err(err) => {
-            tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
-            false
-        }
-    }
+    std::fs::symlink_metadata(target).is_err()
+        || std::fs::remove_dir_all(target)
+            .inspect_err(|err| {
+                tracing::debug!(error = %err, path = %target.display(), "deferred locked worktree cleanup");
+            })
+            .is_ok()
 }
 
 /// Removes one subagent worktree cleanly (`--force --force` + `git worktree prune` + retry).
@@ -320,6 +316,21 @@ pub(crate) async fn gc_expired_subagent_worktrees(
 
     crate::off_worker::blocking(move || Ok(gc_expired_worktrees_sync(&wt_dir, &protected, max_age)))
         .await
+}
+
+/// Spawns bounded boot-time GC for expired subagent worktrees (`24h` TTL) when running inside a
+/// Tokio runtime. Protects active, `Stopped`, and `ConflictPreserved` runs and ignores `cron-worktrees/`.
+pub(crate) fn spawn_startup_worktree_gc(storage: std::sync::Arc<StorageHandle>, data_dir: PathBuf) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move {
+        match gc_expired_subagent_worktrees(&storage, &data_dir, Duration::from_hours(24)).await {
+            Ok(0) => {}
+            Ok(pruned) => tracing::info!(pruned, "pruned expired subagent worktrees on boot"),
+            Err(err) => tracing::warn!(key = err.key.as_key(), "boot subagent worktree GC failed"),
+        }
+    });
 }
 
 fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age: Duration) -> u32 {
