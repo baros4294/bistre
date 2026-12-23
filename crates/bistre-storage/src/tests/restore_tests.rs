@@ -496,12 +496,14 @@ fn restore_with_stale_fts_preserves_secure_delete_and_updates_handle()
         )?;
     }
 
-    storage.fts_secure_delete.store(false, Ordering::Release);
+    storage
+        .fts_repair
+        .set_secure_delete_status(durability::FtsSecureDeleteStatus::from_bits(0));
     storage.restore_database(&stale_backup)?;
 
     assert!(
-        storage.fts_secure_delete.load(Ordering::Acquire),
-        "StorageHandle.fts_secure_delete must be updated to true after restore"
+        storage.fts_repair.secure_delete_status().nodes_word,
+        "StorageHandle.fts_repair secure-delete status must be updated after restore"
     );
     let conn = storage.open_reader()?;
     let sd: i64 = conn.query_row(

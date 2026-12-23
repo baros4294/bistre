@@ -11,7 +11,14 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover}
 use rusqlite::Connection;
 
 use crate::boot_snapshot::{delete_kv_meta_on, get_kv_meta_on, set_kv_meta_on};
-use crate::durability::{finalize_forensic_delete, fts_table_exists, map_sqlite_err};
+use crate::durability::{
+    FtsSecureDeleteStatus, enable_fts5_secure_delete, finalize_forensic_delete, fts_table_exists,
+    map_sqlite_err,
+};
+use crate::maintenance::fts_repair::{
+    FTS_REPAIR_COALESCE_DELAY, FTS5_MANIFEST, FtsRepairContext, compute_repair_backoff,
+    verify_fts5_integrity_commands,
+};
 use crate::maintenance::post_boot::{clear_clean_shutdown_on, mark_clean_shutdown_on};
 use crate::read_pool::ReadPool;
 use crate::schema::run_reclaim_storage;
@@ -38,48 +45,69 @@ pub(crate) fn clear_forensic_scrub_pending(conn: &Connection) -> BistreResult<()
     delete_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)
 }
 
-/// Scrubs FTS5 shadow tables (`nodes_fts_tri`, and `nodes_fts` when `secure-delete = 1` was not
-/// enabled on it) by running `optimize` (falling back to `rebuild`), unless the index is stale.
+/// Scrubs every FTS5 table without active `secure-delete = 1` (`nodes_fts_tri`, plus
+/// `nodes_fts` and/or `memory_entries_fts` when their `secure-delete` setting is disabled) by
+/// running `optimize` (falling back to `rebuild`). Returns `Ok(false)` when FTS5 is already
+/// stale so callers keep `storage.forensic_scrub_pending` armed until repair finishes.
 pub(crate) fn scrub_fts5_for_forensic_delete(
     conn: &Connection,
-    fts_word_secure_delete: bool,
-) -> BistreResult<()> {
+    fts_secure_delete: FtsSecureDeleteStatus,
+    fts_repair: Option<&FtsRepairContext>,
+) -> BistreResult<bool> {
     if get_kv_meta_on(conn, "search.fts_stale")?.as_deref() == Some("1") {
-        return Ok(());
+        return Ok(false);
     }
-    let tables: &[&str] = if fts_word_secure_delete {
-        &["nodes_fts_tri"]
-    } else {
-        &["nodes_fts", "nodes_fts_cjk", "nodes_fts_tri"]
-    };
-    for table in tables {
-        if !fts_table_exists(conn, table)? {
+    for entry in &FTS5_MANIFEST {
+        let table = entry.table;
+        if fts_secure_delete.is_hardened(table) || !fts_table_exists(conn, table)? {
             continue;
         }
-        let opt_sql = format!("INSERT INTO {table}({table}) VALUES('optimize')");
-        let reb_sql = format!("INSERT INTO {table}({table}) VALUES('rebuild')");
-        if conn.execute(&opt_sql, []).is_err() {
-            conn.execute(&reb_sql, []).map_err(map_sqlite_err)?;
+        if let Err(opt_raw) = conn.execute(
+            &format!("INSERT INTO {table}({table}) VALUES('optimize')"),
+            [],
+        ) && let Err(reb_raw) = conn.execute(
+            &format!("INSERT INTO {table}({table}) VALUES('rebuild')"),
+            [],
+        ) {
+            let (opt_err, reb_err) = (map_sqlite_err(opt_raw), map_sqlite_err(reb_raw));
+            if reb_err.key == DiagnosticKey::StorageSearchIndexCorrupt
+                || opt_err.key == DiagnosticKey::StorageSearchIndexCorrupt
+            {
+                if let Err(err) = set_kv_meta_on(conn, "search.fts_stale", "1") {
+                    tracing::error!(
+                        key = err.key.as_key(),
+                        "forensic scrub: failed to persist search.fts_stale"
+                    );
+                }
+                if let Some(repair) = fts_repair {
+                    let _armed = repair.mark_stale_and_arm();
+                }
+                return Err(BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt));
+            }
+            return Err(reb_err);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Completes any pending deferred forensic scrub: runs FTS5 `optimize` without holding
-/// `ReadPool::quiesce`, clears the pending flag, acquires `ReadPool::quiesce` strictly around
-/// `finalize_forensic_delete` (`wal_checkpoint(TRUNCATE)` + `.pre-v*.bak` pruning), and re-warms
-/// idle readers.
+/// `ReadPool::quiesce`, clears the pending flag (only when FTS5 is not stale), acquires
+/// `ReadPool::quiesce` strictly around `finalize_forensic_delete` (`wal_checkpoint(TRUNCATE)` +
+/// `.pre-v*.bak` pruning), and re-warms idle readers.
 pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     conn: &Connection,
     db_path: &Path,
-    fts_word_secure_delete: bool,
+    fts_secure_delete: FtsSecureDeleteStatus,
+    fts_repair: Option<&FtsRepairContext>,
     read_pool: Option<&ReadPool>,
     has_pre_migration_backups: Option<&AtomicBool>,
 ) -> BistreResult<bool> {
     if !is_forensic_scrub_pending(conn)? {
         return Ok(false);
     }
-    scrub_fts5_for_forensic_delete(conn, fts_word_secure_delete)?;
+    if !scrub_fts5_for_forensic_delete(conn, fts_secure_delete, fts_repair)? {
+        return Ok(false);
+    }
     clear_forensic_scrub_pending(conn)?;
     let quiesce = read_pool.map(ReadPool::quiesce);
     let finalize_res =
@@ -103,9 +131,16 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
 const WRITER_QUEUE_CAP: usize = 256;
 
 /// Startup flags passed into [`run_writer_loop`].
+#[derive(Clone)]
 pub(crate) struct WriterLoopFlags {
-    pub(crate) fts_secure_delete: Arc<AtomicBool>,
+    pub(crate) fts_repair: FtsRepairContext,
     pub(crate) clean_shutdown_active: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriterTimerEvent {
+    ForensicScrub,
+    FtsRepair,
 }
 
 /// Spawns the dedicated single-writer actor thread and returns its bounded sender and join handle.
@@ -137,7 +172,92 @@ pub(crate) fn spawn_writer_thread(
     Ok((writer_tx, handle))
 }
 
-/// Dedicated single-writer actor loop with coalesced idle forensic-scrub dispatch.
+pub(crate) fn run_online_fts_repair(
+    conn: &mut Connection,
+    fts_repair: &FtsRepairContext,
+    scrub_deadline: &Mutex<Option<Instant>>,
+    repair_attempts: &mut u32,
+) {
+    if !crate::search::rebuild_stale_search_index(conn) {
+        match enable_fts5_secure_delete(conn) {
+            Ok(status) => fts_repair.set_secure_delete_status(status),
+            Err(err) => {
+                tracing::warn!(key = err.key.as_key(), "FTS5 secure-delete re-apply failed");
+            }
+        }
+        fts_repair.fts_stale.store(false, Ordering::Release);
+        *repair_attempts = 0;
+        match is_forensic_scrub_pending(conn) {
+            Ok(true) => {
+                let mut g = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
+                if g.is_none() {
+                    *g = Some(Instant::now() + FORENSIC_SCRUB_COALESCE_DELAY);
+                }
+            }
+            Ok(false) => {}
+            Err(err) => tracing::warn!(
+                key = err.key.as_key(),
+                "pending forensic scrub check failed"
+            ),
+        }
+        return;
+    }
+    *repair_attempts = repair_attempts.saturating_add(1);
+    if let Some(delay) = compute_repair_backoff(*repair_attempts) {
+        fts_repair.schedule_retry(delay);
+        tracing::warn!(
+            attempt = *repair_attempts,
+            delay_ms = delay.as_millis(),
+            "online FTS5 repair retry scheduled"
+        );
+    } else {
+        tracing::error!(
+            attempts = *repair_attempts,
+            "online FTS5 repair exhausted retry limit"
+        );
+    }
+}
+
+fn handle_writer_shutdown(
+    writer_conn: Option<&Connection>,
+    db_path: &Path,
+    fts_repair: &FtsRepairContext,
+    has_pre_migration_backups: &AtomicBool,
+    mark_clean: bool,
+    clean_shutdown_active: bool,
+) -> BistreResult<crate::CheckpointStats> {
+    let Some(conn) = writer_conn else {
+        return Err(crate::writer_poisoned_error());
+    };
+    if let Err(err) = run_pending_forensic_scrub_with_quiesce(
+        conn,
+        db_path,
+        fts_repair.secure_delete_status(),
+        Some(fts_repair),
+        None,
+        Some(has_pre_migration_backups),
+    ) {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "pending forensic scrub during shutdown failed"
+        );
+    }
+    let marker_res = match (mark_clean, clean_shutdown_active) {
+        (true, _) => mark_clean_shutdown_on(conn),
+        (false, true) => clear_clean_shutdown_on(conn),
+        (false, false) => Ok(()),
+    };
+    if let Err(err) = marker_res {
+        tracing::warn!(
+            key = err.key.as_key(),
+            mark_clean,
+            "clean_shutdown update failed"
+        );
+    }
+    run_reclaim_storage(conn)
+}
+
+/// Dedicated single-writer actor loop with coalesced idle forensic-scrub and FTS5-repair dispatch.
 #[expect(
     clippy::too_many_arguments,
     reason = "Single-writer actor receives explicit borrowed synchronization handles without heap boxing."
@@ -152,21 +272,22 @@ pub(crate) fn run_writer_loop(
     flags: WriterLoopFlags,
 ) {
     let mut writer_conn = Some(writer_conn);
-    let fts_secure_delete = flags.fts_secure_delete;
+    let fts_repair = flags.fts_repair;
     let mut clean_shutdown_active = flags.clean_shutdown_active;
+    let mut repair_attempts = 0_u32;
     loop {
-        let wait = next_scrub_wait(scrub_deadline);
-        let msg = match wait {
+        let msg = match next_writer_wait(scrub_deadline, &fts_repair.repair_deadline) {
             None => match writer_rx.recv() {
                 Ok(m) => m,
                 Err(_) => break,
             },
-            Some(Duration::ZERO) => {
+            Some((Duration::ZERO, WriterTimerEvent::ForensicScrub)) => {
                 if let Some(conn) = writer_conn.as_ref()
                     && let Err(err) = run_pending_forensic_scrub_with_quiesce(
                         conn,
                         db_path,
-                        fts_secure_delete.load(Ordering::Acquire),
+                        fts_repair.secure_delete_status(),
+                        Some(&fts_repair),
                         Some(read_pool),
                         Some(has_pre_migration_backups),
                     )
@@ -175,13 +296,29 @@ pub(crate) fn run_writer_loop(
                 }
                 continue;
             }
-            Some(timeout) => match writer_rx.recv_timeout(timeout) {
+            Some((Duration::ZERO, WriterTimerEvent::FtsRepair)) => {
+                if let Some(conn) = writer_conn.as_mut() {
+                    run_online_fts_repair(conn, &fts_repair, scrub_deadline, &mut repair_attempts);
+                }
+                continue;
+            }
+            Some((timeout, _)) => match writer_rx.recv_timeout(timeout) {
                 Ok(m) => m,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             },
         };
         match msg {
+            WriterMessage::Wake => {}
+            WriterMessage::VerifyFts5Integrity { reply } => {
+                let res = writer_conn.as_ref().map_or_else(
+                    || Err(crate::writer_poisoned_error()),
+                    verify_fts5_integrity_commands,
+                );
+                if reply.send(res).is_err() {
+                    tracing::debug!("FTS5 integrity caller stopped waiting");
+                }
+            }
             WriterMessage::Execute(task) => {
                 if clean_shutdown_active && let Some(conn) = writer_conn.as_ref() {
                     match clear_clean_shutdown_on(conn) {
@@ -196,36 +333,15 @@ pub(crate) fn run_writer_loop(
             }
             WriterMessage::Shutdown { reply, mark_clean } => {
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
-                let res = match writer_conn.as_ref() {
-                    Some(conn) => {
-                        if let Err(err) = run_pending_forensic_scrub_with_quiesce(
-                            conn,
-                            db_path,
-                            fts_secure_delete.load(Ordering::Acquire),
-                            None,
-                            Some(has_pre_migration_backups),
-                        ) {
-                            tracing::warn!(
-                                key = err.key.as_key(),
-                                "pending forensic scrub during shutdown failed"
-                            );
-                        }
-                        let marker_res = match (mark_clean, clean_shutdown_active) {
-                            (true, _) => mark_clean_shutdown_on(conn),
-                            (false, true) => clear_clean_shutdown_on(conn),
-                            (false, false) => Ok(()),
-                        };
-                        if let Err(err) = marker_res {
-                            tracing::warn!(
-                                key = err.key.as_key(),
-                                mark_clean,
-                                "clean_shutdown update failed"
-                            );
-                        }
-                        run_reclaim_storage(conn)
-                    }
-                    None => Err(crate::writer_poisoned_error()),
-                };
+                fts_repair.clear_deadline();
+                let res = handle_writer_shutdown(
+                    writer_conn.as_ref(),
+                    db_path,
+                    &fts_repair,
+                    has_pre_migration_backups,
+                    mark_clean,
+                    clean_shutdown_active,
+                );
                 if reply.send(res).is_err() {
                     tracing::debug!("shutdown caller stopped waiting for the checkpoint");
                 }
@@ -235,15 +351,33 @@ pub(crate) fn run_writer_loop(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn next_scrub_wait(scrub_deadline: &Mutex<Option<Instant>>) -> Option<Duration> {
-    let mut guard = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
-    let deadline = (*guard)?;
+    let empty = Mutex::new(None);
+    next_writer_wait(scrub_deadline, &empty).map(|(wait, _)| wait)
+}
+
+pub(crate) fn next_writer_wait(
+    scrub_deadline: &Mutex<Option<Instant>>,
+    repair_deadline: &Mutex<Option<Instant>>,
+) -> Option<(Duration, WriterTimerEvent)> {
     let now = Instant::now();
-    if now >= deadline {
-        *guard = None;
-        Some(Duration::ZERO)
+    let mut scrub = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
+    let mut repair = lock_or_recover(repair_deadline, "fts_repair_deadline");
+    let (chosen, event) = match (*scrub, *repair) {
+        (Some(s), Some(r)) if r <= s => (r, WriterTimerEvent::FtsRepair),
+        (Some(s), _) => (s, WriterTimerEvent::ForensicScrub),
+        (None, Some(r)) => (r, WriterTimerEvent::FtsRepair),
+        (None, None) => return None,
+    };
+    if now >= chosen {
+        match event {
+            WriterTimerEvent::ForensicScrub => *scrub = None,
+            WriterTimerEvent::FtsRepair => *repair = None,
+        }
+        Some((Duration::ZERO, event))
     } else {
-        Some(deadline.saturating_duration_since(now))
+        Some((chosen.saturating_duration_since(now), event))
     }
 }
 
@@ -315,6 +449,15 @@ impl StorageHandle {
         }
     }
 
+    /// Arms the coalesced background FTS5 repair timer and wakes the single-writer actor.
+    pub(crate) fn schedule_fts_repair(&self) {
+        if self.fts_repair.arm_repair(FTS_REPAIR_COALESCE_DELAY)
+            && self.writer_tx.try_send(WriterMessage::Wake).is_err()
+        {
+            tracing::debug!("could not wake writer for background FTS5 repair");
+        }
+    }
+
     pub(crate) fn finish_node_delete(&self, removed_nodes: bool) {
         if removed_nodes {
             self.schedule_forensic_scrub();
@@ -327,7 +470,7 @@ impl StorageHandle {
     pub fn flush_forensic_scrub(&self) -> BistreResult<()> {
         let db_path = self.db_path.clone();
         let read_pool = self.read_pool.clone();
-        let fts_secure_delete = self.fts_secure_delete.load(Ordering::Acquire);
+        let fts_repair = self.fts_repair.clone();
         let deadline = Arc::clone(&self.forensic_scrub_deadline);
         let has_pre_mig = Arc::clone(&self.has_pre_migration_backups);
         self.write(move |conn| {
@@ -335,7 +478,8 @@ impl StorageHandle {
             run_pending_forensic_scrub_with_quiesce(
                 conn,
                 &db_path,
-                fts_secure_delete,
+                fts_repair.secure_delete_status(),
+                Some(&fts_repair),
                 Some(&read_pool),
                 Some(&has_pre_mig),
             )

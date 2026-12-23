@@ -1,8 +1,8 @@
 //! Tests for unclean crash recovery (`PRAGMA quick_check(1)` + deferred deep check),
 //! deferred `task_logs/` pruning, and 7-day periodic integrity verification.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, NodeRole, ThreadMode};
@@ -12,10 +12,14 @@ use crate::durability::{
     STORAGE_DETAIL_CORRUPT, StorageErrorKind, append_os_suffix, classify_storage_error,
     enable_fts5_secure_delete, open_writer_connection,
 };
+use crate::harness_recovery::EventReplayRing;
+use crate::maintenance::fts_repair::FtsRepairContext;
 use crate::maintenance::post_boot::{
-    KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
-    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, is_wal_absent_or_empty,
+    IntegrityShared, KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
+    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootSignal,
+    is_wal_absent_or_empty, run_post_boot_pass,
 };
+use crate::read_pool::ReadPool;
 use crate::{StartupIntegrityMode, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -256,7 +260,8 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
 
     let conn = open_writer_connection(&db_path, false)?;
     let before = conn.total_changes();
-    assert!(enable_fts5_secure_delete(&conn)?);
+    let status = enable_fts5_secure_delete(&conn)?;
+    assert!(status.nodes_word && status.nodes_cjk && status.memory_entries);
     assert_eq!(
         conn.total_changes(),
         before,
@@ -271,7 +276,8 @@ fn enable_fts5_secure_delete_skips_matching_writes_and_repairs_drift() -> TestRe
         "INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 1)",
         [],
     )?;
-    assert!(enable_fts5_secure_delete(&conn)?);
+    let repaired = enable_fts5_secure_delete(&conn)?;
+    assert!(repaired.nodes_word && repaired.memory_entries);
     let word_val: i64 = conn.query_row(
         "SELECT v FROM nodes_fts_config WHERE k = 'secure-delete'",
         [],
@@ -453,5 +459,50 @@ fn post_boot_uses_pooled_reader_and_allows_concurrent_quiesce_and_wal_truncate()
     let stats = storage.reclaim_storage()?;
     assert_eq!(stats.busy, 0);
     storage.shutdown()?;
+    Ok(())
+}
+
+/// `run_post_boot_pass` returns early before opening a read-only connection when neither
+/// `task_logs/` nor `fts_check` is active, even when the pass is not cancelled.
+#[test]
+fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("skip_post_boot.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let read_pool = ReadPool::new(db_path.clone())?;
+    let signal = (Mutex::new(PostBootSignal::RunNow), Condvar::new());
+    let (writer_tx, _writer_rx) = mpsc::sync_channel(4);
+    let shared = IntegrityShared {
+        verified: AtomicBool::new(false),
+        fault: Mutex::new(None),
+        listener: Mutex::new(None),
+        event_ring: Arc::new(EventReplayRing::default()),
+        latest_cursor: Arc::new(AtomicU64::new(0)),
+    };
+    let fts_repair = FtsRepairContext {
+        fts_stale: Arc::new(AtomicBool::new(false)),
+        fts_secure_delete: Arc::new(AtomicU8::new(0)),
+        repair_deadline: Arc::new(Mutex::new(None)),
+    };
+    run_post_boot_pass(
+        &signal,
+        &db_path,
+        &read_pool,
+        PostBootChecks {
+            deferred_integrity: true,
+            fts_check: false,
+        },
+        &writer_tx,
+        &shared,
+        &fts_repair,
+    );
+    assert!(
+        !shared.verified.load(Ordering::Acquire),
+        "post-boot pass must return early when task_logs is absent and fts_check is false"
+    );
     Ok(())
 }

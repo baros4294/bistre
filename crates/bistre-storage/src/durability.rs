@@ -169,13 +169,8 @@ pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 /// Enforces `0o600` permissions on the SQLite DB file and its `-wal`/`-shm` sidecars (`A-049`).
 pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
-    let paths = [
-        db_path.to_path_buf(),
-        append_os_suffix(db_path, "-wal"),
-        append_os_suffix(db_path, "-shm"),
-    ];
-    for path in paths {
-        if let Err(err) = restrict_file_permissions(&path)
+    for suffix in ["", "-wal", "-shm"] {
+        if let Err(err) = restrict_file_permissions(&append_os_suffix(db_path, suffix))
             && err.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(error = %err, "could not harden sqlite sidecar permissions");
@@ -226,18 +221,50 @@ fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i
     }
 }
 
-/// Enables FTS5 `secure-delete = 1` on `nodes_fts` and `memory_entries_fts` so word postings
-/// are overwritten directly on commit, and explicitly disables `secure-delete` on
+/// Per-table `secure-delete = 1` status tracked independently for word/CJK-indexed FTS5 tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FtsSecureDeleteStatus {
+    pub(crate) nodes_word: bool,
+    pub(crate) nodes_cjk: bool,
+    pub(crate) memory_entries: bool,
+}
+
+impl FtsSecureDeleteStatus {
+    pub(crate) const fn is_hardened(self, table: &str) -> bool {
+        match table.as_bytes() {
+            b"nodes_fts" => self.nodes_word,
+            b"nodes_fts_cjk" => self.nodes_cjk,
+            b"memory_entries_fts" => self.memory_entries,
+            _ => false,
+        }
+    }
+
+    pub(crate) const fn to_bits(self) -> u8 {
+        (self.nodes_word as u8) + ((self.memory_entries as u8) << 1) + ((self.nodes_cjk as u8) << 2)
+    }
+
+    pub(crate) const fn from_bits(bits: u8) -> Self {
+        Self {
+            nodes_word: (bits & 1) != 0,
+            memory_entries: (bits & 2) != 0,
+            nodes_cjk: (bits & 4) != 0,
+        }
+    }
+}
+
+/// Enables FTS5 `secure-delete = 1` on `nodes_fts`, `nodes_fts_cjk`, and `memory_entries_fts` so
+/// word/CJK postings are overwritten directly on commit, and explicitly disables `secure-delete` on
 /// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
 /// trigram segment rewrites to the coalesced background scrub (`D4-05`).
-pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool> {
-    let mut word_enabled = true;
-    for (table, expected) in [
-        ("nodes_fts", 1_i64),
-        ("nodes_fts_cjk", 1),
-        ("memory_entries_fts", 1),
-        ("nodes_fts_tri", 0),
-    ] {
+pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
+    let mut status = FtsSecureDeleteStatus {
+        nodes_word: true,
+        nodes_cjk: true,
+        memory_entries: true,
+    };
+    for entry in &crate::maintenance::fts_repair::FTS5_MANIFEST {
+        let table = entry.table;
+        let expected = entry.expected_secure_delete;
         let config_table = format!("{table}_config");
         if fts_table_exists(conn, table)?
             && !fts5_secure_delete_matches(conn, &config_table, expected)
@@ -246,13 +273,16 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<bool>
                 [],
             )
         {
-            if table == "nodes_fts" {
-                word_enabled = false;
+            match table {
+                "nodes_fts" => status.nodes_word = false,
+                "nodes_fts_cjk" => status.nodes_cjk = false,
+                "memory_entries_fts" => status.memory_entries = false,
+                _ => {}
             }
             tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }
-    Ok(word_enabled)
+    Ok(status)
 }
 
 pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
@@ -304,11 +334,12 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
-    let fk_violations: i64 = conn
-        .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
-            r.get(0)
-        })
-        .map_err(map_sqlite_err)?;
+    let fk_violations: i64 = crate::query_one(
+        conn,
+        "SELECT COUNT(*) FROM pragma_foreign_key_check",
+        [],
+        |r| r.get(0),
+    )?;
     if fk_violations != 0 {
         return Err(BistreError::with_detail(
             DiagnosticKey::StorageIoError,

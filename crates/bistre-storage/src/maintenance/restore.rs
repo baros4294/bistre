@@ -13,8 +13,9 @@ use rusqlite::Connection;
 use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
 use crate::boot_snapshot::{health_on, set_kv_meta_on};
 use crate::durability::{
-    append_os_suffix, enable_fts5_secure_delete, fts_table_exists, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer, storage_downgrade_error, verify_db_integrity,
+    FtsSecureDeleteStatus, append_os_suffix, enable_fts5_secure_delete, fts_table_exists,
+    harden_sqlite_sidecars, map_sqlite_err, open_configured_writer, storage_downgrade_error,
+    verify_db_integrity,
 };
 use crate::schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations_staged,
@@ -84,7 +85,7 @@ pub(crate) struct SwappedRestoreState {
     pub(crate) health: StorageHealth,
     pub(crate) seed_cursor: u64,
     pub(crate) fts_stale: bool,
-    pub(crate) fts_secure_delete: bool,
+    pub(crate) fts_secure_delete: FtsSecureDeleteStatus,
 }
 
 /// Copies `src_path` into a private sibling temp file, validates and migrates it in staged mode,
@@ -282,7 +283,7 @@ fn finish_swap_failure(
 
 fn reopen_restored_writer(
     db_path: &Path,
-) -> BistreResult<(Connection, StorageHealth, u64, bool, bool)> {
+) -> BistreResult<(Connection, StorageHealth, u64, bool, FtsSecureDeleteStatus)> {
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
     crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
