@@ -192,7 +192,6 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             semanticsLabel: label,
             semanticsHint: l10n.t(L10nKey.chatContextOpen),
             expanded: isOpen,
-            excludeSemantics: true,
             pressScale: 0.96,
             hoverScale: 1.012,
             builder: (_, hovered, _) => bistrePanel(
