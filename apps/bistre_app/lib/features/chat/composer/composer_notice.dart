@@ -21,9 +21,17 @@ import 'wallet_cap_bump_bar.dart';
 /// which stays on its chat until it is tried again or closed. Actions sit beside the sentence
 /// and drop below it when both do not fit (phone, large text).
 class ComposerNotice extends StatefulWidget {
-  const ComposerNotice({super.key, required this.controller});
+  const ComposerNotice({
+    super.key,
+    required this.controller,
+    this.onOpenMainWindow,
+  });
 
   final FolioController controller;
+
+  /// Optional host handoff invoked when a Settings or Studio fix link is tapped
+  /// inside a detached window (such as Quick Ask) instead of mutating hidden shell state.
+  final VoidCallback? onOpenMainWindow;
 
   /// Whether there is anything to show.
   static bool shows(FolioController ctrl) =>
@@ -137,7 +145,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final isChatCapBlock =
         diag == 'diag.wallet.ceiling_exceeded' &&
         ctrl.lastDiagnosticDetail == 'thread_spend_limit';
-    final providerReason = ctrl.lastDiagnosticReason;
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
         : (isChatCapBlock
@@ -152,8 +159,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
-      reason: providerReason != null
-          ? l10n.formatDiagnosticReason(providerReason)
+      reason: ctrl.lastDiagnosticReason != null
+          ? l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!)
           : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onDismiss: hasInterrupted
@@ -215,19 +222,15 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
-  static Widget? _fixFor(
+  Widget? _fixFor(
     String diag,
     bool interrupted,
     bool isChatCapBlock,
     FolioController ctrl,
     BistreLocalizationController l10n,
   ) {
-    EngravedButton button(L10nKey label, VoidCallback onPressed) =>
-        EngravedButton(
-          label: l10n.t(label),
-          compact: true,
-          onPressed: onPressed,
-        );
+    EngravedButton button(L10nKey k, VoidCallback fn) =>
+        EngravedButton(label: l10n.t(k), compact: true, onPressed: fn);
     if (interrupted) {
       return button(
         L10nKey.chatActionRegenerate,
@@ -240,9 +243,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (_settingsLinkFor(diag) case (final label, final tab, final anchor)) {
       return button(
         label,
-        () => anchor != null
-            ? ctrl.openSettingsAt(tab, anchorKey: anchor)
-            : ctrl.openSettings(tab),
+        widget.onOpenMainWindow ??
+            () => anchor != null
+                ? ctrl.openSettingsAt(tab, anchorKey: anchor)
+                : ctrl.openSettings(tab),
       );
     }
     return switch (diag) {
@@ -274,7 +278,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       }),
       'diag.run.indeterminate_halt' => button(
         L10nKey.chatFixReviewRun,
-        ctrl.openStudioPane,
+        widget.onOpenMainWindow ?? ctrl.openStudioPane,
       ),
       'diag.run.step_limit_reached' ||
       'diag.provider.reply_truncated' ||
@@ -317,8 +321,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   static String _healMessageFor(
     String? detail,
     BistreLocalizationController l,
-  ) {
-    final key = _kHealKeys[(detail ?? '').split(';').first.trim()];
-    return key != null ? l.t(key) : l.tRawKey('diag.provider.request_healed');
-  }
+  ) => switch (_kHealKeys[(detail ?? '').split(';').first.trim()]) {
+    final key? => l.t(key),
+    null => l.tRawKey('diag.provider.request_healed'),
+  };
 }
