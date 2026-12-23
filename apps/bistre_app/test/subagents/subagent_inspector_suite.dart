@@ -289,10 +289,7 @@ void main() {
   testWidgets('SubagentConflictSheet handles Apply, Continue, and Discard+GC', (
     t,
   ) async {
-    var applied = 0;
-    var continued = 0;
-    var discarded = 0;
-    var closed = 0;
+    var applied = 0, continued = 0, discarded = 0, closed = 0;
     const details = SubagentConflictDetails(
       subRunId: 'sub-conflict',
       unifiedDiff: '+++ b/lib/app.dart\n@@ -1 +1 @@\n-old\n+new\n',

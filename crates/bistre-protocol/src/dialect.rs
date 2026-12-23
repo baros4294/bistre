@@ -19,8 +19,6 @@ pub enum ProviderDialect {
 
 /// Anthropic `anthropic-version` request header value (the Messages API version).
 pub const ANTHROPIC_API_VERSION: &str = "2026-10-21";
-/// Legacy Anthropic `anthropic-version` retained for sampler overrides and Bedrock <= 4.6 fallback.
-pub const ANTHROPIC_API_VERSION_LEGACY: &str = "2023-06-01";
 /// Anthropic beta flag for the Files API (`anthropic-beta`).
 pub const ANTHROPIC_BETA_FILES: &str = "files-api-2025-04-14";
 /// Anthropic beta flag for server-side context management (`anthropic-beta`).
