@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -344,34 +341,6 @@ class EnginePowerGuardStatus {
       );
 }
 
-/// Shared JSON-RPC call helper for FRB gateway mixins.
-Future<Object?> frbRpcRaw(
-  String method, [
-  List<Object?> params = const [],
-]) async => jsonDecode(
-  await frb.rpcCall(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
-
-/// Shared typed-object JSON-RPC call helper for FRB gateway mixins.
-Future<T> frbRpcObj<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
-
-/// Shared typed-list JSON-RPC call helper for FRB gateway mixins.
-Future<List<T>> frbRpcList<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => [
-  for (final e in (await frbRpcRaw(method, params))! as List<Object?>)
-    parse(e! as Map<String, Object?>),
-];
-
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {
   Future<List<EngineSearchHit>> searchNodes(
@@ -388,22 +357,21 @@ mixin FrbSearchRpcMixin {
         role != null ||
         createdAfterMs != null ||
         createdBeforeMs != null;
-    final params = <Object?>[
-      query,
-      threadId,
-      limit,
-      if (filtered)
-        <String, Object?>{
-          'workspace_id': workspaceId,
-          'role': role,
-          'created_after_ms': createdAfterMs,
-          'created_before_ms': createdBeforeMs,
-        },
-    ];
-    return frbRpcList(
+    final raw = await frbRpcRaw(
       filtered ? 'search_nodes_filtered' : 'search_nodes',
-      EngineSearchHit.fromJson,
-      params,
+      [
+        query,
+        threadId,
+        limit,
+        if (filtered)
+          <String, Object?>{
+            'workspace_id': workspaceId,
+            'role': role,
+            'created_after_ms': createdAfterMs,
+            'created_before_ms': createdBeforeMs,
+          },
+      ],
     );
+    return jsonMapList(raw, EngineSearchHit.fromJson);
   }
 }

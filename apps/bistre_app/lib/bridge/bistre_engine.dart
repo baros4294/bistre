@@ -10,6 +10,7 @@ import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw, jsonMapList;
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
@@ -69,7 +70,7 @@ class FrbBistreEngineGateway
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) => frbRpcList(m, f, p);
+  ]) async => jsonMapList(await frbRpcRaw(m, p), f);
 
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);
@@ -878,8 +879,7 @@ class FrbBistreEngineGateway
     [id],
   );
   @override
-  Stream<BistreEvent> subscribeEvents() =>
-      frb.subscribeEvents().map(BistreEvent.fromFrame);
+  Stream<BistreEvent> subscribeEvents() => openCancelableFrbEventStream();
   @override
   Future<void> reconnectEventStream() => frb.reconnectEventStream();
   @override

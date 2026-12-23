@@ -1,4 +1,24 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show listEquals;
+
+import 'api.dart' as frb;
+
+Future<Object?> frbRpcRaw(
+  String method, [
+  List<Object?> params = const [],
+]) async => jsonDecode(
+  await frb.rpcCall(
+    method: method,
+    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
+  ),
+);
+
+Future<T> frbRpcObj<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
 
 int jsonInt(Map<String, Object?> m, String k, [int fallback = 0]) =>
     (m[k] as num?)?.toInt() ?? fallback;

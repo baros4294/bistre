@@ -264,17 +264,20 @@ ParsedSpanBlocksResult parseMarkdownSpanBlocks(
       i++;
       continue;
     }
-    final (span, nextIndex) = _dispatchBlock(
-      source,
-      lines,
-      i,
-      nextNonBlank: nextNonBlank,
-      htmlState: htmlState,
+    final env = (
+      source: source,
+      lines: lines,
       depth: depth,
       baseOffset: baseOffset,
       refs: refs,
       caches: memo,
       work: counter,
+    );
+    final (span, nextIndex) = _dispatchBlock(
+      env,
+      i,
+      nextNonBlank: nextNonBlank,
+      htmlState: htmlState,
     );
     spans.add(span);
     if (span.content.block != null) renderedCount++;
@@ -348,141 +351,105 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
   return (refs ?? const <String, MdLinkDef>{}, found);
 }
 
-(MdSpanBlock, int) _dispatchBlock(
+/// Shared parse environment threaded across Markdown block, container, HTML, and table parsers.
+typedef MdBlockEnv = ({
   String source,
   List<MdScannedLine> lines,
+  int depth,
+  int baseOffset,
+  Map<String, MdLinkDef> refs,
+  MdParserCaches caches,
+  MdBlockWorkCounter? work,
+});
+
+(MdSpanBlock, int) _dispatchBlock(
+  MdBlockEnv env,
   int i, {
   required List<int> nextNonBlank,
   required MdHtmlScanState htmlState,
-  required int depth,
-  required int baseOffset,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
-  required MdBlockWorkCounter work,
 }) {
-  final line = lines[i];
-  if (line.leadingCols >= 4) {
-    return _parseIndentedCode(source, lines, i, baseOffset, caches);
-  }
-  bool startsOther(int idx) => _startsOtherBlockScanned(lines, idx, caches);
+  final line = env.lines[i];
+  if (line.leadingCols >= 4) return _parseIndentedCode(env, i);
+  bool startsOther(int idx) =>
+      _startsOtherBlockScanned(env.lines, idx, env.caches);
   switch (line.firstNonSpaceChar) {
     case 0x60 || 0x7E:
       final fence = matchFenceOpen(line);
-      if (fence != null) {
-        return _parseFencedCode(source, lines, i, fence, baseOffset, caches);
-      }
+      if (fence != null) return _parseFencedCode(env, i, fence);
     case 0x24:
       if (line.text.startsWith(r'$$', line.firstNonSpaceIdx)) {
-        return _parseMathSpan(source, lines, i, r'$$', baseOffset, caches);
+        return _parseMathSpan(env, i, r'$$');
       }
     case 0x5C:
       if (line.text.startsWith(r'\[', line.firstNonSpaceIdx)) {
-        return _parseMathSpan(source, lines, i, r'\]', baseOffset, caches);
+        return _parseMathSpan(env, i, r'\]');
       }
     case 0x3C:
-      final html = tryParseHtmlSpan(
-        source,
-        lines,
-        i,
-        depth: depth,
-        baseOffset: baseOffset,
-        refs: refs,
-        caches: caches,
-        htmlState: htmlState,
-        work: work,
-      );
+      final html = tryParseHtmlSpan(env, i, htmlState: htmlState);
       if (html != null) return html;
     case 0x23:
       final heading = matchAtxHeadingScanned(line);
       if (heading != null) {
-        return internMdRangeSpan(
-          source,
-          lines,
+        return internMdSpan(
+          env,
           i,
           i,
-          baseOffset,
-          caches,
+          i + 1,
           kind: MdSpanKind.heading,
           meta: (heading.level,),
           buildBlock: (_) =>
               MdHeading(level: heading.level, text: heading.text),
-          inlineFlags: (_) => caches.inlineFlagsFor(heading.text),
+          inlineFlags: (_) => env.caches.inlineFlagsFor(heading.text),
         );
       }
     case 0x2D || 0x2A || 0x5F:
       if (isThematicBreakScanned(line)) {
-        return internMdRangeSpan(
-          source,
-          lines,
+        return internMdSpan(
+          env,
           i,
           i,
-          baseOffset,
-          caches,
+          i + 1,
           kind: MdSpanKind.hr,
           buildBlock: (_) => const MdRule(),
         );
       }
     case 0x3E:
-      return parseBlockquoteSpan(
-        source,
-        lines,
-        i,
-        depth: depth,
-        baseOffset: baseOffset,
-        refs: refs,
-        caches: caches,
-        startsOtherBlock: startsOther,
-        work: work,
-      );
+      return parseBlockquoteSpan(env, i, startsOtherBlock: startsOther);
   }
   final listMarker = matchListLineScanned(line);
   if (listMarker != null && listMarker.leadingCols <= 3) {
     return parseListSpan(
-      source,
-      lines,
+      env,
       i,
       listMarker,
       nextNonBlank: nextNonBlank,
-      depth: depth,
-      baseOffset: baseOffset,
-      refs: refs,
-      caches: caches,
       startsOtherBlock: startsOther,
-      work: work,
     );
   }
-  final table = tryParseTableSpan(
-    source,
-    lines,
-    i,
-    baseOffset: baseOffset,
-    caches: caches,
-    startsOtherBlock: startsOther,
-    work: work,
-  );
+  final table = tryParseTableSpan(env, i, startsOtherBlock: startsOther);
   if (table != null) return table;
-  return _parseParagraphOrSetext(source, lines, i, baseOffset, caches);
+  return _parseParagraphOrSetext(env, i);
 }
 
-/// Shared span-interning helper for block parsers covering `lines[startIndex..endIndex]`.
-(MdSpanBlock, int) internMdRangeSpan(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex,
-  int endIndex,
-  int baseOffset,
-  MdParserCaches caches, {
+/// Interns a parsed block's [MdBlockContent] and [MdSpanBlock] for lines `[startIdx..endIdx]`.
+(MdSpanBlock, int) internMdSpan(
+  MdBlockEnv env,
+  int startIdx,
+  int endIdx,
+  int nextIdx, {
   required MdSpanKind kind,
   Object? meta,
   required MdBlock? Function(String raw) buildBlock,
   MdInlineFlags Function(String raw)? inlineFlags,
   bool closed = true,
-  int? nextIndex,
 }) {
-  final start = lines[startIndex].startOffset;
-  final end = lines[endIndex].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final content = caches.internContent(
+  final start = env.lines[startIdx].startOffset;
+  final end = env.lines[endIdx].endOffset;
+  final raw = env.source.substring(
+    start - env.baseOffset,
+    end - env.baseOffset,
+  );
+  final content = env.caches.internContent(
     kind,
     raw,
     meta,
@@ -495,35 +462,34 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
       closed: closed,
     ),
   );
-  return (
-    caches.internSpanBlock(start, end, content),
-    nextIndex ?? endIndex + 1,
-  );
+  return (env.caches.internSpanBlock(start, end, content), nextIdx);
 }
 
-(MdSpanBlock, int) _parseIndentedCode(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex,
-  int baseOffset,
-  MdParserCaches caches,
-) {
-  var lastIndented = startIndex, i = startIndex + 1;
-  while (i < lines.length && (lines[i].isBlank || lines[i].leadingCols >= 4)) {
-    if (!lines[i].isBlank) lastIndented = i;
-    i++;
+(MdSpanBlock, int) _parseIndentedCode(MdBlockEnv env, int startIndex) {
+  final lines = env.lines;
+  var lastIndented = startIndex;
+  var i = startIndex + 1;
+  while (i < lines.length) {
+    if (lines[i].isBlank) {
+      i++;
+      continue;
+    }
+    if (lines[i].leadingCols >= 4) {
+      lastIndented = i;
+      i++;
+      continue;
+    }
+    break;
   }
   final codeLines = <String>[
     for (var k = startIndex; k <= lastIndented; k++)
       lines[k].isBlank ? '' : dedentColumns(lines[k].text, 4),
   ];
-  return internMdRangeSpan(
-    source,
-    lines,
+  return internMdSpan(
+    env,
     startIndex,
     lastIndented,
-    baseOffset,
-    caches,
+    lastIndented + 1,
     kind: MdSpanKind.indentedCode,
     meta: const ('indented',),
     buildBlock: (_) => MdCodeBlock(
@@ -536,13 +502,11 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
 }
 
 (MdSpanBlock, int) _parseFencedCode(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex,
   MdFenceOpenInfo fence,
-  int baseOffset,
-  MdParserCaches caches,
 ) {
+  final lines = env.lines;
   final codeLines = <String>[];
   var i = startIndex + 1;
   while (i < lines.length &&
@@ -551,17 +515,14 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
     i++;
   }
   final closed = i < lines.length;
-  return internMdRangeSpan(
-    source,
-    lines,
+  return internMdSpan(
+    env,
     startIndex,
     closed ? i : lines.length - 1,
-    baseOffset,
-    caches,
+    closed ? i + 1 : lines.length,
     kind: MdSpanKind.fencedCode,
     meta: (fence.fenceChar, fence.fenceLen, fence.lang, closed),
     closed: closed,
-    nextIndex: closed ? i + 1 : lines.length,
     buildBlock: (_) => MdCodeBlock(
       language: fence.lang,
       info: fence.info,
@@ -574,13 +535,11 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
 }
 
 (MdSpanBlock, int) _parseMathSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex,
   String closeDelim,
-  int baseOffset,
-  MdParserCaches caches,
 ) {
+  final lines = env.lines;
   var i = startIndex;
   final trimmed = lines[i].text.trim();
   String latex;
@@ -605,36 +564,33 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
       final tail = lines[i].text.trim();
       final beforeClose = tail.substring(0, tail.length - 2).trim();
       if (beforeClose.isNotEmpty) mathLines.add(beforeClose);
+      endIdx = i;
+      nextIndex = i + 1;
+    } else {
+      endIdx = lines.length - 1;
+      nextIndex = lines.length;
     }
-    endIdx = closed ? i : lines.length - 1;
-    nextIndex = closed ? i + 1 : lines.length;
     latex = mathLines.join('\n').trim();
   }
-  return internMdRangeSpan(
-    source,
-    lines,
+  return internMdSpan(
+    env,
     startIndex,
     endIdx,
-    baseOffset,
-    caches,
+    nextIndex,
     kind: MdSpanKind.mathBlock,
     meta: (closed,),
     closed: closed,
-    nextIndex: nextIndex,
     buildBlock: (_) => MdMathBlock(latex: latex, open: !closed),
   );
 }
 
-(MdSpanBlock, int) _parseParagraphOrSetext(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex,
-  int baseOffset,
-  MdParserCaches caches,
-) {
+(MdSpanBlock, int) _parseParagraphOrSetext(MdBlockEnv env, int startIndex) {
+  final lines = env.lines;
   final paraBuf = StringBuffer();
-  var paraLineCount = 0, setextLevel = 0, i = startIndex;
+  var paraLineCount = 0;
   var prevEndedHardBreak = false;
+  var setextLevel = 0;
+  var i = startIndex;
 
   while (i < lines.length) {
     final cur = lines[i];
@@ -645,7 +601,7 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
         i++;
         break;
       }
-      if (cur.isBlank || _startsOtherBlockScanned(lines, i, caches)) break;
+      if (cur.isBlank || _startsOtherBlockScanned(lines, i, env.caches)) break;
     }
     final rawLine = cur.text;
     if (paraLineCount > 0 && !prevEndedHardBreak) paraBuf.write(' ');
@@ -670,24 +626,28 @@ bool _hasRefDefMarker(String source, int startOffset, int endOffset) {
     i++;
   }
 
-  final isHeading = setextLevel > 0;
-  final text = isHeading
-      ? paraBuf.toString().trim()
-      : paraBuf.toString().trimRight();
-  return internMdRangeSpan(
-    source,
-    lines,
+  if (setextLevel > 0) {
+    final headingText = paraBuf.toString().trim();
+    return internMdSpan(
+      env,
+      startIndex,
+      i - 1,
+      i,
+      kind: MdSpanKind.heading,
+      meta: (setextLevel,),
+      buildBlock: (_) => MdHeading(level: setextLevel, text: headingText),
+      inlineFlags: (_) => env.caches.inlineFlagsFor(headingText),
+    );
+  }
+  final text = paraBuf.toString().trimRight();
+  return internMdSpan(
+    env,
     startIndex,
     i - 1,
-    baseOffset,
-    caches,
-    kind: isHeading ? MdSpanKind.heading : MdSpanKind.paragraph,
-    meta: isHeading ? (setextLevel,) : null,
-    nextIndex: i,
-    buildBlock: (_) => isHeading
-        ? MdHeading(level: setextLevel, text: text)
-        : MdParagraph(text: text),
-    inlineFlags: (_) => caches.inlineFlagsFor(text),
+    i,
+    kind: MdSpanKind.paragraph,
+    buildBlock: (_) => MdParagraph(text: text),
+    inlineFlags: (_) => env.caches.inlineFlagsFor(text),
   );
 }
 

@@ -42,8 +42,7 @@ impl InProcessEngine {
         fallback_data_dir: bool,
     ) -> BistreResult<(
         bistre_protocol::AgentRunRecord,
-        std::path::PathBuf,
-        std::path::PathBuf,
+        worktree::SubagentWorktreeState,
     )> {
         let run = self
             .storage
@@ -53,9 +52,7 @@ impl InProcessEngine {
         let repo_root = match roots.first().cloned() {
             Some(root) => root,
             None if fallback_data_dir => self.data_dir.clone(),
-            None => {
-                return Err(crate::tool_spill::err_not_found("no_workspace"));
-            }
+            None => return Err(crate::tool_spill::err_not_found("no_workspace")),
         };
         let wt_dir = run
             .worktree_path
@@ -69,21 +66,14 @@ impl InProcessEngine {
                 },
                 std::path::PathBuf::from,
             );
-        Ok((run, repo_root, wt_dir))
-    }
-
-    fn worktree_state(
-        sub_run_id: &str,
-        repo_root: &std::path::Path,
-        wt_dir: &std::path::Path,
-    ) -> worktree::SubagentWorktreeState {
-        worktree::SubagentWorktreeState {
+        let state = worktree::SubagentWorktreeState {
             sub_run_id: sub_run_id.to_owned(),
             source_root: repo_root.display().to_string(),
             worktree_path: wt_dir.display().to_string(),
             base_commit_sha: None,
             used_git_worktree: true,
-        }
+        };
+        Ok((run, state))
     }
 
     fn emit_subagent_status(
@@ -109,15 +99,11 @@ impl InProcessEngine {
 
     async_methods! {
         self.preview_subagent_worktree(sub_run_id: String) -> WorktreePreviewResult => {
-            let (run, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            let state = Self::worktree_state(&sub_run_id, &repo_root, &wt_dir);
+            let (run, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
             let preview = worktree::preview_worktree_diff(&state).await?;
             Ok(WorktreePreviewResult {
-                sub_run_id,
-                status: run.status,
-                unified_diff: preview.unified_diff,
-                files_changed: preview.files_changed,
-                worktree_path: Some(state.worktree_path),
+                sub_run_id, status: run.status, unified_diff: preview.unified_diff,
+                files_changed: preview.files_changed, worktree_path: Some(state.worktree_path),
             })
         };
         self.manage_subagent_worktree(action: String, sub_run_id: Option<String>) -> WorktreeConflictResult => {
@@ -126,27 +112,23 @@ impl InProcessEngine {
                 "apply" => self.apply_subagent_worktree(need_id()?).await,
                 "discard" => self.discard_subagent_worktree(need_id()?).await,
                 "gc" => Ok(WorktreeConflictResult {
-                    sub_run_id: String::new(),
-                    status: RunStatus::Completed,
-                    applied: false,
-                    discarded: true,
-                    unified_diff: None,
-                    message: self.gc_subagent_worktrees().await?.to_string(),
+                    sub_run_id: String::new(), status: RunStatus::Completed, applied: false,
+                    discarded: true, unified_diff: None, message: self.gc_subagent_worktrees().await?.to_string(),
                 }),
                 _ => Err(crate::tool_spill::err_invalid("unknown_worktree_action")),
             }
         };
         self.apply_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => {
-            let (_, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, false)?;
-            let state = Self::worktree_state(&sub_run_id, &repo_root, &wt_dir);
+            let (_, state) = self.resolve_subagent_worktree(&sub_run_id, false)?;
+            let (src, wt) = (std::path::Path::new(&state.source_root), std::path::Path::new(&state.worktree_path));
             let (status, applied, unified_diff, message) = match worktree::apply_worktree_diff(&state).await? {
                 worktree::WorktreeApplyOutcome::Clean { unified_diff } => {
-                    worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+                    worktree::cleanup_subagent_worktree(src, wt).await?;
                     self.emit_subagent_status(&sub_run_id, RunStatus::Completed, None)?;
                     (RunStatus::Completed, true, Some(unified_diff), "Applied subagent worktree diff.".to_owned())
                 }
                 worktree::WorktreeApplyOutcome::NoChanges => {
-                    worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+                    worktree::cleanup_subagent_worktree(src, wt).await?;
                     (RunStatus::Completed, true, None, "No changes to apply.".to_owned())
                 }
                 worktree::WorktreeApplyOutcome::ConflictPreserved { unified_diff, reason } => {
@@ -157,16 +139,12 @@ impl InProcessEngine {
             Ok(WorktreeConflictResult { sub_run_id, status, applied, discarded: false, unified_diff, message })
         };
         self.discard_subagent_worktree(sub_run_id: String) -> WorktreeConflictResult => {
-            let (_, repo_root, wt_dir) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-            worktree::cleanup_subagent_worktree(&repo_root, &wt_dir).await?;
+            let (_, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
+            worktree::cleanup_subagent_worktree(std::path::Path::new(&state.source_root), std::path::Path::new(&state.worktree_path)).await?;
             self.emit_subagent_status(&sub_run_id, RunStatus::Cancelled, Some("worktree_discarded"))?;
             Ok(WorktreeConflictResult {
-                sub_run_id,
-                status: RunStatus::Cancelled,
-                applied: false,
-                discarded: true,
-                unified_diff: None,
-                message: "Discarded subagent worktree.".to_owned(),
+                sub_run_id, status: RunStatus::Cancelled, applied: false,
+                discarded: true, unified_diff: None, message: "Discarded subagent worktree.".to_owned(),
             })
         };
     }

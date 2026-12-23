@@ -178,15 +178,12 @@ fn build_file_plans(
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?
         }
         RewindTarget::Checkpoint { checkpoint_id } => {
-            let start = all
+            let (start, path) = all
                 .iter()
-                .position(|cp| cp.id == *checkpoint_id)
+                .enumerate()
+                .find(|(_, cp)| cp.id == *checkpoint_id)
+                .map(|(i, cp)| (i, cp.file_path.as_str()))
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let path = all
-                .get(start)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-                .file_path
-                .as_str();
             all.iter()
                 .enumerate()
                 .skip(start)
@@ -385,9 +382,8 @@ fn apply_single_file_restore(
     )?;
     if target_absent {
         if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-            })?;
+            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
+                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
@@ -396,9 +392,8 @@ fn apply_single_file_restore(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
     {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
+        dir.create_dir_all(parent)
+            .map_err(|_| crate::tool_spill::err_internal("rewind_parent_create"))?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)

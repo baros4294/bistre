@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show TextAlign;
 
-import 'markdown_block_parser.dart' show MdTable, internMdRangeSpan;
+import 'markdown_block_parser.dart' show MdBlockEnv, MdTable, internMdSpan;
 import 'markdown_parser_caches.dart';
 
 /// Hard GFM table bounds preventing wide-column and tall-row layout amplification.
@@ -99,14 +99,12 @@ List<TextAlign>? computeTableDelimiterAlignments(
 
 /// Parses a GFM pipe table with bounded column, row, and cell caps.
 (MdSpanBlock, int)? tryParseTableSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex, {
-  required int baseOffset,
-  required MdParserCaches caches,
   required bool Function(int idx) startsOtherBlock,
-  MdBlockWorkCounter? work,
 }) {
+  final (:lines, :caches, :work, source: _, baseOffset: _, depth: _, refs: _) =
+      env;
   final headerLine = lines[startIndex];
   if (!headerLine.text.contains('|') || startIndex + 1 >= lines.length) {
     return null;
@@ -147,16 +145,13 @@ List<TextAlign>? computeTableDelimiterAlignments(
     }
     i++;
   }
-  return internMdRangeSpan(
-    source,
-    lines,
+  return internMdSpan(
+    env,
     startIndex,
     i - 1,
-    baseOffset,
-    caches,
+    i,
     kind: MdSpanKind.table,
     meta: (headers.length, rows.length),
-    nextIndex: i,
     inlineFlags: caches.inlineFlagsFor,
     buildBlock: (_) => MdTable(
       headers: headers,

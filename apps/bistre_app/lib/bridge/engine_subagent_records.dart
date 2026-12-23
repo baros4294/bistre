@@ -1,6 +1,5 @@
 import 'bistre_engine_gateway.dart' show normalizeApprovalDecision;
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcList, frbRpcObj, frbRpcRaw;
 
 /// Isolated subagent control, transcript forensics, worktree lifecycle, and scoped approval RPCs.
 abstract interface class EngineSubagentGateway {
@@ -91,10 +90,12 @@ mixin FrbSubagentRpcMixin {
   Future<int> gcSubagentWorktrees() async =>
       ((await frbRpcRaw('gc_subagent_worktrees'))! as num).toInt();
 
-  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
-      frbRpcList('list_skills_state', EngineSkillStateEntry.fromJson, [
-        threadId,
-      ]);
+  Future<List<EngineSkillStateEntry>> listSkillsState({
+    String? threadId,
+  }) async => jsonMapList(
+    await frbRpcRaw('list_skills_state', [threadId]),
+    EngineSkillStateEntry.fromJson,
+  );
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,

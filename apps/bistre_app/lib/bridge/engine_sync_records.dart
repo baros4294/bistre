@@ -1,5 +1,4 @@
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 /// Non-secret snapshot sync configuration and status returned by `get_sync_config` /
 /// `save_sync_config`. Passwords, S3 secret keys, and cached passphrases stay in the OS vault.

@@ -149,24 +149,19 @@ async fn run_git_stdout(
 }
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
+    const COMMIT_ARGS: &[&str] = &[
+        "-c",
+        "user.name=bistre-subagent",
+        "-c",
+        "user.email=subagent@bistre.local",
+        "commit",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        "bistre-overlay-base",
+    ];
     run_git_best_effort(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_best_effort(
-        git_exe,
-        worktree,
-        &[
-            "-c",
-            "user.name=bistre-subagent",
-            "-c",
-            "user.email=subagent@bistre.local",
-            "commit",
-            "--allow-empty",
-            "--no-verify",
-            "-m",
-            "bistre-overlay-base",
-        ],
-        "overlay_commit",
-    )
-    .await;
+    run_git_best_effort(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
     Ok(run_git_stdout(
         git_exe,
         worktree,
@@ -217,20 +212,13 @@ fn resolve_git_exe() -> BistreResult<PathBuf> {
 pub(crate) async fn preview_worktree_diff(
     state: &SubagentWorktreeState,
 ) -> BistreResult<WorktreePreview> {
-    if !state.used_git_worktree {
+    let wt = Path::new(&state.worktree_path);
+    if !state.used_git_worktree || tokio::fs::symlink_metadata(wt).await.is_err() {
         return Ok(WorktreePreview::default());
     }
     let git_exe = resolve_git_exe()?;
-    let wt = Path::new(&state.worktree_path);
-    if tokio::fs::symlink_metadata(wt).await.is_err() {
-        return Ok(WorktreePreview::default());
-    }
-    stage_and_diff_worktree(
-        &git_exe,
-        wt,
-        state.base_commit_sha.as_deref().unwrap_or("HEAD"),
-    )
-    .await
+    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
+    stage_and_diff_worktree(&git_exe, wt, base).await
 }
 
 async fn run_git_apply_step(
@@ -264,16 +252,11 @@ async fn apply_or_check_worktree_diff(
         Path::new(&state.worktree_path),
         Path::new(&state.source_root),
     );
-    let preview = stage_and_diff_worktree(
-        &git_exe,
-        wt,
-        state.base_commit_sha.as_deref().unwrap_or("HEAD"),
-    )
-    .await?;
+    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
+    let preview = stage_and_diff_worktree(&git_exe, wt, base).await?;
     if preview.unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
-
     let patch_file = wt.join(".bistre-worker.patch");
     let (patch_bytes, patch_path_c) =
         (preview.unified_diff.as_bytes().to_vec(), patch_file.clone());
@@ -282,7 +265,6 @@ async fn apply_or_check_worktree_diff(
             .map_err(|_| wt_err("patch_write"))
     })
     .await?;
-
     // Check first so overlapping edits fail closed with zero conflict markers left in workspace.
     let conflict = match run_git_apply_step(&git_exe, src, &patch_file, true).await? {
         Some(reason) => Some(reason),

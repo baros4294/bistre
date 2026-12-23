@@ -412,12 +412,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            spacing: BistreSpacing.s8,
-            children: [
-              const BistreIcon.accent(BistreUiIcon.key),
-              InkText.title(l10n.t(L10nKey.providerSetupTitle)).exp,
-            ],
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.providerSetupTitle),
+            role: InkTextRole.titleMedium,
+            leading: const BistreIcon.accent(BistreUiIcon.key),
           ),
           const SizedBox(height: BistreSpacing.s8),
           InkText.compact(

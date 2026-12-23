@@ -1,5 +1,4 @@
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcList, frbRpcRaw;
 
 /// Structured reusable prompt template stored in local SQLite (`prompt_templates`).
 class EnginePromptTemplate {
@@ -111,10 +110,10 @@ mixin FrbPromptRpcMixin {
   Future<List<EnginePromptTemplate>> listPromptTemplates({
     String? scope,
     bool includeHidden = false,
-  }) => frbRpcList('list_prompt_templates', EnginePromptTemplate.fromJson, [
-    scope,
-    includeHidden,
-  ]);
+  }) async => jsonMapList(
+    await frbRpcRaw('list_prompt_templates', [scope, includeHidden]),
+    EnginePromptTemplate.fromJson,
+  );
 
   Future<EnginePromptTemplate> savePromptTemplate(
     EnginePromptTemplate prompt,
