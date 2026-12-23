@@ -180,6 +180,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   }
 
   Widget _buildGenerationSliders(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineThread? thread,
@@ -192,7 +193,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        InspectorSliderRow(
+        buildInspectorSliderRow(
+          theme,
           label: l10n.t(L10nKey.settingsAssistantsTemperature),
           displayValue: tempMilli != null
               ? (tempMilli / 1000.0).toStringAsFixed(2)
@@ -215,7 +217,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             );
           },
         ),
-        InspectorSliderRow(
+        buildInspectorSliderRow(
+          theme,
           label: l10n.t(L10nKey.settingsAssistantsMaxTokens),
           displayValue: maxTok != null ? maxTok.toString() : defaultLabel,
           value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
@@ -235,7 +238,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             );
           },
         ),
-        InspectorSliderRow(
+        buildInspectorSliderRow(
+          theme,
           label: l10n.t(L10nKey.settingsAssistantsTopP),
           displayValue: topPMilli != null
               ? (topPMilli / 1000.0).toStringAsFixed(2)
@@ -338,10 +342,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         runSpacing: BistreSpacing.s8,
                         children: [
                           EngravedButton(
-                            label: l10n.t(
-                              L10nKey.chatPinnedTitle,
-                              <String, Object?>{'count': pinnedCount},
-                            ),
+                            label: l10n.t(L10nKey.chatPinnedTitle, {
+                              'count': pinnedCount,
+                            }),
                             compact: true,
                             leading: BistreUiIcon.pin.glyph(
                               12,
@@ -392,7 +395,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 16),
                       const FolioDivider(),
                       const SizedBox(height: 16),
-                      InspectorUsageSpendSection(
+                      buildInspectorUsageSpend(
+                        theme,
+                        l10n,
                         totalInputTokens: totalIn,
                         totalOutputTokens: totalOut,
                         totalCostMicros: totalMicros,
@@ -412,28 +417,29 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                     const SizedBox(height: 16),
                     const FolioDivider(),
                     const SizedBox(height: 8),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosure(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorGenerationParams),
                       badge: numericOverrides > 0
-                          ? l10n.t(
-                              L10nKey.chatInspectorGenerationCustomCount,
-                              <String, Object?>{'count': numericOverrides},
-                            )
+                          ? l10n.t(L10nKey.chatInspectorGenerationCustomCount, {
+                              'count': numericOverrides,
+                            })
                           : null,
                       open: _generationOpen,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _generationOpen = !_generationOpen),
-                      child: _buildGenerationSliders(l10n, ctrl, thread),
+                      child: _buildGenerationSliders(theme, l10n, ctrl, thread),
                     ),
                     const SizedBox(height: 4),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosure(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorConversationActions),
                       open: _actionsOpen,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _actionsOpen = !_actionsOpen),
-                      child: InspectorActionsSection(controller: ctrl),
+                      child: buildInspectorActions(theme, l10n, ctrl),
                     ),
                   ],
                 ),

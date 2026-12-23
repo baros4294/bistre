@@ -375,3 +375,7 @@ impl InProcessEngine {
 #[cfg(test)]
 #[path = "cron/cron_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cron/cron_dst_proptest_tests.rs"]
+mod dst_proptests;
