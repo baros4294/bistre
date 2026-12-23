@@ -197,6 +197,7 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
     let mut io1 = RehashIo {
         stdin_is_tty: false,
         stdout_is_tty: true,
+        non_interactive: false,
         reader: &mut r1,
         out: &mut out1,
         err: &mut err1,
@@ -213,6 +214,7 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
     let mut io2 = RehashIo {
         stdin_is_tty: true,
         stdout_is_tty: true,
+        non_interactive: false,
         reader: &mut r2,
         out: &mut out2,
         err: &mut err2,
@@ -229,6 +231,7 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
     let mut io3 = RehashIo {
         stdin_is_tty: true,
         stdout_is_tty: true,
+        non_interactive: false,
         reader: &mut r3,
         out: &mut out3,
         err: &mut err3,
@@ -247,6 +250,47 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
     assert!(lock.legacy_hygiene_allowlist.is_empty());
     assert!(lock.splinter_file_allowlist.is_empty());
     assert_eq!(lock.clippy_complexity_baseline.get("bistre-core"), Some(&3));
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
+fn policy_rehash_non_interactive_flag_writes_without_tty() -> Result<(), String> {
+    let tmp = make_tmp_dir("policy_rehash_non_interactive")?;
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo non-tty\n")?;
+    let files = vec!["justfile".to_owned()];
+    let initial = r#"{
+  "schema_version": 1,
+  "ratchets": {},
+  "files": {"justfile": "0000000000000000000000000000000000000000000000000000000000000000"}
+}
+"#;
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), initial.as_bytes())?;
+
+    let mut reader = Cursor::new("");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut io_ctx = RehashIo {
+        stdin_is_tty: false,
+        stdout_is_tty: false,
+        non_interactive: true,
+        reader: &mut reader,
+        out: &mut out,
+        err: &mut err,
+    };
+    assert_eq!(
+        run_interactive_policy_rehash_with(&tmp, &files, &mut io_ctx)?,
+        0
+    );
+    assert_eq!(String::from_utf8_lossy(&err), "");
+    let stdout_text = String::from_utf8_lossy(&out);
+    assert!(stdout_text.contains("Policy lock update summary (1 changed file(s))"));
+    assert!(stdout_text.contains("UPDATED:"));
+    let (updated, _) = load_policy_lock(&tmp);
+    let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
+    assert_eq!(
+        lock.files.get("justfile").map(String::as_str),
+        Some(sha256_hex(b"default:\n\techo non-tty\n").as_str())
+    );
     rm_dir(&tmp);
     Ok(())
 }

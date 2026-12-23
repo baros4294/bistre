@@ -83,10 +83,8 @@ impl Helper<'_> {
         start_step: u32,
     ) -> HelperRunOutcome {
         let child_scope = self.sub_run_id.unwrap_or(&self.child_run_id).to_owned();
-        let (stop, notify, _guard) = self
-            .services
-            .subagent_registry
-            .register_guarded(&child_scope);
+        let reg = &self.services.subagent_registry;
+        let (stop, notify, _guard) = reg.register_guarded(&child_scope);
         let stop_scope = ChildStopScope {
             scope: &child_scope,
             stop: &stop,
@@ -158,13 +156,11 @@ impl Helper<'_> {
             && let Some(last) = history.last()
             && last.provider_meta_json != before_meta
         {
-            note_write(
-                "reconcile_stopped_meta",
-                self.storage.update_last_subagent_transcript_meta(
-                    sub_id.to_owned(),
-                    last.provider_meta_json.clone(),
-                ),
+            let upd = self.storage.update_last_subagent_transcript_meta(
+                sub_id.to_owned(),
+                last.provider_meta_json.clone(),
             );
+            note_write("reconcile_stopped_meta", upd);
         }
     }
 
@@ -214,15 +210,16 @@ impl Helper<'_> {
             history.extend(keep_tail);
         }
         if let Some(sub_id) = self.sub_run_id {
+            let p = AgentRunUpdate {
+                step_index: Some(step.saturating_add(1)),
+                cost_micros: Some(cost),
+                ..AgentRunUpdate::default()
+            };
             crate::agent::subagent::runtime::update_and_emit_run(
                 self.storage,
                 self.events_tx,
                 sub_id,
-                AgentRunUpdate {
-                    step_index: Some(step.saturating_add(1)),
-                    cost_micros: Some(cost),
-                    ..AgentRunUpdate::default()
-                },
+                p,
                 "helper_step_progress",
             );
         }
@@ -287,18 +284,13 @@ impl Helper<'_> {
         stop_scope
             .combined
             .store(self.is_cancelled(stop_scope), Ordering::SeqCst);
-        let res = stream_with_combined_cancel(
-            self,
-            history,
-            GenerationParams {
-                reasoning_effort: bistre_protocol::ReasoningEffort::Low,
-                ..GenerationParams::default()
-            },
-            &options,
-            stop_scope,
-            remaining,
-        )
-        .await?;
+        let gen_p = GenerationParams {
+            reasoning_effort: bistre_protocol::ReasoningEffort::Low,
+            ..GenerationParams::default()
+        };
+        let res =
+            stream_with_combined_cancel(self, history, gen_p, &options, stop_scope, remaining)
+                .await?;
         if let Some(r) = reservation {
             let cost =
                 settle_helper_reservation(self, r, adv, &res, (stop_scope.scope, est_in, step))?;
@@ -334,6 +326,7 @@ impl Helper<'_> {
                 self.reconcile_and_persist_stop(history, None, step);
                 return Err(crate::tool_spill::err_step_limit("helper_deadline"));
             };
+            let next = step.saturating_add(1);
             let res = self
                 .stream_one_step(
                     &step_env,
@@ -344,12 +337,12 @@ impl Helper<'_> {
                 )
                 .await?;
             if res.cancelled || self.is_cancelled(stop_scope) {
-                self.reconcile_and_persist_stop(history, None, step.saturating_add(1));
+                self.reconcile_and_persist_stop(history, None, next);
                 return Err(cancelled());
             }
             if res.tool_calls.is_empty() {
                 let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
-                self.persist_transcript_node(&final_node, step.saturating_add(1));
+                self.persist_transcript_node(&final_node, next);
                 return Ok(res.full_text);
             }
             let mut meta = json!({ "tool_calls": &res.tool_calls });
@@ -360,13 +353,13 @@ impl Helper<'_> {
                 obj.insert("reasoning_blocks".to_owned(), blocks);
             }
             let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
-            self.persist_transcript_node(&asst_node, step.saturating_add(1));
+            self.persist_transcript_node(&asst_node, next);
             history.push(asst_node);
             if self
-                .append_tool_results(history, res.tool_calls, step.saturating_add(1), stop_scope)
+                .append_tool_results(history, res.tool_calls, next, stop_scope)
                 .await
             {
-                self.reconcile_and_persist_stop(history, Some(""), step.saturating_add(1));
+                self.reconcile_and_persist_stop(history, Some(""), next);
                 return Err(cancelled());
             }
         }
@@ -390,8 +383,9 @@ impl Helper<'_> {
                     Ok(out) => (out.output_text, !out.ok),
                     Err(err) => (format!("Error: {}", err.key.as_key()), true),
                 };
+            let data_dir = &self.services.data_dir;
             let text = crate::tools::tool_spill::spill_off_worker(
-                &self.services.data_dir,
+                data_dir,
                 self.thread_id,
                 &call.call_id,
                 &raw_text,

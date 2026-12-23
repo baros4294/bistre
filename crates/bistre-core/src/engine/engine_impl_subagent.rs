@@ -66,9 +66,9 @@ impl InProcessEngine {
         &self,
         request: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
+        let st = &self.storage;
         let resume_env = if request.action == SubagentControlAction::Continue {
-            let run = self
-                .storage
+            let run = st
                 .get_agent_run(&request.sub_run_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             Some(self.build_subagent_resume_env(&run.thread_id)?)
@@ -76,7 +76,7 @@ impl InProcessEngine {
             None
         };
         control::control_subagent(
-            &self.storage,
+            st,
             &self.events_tx,
             &self.subagent_registry,
             &self.bg_tasks,
@@ -111,22 +111,20 @@ impl InProcessEngine {
         sub_run_id: &str,
         fallback_data_dir: bool,
     ) -> BistreResult<(AgentRunRecord, PathBuf, PathBuf)> {
-        let run = self
-            .storage
+        let st = &self.storage;
+        let run = st
             .get_agent_run(sub_run_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let roots = crate::projects::workspace_roots_for(&self.storage, Some(&run.thread_id))?;
+        let roots = crate::projects::workspace_roots_for(st, Some(&run.thread_id))?;
         let repo_root = match roots.first().cloned() {
             Some(root) => root,
             None if fallback_data_dir => self.data_dir.clone(),
-            None => {
-                return Err(crate::tool_spill::err_not_found("no_workspace"));
-            }
+            None => return Err(crate::tool_spill::err_not_found("no_workspace")),
         };
+        let dir = &self.data_dir;
         let wt_dir = run.worktree_path.as_deref().map_or_else(
             || {
-                self.data_dir
-                    .join(worktree::SUBAGENT_WORKTREES_DIR)
+                dir.join(worktree::SUBAGENT_WORKTREES_DIR)
                     .join(format!("wt-{sub_run_id}"))
             },
             PathBuf::from,
@@ -192,14 +190,14 @@ impl InProcessEngine {
             if let Some(saved) = run.conflict_diff.clone().filter(|d| !d.trim().is_empty()) {
                 Some(saved)
             } else if tokio::fs::metadata(&wt_dir).await.is_ok_and(|m| m.is_dir()) {
-                let state = worktree::SubagentWorktreeState::new(
+                let s = worktree::SubagentWorktreeState::new(
                     &sub_run_id,
                     &repo_root,
                     &wt_dir,
                     run.base_commit_sha,
                     true,
                 );
-                worktree::compute_worktree_diff(&state).await?
+                worktree::compute_worktree_diff(&s).await?
             } else {
                 None
             };

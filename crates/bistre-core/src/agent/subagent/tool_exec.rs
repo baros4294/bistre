@@ -194,14 +194,9 @@ async fn execute_subagent_shell(
         .get("timeout_secs")
         .and_then(Value::as_u64)
         .unwrap_or(60);
+    let sched = &helper.services.subagent_scheduler;
     let _permit = if crate::agent::subagent::AdaptiveScheduler::is_heavy_build_command(cmd) {
-        Some(
-            helper
-                .services
-                .subagent_scheduler
-                .acquire_build_permit()
-                .await,
-        )
+        Some(sched.acquire_build_permit().await)
     } else {
         None
     };
@@ -222,7 +217,7 @@ async fn execute_subagent_shell(
 }
 
 fn set_subagent_status(helper: &Helper<'_>, child_id: &str, status: RunStatus) {
-    let patch = AgentRunUpdate {
+    let p = AgentRunUpdate {
         status: Some(status),
         ..AgentRunUpdate::default()
     };
@@ -230,7 +225,7 @@ fn set_subagent_status(helper: &Helper<'_>, child_id: &str, status: RunStatus) {
         helper.storage,
         helper.events_tx,
         child_id,
-        patch,
+        p,
         "subagent_status",
     );
 }
@@ -353,24 +348,13 @@ async fn approve_subagent_tool_call(
         always_asks(tool_name),
         chat_granted,
     );
+    let broker = &helper.services.broker;
     let permit = if shell_ctx.auto_approve {
-        helper
-            .services
-            .broker
-            .issue(helper.thread_id, tool_name, parsed_args)
+        broker.issue(helper.thread_id, tool_name, parsed_args)
     } else {
-        request_interactive_subagent_permit(
-            helper,
-            call,
-            raw_args,
-            parsed_args,
-            (risk, shell_ctx.eligible_allowlist_prefix.as_deref()),
-            stop_scope,
-        )
-        .await?
+        let rp = (risk, shell_ctx.eligible_allowlist_prefix.as_deref());
+        request_interactive_subagent_permit(helper, call, raw_args, parsed_args, rp, stop_scope)
+            .await?
     };
-    helper
-        .services
-        .broker
-        .claim(&permit, helper.thread_id, tool_name, parsed_args)
+    broker.claim(&permit, helper.thread_id, tool_name, parsed_args)
 }

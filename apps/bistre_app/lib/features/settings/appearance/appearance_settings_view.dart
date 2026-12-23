@@ -572,18 +572,13 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         expanded: _moreDisplayOpen,
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
         child: BistreSpacing.xy(4, 10).pad(
-          Row(
-            spacing: BistreSpacing.s8,
-            children: [
-              (_moreDisplayOpen
-                      ? BistreUiIcon.chevronDown
-                      : BistreUiIcon.chevronEnd)
-                  .glyph(13, theme.inkMuted),
-              InkText.label(
-                tr(L10nKey.settingsAppearanceMoreOptions),
-                color: theme.inkSecondary,
-              ).exp,
-            ],
+          BistrePanelHeader(
+            title: tr(L10nKey.settingsAppearanceMoreOptions),
+            leading:
+                (_moreDisplayOpen
+                        ? BistreUiIcon.chevronDown
+                        : BistreUiIcon.chevronEnd)
+                    .glyph(13, theme.inkMuted),
           ),
         ),
       ),

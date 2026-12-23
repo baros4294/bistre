@@ -10,7 +10,7 @@ use std::{
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, SubagentTranscriptSlice, lock_or_recover,
+    SubagentControlResult, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -68,8 +68,7 @@ impl SubagentRuntimeRegistry {
         &self,
         sub_run_id: &str,
     ) -> (Arc<AtomicBool>, Arc<Notify>, SubagentRegistryGuard<'_>) {
-        let token = Arc::new(AtomicBool::new(false));
-        let notify = Arc::new(Notify::new());
+        let (token, notify) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
         lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").insert(
             sub_run_id.to_owned(),
             (Arc::clone(&token), Arc::clone(&notify)),
@@ -239,13 +238,9 @@ pub(crate) fn control_subagent(
                 req.max_chars,
             )?;
             let msg = format!("inspected {} transcript entries", slice.total_entries);
-            Ok(control_result(
-                run,
-                req.action,
-                true,
-                msg,
-                (None, Some(slice)),
-            ))
+            let mut r = res(run, req.action, true, msg);
+            r.inspect = Some(slice);
+            Ok(r)
         }
         SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
         SubagentControlAction::Continue => ctx.continue_run(run, req),
@@ -262,12 +257,11 @@ struct ControlCtx<'a> {
     actor: ControlActor<'a>,
 }
 
-fn control_result(
+fn res(
     run: AgentRunRecord,
     action: SubagentControlAction,
     ok: bool,
     message: impl Into<String>,
-    (mailbox_seq, inspect): (Option<i64>, Option<SubagentTranscriptSlice>),
 ) -> SubagentControlResult {
     SubagentControlResult {
         sub_run_id: run.id,
@@ -276,9 +270,9 @@ fn control_result(
         status: run.status,
         held_by: run.held_by,
         stop_reason: run.stop_reason,
-        mailbox_seq,
+        mailbox_seq: None,
         message: message.into(),
-        inspect,
+        inspect: None,
     }
 }
 
@@ -333,13 +327,7 @@ impl ControlCtx<'_> {
         if matches!(self.actor, ControlActor::User) {
             emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
         }
-        Ok(control_result(
-            updated,
-            SubagentControlAction::Stop,
-            true,
-            reason,
-            (None, None),
-        ))
+        Ok(res(updated, SubagentControlAction::Stop, true, reason))
     }
 
     fn continue_run(
@@ -347,34 +335,24 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        if matches!(self.actor, ControlActor::Parent { .. })
-            && run.held_by.as_deref() == Some("user")
-        {
-            return Ok(control_result(
-                run,
-                req.action,
-                false,
-                "held_by_user: awaiting user continue",
-                (None, None),
-            ));
+        let held = matches!(self.actor, ControlActor::Parent { .. })
+            && run.held_by.as_deref() == Some("user");
+        if held {
+            let msg = "held_by_user: awaiting user continue";
+            return Ok(res(run, req.action, false, msg));
         }
         let seq = trimmed_message(req)
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
             .transpose()?;
         if self.registry.is_active(&run.id) {
-            return Ok(control_result(
-                run,
-                req.action,
-                true,
-                "already_running",
-                (seq, None),
-            ));
+            let mut r = res(run, req.action, true, "already_running");
+            r.mailbox_seq = seq;
+            return Ok(r);
         }
-        let Some(env) = self.resume_env.clone() else {
-            return Err(crate::tool_spill::err_internal(
-                "subagent_resume_unavailable",
-            ));
-        };
+        let env = self
+            .resume_env
+            .clone()
+            .ok_or_else(|| crate::tool_spill::err_internal("subagent_resume_unavailable"))?;
         let updated = self.update_run(
             req.sub_run_id.clone(),
             AgentRunUpdate {
@@ -385,13 +363,9 @@ impl ControlCtx<'_> {
             },
         )?;
         spawn_resumed_subagent(env, updated.clone());
-        Ok(control_result(
-            updated,
-            req.action,
-            true,
-            "continued",
-            (seq, None),
-        ))
+        let mut r = res(updated, req.action, true, "continued");
+        r.mailbox_seq = seq;
+        Ok(r)
     }
 
     fn steer(
@@ -410,13 +384,9 @@ impl ControlCtx<'_> {
         if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
-        Ok(control_result(
-            run,
-            req.action,
-            true,
-            format!("queued ({mode})"),
-            (Some(seq), None),
-        ))
+        let mut r = res(run, req.action, true, format!("queued ({mode})"));
+        r.mailbox_seq = Some(seq);
+        Ok(r)
     }
 }
 

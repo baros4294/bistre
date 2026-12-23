@@ -158,21 +158,21 @@ pub(crate) async fn prepare_child_worktree_session(
     child_tools: &mut ActiveToolCatalog,
 ) -> Option<SubagentWorktreeState> {
     let (repo_root, srid) = (child_tools.workspace_root.clone()?, sub_run_id?);
-    if services
-        .workspace_env
-        .lookup(parent_run_id, "git")
-        .is_none()
-    {
+    let svc = &services.workspace_env;
+    if svc.lookup(parent_run_id, "git").is_none() {
         let git_path = repo_root.join(".git");
-        let has_git = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(git_path))
+        let ok = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(git_path))
             .await
             .is_ok_and(|res| res.is_ok());
-        let st = if has_git {
-            EnvProbeStatus::Available
-        } else {
-            EnvProbeStatus::Unavailable("not_a_git_repo".into())
-        };
-        services.workspace_env.record(parent_run_id, "git", st);
+        svc.record(
+            parent_run_id,
+            "git",
+            if ok {
+                EnvProbeStatus::Available
+            } else {
+                EnvProbeStatus::Unavailable("not_a_git_repo".into())
+            },
+        );
     }
     let state = match prepare_overlay_worktree(&repo_root, &services.data_dir, srid).await {
         Ok(state) => state,
@@ -229,12 +229,12 @@ pub(crate) async fn finalize_child_worktree_session(
     match apply_worktree_diff(state).await {
         Ok(WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. }) => {
             if let Some(srid) = sub_run_id {
-                let patch = AgentRunUpdate {
+                let p = AgentRunUpdate {
                     status: Some(RunStatus::ConflictPreserved),
                     conflict_diff: Some(Some(unified_diff)),
                     ..AgentRunUpdate::default()
                 };
-                update_and_emit_run(storage, events_tx, srid, patch, "mark_conflict_preserved");
+                update_and_emit_run(storage, events_tx, srid, p, "mark_conflict_preserved");
             }
             true
         }
@@ -244,13 +244,13 @@ pub(crate) async fn finalize_child_worktree_session(
                 cleanup_subagent_worktree(src_root, wt_path).await,
             );
             if let Some(srid) = sub_run_id {
-                let patch = AgentRunUpdate {
+                let p = AgentRunUpdate {
                     conflict_diff: Some(None),
                     ..AgentRunUpdate::default()
                 };
                 note_write(
                     "clear_conflict_diff",
-                    storage.update_agent_run(srid.to_owned(), patch),
+                    storage.update_agent_run(srid.to_owned(), p),
                 );
             }
             false
@@ -286,15 +286,10 @@ pub(crate) async fn run_worktree_helper_task(
     } else {
         None
     };
-    let outcome = make_helper(
-        (storage, services, events_tx),
-        ctx,
-        &tools,
-        cfg,
-        (thread_id, parent_run_id, sub_run_id, index),
-    )
-    .run_task(task)
-    .await;
+    let ids_h = (thread_id, parent_run_id, sub_run_id, index);
+    let outcome = make_helper((storage, services, events_tx), ctx, &tools, cfg, ids_h)
+        .run_task(task)
+        .await;
     let conflict = finalize_child_worktree_session(
         storage,
         events_tx,
