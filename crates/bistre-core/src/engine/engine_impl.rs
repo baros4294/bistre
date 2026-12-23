@@ -23,8 +23,9 @@ use crate::{
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
-    lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
+    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -74,7 +75,7 @@ impl InProcessEngine {
         self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
         self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
-        self.export_thread(thread_id: String, format: String) -> String => off_worker(&self.storage, move |s| s.export_thread(&thread_id, &format)).await;
+        self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await;
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
@@ -159,34 +160,30 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
             Ok(saved)
         };
-    }
-    pub fn update_provider(
-        &self,
-        provider_id: String,
-        patch: ProviderPatch,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
+        self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => {
             let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
             // Saved custom headers belong to one server: a new origin clears them.
-            if crate::provider_prefs::drop_headers_if_origin_changed(
-                &self.storage,
-                &updated.id,
-                &updated.base_url,
-            )? {
-                emit(
-                    &self.events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderHeadersCleared,
-                        detail_code: None,
-                    },
-                );
+            if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? {
+                emit(&self.events_tx, EngineEvent::DiagnosticRaised { key: DiagnosticKey::ProviderHeadersCleared, detail_code: None });
             }
             if sets_default {
                 self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
             }
             Ok(self.hydrate_provider(updated))
-        })
+        };
+        self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
+            // Several keys may be pasted at once (one per line); each is sanitized of
+            // control/zero-width characters and they rotate round-robin per request.
+            self.require_hydrated_provider(&provider_id)?;
+            let updated = self
+                .store_provider_keys(&provider_id, &api_key, true)?
+                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
+            // Auto-select this provider if none is currently active, and trigger pricing
+            // refresh now that a real provider is configured.
+            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
+            Ok(self.hydrate_provider(updated))
+        };
     }
 
     fn store_provider_keys(
@@ -207,29 +204,6 @@ impl InProcessEngine {
             ..ProviderPatch::default()
         };
         self.storage.update_provider(id.to_owned(), patch).map(Some)
-    }
-
-    pub fn set_provider_api_key(
-        &self,
-        provider_id: String,
-        api_key: String,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
-            // Several keys may be pasted at once (one per line); each is sanitized of
-            // control/zero-width characters and they rotate round-robin per request.
-            self.require_hydrated_provider(&provider_id)?;
-            let updated = self
-                .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
-                })?;
-
-            // Auto-select this provider if none is currently active, and trigger pricing
-            // refresh now that a real provider is configured.
-            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
-
-            Ok(self.hydrate_provider(updated))
-        })
     }
 
     #[expect(
@@ -329,13 +303,7 @@ impl InProcessEngine {
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
             )
         };
-    }
-
-    pub fn check_for_updates(
-        &self,
-        feed_url_override: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<UpdateCheckResult>> {
-        Box::pin(async move {
+        self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => {
             let settings = self.storage.load_settings()?;
             let feed_url = feed_url_override
                 .map(|u| u.trim().to_owned())
@@ -349,14 +317,12 @@ impl InProcessEngine {
                 &settings.ota_channel,
                 self.active_runs.load(Ordering::Relaxed),
                 self.ota_release_key.get().map(String::as_str),
-                *self
-                    .ota_target
-                    .get_or_init(crate::ota_manifest::OtaTarget::current),
+                *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current),
             )
             .await?;
             *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
             Ok(summary)
-        })
+        };
     }
 
     pub fn update_handed_over(&self) -> bool {
@@ -375,20 +341,10 @@ macro_rules! in_process_methods {
     };
 }
 
-use bistre_protocol::{
-    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice, WorktreeConflictResult, WorktreePreviewResult,
-};
-
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
     in_process_methods! {
-        Work Mutating fn synthesize_speech(
-            provider_id: String,
-            model_id: String,
-            text: String,
-            voice: Option<String>,
-        ) -> Vec<u8>;
+        Work Mutating fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
         Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
         Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
