@@ -15,7 +15,7 @@ import 'subagent_overlay_coordinator.dart';
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
 /// lifecycle states, `held_by` attribution badges, `spawn_depth`, elapsed time,
 /// per-subagent cost rolled up against the Wallet Shield ceiling, scoped Tier-2
-/// approvals with `Semantics(liveRegion: true)`, 1-click `Stop`/`Continue`,
+/// approvals with sibling `BistreLiveStatus.announcer`, 1-click `Stop`/`Continue`,
 /// Live Child Drawer launcher, and 3-Way Conflict Preview Sheet launcher.
 class SubagentInspectorSection extends StatefulWidget {
   const SubagentInspectorSection({
@@ -41,8 +41,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final tree = buildSubagentTree(widget.subagents);
     final ceilingMicros =
         widget.controller.settings.walletDailyCeilingMicros ?? 0;
@@ -80,23 +80,18 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
 
   Widget _buildRow(
     BuildContext ctx,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
     SubagentTreeNode node,
     int ceilingMicros,
   ) {
-    final run = node.run;
-    final statusColor = subagentStatusColor(theme, run.status);
-    final approvals = pendingSubagentApprovalsFor(widget.controller, run);
-    final profile = l10n.t(subagentProfileKey(run));
-    final busy = isSubagentBusy(run);
-
-    return BistreSpacing.only(
-      s: (node.depth * 12.0).clamp(0.0, 36.0),
-      b: 2,
-    ).pad(
+    final r = node.run, c = subagentStatusColor(t, r.status);
+    final profile = l.t(subagentProfileKey(r));
+    final depth = r.spawnDepth > 0 ? r.spawnDepth : node.depth + 1;
+    final padS = (node.depth * 12.0).clamp(0.0, 36.0);
+    return BistreSpacing.only(s: padS, b: 2).pad(
       subagentSurfaceBox(
-        theme,
+        t,
         padding: BistreSpacing.xy(10, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,20 +100,16 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
             Row(
               spacing: 8,
               children: [
-                subagentStatusDot(statusColor),
+                subagentStatusDot(c),
                 InkText.label(profile, singleLine: true).exp,
                 InkText.caption(
-                  l10n.t(L10nKey.subagentDepthBadge, {
-                    'depth': run.spawnDepth > 0
-                        ? run.spawnDepth
-                        : node.depth + 1,
-                  }),
-                  color: theme.inkMuted,
+                  l.t(L10nKey.subagentDepthBadge, {'depth': depth}),
+                  color: t.inkMuted,
                 ),
               ],
             ),
-            _buildRowMeta(theme, l10n, run, statusColor, ceilingMicros),
-            for (final ap in approvals)
+            _buildRowMeta(t, l, r, c, ceilingMicros),
+            for (final ap in pendingSubagentApprovalsFor(widget.controller, r))
               buildSubagentApprovalCard(ctx, widget.controller, profile, ap),
             BistreSpacing.only(t: 4).pad(
               Wrap(
@@ -128,18 +119,15 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                   ...buildSubagentRunButtons(
                     ctx,
                     widget.controller,
-                    run,
+                    r,
                     conflictFirst: false,
                   ),
                   buildSubagentControlButton(
-                    l10n,
-                    run,
-                    busy: busy,
+                    l,
+                    r,
+                    busy: isSubagentBusy(r),
                     onPressed: () => unawaited(
-                      runSubagentControl(
-                        run,
-                        run.isActive ? 'stop' : 'continue',
-                      ),
+                      runSubagentControl(r, r.isActive ? 'stop' : 'continue'),
                     ),
                   ),
                 ],
@@ -152,30 +140,26 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
   }
 
   Widget _buildRowMeta(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    EngineAgentRun run,
+    BistreThemeData t,
+    BistreLocalizationController l,
+    EngineAgentRun r,
     Color statusColor,
     int ceilingMicros,
   ) {
-    final rtl = l10n.textDirection == TextDirection.rtl;
+    final rtl = l.textDirection == TextDirection.rtl;
     final costStr = formatMicrosUsd(
-      run.costMicros,
+      r.costMicros,
       showSubCent: true,
       isolateLtr: rtl,
     );
     final costLabel = ceilingMicros > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, {
+        ? l.t(L10nKey.subagentCostOfCeiling, {
             'cost': costStr,
             'limit': formatMicrosUsd(ceilingMicros, isolateLtr: rtl),
           })
         : costStr;
-    final preview =
-        (run.partialThinkingBuffer.trim().isNotEmpty
-                ? run.partialThinkingBuffer
-                : run.partialTextBuffer)
-            .trim();
-
+    final p0 = r.partialThinkingBuffer.trim();
+    final preview = p0.isNotEmpty ? p0 : r.partialTextBuffer.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 4,
@@ -183,7 +167,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
         if (preview.isNotEmpty)
           InkText.compact(
             preview,
-            color: theme.inkSecondary,
+            color: t.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -191,17 +175,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
           spacing: 8,
           runSpacing: 2,
           children: [
-            InkText.caption(
-              l10n.t(subagentStatusKey(run.status)),
-              color: statusColor,
-            ),
-            if (subagentHeldByKey(run.heldBy) case final heldByKey?)
-              InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
-            InkText.caption(
-              formatSubagentElapsed(run, widget.controller.now()),
-              color: theme.inkMuted,
-            ),
-            InkText.caption(costLabel, color: theme.inkSecondary),
+            for (final (text, color) in [
+              (l.t(subagentStatusKey(r.status)), statusColor),
+              if (subagentHeldByKey(r.heldBy) case final k?)
+                (l.t(k), t.accentBrass),
+              (formatSubagentElapsed(r, widget.controller.now()), t.inkMuted),
+              (costLabel, t.inkSecondary),
+            ])
+              InkText.caption(text, color: color),
           ],
         ),
       ],

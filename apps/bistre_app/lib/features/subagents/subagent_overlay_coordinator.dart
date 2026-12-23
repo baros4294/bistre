@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -130,19 +131,17 @@ List<Widget> buildSubagentInspectButtons(
   VoidCallback? onReviewConflict,
   bool conflictFirst = true,
 }) {
-  final inspect = EngravedButton(
-    label: l10n.t(L10nKey.subagentActionInspect),
-    compact: true,
-    onPressed: onInspect,
-  );
+  EngravedButton btn(L10nKey k, VoidCallback fn, [bool pri = false]) =>
+      EngravedButton(
+        label: l10n.t(k),
+        compact: true,
+        primary: pri,
+        onPressed: fn,
+      );
+  final inspect = btn(L10nKey.subagentActionInspect, onInspect);
   final conflict = onReviewConflict == null
       ? null
-      : EngravedButton(
-          label: l10n.t(L10nKey.subagentConflictOpen),
-          compact: true,
-          primary: true,
-          onPressed: onReviewConflict,
-        );
+      : btn(L10nKey.subagentConflictOpen, onReviewConflict, true);
   return conflictFirst ? [?conflict, inspect] : [inspect, ?conflict];
 }
 
@@ -171,14 +170,8 @@ List<Widget> buildStudioSubagentSections(
   required BistreLocalizationController l10n,
 }) {
   final tid = ctrl.activeThread?.id;
-  final active = [
-    for (final r in subagents)
-      if (r.threadId == tid) r,
-  ];
-  final other = [
-    for (final r in subagents)
-      if (r.threadId != tid) r,
-  ];
+  final active = subagents.where((r) => r.threadId == tid).toList();
+  final other = subagents.where((r) => r.threadId != tid).toList();
   return [
     if (active.isNotEmpty)
       padded(SubagentInspectorSection(controller: ctrl, subagents: active)),
@@ -225,7 +218,7 @@ Widget? buildSubagentWakeupNote(
   );
 }
 
-/// Shared warm-amber `Semantics(liveRegion: true)` approval card.
+/// Shared warm-amber approval card paired with a sibling [BistreLiveStatus.announcer].
 Widget buildSubagentApprovalCard(
   BuildContext context,
   FolioController ctrl,
@@ -234,10 +227,13 @@ Widget buildSubagentApprovalCard(
   VoidCallback? onInspect,
 }) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final banner = l10n.t(L10nKey.subagentApprovalBanner, {
+    'name': profile,
+    'tool': bidiIsolateLtr(ap.toolName),
+  });
   return BistreSpacing.only(t: 8).pad(
-    Semantics(
-      liveRegion: true,
-      container: true,
+    BistreLiveStatus.beside(
+      announcement: banner,
       child: subagentSurfaceBox(
         theme,
         color: theme.bgElevated,
@@ -251,13 +247,7 @@ Widget buildSubagentApprovalCard(
               spacing: 6,
               children: [
                 BistreUiIcon.shield.glyph(13, theme.statusWarn),
-                InkText.caption(
-                  l10n.t(L10nKey.subagentApprovalBanner, {
-                    'name': profile,
-                    'tool': bidiIsolateLtr(ap.toolName),
-                  }),
-                  color: theme.inkPrimary,
-                ).exp,
+                InkText.caption(banner, color: theme.inkPrimary).exp,
               ],
             ),
             Wrap(
@@ -315,8 +305,8 @@ class SubagentOverlayHost extends StatefulWidget {
 }
 
 class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
-  final OverlayPortalController _drawerCtrl = OverlayPortalController();
-  final OverlayPortalController _conflictCtrl = OverlayPortalController();
+  final _drawerCtrl = OverlayPortalController(),
+      _conflictCtrl = OverlayPortalController();
   EngineAgentRun? _drawerRun;
   ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
   _conflictState;
@@ -357,7 +347,6 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     }
     if (!mounted) return;
     final l10n = BistreLocalizations.of(context);
-    final prompt = l10n.t(L10nKey.subagentConflictResolvePrompt);
     setState(
       () => _conflictState = (
         run: run,
@@ -370,7 +359,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
           ),
           worktreePath: run.worktreePath,
         ),
-        resolvePrompt: prompt,
+        resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),
       ),
     );
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();
@@ -441,13 +430,14 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
 /// Shared overlay launcher for `SubagentLiveDrawer` and `SubagentConflictSheet`.
 abstract final class SubagentOverlayCoordinator {
+  static _SubagentOverlayHostState? _host(BuildContext ctx) =>
+      ctx.findAncestorStateOfType<_SubagentOverlayHostState>();
+
   static void openDrawer(BuildContext ctx, EngineAgentRun r) =>
-      ctx.findAncestorStateOfType<_SubagentOverlayHostState>()?.openDrawer(r);
+      _host(ctx)?.openDrawer(r);
 
   static Future<void> openConflictSheet(
     BuildContext ctx,
     EngineAgentRun r,
-  ) async => ctx
-      .findAncestorStateOfType<_SubagentOverlayHostState>()
-      ?.openConflictSheet(r);
+  ) async => _host(ctx)?.openConflictSheet(r);
 }

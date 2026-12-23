@@ -105,13 +105,12 @@ EngineAgentRun? resolveSubagentRunForTool(
   }
   if (!isSubagentToolRef(entry.toolName.toLowerCase())) return null;
   final hay = '${entry.outputText}\n${entry.argumentsJson}';
-  return _pickPreferred(ctrl, subs.where((r) => _textMentionsRun(hay, r))) ??
+  EngineAgentRun? pick(bool Function(EngineAgentRun) test) =>
+      _pickPreferred(ctrl, subs.where(test));
+  return pick((r) => _textMentionsRun(hay, r)) ??
       (entry.runId.isEmpty
           ? null
-          : _pickPreferred(
-              ctrl,
-              subs.where((r) => r.parentRunId == entry.runId),
-            )) ??
+          : pick((r) => r.parentRunId == entry.runId)) ??
       _pickPreferred(ctrl, subs);
 }
 
@@ -124,16 +123,12 @@ EngineAgentRun? resolveSubagentRunForWakeup(
     (r) => r.isSubagent && r.threadId == node.threadId,
   );
   final ids = node.usageMeta?.taskIds ?? const [];
+  EngineAgentRun? pick(bool Function(EngineAgentRun) test) =>
+      _pickPreferred(ctrl, subs.where(test));
   return (ids.isEmpty
           ? null
-          : _pickPreferred(
-              ctrl,
-              subs.where((r) => ids.any((id) => _matchesRunId(r, id))),
-            )) ??
-      _pickPreferred(
-        ctrl,
-        subs.where((r) => _textMentionsRun(node.content, r)),
-      );
+          : pick((r) => ids.any((id) => _matchesRunId(r, id)))) ??
+      pick((r) => _textMentionsRun(node.content, r));
 }
 
 /// Tree node representing one subagent run and any nested child subagents.
@@ -206,9 +201,10 @@ L10nKey subagentProfileKey(EngineAgentRun run) {
   if (m.contains('verif')) return L10nKey.subagentProfileVerifier;
   if (m.contains('explor') || m == 'plan')
     return L10nKey.subagentProfileExplore;
-  return m.contains('work') ||
-          (run.worktreePath?.isNotEmpty ?? false) ||
-          (run.worktreeOwner?.isNotEmpty ?? false)
+  final hasWorktree =
+      (run.worktreePath?.isNotEmpty ?? false) ||
+      (run.worktreeOwner?.isNotEmpty ?? false);
+  return m.contains('work') || hasWorktree
       ? L10nKey.subagentProfileWorker
       : L10nKey.subagentProfileExplore;
 }

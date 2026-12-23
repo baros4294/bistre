@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/folio_async_panel.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -49,7 +50,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _indexState =
       const AsyncPanelState.loading();
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
-  final Set<int> _expandedSteps = {}, _loadingSteps = {};
+  final _expandedSteps = <int>{}, _loadingSteps = <int>{};
   final Map<int, String> _stepErrors = {};
   bool _sendingControl = false,
       _indexInFlight = false,
@@ -149,10 +150,12 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       });
     } catch (e) {
       if (!mounted || seq != _indexRequestSeq) return;
-      final diagKey = subagentDiagKey(e).key;
       if (!quiet || _indexState.dataOrNull == null) {
         setState(
-          () => _indexState = AsyncPanelState.error(e, message: diagKey),
+          () => _indexState = AsyncPanelState.error(
+            e,
+            message: subagentDiagKey(e).key,
+          ),
         );
       }
     } finally {
@@ -220,9 +223,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         if (res.ok) {
           _statusNoteKey = msg.isEmpty ? null : subagentControlMessageKey(msg);
         } else {
-          _controlErrorKey = msg.isEmpty
-              ? L10nKey.asyncPanelLoadFailed.key
-              : (L10nKey.byKey[msg] ?? subagentControlMessageKey(msg)).key;
+          _controlErrorKey =
+              (L10nKey.byKey[msg] ?? L10nKey.asyncPanelLoadFailed).key;
         }
       });
       await widget.controller.refreshAgentRuns();
@@ -236,23 +238,24 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   void _submitComposer({bool interrupt = false}) {
-    final text = _inputCtrl.text.trim();
-    if (text.isEmpty || _sendingControl) return;
-    final active = _liveRun.isActive;
+    final msg = _inputCtrl.text.trim();
+    if (msg.isEmpty || _sendingControl) return;
+    final a = _liveRun.isActive;
     unawaited(
       _sendControl(
-        active ? 'steer' : 'continue',
-        message: text,
-        interrupt: active && interrupt,
+        a ? 'steer' : 'continue',
+        message: msg,
+        interrupt: a && interrupt,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final run = _liveRun;
+    final controlError = localizeSubagentErrorKey(l10n, _controlErrorKey);
 
     return FolioModalBackdrop(
       debugLabel: 'subagent_live_drawer',
@@ -275,6 +278,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              BistreLiveStatus.announcer(announcement: controlError),
               buildSubagentDrawerHeader(
                 theme,
                 l10n,
@@ -293,10 +297,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
                     color: theme.inkSecondary,
                   ),
                 ),
-              if (_controlErrorKey case final err? when err.isNotEmpty)
+              if (controlError.isNotEmpty)
                 BistreSpacing.xy(12, 8).pad(
                   SubagentInlineErrorBanner(
-                    message: l10n.tRawKey(err),
+                    message: controlError,
+                    announce: false,
                     onDismiss: () => setState(() => _controlErrorKey = null),
                   ),
                 ),
@@ -320,35 +325,34 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     BistreLocalizationController l10n,
     EngineAgentRun run,
   ) {
+    final t = theme, l = l10n;
+    final emptyText = l.t(L10nKey.subagentDrawerEmptySteps);
     final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
       state: switch (_indexState) {
         AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
           error,
-          message: message == null ? null : l10n.tRawKey(message),
+          message: message == null ? null : l.tRawKey(message),
         ),
-        final state => state,
+        final s => s,
       },
       onRetry: () => unawaited(_loadIndex()),
-      emptyBuilder: (_) => const EdgeInsetsDirectional.all(14).pad(
-        InkText.compact(
-          l10n.t(L10nKey.subagentDrawerEmptySteps),
-          color: theme.inkMuted,
-        ),
-      ),
+      emptyAnnouncement: emptyText,
+      emptyBuilder: (_) =>
+          const EdgeInsetsDirectional.all(14)
+              .pad(InkText.compact(emptyText, color: t.inkMuted)),
       builder: (_, rows) => ScrollEdgeFade(
-        fadeColor: theme.bgElevated,
+        fadeColor: t.bgElevated,
         child: ListView.builder(
           controller: _scroll,
           padding: const EdgeInsetsDirectional.all(14),
           itemCount: rows.length,
-          itemBuilder: (_, index) {
-            final row = rows[index];
-            final stepErr = _stepErrors[row.step];
+          itemBuilder: (_, i) {
+            final row = rows[i], err = _stepErrors[row.step];
             return SubagentStepRow(
               row: row,
               open: _expandedSteps.contains(row.step),
               loading: _loadingSteps.contains(row.step),
-              errorMessage: stepErr == null ? null : l10n.tRawKey(stepErr),
+              errorMessage: err == null ? null : l.tRawKey(err),
               entries: _loadedSlices[row.step],
               onToggle: () => unawaited(_toggleStep(row.step)),
               onRetry: () => unawaited(_loadStepSlice(row.step)),
@@ -357,24 +361,23 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         ),
       ).exp,
     );
-    final thinking = run.partialThinkingBuffer;
-    final text = run.partialTextBuffer;
-    if (thinking.isEmpty && text.isEmpty) return panel;
+    final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
+    if (th.isEmpty && tx.isEmpty) return panel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (thinking.isNotEmpty)
+        if (th.isNotEmpty)
           BistreSpacing.only(
             s: 14,
             t: 14,
             e: 14,
-          ).pad(InkText.caption(thinking, color: theme.inkMuted)),
-        if (text.isNotEmpty)
+          ).pad(InkText.caption(th, color: t.inkMuted)),
+        if (tx.isNotEmpty)
           BistreSpacing.only(
             s: 14,
             t: 8,
             e: 14,
-          ).pad(InkText.compact(text, color: theme.inkPrimary)),
+          ).pad(InkText.compact(tx, color: t.inkPrimary)),
         panel.exp,
       ],
     );
