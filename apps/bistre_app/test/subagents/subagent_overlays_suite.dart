@@ -4,8 +4,11 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/folio_skeleton_rows.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
+import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_models.dart';
@@ -19,6 +22,8 @@ import '../support/shell_harness.dart';
 EngineAgentRun _overlaySubRun({
   required String id,
   String threadId = 'thread-1',
+  String status = 'running',
+  String? heldBy,
 }) => EngineAgentRun(
   id: id,
   threadId: threadId,
@@ -26,13 +31,14 @@ EngineAgentRun _overlaySubRun({
   parentRunId: 'parent-run',
   subRunId: id,
   mode: 'worker',
-  status: 'running',
+  status: status,
   stepIndex: 2,
   maxSteps: 10,
   unattendedPolicy: 'ask',
   lastHeartbeatMs: 16000,
   costMicros: 250000,
   spawnDepth: 1,
+  heldBy: heldBy,
   createdAtMs: 1000,
   updatedAtMs: 16000,
 );
@@ -309,6 +315,80 @@ void registerSubagentOverlayTests() {
       await mouse.moveTo(const Offset(52, 36));
       await t.pump(const Duration(milliseconds: 600));
       expect(find.text('Background hint'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Subagent approval card renders shell/diff previews and forwards feedback + saveAllowlist',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'SubagentPreview', updatedAtMs: 2000);
+      final run = _overlaySubRun(
+        id: 'sub-shell',
+        threadId: thread.id,
+        status: 'awaiting_approval',
+        heldBy: 'user',
+      );
+      final ctrl = await _bootOverlayController(gw, [run]);
+      addTearDown(ctrl.dispose);
+      gw
+        ..emit(
+          ToolApprovalRequestedEvent(
+            threadId: thread.id,
+            runId: 'sub-shell',
+            callId: 'call-shell-sub',
+            toolName: 'shell',
+            argumentsJson: '{"command":"cargo test -p bistre-core tool_batch"}',
+            riskTier: 'tier2_destructive',
+            allowlistPrefix: 'cargo test',
+          ),
+        )
+        ..emit(
+          ToolApprovalRequestedEvent(
+            threadId: thread.id,
+            runId: 'sub-shell',
+            callId: 'call-edit-sub',
+            toolName: 'edit',
+            argumentsJson: '{"path":"lib/main.dart","old_text":"oldLine","new_text":"newLine"}',
+            riskTier: 'tier1_workspace_write',
+          ),
+        );
+      await pumpFrames(t, 4);
+
+      final l10n = await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
+        ),
+        size: const Size(520, 900),
+      );
+      await pumpFrames(t, 4);
+
+      expect(find.text('cargo test -p bistre-core tool_batch'), findsOneWidget);
+      expect(find.byType(ToolDiffViewer), findsOneWidget);
+      final allowLbl = l10n.t(L10nKey.toolAlwaysAllowPrefix, {
+        'prefix': 'cargo test',
+      });
+      expect(find.text(allowLbl), findsOneWidget);
+
+      await t.tap(find.text(l10n.t(L10nKey.toolComment)).first);
+      await pumpFrames(t, 4);
+      final input = find.byWidgetPredicate(
+        (w) =>
+            w is QuillInput &&
+            w.placeholder == l10n.t(L10nKey.toolFeedbackPlaceholder),
+      );
+      await t.enterText(input, '  Run unit tests only  ');
+      await pumpFrames(t, 4);
+      await t.tap(find.text(allowLbl));
+      await pumpFrames(t, 4);
+
+      final calls = gw.callsTo('respondToolApprovalScoped');
+      expect(calls.length, 1);
+      expect(calls.single.named['callId'], 'call-shell-sub');
+      expect(calls.single.named['decision'], 'approve_once');
+      expect(calls.single.named['feedback'], 'Run unit tests only');
+      expect(calls.single.named['saveAllowlist'], true);
     },
   );
 }

@@ -8,14 +8,13 @@ use std::time::Instant;
 use bistre_protocol::{BistreError, NodeRecord, ThreadMode, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
-use super::engine_runs_outcome::resolve_run_wire;
 use crate::agent_tools::ActiveToolCatalog;
-use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
-use crate::engine::continuation_plan::ContinuationPlan;
+use crate::continuation::{ContinuationSeed, IncompleteReason};
+use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
-use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
-use crate::turn_context::{Steering, finish_run};
+use crate::replay_policy::{ReplayContext, StoredToolCall};
+use crate::turn_context::Steering;
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
     reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
@@ -121,6 +120,8 @@ pub(super) struct DurableRun<'a> {
     pub(super) frozen_system_prompt: Option<(ThreadMode, String, u64)>,
     pub(super) tool_batch_history: VecDeque<String>,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
+    pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
+    pub(super) run_finalized_in_commit: bool,
 }
 
 impl DurableRun<'_> {
@@ -150,8 +151,8 @@ impl DurableRun<'_> {
                     .await
                 {
                     StreamOkOutcome::ContinueLoop => continue,
-                    StreamOkOutcome::Done(id, tools, paused, abnormal) => {
-                        (id, tools, paused, abnormal)
+                    StreamOkOutcome::Done(cid, tools, paused, abnormal) => {
+                        (cid, tools, paused, abnormal)
                     }
                 },
                 Err(err) => match self
@@ -305,10 +306,9 @@ impl DurableRun<'_> {
             return false;
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            self.emit_diag(
+            self.fail_step_diagnostic(
                 DiagnosticKey::RunStepLimitReached,
-                Some(format!("max_steps={}", self.max_steps)),
+                format!("max_steps={}", self.max_steps),
             );
             return false;
         }
@@ -381,73 +381,6 @@ impl DurableRun<'_> {
         }
     }
 
-    async fn finalize(mut self) -> (String, bool, bool) {
-        if let Some(mut partial) = self.accumulated_res.take()
-            && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
-        {
-            partial.interrupted = true;
-            let origin = partial.origin.clone().unwrap_or_else(|| TurnOriginMeta {
-                dialect: self.provider.dialect,
-                provider_id: self.provider.id.clone(),
-                model_id: self.model.to_owned(),
-                system_hash: String::new(),
-                tools_hash: String::new(),
-            });
-            let store_enabled = partial.store_enabled;
-            let manual_src = self.manual_continue_source_id.take();
-            let mut commit_fail = None;
-            let _saved = crate::run_commit::commit_assistant_reply(
-                &crate::run_commit::AssistantCommitArgs {
-                    storage: self.storage,
-                    services: self.services,
-                    events_tx: self.events_tx,
-                    thread_id: self.thread_id,
-                    run_id: self.run_id,
-                    parent_id: &self.current_parent_id,
-                    provider: self.provider,
-                    model: self.model,
-                    request_id: &format!("{}:llm:{}:partial", self.run_id, self.step_index),
-                    origin,
-                    store_enabled,
-                    elapsed_ms: i64::try_from(self.run_started.elapsed().as_millis())
-                        .unwrap_or(i64::MAX),
-                    cost_known: self.any_cost_known,
-                    manual_continue_source_id: manual_src.as_deref(),
-                    strip_unexecuted_tools: true,
-                },
-                &mut partial,
-                &mut commit_fail,
-            );
-            if self.failed_key.is_none() {
-                self.failed_key = commit_fail;
-            }
-        }
-        self.services.host_actions.clear_run(self.run_id);
-        if !self.cancelled {
-            crate::agent_approvals::run_end_hooks_for_thread(
-                self.storage,
-                self.events_tx,
-                self.thread_id,
-                self.last_workspace_root,
-                self.failed_key.is_some(),
-            )
-            .await;
-        }
-        let disposition =
-            RunDisposition::classify(self.cancelled, self.failed_key, self.incomplete_reason);
-        let failed = disposition.is_failed();
-        finish_run(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            self.run_id,
-            &disposition,
-            self.step_index,
-            self.total_cost,
-        );
-        (self.current_stream_node_id, self.cancelled, failed)
-    }
-
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
         let scope_key = crate::provider_backoff::ProviderBackoff::scope_key(
             &self.provider.id,
@@ -500,7 +433,13 @@ pub(crate) async fn execute_durable_stream_loop(
     max_steps: u32,
     continuation_seed: Option<ContinuationSeed>,
 ) -> (String, bool, bool) {
-    let wire = resolve_run_wire(storage, services, provider, model, continuation_seed).await;
+    let is_local = crate::net::is_loopback_url(&provider.base_url);
+    let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
+    let wired = initial_adv.speaking(provider);
+    let scope = registry::CatalogScope::of(&wired);
+    let raw_rates = services.pricing.rates_for(&scope, model).await;
+    let model_rates = initial_adv.resolve_rates(model, raw_rates);
+    let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
     if let Some((media_cancelled, media_failed)) = crate::turn_context::try_run_media_route(
         storage,
         services,
@@ -509,15 +448,22 @@ pub(crate) async fn execute_durable_stream_loop(
         thread_id,
         run_id,
         &current_parent_id,
-        &wire.wired,
+        &wired,
         keys,
         model,
-        wire.model_rates.clone(),
+        model_rates.clone(),
     )
     .await
     {
         return (current_stream_node_id, media_cancelled, media_failed);
     }
+    let (accumulated_res, manual_continue_source_id, incomplete_reason) = match continuation_seed {
+        Some(seed) => {
+            let (out, src, reason) = stream_outcome_from_seed(seed);
+            (Some(out), Some(src), Some(reason))
+        }
+        None => (None, None, None),
+    };
     let run = DurableRun {
         storage,
         services,
@@ -525,19 +471,25 @@ pub(crate) async fn execute_durable_stream_loop(
         cancel_flag,
         thread_id,
         run_id,
-        provider: &wire.wired,
+        provider: &wired,
         keys,
         model,
         system_prompt,
         gen_params,
         stateless_default,
         max_steps,
-        is_local: crate::net::is_loopback_url(&provider.base_url),
-        scope: wire.scope,
-        media_out: wire.media_out,
-        reads: wire.reads,
-        model_rates: wire.model_rates,
-        catalog_voice: wire.catalog_voice,
+        is_local,
+        scope,
+        media_out: initial_adv
+            .output_modalities(model, model_rates.clone())
+            .unwrap_or_default(),
+        reads: model_rates.as_ref().and_then(|r| r.input_modalities),
+        model_rates,
+        catalog_voice: services
+            .pricing
+            .snapshot()
+            .voice(model)
+            .map(ToOwned::to_owned),
         media_pick: crate::media_gen::load_media_pick(storage),
         run_policy: agent::RunApprovalPolicy::load(storage, run_id),
         persistent_mode: crate::goal::is_persistent_mode(storage, thread_id),
@@ -564,15 +516,17 @@ pub(crate) async fn execute_durable_stream_loop(
         reactive_wakeups: 0,
         auto_continue_count: 0,
         short_retry_count: 0,
-        accumulated_res: wire.accumulated_res,
-        incomplete_reason: wire.incomplete_reason,
-        manual_continue_source_id: wire.manual_continue_source_id,
+        accumulated_res,
+        incomplete_reason,
+        manual_continue_source_id,
         disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,
         frozen_system_prompt: None,
         tool_batch_history: VecDeque::new(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
+        last_wal_backpressure_warn: Mutex::new(None),
+        run_finalized_in_commit: false,
     };
     run.execute().await
 }
