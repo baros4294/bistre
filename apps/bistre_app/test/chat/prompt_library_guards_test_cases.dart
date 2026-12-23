@@ -85,7 +85,7 @@ void registerPromptLibraryGuardsTests() {
         // Successful write and SAF commit shows ok exported toast.
         commitOk = true;
         await triggerExport();
-        expect(s.controller.toastKey, L10nKey.toastExported);
+        expect(s.controller.toastKey, L10nKey.toastPromptsExported);
         expect(s.controller.toast.value?.tone, ToastTone.ok);
       }, gw: gw);
     },

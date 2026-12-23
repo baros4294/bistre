@@ -12,9 +12,8 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
-import '../shell/controller/folio_controller_base.dart';
 import 'subagent_live_drawer_parts.dart';
-import 'subagent_overlay_coordinator.dart' show effectiveSubRunId;
+import 'subagent_models.dart';
 
 /// Interactive Live Subagent Drawer (`4A-3`):
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
@@ -43,20 +42,22 @@ class SubagentLiveDrawer extends StatefulWidget {
 class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   static const Duration _reloadThrottle = Duration(milliseconds: 80);
 
-  final ScrollController _scroll = ScrollController();
-  final TextEditingController _inputCtrl = TextEditingController();
-  final FocusNode _inputFocus = FocusNode(debugLabel: 'subagent_composer');
+  final _scroll = ScrollController();
+  final _inputCtrl = TextEditingController();
+  final _inputFocus = FocusNode(debugLabel: 'subagent_composer');
 
   AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _indexState =
       const AsyncPanelState.loading();
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
   final _expandedSteps = <int>{}, _loadingSteps = <int>{};
   final Map<int, String> _stepErrors = {};
-  bool _sendingControl = false;
-  bool _indexInFlight = false, _indexReloadPending = false;
+  bool _sendingControl = false,
+      _indexInFlight = false,
+      _indexReloadPending = false;
   int _indexRequestSeq = 0;
   Timer? _reloadThrottleTimer;
   Object? _lastRunSnapshot;
+  L10nKey? _statusNoteKey;
   String? _controlErrorKey;
 
   String get _subRunId => effectiveSubRunId(widget.run);
@@ -98,12 +99,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   void _onTranscriptRevision() {
-    if (!mounted) return;
     final id = widget.controller.subagentTranscriptRevision.value.subRunId;
-    if (id != null && id != _subRunId) return;
-    if (_indexInFlight) {
-      _indexReloadPending = true;
-    } else if (!(_reloadThrottleTimer?.isActive ?? false)) {
+    if (!mounted || (id != null && id != _subRunId)) return;
+    if (!(_reloadThrottleTimer?.isActive ?? false)) {
       unawaited(_loadIndex(quiet: true));
     }
   }
@@ -144,18 +142,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         subRunId: _subRunId,
       );
       if (!mounted || seq != _indexRequestSeq) return;
-      setState(() {
-        _indexState = slice.indexRows.isEmpty
+      setState(
+        () => _indexState = slice.indexRows.isEmpty
             ? const AsyncPanelState.empty()
-            : AsyncPanelState.ready(slice.indexRows);
-      });
+            : AsyncPanelState.ready(slice.indexRows),
+      );
     } catch (e) {
       if (!mounted || seq != _indexRequestSeq) return;
-      final diagKey = FolioControllerBase.extractDiagKey(e);
       if (!quiet || _indexState.dataOrNull == null) {
-        setState(
-          () => _indexState = AsyncPanelState.error(e, message: diagKey),
-        );
+        final msg = subagentDiagKey(e).key;
+        setState(() => _indexState = AsyncPanelState.error(e, message: msg));
       }
     } finally {
       _finishIndexRequest(seq);
@@ -165,8 +161,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   Future<void> _toggleStep(int step) async {
     if (_expandedSteps.remove(step)) return setState(() {});
     setState(() => _expandedSteps.add(step));
-    if (_loadedSlices.containsKey(step) || _loadingSteps.contains(step)) return;
-    await _loadStepSlice(step);
+    if (!_loadedSlices.containsKey(step)) await _loadStepSlice(step);
   }
 
   Future<void> _loadStepSlice(int step) async {
@@ -191,7 +186,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       if (!mounted) return;
       setState(() {
         _loadingSteps.remove(step);
-        _stepErrors[step] = FolioControllerBase.extractDiagKey(e);
+        _stepErrors[step] = subagentDiagKey(e).key;
       });
     }
   }
@@ -204,7 +199,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     if (_sendingControl) return;
     setState(() {
       _sendingControl = true;
-      _controlErrorKey = null;
+      _controlErrorKey = _statusNoteKey = null;
     });
     try {
       final res = await widget.controller.gateway.controlSubagent(
@@ -216,35 +211,34 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         ),
       );
       if (!mounted) return;
-      if (res.ok) {
-        if (message != null) _inputCtrl.clear();
-      } else {
-        final msg = res.message.trim();
-        setState(
-          () => _controlErrorKey = msg.isNotEmpty
-              ? msg
-              : L10nKey.asyncPanelLoadFailed.key,
-        );
-      }
+      final msg = res.message.trim();
+      if (res.ok && message != null) _inputCtrl.clear();
+      setState(() {
+        if (res.ok) {
+          _statusNoteKey = msg.isEmpty ? null : subagentControlMessageKey(msg);
+        } else {
+          _controlErrorKey =
+              (L10nKey.byKey[msg] ?? L10nKey.asyncPanelLoadFailed).key;
+        }
+      });
       await widget.controller.refreshAgentRuns();
       await _loadIndex(quiet: true, force: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _controlErrorKey = FolioControllerBase.extractDiagKey(e));
+      setState(() => _controlErrorKey = subagentDiagKey(e).key);
     } finally {
       if (mounted) setState(() => _sendingControl = false);
     }
   }
 
   void _submitComposer({bool interrupt = false}) {
-    final text = _inputCtrl.text.trim();
-    if (text.isEmpty || _sendingControl) return;
-    final active = _liveRun.isActive;
+    final msg = _inputCtrl.text.trim(), a = _liveRun.isActive;
+    if (msg.isEmpty || _sendingControl) return;
     unawaited(
       _sendControl(
-        active ? 'steer' : 'continue',
-        message: text,
-        interrupt: active && interrupt,
+        a ? 'steer' : 'continue',
+        message: msg,
+        interrupt: a && interrupt,
       ),
     );
   }
@@ -289,6 +283,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               ),
               const FolioDivider(),
               _buildTranscriptBody(theme, l10n, run).exp,
+              if (_statusNoteKey case final k?)
+                BistreSpacing.xy(
+                  14,
+                  6,
+                ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
               if (controlError.isNotEmpty)
                 BistreSpacing.xy(12, 8).pad(
                   SubagentInlineErrorBanner(
@@ -312,43 +311,38 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
-  AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _localizedIndexState(
-    BistreLocalizationController l10n,
-  ) => switch (_indexState) {
-    AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
-      error,
-      message: message == null ? null : l10n.tRawKey(message),
-    ),
-    final state => state,
-  };
-
   Widget _buildTranscriptBody(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
     EngineAgentRun run,
   ) {
-    final emptyText = l10n.t(L10nKey.subagentDrawerEmptySteps);
-    final panel = FolioAsyncPanel(
-      state: _localizedIndexState(l10n),
+    final emptyText = l.t(L10nKey.subagentDrawerEmptySteps);
+    final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
+      state: switch (_indexState) {
+        AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
+          error,
+          message: message == null ? null : l.tRawKey(message),
+        ),
+        final s => s,
+      },
       onRetry: () => unawaited(_loadIndex()),
       emptyAnnouncement: emptyText,
       emptyBuilder: (_) =>
           const EdgeInsetsDirectional.all(14)
-              .pad(InkText.compact(emptyText, color: theme.inkMuted)),
+              .pad(InkText.compact(emptyText, color: t.inkMuted)),
       builder: (_, rows) => ScrollEdgeFade(
-        fadeColor: theme.bgElevated,
+        fadeColor: t.bgElevated,
         child: ListView.builder(
           controller: _scroll,
           padding: const EdgeInsetsDirectional.all(14),
           itemCount: rows.length,
-          itemBuilder: (_, index) {
-            final row = rows[index];
-            final stepErr = _stepErrors[row.step];
+          itemBuilder: (_, i) {
+            final row = rows[i], err = _stepErrors[row.step];
             return SubagentStepRow(
               row: row,
               open: _expandedSteps.contains(row.step),
               loading: _loadingSteps.contains(row.step),
-              errorMessage: stepErr == null ? null : l10n.tRawKey(stepErr),
+              errorMessage: err == null ? null : l.tRawKey(err),
               entries: _loadedSlices[row.step],
               onToggle: () => unawaited(_toggleStep(row.step)),
               onRetry: () => unawaited(_loadStepSlice(row.step)),
@@ -357,17 +351,20 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         ),
       ).exp,
     );
-    final thinking = run.partialThinkingBuffer, text = run.partialTextBuffer;
-    if (thinking.isEmpty && text.isEmpty) return panel;
-    Widget padText(double t, Widget w) =>
-        BistreSpacing.only(s: 14, t: t, e: 14).pad(w);
+    final th = run.partialThinkingBuffer, tx = run.partialTextBuffer;
+    if (th.isEmpty && tx.isEmpty) return panel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (thinking.isNotEmpty)
-          padText(14, InkText.caption(thinking, color: theme.inkMuted)),
-        if (text.isNotEmpty)
-          padText(8, InkText.compact(text, color: theme.inkPrimary)),
+        for (final (text, top, col, cap) in [
+          if (th.isNotEmpty) (th, 14.0, t.inkMuted, true),
+          if (tx.isNotEmpty) (tx, 8.0, t.inkPrimary, false),
+        ])
+          BistreSpacing.only(s: 14, t: top, e: 14).pad(
+            cap
+                ? InkText.caption(text, color: col)
+                : InkText.compact(text, color: col),
+          ),
         panel.exp,
       ],
     );
