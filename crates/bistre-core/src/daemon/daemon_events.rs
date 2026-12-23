@@ -27,10 +27,7 @@ pub(crate) async fn handle_subscribe_rpc<S>(
 {
     let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
         Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "rpc_params",
-        )),
+        Err(_) => Err(crate::tool_spill::err_invalid("rpc_params")),
     };
     if let Err(err) = ended {
         tracing::debug!(key = err.key.as_key(), "event stream ended");

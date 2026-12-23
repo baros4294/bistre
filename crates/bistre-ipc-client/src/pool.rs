@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::DaemonRelauncher;
 use crate::client::{
     DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_OPEN, MAX_IPC_FRAME_BYTES, open_daemon_stream,
-    read_ipc_frame_within, write_ipc_frame,
+    read_ipc_frame_within, write_ipc_frame, write_raw_ipc_frame,
 };
 pub use crate::pool_reader::PersistentFrameReader;
 use crate::relaunch::RelaunchCoordinator;
@@ -41,8 +41,13 @@ enum ConnectOutcome {
     SingleShot,
 }
 
+struct EncodedRequest {
+    request_id: u64,
+    payload: Vec<u8>,
+}
+
 struct OutboundFrame {
-    request: DaemonRpcRequest,
+    payload: Vec<u8>,
     written_tx: oneshot::Sender<BistreResult<()>>,
 }
 
@@ -67,7 +72,7 @@ impl MuxConnection {
         let writer_alive = Arc::clone(&alive);
         let writer_task = tokio::spawn(async move {
             while let Some(frame) = outbound_rx.recv().await {
-                let res = write_ipc_frame(&mut writer, &frame.request).await;
+                let res = write_raw_ipc_frame(&mut writer, &frame.payload).await;
                 let failed = res.is_err();
                 if frame.written_tx.send(res).is_err() {
                     tracing::debug!("IPC caller dropped before write completion");
@@ -201,22 +206,27 @@ impl IpcMuxPool {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        // R2-E4/R2-F4: validate frame size locally before sending so an oversized request never
-        // tears down a healthy shared multiplexed connection.
-        let encoded_len = serde_json::to_vec(&request)
-            .map_err(|_| {
-                MuxCallError::NotSent(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "ipc_encode",
-                ))
-            })?
-            .len();
-        if encoded_len > MAX_IPC_FRAME_BYTES {
+        // R2-E4/R2-F4: encode and validate frame size once before dialing so oversized requests
+        // fail locally without tearing down a healthy shared multiplexed connection, and avoid
+        // re-serializing on the writer task or single-shot path.
+        let request_id = request.request_id;
+        let payload = serde_json::to_vec(&request).map_err(|_| {
+            MuxCallError::NotSent(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "ipc_encode",
+            ))
+        })?;
+        if payload.len() > MAX_IPC_FRAME_BYTES {
             return Err(MuxCallError::NotSent(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "ipc_frame_too_large",
             )));
         }
+        drop(request);
+        let encoded = EncodedRequest {
+            request_id,
+            payload,
+        };
         let mut retried_after_upgrade = false;
         let (conn, resp_rx) = loop {
             match self.get_or_connect(coordinator, data_dir, relaunch).await? {
@@ -230,7 +240,7 @@ impl IpcMuxPool {
                         drop(stream);
                         continue;
                     }
-                    return self.call_single_shot_on(stream, request, limit).await;
+                    return self.call_single_shot_on(stream, encoded, limit).await;
                 }
                 ConnectOutcome::Mux(c) => {
                     // R2-F4: re-check `alive` under `pending.lock()` before inserting so a waiter
@@ -238,7 +248,7 @@ impl IpcMuxPool {
                     let mut pending = c.pending.lock();
                     if c.is_alive() {
                         let (resp_tx, resp_rx) = oneshot::channel();
-                        pending.insert(request.request_id, resp_tx);
+                        pending.insert(encoded.request_id, resp_tx);
                         drop(pending);
                         break (c, resp_rx);
                     }
@@ -247,19 +257,23 @@ impl IpcMuxPool {
                 }
             }
         };
-        self.write_and_await(conn, request, resp_rx, limit).await
+        self.write_and_await(conn, encoded, resp_rx, limit).await
     }
 
     async fn call_single_shot_on(
         &self,
         mut stream: DaemonStream,
-        request: DaemonRpcRequest,
+        encoded: EncodedRequest,
         limit: Duration,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        let request_id = request.request_id;
-        write_ipc_frame(&mut stream, &request)
+        let EncodedRequest {
+            request_id,
+            payload,
+        } = encoded;
+        write_raw_ipc_frame(&mut stream, &payload)
             .await
             .map_err(MuxCallError::Transport)?;
+        drop(payload);
         let response: DaemonRpcResponse = read_ipc_frame_within(&mut stream, limit)
             .await
             .map_err(MuxCallError::Transport)?;
@@ -269,18 +283,21 @@ impl IpcMuxPool {
     async fn write_and_await(
         &self,
         conn: Arc<MuxConnection>,
-        request: DaemonRpcRequest,
+        encoded: EncodedRequest,
         resp_rx: oneshot::Receiver<BistreResult<DaemonRpcResponse>>,
         limit: Duration,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        let request_id = request.request_id;
+        let EncodedRequest {
+            request_id,
+            payload,
+        } = encoded;
         let deadline = tokio::time::Instant::now() + limit;
         let unavailable = || BistreError::new(DiagnosticKey::DaemonUnavailable);
         let timeout_err =
             || BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout");
         let (written_tx, written_rx) = oneshot::channel();
         let frame = OutboundFrame {
-            request,
+            payload,
             written_tx,
         };
         // R2-F4: wrap both channel enqueue and frame write completion inside `deadline` so a

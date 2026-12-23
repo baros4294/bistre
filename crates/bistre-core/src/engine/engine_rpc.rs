@@ -354,12 +354,8 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
-        serde_json::from_value(response.payload).map_err(|_| {
-            RpcCallError::Remote(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "rpc_decode",
-            ))
-        })
+        serde_json::from_value(response.payload)
+            .map_err(|_| RpcCallError::Remote(crate::tool_spill::err_internal("rpc_decode")))
     }
 
     async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(

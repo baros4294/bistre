@@ -143,10 +143,7 @@ pub(crate) fn dispatch(
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
         "fold" => dispatch_fold(storage, thread_id, args),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_prune_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
     }
 }
 
@@ -243,17 +240,13 @@ fn dispatch_mask(
 }
 
 fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        CONTEXT_PRUNE,
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    )
 }
 
 fn dispatch_fold(
