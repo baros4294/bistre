@@ -234,6 +234,8 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
   ], _md),
   ..._e(_u, 'more_display', 'appearance.desktop.', const [
     ('notify', L10nKey.settingsDesktopNotify),
+    ('notify_approval', L10nKey.settingsDesktopNotifyApproval),
+    ('notify_failure', L10nKey.settingsDesktopNotifyFailure),
     ('notify_sound', L10nKey.settingsDesktopNotifySound),
     ('run_startup', L10nKey.settingsDesktopRunStartup),
     ('system_tray', L10nKey.settingsDesktopSystemTray),
