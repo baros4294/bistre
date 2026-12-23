@@ -483,25 +483,21 @@ class _FolioComposerState extends State<FolioComposer> {
             _textController,
             ctrl.voiceControlsState,
           ]),
-          builder: (context, _) {
-            final hasText =
+          builder: (context, _) => buildComposerSendActions(
+            BistreTheme.of(context),
+            BistreLocalizations.of(context),
+            streaming: ctrl.isStreaming,
+            hasText:
                 _textController.text.trim().isNotEmpty ||
-                ctrl.attachments.isNotEmpty;
-            return buildComposerSendActions(
-              BistreTheme.of(context),
-              BistreLocalizations.of(context),
-              streaming: ctrl.isStreaming,
-              hasText: hasText,
-              dictating: ctrl.dictatingActive,
-              canDictate: BistreDesktopHost.canDictate,
-              onSend: () => unawaited(_submit(fromSendButton: true)),
-              onSteerNow: () => unawaited(
-                _submit(fromSendButton: true, steeringLane: 'steer'),
-              ),
-              onStop: () => unawaited(ctrl.cancelStreaming()),
-              onDictate: () => unawaited(_dictate()),
-            );
-          },
+                ctrl.attachments.isNotEmpty,
+            dictating: ctrl.dictatingActive,
+            canDictate: BistreDesktopHost.canDictate,
+            onSend: () => unawaited(_submit(fromSendButton: true)),
+            onSteerNow: () =>
+                unawaited(_submit(fromSendButton: true, steeringLane: 'steer')),
+            onStop: () => unawaited(ctrl.cancelStreaming()),
+            onDictate: () => unawaited(_dictate()),
+          ),
         ),
       ],
     );
@@ -567,17 +563,15 @@ class _FolioComposerState extends State<FolioComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final quote = ctrl.quotedExcerpt;
-    final assistant = ctrl.activeAssistant;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, quote = ctrl.quotedExcerpt;
+    final assistant = ctrl.activeAssistant, info = ctrl.activeModelInfo;
     final readingWidth = theme.typography.readingWidthPx.clamp(
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final scale = textScaleOf(context);
-    final info = ctrl.activeModelInfo;
+    final scale = textScaleOf(context), compact = isCompactViewport(context);
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
@@ -608,13 +602,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       ),
     ];
-
-    // Compact viewports (phones and short landscape screens) keep one row: a + that opens a
-    // tray of occasional controls, the conversation ring, the field, and one send / voice / stop
-    // action at the end (DESIGN §1.2).
-    final compact = isCompactViewport(context);
-
-    final composerPlaceholder = ctrl.isStreaming
+    final placeholder = ctrl.isStreaming
         ? l10n.t(L10nKey.composerSteerPlaceholder)
         : assistant != null &&
               !(assistant.isBuiltin &&
@@ -622,6 +610,15 @@ class _FolioComposerState extends State<FolioComposer> {
         ? l10n.t(L10nKey.composerPlaceholderAssistant, {'name': assistant.name})
         : l10n.t(L10nKey.shellComposerMessageBistre);
 
+    void onPaste() => unawaited(
+      pasteIntoComposer(
+        ctrl: ctrl,
+        l10n: l10n,
+        textController: _textController,
+        isMounted: () => mounted,
+        onTextChanged: _handleTextChanged,
+      ),
+    );
     final Widget composerField = Focus(
       onKeyEvent: (_, event) => _onComposerKeyEvent(event, l10n),
       // Ctrl+V and the touch toolbar's Paste: copied files, a picture, or long text join
@@ -629,26 +626,15 @@ class _FolioComposerState extends State<FolioComposer> {
       child: Actions(
         actions: <Type, Action<Intent>>{
           PasteTextIntent: CallbackAction<PasteTextIntent>(
-            onInvoke: (_) {
-              unawaited(
-                pasteIntoComposer(
-                  ctrl: ctrl,
-                  l10n: l10n,
-                  textController: _textController,
-                  isMounted: () => mounted,
-                  onTextChanged: _handleTextChanged,
-                ),
-              );
-              return null;
-            },
+            onInvoke: (_) => onPaste(),
           ),
         },
         child: QuillInput(
           key: const Key('composer_input'),
           controller: _textController,
           focusNode: widget.focusNode,
-          placeholder: composerPlaceholder,
-          semanticsLabel: composerPlaceholder,
+          placeholder: placeholder,
+          semanticsLabel: placeholder,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
@@ -720,7 +706,6 @@ class _FolioComposerState extends State<FolioComposer> {
         ],
       ),
     );
-
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -736,11 +721,10 @@ class _FolioComposerState extends State<FolioComposer> {
           if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
           if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),
         ])
-          BistreSpacing.steb(0, 0, 0, BistreSpacing.s8).pad(banner),
+          BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
         sheet,
       ],
     );
-
     final short = isCompactHeight(context);
     return ComposerPromptHost(
       key: _promptHostKey,
