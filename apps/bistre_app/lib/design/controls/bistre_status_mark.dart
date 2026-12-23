@@ -6,6 +6,7 @@ import '../layout/label_control_layout.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
 /// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
@@ -47,9 +48,14 @@ Widget buildDiagnosticBannerSurface(
       ),
       child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           spacing: BistreSpacing.s8,
           children: [
-            bistreDot(dotColor, 6),
+            Builder(
+              builder: (context) => BistreSpacing.only(
+                t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
+              ).pad(bistreDot(dotColor, 6)),
+            ),
             LabelControlLayout(
               gap: BistreSpacing.s8,
               label: Semantics(
@@ -116,11 +122,6 @@ class BistreStatusMark extends StatelessWidget {
     required bool isReady,
   }) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final key = providerStatusKey(
-      isActiveGlobal: isActiveGlobal,
-      isReady: isReady,
-    );
     return BistreStatusMark(
       shape: isActiveGlobal
           ? BistreStatusShape.filledCheck
@@ -133,7 +134,9 @@ class BistreStatusMark extends StatelessWidget {
           ? theme.statusOk
           : theme.inkMuted,
       innerColor: theme.onAccentWax,
-      semanticsLabel: l10n.t(key),
+      semanticsLabel: BistreLocalizations.of(
+        context,
+      ).t(providerStatusKey(isActiveGlobal: isActiveGlobal, isReady: isReady)),
     );
   }
 

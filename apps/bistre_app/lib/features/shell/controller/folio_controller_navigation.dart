@@ -167,9 +167,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   /// Open chats as tabs, skipping deleted ones.
   List<EngineThread> get openTabs => <EngineThread>[
     for (final id in threadStore.openTabIds)
-      if (threadStore.threads.where((t) => t.id == id).firstOrNull
-          case final t?)
-        t,
+      if (threadStore.findThread(id) case final t?) t,
   ];
 
   /// Closes a tab; closing the current one switches to its neighbour.

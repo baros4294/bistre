@@ -512,11 +512,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         ),
         if (!wide) ...[
           const SizedBox(height: BistreSpacing.s24),
-          DefaultModelsSettingsView(
-            key: _defaultModelsKey,
-            controller: ctrl,
-            embedded: true,
-          ),
+          _buildEmbeddedDefaults(ctrl),
         ],
       ],
       detailChildrenBuilder: (context, wide) => <Widget>[
@@ -525,15 +521,18 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           const SizedBox(height: BistreSpacing.s24),
           const FolioDivider(),
           const SizedBox(height: BistreSpacing.s24),
-          DefaultModelsSettingsView(
-            key: _defaultModelsKey,
-            controller: ctrl,
-            embedded: true,
-          ),
+          _buildEmbeddedDefaults(ctrl),
         ],
       ],
     );
   }
+
+  Widget _buildEmbeddedDefaults(FolioController ctrl) =>
+      DefaultModelsSettingsView(
+        key: _defaultModelsKey,
+        controller: ctrl,
+        embedded: true,
+      );
 
   Widget _buildDetailPanel(
     BistreThemeData theme,
@@ -649,7 +648,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                   spacing: BistreSpacing.s12,
                   children: [
                     identityHeader,
-                    BistreActionBar(secondary: actions, breakpoint: 460),
+                    BistreActionBar(secondary: actions),
                   ],
                 );
               }
