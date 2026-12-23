@@ -247,7 +247,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
       child: ListView(
@@ -286,8 +287,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
-        !(check != null && check.updateAvailable) &&
-        ctrl.pendingUpdateVersion == null;
+        check?.updateAvailable != true && ctrl.pendingUpdateVersion == null;
     final checkButton = _compactBtn(
       ctrl.checkingUpdates
           ? L10nKey.settingsOtaChecking
