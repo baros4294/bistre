@@ -15,7 +15,6 @@ import '../settings/settings_shortcuts_and_models_test.dart' as s10;
 import '../shell/shell_sidebar_and_tabs_test.dart' as s07;
 import '../shell/shell_store_and_mutations_test.dart' as s12;
 import '../shell/split_secondary_pane_test.dart' as s11;
-import '../subagents/subagent_labels_suite.dart' as s18;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 4 (10 suites, including tagged `ffi` round-trip).
@@ -37,7 +36,6 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('gateway/engine_records_test.dart', s15.main),
   ShardSuite('platform/host_action_l10n_suite.dart', s16.main),
   ShardSuite('l10n/localized_surfaces_suite.dart', s17.main),
-  ShardSuite('subagents/subagent_labels_suite.dart', s18.main),
 ];
 
 void main() => runShard(shard4Suites);

@@ -1,6 +1,7 @@
 @Tags(<String>['gallery'])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -9,6 +10,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
@@ -433,7 +435,19 @@ Future<void> _openLongChat(GalleryScene s) async {
   await s.tester.pumpAndSettle();
 }
 
+const String _kTracePngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABRElEQVR42u3asRXCIBSGUcZwOUdxBSfIfPY2tjpAmsQAjwe3+Bb4LyeeSMrn/foqrmIEAAAEAIAAABAAAAIAQAAACAAAAQAgAAAEAIAAABAAAAIAYLa2+20XgMDxe0IU458LQDBAbYhi/P2oPUEAHBiwJUQx/vHhWkAAuPD4ABA4fq33iOLR40142fGXBvBfkNO/LoB/Q53+NQBGH39qgAzjLwXgRszpXxfAnbDTvwZAtvHDAFoNlW387gAtr/Yyjt8VoOXld8ZHT1eAK18f/HNn68u4k1d2V0Ayn/6mALUfKVEfTqUEqDUQgKDhR/2OMyWAF64OALOdyjQAhh8UwLCNAZz8QADDBwIYf0AAIwYBGM+NGAABACAAAAQAgBoDbM+HTgZgJgD5DQAgAAAEAIAAABAAAAIAQAAACAAAAQAgAOn6AddIg3yCRFhCAAAAAElFTkSuQmCC';
+
 Future<void> _prepareSourcesAndAttachments(GalleryScene s, int now) async {
+  final blobRoot = Directory.systemTemp.createTempSync('bistre_gallery_blobs_');
+  addTearDown(() {
+    if (blobRoot.existsSync()) blobRoot.deleteSync(recursive: true);
+  });
+  final traceFile = File('${blobRoot.path}/blobs/trace.png')
+    ..parent.createSync(recursive: true)
+    ..writeAsBytesSync(base64Decode(_kTracePngBase64));
+  s.ctrl.catalog.storageStats = null;
+  s.ctrl.session.bootDataDir = blobRoot.path;
   s.gw
     ..grounding['t-1'] = const <EngineGroundingSource>[
       EngineGroundingSource(
@@ -474,6 +488,20 @@ Future<void> _prepareSourcesAndAttachments(GalleryScene s, int now) async {
     );
   await s.ctrl.selectThread('t-2');
   await s.ctrl.selectThread('t-1');
+  await s.tester.pumpAndSettle();
+  final thumbCtx = s.tester.element(find.byType(SentPictureThumb));
+  await s.tester.runAsync(() async {
+    await FileStat.stat(traceFile.path);
+    await precacheImage(
+      ResizeImage(
+        FileImage(traceFile),
+        width: kSentThumbDecodePx,
+        height: kSentThumbDecodePx,
+        policy: ResizeImagePolicy.fit,
+      ),
+      thumbCtx,
+    );
+  });
   await s.tester.pumpAndSettle();
 }
 

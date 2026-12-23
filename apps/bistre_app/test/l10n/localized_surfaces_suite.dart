@@ -16,6 +16,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../subagents/subagent_labels_cases.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -391,4 +392,5 @@ void main() {
       );
     },
   );
+  registerSubagentLabelTests();
 }

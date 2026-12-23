@@ -40,7 +40,7 @@ Future<FolioController> _boot(
   return ctrl;
 }
 
-void main() {
+void registerSubagentLabelTests() {
   testWidgets(
     'SubagentLiveDrawer localizes control notes and step event types',
     (t) async {
