@@ -138,14 +138,13 @@ class HistoryLimitRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
     return SettingsDropdownRow<int>(
       anchorKey: 'providers.history_limit',
       dropdownKey: const ValueKey<String>('history_limit_dropdown'),
       label: l10n.t(L10nKey.settingsHistoryLimit),
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
-      selected: ctrl.historyMessageLimit,
-      onSelected: (v) => unawaited(ctrl.setHistoryMessageLimit(v)),
+      selected: controller.historyMessageLimit,
+      onSelected: (v) => unawaited(controller.setHistoryMessageLimit(v)),
       options: [
         for (final limit in kHistoryLimits)
           BistreDropdownOption(

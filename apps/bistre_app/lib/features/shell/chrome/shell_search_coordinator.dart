@@ -23,48 +23,32 @@ List<InlineFindMatch> buildInlineFindMatches({
   final compiled = compileSearchQuery(query);
   if (compiled == null) return const [];
   final loadedIds = <String>{};
-  final nodeMatches =
-      <
-        ({String nodeId, int count, int createdAtMs, bool isLoaded, int? order})
-      >[];
-  void addNode(String id, int count, int ts, bool loaded, int? order) =>
-      nodeMatches.add((
-        nodeId: id,
-        count: count,
-        createdAtMs: ts,
-        isLoaded: loaded,
-        order: order,
-      ));
+  final nodeMatches = <(String, int, int, bool, int?)>[];
   for (var i = 0; i < visibleNodes.length; i++) {
     final node = visibleNodes[i];
     loadedIds.add(node.id);
     if (node.role.startsWith('tool')) continue;
     final count = countCompiledSearchMatches(node.content, compiled);
-    if (count > 0) addNode(node.id, count, node.createdAtMs, true, i);
+    if (count > 0) nodeMatches.add((node.id, count, node.createdAtMs, true, i));
   }
   final seenUnloaded = <String>{};
   for (final hit in ftsHits) {
     if (!loadedIds.contains(hit.nodeId) && seenUnloaded.add(hit.nodeId)) {
-      addNode(hit.nodeId, 1, hit.createdAtMs, false, null);
+      nodeMatches.add((hit.nodeId, 1, hit.createdAtMs, false, null));
     }
   }
   nodeMatches.sort((a, b) {
-    final timeCmp = a.createdAtMs.compareTo(b.createdAtMs);
+    final timeCmp = a.$3.compareTo(b.$3);
     if (timeCmp != 0) return timeCmp;
-    if (a.order != null && b.order != null && a.order != b.order) {
-      return a.order!.compareTo(b.order!);
+    if (a.$5 != null && b.$5 != null && a.$5 != b.$5) {
+      return a.$5!.compareTo(b.$5!);
     }
-    return a.nodeId.compareTo(b.nodeId);
+    return a.$1.compareTo(b.$1);
   });
   return <InlineFindMatch>[
-    for (final n in nodeMatches)
-      for (var occ = 0; occ < n.count; occ++)
-        (
-          nodeId: n.nodeId,
-          occurrenceInNode: occ,
-          createdAtMs: n.createdAtMs,
-          isLoaded: n.isLoaded,
-        ),
+    for (final (id, count, ts, loaded, _) in nodeMatches)
+      for (var occ = 0; occ < count; occ++)
+        (nodeId: id, occurrenceInNode: occ, createdAtMs: ts, isLoaded: loaded),
   ];
 }
 
@@ -230,15 +214,16 @@ mixin FolioSearchMixin on FolioControllerBase {
     int? createdBeforeMs,
     int limit = 50,
   }) async {
-    final trimmed = query.trim();
-    if (trimmed.isEmpty) return const [];
-    return gateway.searchNodes(
-      trimmed,
-      limit: limit,
-      workspaceId: workspaceId,
-      role: role,
-      createdAfterMs: createdAfterMs,
-      createdBeforeMs: createdBeforeMs,
-    );
+    final q = query.trim();
+    return q.isEmpty
+        ? const []
+        : gateway.searchNodes(
+            q,
+            limit: limit,
+            workspaceId: workspaceId,
+            role: role,
+            createdAfterMs: createdAfterMs,
+            createdBeforeMs: createdBeforeMs,
+          );
   }
 }

@@ -469,38 +469,3 @@ Widget buildComposerContextGauge(
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
   ),
 );
-
-/// Builds the composer attachment picker icon button.
-Widget buildComposerAttachButton(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) {
-  final attachLabel = l10n.t(L10nKey.composerAttachFile);
-  return BistreIconButton(
-    icon: BistreUiIcon.paperclip,
-    size: 15,
-    dimension: 30,
-    semanticsLabel: attachLabel,
-    onPressed: () => unawaited(
-      ctrl.pickComposerAttachment(title: attachLabel, filterLabel: attachLabel),
-    ),
-  );
-}
-
-/// Builds the composer live-voice toggle icon button wired to [FolioController.voiceState].
-Widget buildComposerLiveVoiceButton(
-  FolioController ctrl,
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-) => ValueListenableBuilder<int>(
-  valueListenable: ctrl.voiceState,
-  builder: (context, _, _) => BistreIconButton(
-    icon: BistreUiIcon.audioLines,
-    size: 15,
-    dimension: 32,
-    active: ctrl.liveVoiceActive,
-    color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-    semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-    onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
-  ),
-);

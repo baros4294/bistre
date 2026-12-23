@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -257,12 +258,11 @@ class _FolioComposerState extends State<FolioComposer> {
 
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => buildComposerTriggerItems(
     prefix: _triggerPrefix,
     query: _triggerQuery,
     l10n: l10n,
-    ctrl: ctrl,
+    ctrl: widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -283,7 +283,7 @@ class _FolioComposerState extends State<FolioComposer> {
       if (isImeComposing(_textController.value) ||
           _imeGuard.recentlyEndedComposing())
         return;
-      final items = _buildTriggerItems(l10n, widget.controller);
+      final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -328,15 +328,41 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
+    Widget liveButton() => ValueListenableBuilder<int>(
+      valueListenable: ctrl.voiceControlsState,
+      builder: (context, _, _) => BistreIconButton(
+        icon: BistreUiIcon.audioLines,
+        size: 15,
+        dimension: 32,
+        active: ctrl.liveVoiceActive,
+        color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
+        semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
+        onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
+      ),
+    );
+
     final info = ctrl.activeModelInfo;
-    Widget promptsButton() =>
-        buildComposerPromptsButton(ctrl, _textController, _promptHostKey);
+    final attachLabel = l10n.t(L10nKey.composerAttachFile);
+    List<Widget> baseLeadingButtons() => <Widget>[
+      BistreIconButton(
+        icon: BistreUiIcon.paperclip,
+        size: 15,
+        dimension: 30,
+        semanticsLabel: attachLabel,
+        onPressed: () => unawaited(
+          ctrl.pickComposerAttachment(
+            title: attachLabel,
+            filterLabel: attachLabel,
+          ),
+        ),
+      ),
+      buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
+      ComposerFolderButton(controller: ctrl),
+    ];
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
     List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
         <Widget>[
-          buildComposerAttachButton(ctrl, l10n),
-          promptsButton(),
-          ComposerFolderButton(controller: ctrl),
+          ...baseLeadingButtons(),
           const SizedBox(width: 4),
           ComposerToolsControl(controller: ctrl, compact: compact),
           const SizedBox(width: 4),
@@ -345,7 +371,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
-        valueListenable: ctrl.voiceState,
+        valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
@@ -386,7 +412,7 @@ class _FolioComposerState extends State<FolioComposer> {
           return KeyEventResult.handled;
         }
         if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;
-        final items = _buildTriggerItems(l10n, ctrl);
+        final items = _buildTriggerItems(l10n);
         if (items.isEmpty) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.escape:
@@ -508,7 +534,7 @@ class _FolioComposerState extends State<FolioComposer> {
                           ListenableBuilder(
                             listenable: ctrl.catalog,
                             builder: (context, _) {
-                              final items = _buildTriggerItems(l10n, ctrl);
+                              final items = _buildTriggerItems(l10n);
                               if (items.isEmpty) return const SizedBox.shrink();
                               final safeIdx = _triggerSelectedIndex.clamp(
                                 0,
@@ -625,7 +651,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ListenableBuilder(
                                           listenable: Listenable.merge([
                                             _textController,
-                                            ctrl.voiceState,
+                                            ctrl.voiceControlsState,
                                           ]),
                                           builder: (context, _) {
                                             final hasText =
@@ -681,17 +707,9 @@ class _FolioComposerState extends State<FolioComposer> {
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
-                                          buildComposerAttachButton(ctrl, l10n),
-                                          promptsButton(),
-                                          ComposerFolderButton(
-                                            controller: ctrl,
-                                          ),
+                                          ...baseLeadingButtons(),
                                           if (BistreDesktopHost.canCaptureMic)
-                                            buildComposerLiveVoiceButton(
-                                              ctrl,
-                                              theme,
-                                              l10n,
-                                            ),
+                                            liveButton(),
                                           BistreSpacing.sym(2).pad(
                                             SizedBox(
                                               width: 1,

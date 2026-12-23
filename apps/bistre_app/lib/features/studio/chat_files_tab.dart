@@ -337,9 +337,8 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     return null;
   }
   if (decoded is! Map<String, Object?>) return null;
-  final map = decoded;
   if (requiredPath != null) {
-    final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
+    final argPath = (decoded['path'] ?? decoded['file_path'] ?? decoded['file'])
         ?.toString()
         .replaceAll(r'\', '/');
     final normTarget = requiredPath.replaceAll(r'\', '/');
@@ -348,22 +347,22 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
       return null;
     }
   }
-  int? numField(List<String> keys) {
+  int? numField(Map<String, Object?> m, List<String> keys) {
     for (final k in keys) {
-      final v = map[k];
+      final v = m[k];
       final n = v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
       if (n != null) return n;
     }
     return null;
   }
 
-  final start = numField(const [
+  final start = numField(decoded, const [
     'start_line', 'line_start', 'startLine', 'offset', 'line', //
   ]);
   if (start == null || start < 1) return null;
-  final end = numField(const ['end_line', 'line_end', 'endLine']);
+  final end = numField(decoded, const ['end_line', 'line_end', 'endLine']);
   if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(const ['limit', 'lines', 'count']);
+  final limit = numField(decoded, const ['limit', 'lines', 'count']);
   return _formatLineSpan(
     start,
     limit != null && limit > 0 ? start + limit - 1 : start,

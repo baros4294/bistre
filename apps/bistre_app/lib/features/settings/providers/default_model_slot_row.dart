@@ -35,7 +35,6 @@ List<BistreDropdownOption<String>> providerDropdownOptions(
 Widget buildDefaultModelSlotRow(
   BistreLocalizationController l10n, {
   required FolioController controller,
-  required List<EngineProvider> providers,
   required String selectedProviderId,
   required TextEditingController modelCtrl,
   required FocusNode modelFocus,
@@ -45,7 +44,10 @@ Widget buildDefaultModelSlotRow(
   String? noneLabel,
   VoidCallback? onSelectNone,
 }) {
-  final options = providerDropdownOptions(providers, noneLabel: noneLabel);
+  final options = providerDropdownOptions(
+    controller.providers,
+    noneLabel: noneLabel,
+  );
   final effectiveSelected = options.any((o) => o.value == selectedProviderId)
       ? selectedProviderId
       : (options.isNotEmpty ? options.first.value : '');

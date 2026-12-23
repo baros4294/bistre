@@ -13,7 +13,7 @@ mod handoff_ledger;
 mod tool_compaction;
 mod turn_groups;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
+use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
@@ -373,8 +373,7 @@ pub(crate) fn create_hierarchical_compaction_with_policy(
     let Some((to_compact, [first_kept, ..])) =
         split_branch_with_policy(&regular, policy).and_then(|i| regular.split_at_checked(i))
     else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
+        return Err(crate::tool_spill::err_invalid(
             "not_enough_messages_to_compact",
         ));
     };
@@ -434,8 +433,7 @@ pub(crate) fn create_reversible_compaction(
         .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s));
     let Some((to_compact, [first_kept, ..])) = split_idx.and_then(|i| regular.split_at_checked(i))
     else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
+        return Err(crate::tool_spill::err_invalid(
             "not_enough_messages_to_compact",
         ));
     };
@@ -461,10 +459,7 @@ pub(crate) fn undo_compaction(
         .get_node(thread_id, compaction_node_id)?
         .is_some_and(|n| n.role == NodeRole::CompactionSummary);
     if !is_summary {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "not_a_compaction_node",
-        ));
+        return Err(crate::tool_spill::err_not_found("not_a_compaction_node"));
     }
     storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())
 }
