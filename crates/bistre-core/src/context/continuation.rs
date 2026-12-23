@@ -8,11 +8,11 @@
 
 #[cfg(test)]
 use bistre_protocol::RunStatus;
+use bistre_protocol::UsageMetrics;
 pub(crate) use bistre_protocol::run_machine::continuation_types::extract_thought_tail;
 pub(crate) use bistre_protocol::run_machine::{
     IncompleteReason, MAX_AUTO_CONTINUATIONS, RunDisposition,
 };
-use bistre_protocol::{DiagnosticKey, UsageMetrics};
 
 use crate::engine::continuation_plan::has_signed_reasoning;
 use crate::engine::stream_stitch::compute_stitch_trim_bytes;
