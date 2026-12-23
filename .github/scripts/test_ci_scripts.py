@@ -676,180 +676,35 @@ class ScriptHygieneTests(unittest.TestCase):
 
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
-    def test_policy_gate_publishes_sha_bound_status_and_automerge_enforces_it(self) -> None:
+    def test_automerge_and_sync_workflows_avoid_policy_gate_and_non_target_churn(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"
-        policy_wf = (workflows_dir / "policy-gate.yml").read_text(encoding="utf-8")
+        self.assertFalse((workflows_dir / "policy-gate.yml").exists())
         automerge_wf = (workflows_dir / "dependabot-automerge.yml").read_text(encoding="utf-8")
+        stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
+        sync_wf = (workflows_dir / "sync-goldens.yml").read_text(encoding="utf-8")
 
-        self.assertNotIn("actions/checkout", policy_wf)
-        self.assertNotIn("actions/checkout", automerge_wf)
-        self.assertNotIn("pull_request_target", policy_wf)
-        self.assertNotIn("pull_request_target", automerge_wf)
-
-        self.assertIn("workflow_run:", policy_wf)
-        self.assertIn('workflows: ["CI"]', policy_wf)
-        self.assertIn("types: [completed]", policy_wf)
-        self.assertNotIn("types: [requested, completed]", policy_wf)
-        self.assertIn("github.event.workflow_run.event == 'pull_request'", policy_wf)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", policy_wf)
-        self.assertIn("github.event.workflow_run.head_repository.full_name != github.repository", policy_wf)
-        self.assertIn(
-            "group: policy-gate-${{ inputs.pr_number || github.event.workflow_run.pull_requests[0].number || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}",
-            policy_wf,
-        )
-        self.assertIn("cancel-in-progress: true", policy_wf)
-        self.assertNotIn("group: policy-gate-${{ github.event.workflow_run.head_sha", policy_wf)
-        self.assertIn("workflow_dispatch:", policy_wf)
-        self.assertIn("pr_number:", policy_wf)
-        self.assertIn("statuses: write", policy_wf)
-        for prefix in (".githooks/*", "tools/bistre_i18n/*", "tools/cli_ui/*"):
-            self.assertIn(prefix, policy_wf)
-        self.assertIn('gh api "repos/${REPO}/statuses/${HEAD_SHA}"', policy_wf)
-        self.assertIn('context="bistre/policy-gate"', policy_wf)
-        self.assertIn(".head.repo.full_name", policy_wf)
-        self.assertNotIn("policy-approved", policy_wf)
+        for wf in (automerge_wf, stitch_wf):
+            self.assertNotIn("actions/checkout", wf)
+            self.assertNotIn("pull_request_target", wf)
+            self.assertNotIn("Policy Gate (Lane 2)", wf)
+            self.assertNotIn("bistre/policy-gate", wf)
 
         self.assertIn('workflows: ["CI", "CodeQL"]', automerge_wf)
-        self.assertNotIn("Policy Gate (Lane 2)", automerge_wf)
+        self.assertIn("dependabot-automerge-skip-", automerge_wf)
+        self.assertIn("github.event.workflow_run.actor.login == 'dependabot[bot]'", automerge_wf)
         self.assertIn("needs: [validate-metadata]", automerge_wf)
         self.assertIn('context="bistre/dependabot-metadata"', automerge_wf)
         self.assertIn('select(.context == "bistre/dependabot-metadata")', automerge_wf)
-        self.assertNotIn("bistre/policy-gate", automerge_wf)
-        self.assertIn("head_repo != repo", automerge_wf)
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
-    def test_policy_gate_allows_same_repo_and_blocks_fork_protected_paths(self) -> None:
-        if os.name == "nt":
-            self.skipTest("bash workflow simulation runs on POSIX hosts")
-        policy_wf = (REPO_ROOT / ".github" / "workflows" / "policy-gate.yml").read_text(encoding="utf-8")
-        marker = "        run: |\n"
-        start = policy_wf.index(marker) + len(marker)
-        script_lines = [ln[10:] if ln.startswith(" " * 10) else ln for ln in policy_wf[start:].splitlines()]
-        script_src = "\n".join(script_lines) + "\n"
+        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn("for wf in ci.yml codeql.yml;", stitch_wf)
+        self.assertIn("workflows/mutants.yml/runs", stitch_wf)
+        self.assertNotIn("statuses: read", stitch_wf)
 
-        def run_case(
-            *,
-            head_repo: str | None,
-            files: list[dict[str, str]],
-            labels: list[str] | None = None,
-        ) -> tuple[int, dict[str, str], str]:
-            with tempfile.TemporaryDirectory() as td:
-                td_path = pathlib.Path(td)
-                bin_dir = td_path / "bin"
-                bin_dir.mkdir()
-                status_log = td_path / "status.json"
-                summary_path = td_path / "summary.md"
-                pr_payload = {
-                    "number": 208,
-                    "state": "open",
-                    "base": {"ref": "main", "sha": "a" * 40},
-                    "head": {
-                        "sha": "b" * 40,
-                        "repo": {"full_name": head_repo} if head_repo is not None else None,
-                    },
-                    "labels": [{"name": lbl} for lbl in (labels or [])],
-                }
-                (td_path / "pr.json").write_text(json.dumps(pr_payload), encoding="utf-8")
-                (td_path / "files.json").write_text(json.dumps(files), encoding="utf-8")
-
-                gh_shim = bin_dir / "gh"
-                gh_shim.write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json, os, subprocess, sys\n"
-                    "args = sys.argv[1:]\n"
-                    "assert args and args[0] == 'api', args\n"
-                    "endpoint = args[1]\n"
-                    "td = os.environ['FAKE_GH_DIR']\n"
-                    "if endpoint.endswith('/pulls/208'):\n"
-                    "    sys.stdout.write(open(os.path.join(td, 'pr.json'), encoding='utf-8').read())\n"
-                    "elif endpoint.endswith('/pulls/208/files'):\n"
-                    "    raw = open(os.path.join(td, 'files.json'), encoding='utf-8').read()\n"
-                    "    if '--jq' in args:\n"
-                    "        expr = args[args.index('--jq') + 1]\n"
-                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
-                    "        sys.stdout.write(proc.stdout)\n"
-                    "    else:\n"
-                    "        sys.stdout.write(raw)\n"
-                    "elif '/statuses/' in endpoint:\n"
-                    "    fields = {}\n"
-                    "    i = 2\n"
-                    "    while i < len(args):\n"
-                    "        if args[i] == '-f' and i + 1 < len(args):\n"
-                    "            k, v = args[i + 1].split('=', 1)\n"
-                    "            fields[k] = v\n"
-                    "            i += 2\n"
-                    "        else:\n"
-                    "            i += 1\n"
-                    "    with open(os.path.join(td, 'status.json'), 'w', encoding='utf-8') as f:\n"
-                    "        json.dump(fields, f)\n"
-                    "else:\n"
-                    "    raise SystemExit(f'unexpected gh api endpoint: {endpoint}')\n",
-                    encoding="utf-8",
-                    newline="\n",
-                )
-                gh_shim.chmod(0o755)
-
-                env = {
-                    **os.environ,
-                    "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
-                    "FAKE_GH_DIR": str(td_path),
-                    "GH_TOKEN": "test-token",
-                    "REPO": "baros4294/bistre",
-                    "EVENT_NAME": "workflow_dispatch",
-                    "WORKFLOW_HEAD_SHA": "",
-                    "INPUT_PR_NUMBER": "208",
-                    "RUN_URL": "https://example.invalid/runs/1",
-                    "GITHUB_STEP_SUMMARY": str(summary_path),
-                }
-                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True)
-                status = json.loads(status_log.read_text(encoding="utf-8")) if status_log.exists() else {}
-                summary = summary_path.read_text(encoding="utf-8") if summary_path.exists() else ""
-                return proc.returncode, status, summary
-
-        rc, status, summary = run_case(
-            head_repo="baros4294/bistre",
-            files=[{"filename": ".github/workflows/ci.yml"}, {"filename": "Cargo.lock"}],
-        )
-        self.assertEqual(rc, 0)
-        self.assertEqual(status.get("context"), "bistre/policy-gate")
-        self.assertEqual(status.get("state"), "success")
-        self.assertIn("| Same-Repo PR | `true` |", summary)
-
-        rc, status, summary = run_case(
-            head_repo="attacker/bistre",
-            files=[{"filename": ".github/workflows/ci.yml"}],
-            labels=["policy-approved"],
-        )
-        self.assertEqual(rc, 1)
-        self.assertEqual(status.get("context"), "bistre/policy-gate")
-        self.assertEqual(status.get("state"), "failure")
-        self.assertIn("| Same-Repo PR | `false` |", summary)
-
-        rc, status, _ = run_case(
-            head_repo="contributor/bistre",
-            files=[{"filename": "README.md"}],
-        )
-        self.assertEqual(rc, 0)
-        self.assertEqual(status.get("context"), "bistre/policy-gate")
-        self.assertEqual(status.get("state"), "success")
-
-        rc, status, _ = run_case(
-            head_repo="attacker/bistre",
-            files=[{"filename": "notes.txt", "previous_filename": ".github/workflows/ci.yml"}],
-        )
-        self.assertEqual(rc, 1)
-        self.assertEqual(status.get("context"), "bistre/policy-gate")
-        self.assertEqual(status.get("state"), "failure")
-
-        rc, status, summary = run_case(
-            head_repo=None,
-            files=[{"filename": ".github/workflows/ci.yml"}],
-        )
-        self.assertEqual(rc, 1)
-        self.assertEqual(status.get("context"), "bistre/policy-gate")
-        self.assertEqual(status.get("state"), "failure")
-        self.assertIn("| Same-Repo PR | `false` |", summary)
+        self.assertNotIn("policy-gate.yml", sync_wf)
+        self.assertNotIn("bistre/policy-gate", sync_wf)
 
     def test_dependabot_metadata_validator_enforces_fail_closed_semver_policy(self) -> None:
         automerge_wf = (REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml").read_text(encoding="utf-8")
@@ -1103,24 +958,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 ).startswith("REJECT:")
             )
 
-    def test_stitch_automerge_and_sync_goldens_decoupled_from_policy_gate(self) -> None:
-        workflows_dir = REPO_ROOT / ".github" / "workflows"
-        stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
-        sync_wf = (workflows_dir / "sync-goldens.yml").read_text(encoding="utf-8")
-
-        self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
-        self.assertNotIn("Policy Gate (Lane 2)", stitch_wf)
-        self.assertNotIn("bistre/policy-gate", stitch_wf)
-        self.assertNotIn("statuses: read", stitch_wf)
-        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", stitch_wf)
-        self.assertIn("head_repo != repo", stitch_wf)
-        self.assertIn("for wf in ci.yml codeql.yml; do", stitch_wf)
-        self.assertIn("workflows/mutants.yml/runs", stitch_wf)
-
-        self.assertIn('gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"', sync_wf)
-        self.assertNotIn("policy-gate.yml", sync_wf)
-        self.assertNotIn("bistre/policy-gate", sync_wf)
-
     def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
         start = wf.index(marker) + len(marker)
         end = wf.index("\n          PY\n", start)
@@ -1148,7 +985,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(len(manifest_targets), 26)
         expected_required = set(manifest_targets) | {
             "crates/bistre-crypto/src/pipe_identity.rs",
-            "crates/bistre-crypto/src/pipe_identity_win32.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
             ".github/mutants-targets.txt",
             ".github/workflows/mutants.yml",
         }
@@ -1181,6 +1018,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 with self.subTest(required_path=path):
                     self.assertEqual(run_matcher([{"filename": path}]), "true")
 
+            self.assertEqual(
+                run_matcher([{"filename": "crates/bistre-crypto/src/fs_confinement_win32.rs"}]),
+                "true",
+            )
             self.assertEqual(
                 run_matcher([{"filename": "docs/renamed.rs", "previous_filename": manifest_targets[0]}]),
                 "true",
@@ -1247,6 +1088,43 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         shim_idx = win_job.index("bash .github/scripts/ensure-windows-unzip.sh")
         install_idx = win_job.index("uses: taiki-e/install-action@")
         self.assertLess(shim_idx, install_idx)
+
+    def test_mutants_windows_paths_cover_win32_modules_and_reject_dead_path(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        manifest_txt = (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8")
+        manifest_targets = {
+            line.strip()
+            for line in manifest_txt.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+
+        self.assertNotIn("pipe_identity_win32.rs", mutants_yml)
+
+        win32_files = sorted(
+            path.relative_to(REPO_ROOT).as_posix()
+            for path in (REPO_ROOT / "crates" / "bistre-crypto" / "src").glob("*_win32.rs")
+        )
+        self.assertIn("crates/bistre-crypto/src/fs_confinement_win32.rs", win32_files)
+        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
+            self.assertNotIn(win_file, manifest_targets)
+
+        expected_paths = (
+            "crates/bistre-crypto/src/pipe_identity.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
+        )
+        pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
+        detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
+            "\n  cargo-mutants-windows:\n", 1
+        )[0]
+        win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
+        win_paths_block = win_job.split("win_paths=(", 1)[1].split(")", 1)[0]
+        scheduled_block = win_job.split("\n          else\n", 1)[1]
+
+        for pathspec in expected_paths:
+            self.assertIn(f'"{pathspec}"', pr_block)
+            self.assertIn(f"'{pathspec}'", detect_job)
+            self.assertIn(f"'{pathspec}'", win_paths_block)
+            self.assertIn(f"--file '{pathspec}'", scheduled_block)
 
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

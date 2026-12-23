@@ -3,7 +3,7 @@
 - Status: Accepted
 - Deciders: Bistre owner (hardening plan Q3)
 
-## Context & Live-Verified Evidence
+## Context
 - ADR-0006 adopted `rmcp 3.11.0`, but the shipped client used it only to deserialize `rmcp::model::Tool`; all transport, negotiation, and session code was already Bistre's own (`crates/bistre-core/src/mcp/client.rs`). That single type pulled about 85 transitive crates (including a second `sha2`/`digest` major version) into every build.
 - No stdio MCP transport exists yet, so the stdio helpers (stderr ring, stdout quarantine) had no production caller.
 - The MCP `2026-07-28` specification keeps the `Tool` object fields Bistre reads (`name`, `description`, `inputSchema`); `ttlMs` and `cacheScope` are fields of each `tools/list` result (`CacheableResult`), not of a tool.
