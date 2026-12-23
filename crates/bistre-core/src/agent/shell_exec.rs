@@ -125,6 +125,10 @@ fn is_safe_colon_segment(seg: &str) -> bool {
     !seg.is_empty() && !seg.contains([':', '/', '\\', '.']) && !is_forbidden_secret_path(seg)
 }
 
+fn is_unsafe_path_prefix(path: &str) -> bool {
+    path.is_empty() || path.starts_with('~') || is_forbidden_secret_path(path)
+}
+
 fn is_unsafe_path_token(exe: &str, raw: &str) -> bool {
     let cand = raw.trim();
     if cand.is_empty() {
@@ -137,18 +141,13 @@ fn is_unsafe_path_token(exe: &str, raw: &str) -> bool {
         "go" if cand == "..." => return false,
         "go" => {
             if let Some(prefix) = cand.strip_suffix("/...") {
-                return prefix.is_empty()
-                    || prefix.starts_with('~')
-                    || is_forbidden_secret_path(prefix);
+                return is_unsafe_path_prefix(prefix);
             }
         }
         "cargo" if cand.contains("::") => return !cand.split("::").all(is_safe_colon_segment),
         "pytest" => {
             if let Some((path, tail)) = cand.split_once("::") {
-                return path.is_empty()
-                    || path.starts_with('~')
-                    || is_forbidden_secret_path(path)
-                    || !tail.split("::").all(is_safe_colon_segment);
+                return is_unsafe_path_prefix(path) || !tail.split("::").all(is_safe_colon_segment);
             }
         }
         "gradle" | "gradlew" => {
@@ -289,25 +288,22 @@ fn validate_pytest_args(argv: &[&str]) -> Option<String> {
 }
 
 fn has_dangerous_dotnet_arg(argv: &[&str]) -> bool {
+    const LONG: &[&str] = &[
+        "property",
+        "target",
+        "logger",
+        "filelogger",
+        "dl",
+        "output",
+        "artifacts-path",
+    ];
     argv.iter().any(|arg| {
         let lower = arg.to_ascii_lowercase();
-        let is_long = |s| {
-            matches!(
-                s,
-                "property"
-                    | "target"
-                    | "logger"
-                    | "filelogger"
-                    | "dl"
-                    | "output"
-                    | "artifacts-path"
-            )
-        };
         if let Some(r) = lower.strip_prefix("--") {
-            is_long(r.split([':', '=']).next().unwrap_or(r))
+            LONG.contains(&r.split([':', '=']).next().unwrap_or(r))
         } else if let Some(r) = lower.strip_prefix('-').or_else(|| lower.strip_prefix('/')) {
             let n = r.split([':', '=']).next().unwrap_or(r);
-            is_long(n)
+            LONG.contains(&n)
                 || matches!(n, "p" | "t" | "l" | "fl" | "flp" | "o")
                 || (lower.starts_with('-') && n.contains(['p', 't', 'o']))
         } else {
