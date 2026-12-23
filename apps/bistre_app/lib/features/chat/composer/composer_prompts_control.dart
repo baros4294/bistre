@@ -60,6 +60,11 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     widget.onSelectPrompt(prompt);
   }
 
+  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
+    _popover.hide();
+    widget.onOpenEditor(editing: editing, initialBody: initialBody);
+  }
+
   void _setFilter(VoidCallback fn) => setState(() {
     fn();
     _highlightedIndex = 0;
@@ -132,11 +137,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
     }
   });
-
-  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
-    _popover.hide();
-    widget.onOpenEditor(editing: editing, initialBody: initialBody);
-  }
 
   Widget _compactBtn(
     BistreLocalizationController l10n,
@@ -213,8 +213,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final safeIdx = filtered.isEmpty
         ? 0
         : _highlightedIndex.clamp(0, filtered.length - 1);
-
-    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch),
+        noUser = allUser.isEmpty;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -249,13 +249,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           BistreListboxLiveAnnouncement(
             announcement: filtered.isEmpty ? '' : filtered[safeIdx].title,
           ),
-          _buildPromptList(
-            context,
-            l10n,
-            filtered,
-            safeIdx,
-            allUser.isEmpty,
-          ).flexible,
+          _buildPromptList(context, l10n, filtered, safeIdx, noUser).flexible,
           const FolioDivider(),
           _buildFooter(l10n, draft),
           InkText.caption(
@@ -365,6 +359,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     final tc = p.isHidden ? muted : theme.inkPrimary;
     final badge = l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc});
+    final bar = BorderSide(color: theme.accentBrass, width: 3);
     return LabelControlLayout(
       key: _rowKeys.putIfAbsent(index, GlobalKey.new),
       gap: 4,
@@ -381,11 +376,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               color: highlighted
                   ? theme.selectionFill
                   : (hovered ? theme.hoverTint : null),
-              border: highlighted
-                  ? BorderDirectional(
-                      start: BorderSide(color: theme.accentBrass, width: 3),
-                    )
-                  : null,
+              border: highlighted ? BorderDirectional(start: bar) : null,
             ),
             child: BistreSpacing.sym(8, 6).pad(
               Column(
@@ -431,14 +422,12 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       semanticsLabel: l10n.t(k),
       onPressed: fn,
     );
-    final dupFn = guard(() => ctrl.duplicatePromptTemplate(p));
-    final editFn = busy ? null : () => _openEditor(editing: p);
-    final hidFn = guard(
-      () => ctrl.setPromptTemplateHidden(p.id, isHidden: !hid),
-    );
-    final hidKey = hid
-        ? L10nKey.composerPromptsUnhide
-        : L10nKey.composerPromptsHide;
+    final dupFn = guard(() => ctrl.duplicatePromptTemplate(p)),
+        editFn = busy ? null : () => _openEditor(editing: p),
+        hidFn = guard(() => ctrl.setPromptTemplateHidden(p.id, isHidden: !hid)),
+        hidKey = hid
+            ? L10nKey.composerPromptsUnhide
+            : L10nKey.composerPromptsHide;
     return [
       act(BistreUiIcon.copy, L10nKey.composerPromptsDuplicate, dupFn),
       if (p.isBuiltin)
@@ -452,9 +441,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           enabled: !busy,
           semanticsLabel: l10n.t(L10nKey.threadDelete),
           confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
-          onConfirmed: () => unawaited(
-            _guardBusy(p.id, () => ctrl.deletePromptTemplate(p.id)),
-          ),
+          onConfirmed: () =>
+              guard(() => ctrl.deletePromptTemplate(p.id))?.call(),
         ),
       ],
     ];

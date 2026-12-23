@@ -12,6 +12,11 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'prompt_template_variables.dart';
 
+void _focusNextFrame(State s, FocusNode? n) =>
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (s.mounted) n?.requestFocus();
+    });
+
 Widget _promptDialogFrame(
   BuildContext context, {
   required Key key,
@@ -24,8 +29,7 @@ Widget _promptDialogFrame(
   required List<Widget> fields,
   String? footerHint,
 }) {
-  final l10n = BistreLocalizations.of(context);
-  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context), theme = BistreTheme.of(context);
   return BistreModalDialog(
     key: key,
     title: title,
@@ -139,20 +143,20 @@ class PromptEditorDialog extends StatefulWidget {
 }
 
 class _PromptEditorDialogState extends State<PromptEditorDialog> {
-  late final TextEditingController _title, _tags, _body;
+  late final _title = TextEditingController(text: widget.initial?.title ?? '');
+  late final _tags = TextEditingController(
+    text: widget.initial?.tags.join(', ') ?? '',
+  );
+  late final _body = TextEditingController(
+    text: widget.initial?.body ?? widget.initialBody,
+  );
   final _focus = List<FocusNode>.generate(3, (_) => FocusNode());
   bool _saving = false, _saveFailed = false;
 
   @override
   void initState() {
     super.initState();
-    final init = widget.initial;
-    _title = TextEditingController(text: init?.title ?? '');
-    _tags = TextEditingController(text: init?.tags.join(', ') ?? '');
-    _body = TextEditingController(text: init?.body ?? widget.initialBody);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.first.requestFocus();
-    });
+    _focusNextFrame(this, _focus.first);
   }
 
   @override
@@ -194,14 +198,13 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
     final l10n = BistreLocalizations.of(context),
         theme = BistreTheme.of(context);
     final isEdit = widget.initial != null && widget.initial!.id.isNotEmpty;
+    final titleKey = isEdit
+        ? L10nKey.composerPromptsEditorEditTitle
+        : L10nKey.composerPromptsEditorNewTitle;
     return _promptDialogFrame(
       context,
       key: const Key('prompt_editor_dialog'),
-      title: l10n.t(
-        isEdit
-            ? L10nKey.composerPromptsEditorEditTitle
-            : L10nKey.composerPromptsEditorNewTitle,
-      ),
+      title: l10n.t(titleKey),
       onCancel: _saving ? null : widget.onCancel,
       primaryKey: const Key('prompt_editor_save_btn'),
       primaryLabel: l10n.t(L10nKey.threadSave),
@@ -282,20 +285,16 @@ class PromptVariableFillDialog extends StatefulWidget {
 }
 
 class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
-  late final List<TextEditingController> _controllers;
-  late final List<FocusNode> _focusNodes;
+  late final _controllers = [
+    for (final s in widget.variables)
+      TextEditingController(text: s.defaultValue),
+  ];
+  late final _focusNodes = [for (final _ in widget.variables) FocusNode()];
 
   @override
   void initState() {
     super.initState();
-    _controllers = [
-      for (final s in widget.variables)
-        TextEditingController(text: s.defaultValue),
-    ];
-    _focusNodes = [for (final _ in widget.variables) FocusNode()];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _focusNodes.isNotEmpty) _focusNodes.first.requestFocus();
-    });
+    _focusNextFrame(this, _focusNodes.firstOrNull);
   }
 
   @override
@@ -317,8 +316,7 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
     if (index >= widget.variables.length - 1 ||
         keys.isControlPressed ||
         keys.isMetaPressed) {
-      _confirm();
-      return;
+      return _confirm();
     }
     _focusNodes[index + 1].requestFocus();
   }
@@ -327,6 +325,10 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context),
         theme = BistreTheme.of(context);
+    final hintKey = widget.variables.length > 1
+        ? L10nKey.composerPromptsFillHintMulti
+        : L10nKey.composerPromptsFillHintSingle;
+    final previewLabel = l10n.t(L10nKey.composerPromptsPreview);
     return _promptDialogFrame(
       context,
       key: const Key('prompt_variable_fill_dialog'),
@@ -338,11 +340,7 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
       primaryLabel: l10n.t(L10nKey.composerPromptsInsert),
       onPrimary: _confirm,
       reduceMotionOverride: widget.reduceMotionOverride,
-      footerHint: l10n.t(
-        widget.variables.length > 1
-            ? L10nKey.composerPromptsFillHintMulti
-            : L10nKey.composerPromptsFillHintSingle,
-      ),
+      footerHint: l10n.t(hintKey),
       fields: [
         for (final (i, v) in widget.variables.indexed)
           _labeledField(
@@ -361,10 +359,7 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: BistreSpacing.s4,
             children: [
-              InkText.caption(
-                l10n.t(L10nKey.composerPromptsPreview),
-                color: theme.inkMuted,
-              ),
+              InkText.caption(previewLabel, color: theme.inkMuted),
               InkText.compact(
                 _resolved(),
                 key: const Key('prompt_variable_preview'),
