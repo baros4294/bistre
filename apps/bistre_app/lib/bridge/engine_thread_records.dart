@@ -364,6 +364,16 @@ Future<T> frbRpcObj<T>(
   List<Object?> params = const [],
 ]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
 
+/// Shared optional typed-object JSON-RPC call helper for FRB gateway mixins.
+Future<T?> frbRpcOpt<T>(
+  String method,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> params = const [],
+]) async => switch (await frbRpcRaw(method, params)) {
+  final Map<String, Object?> v => parse(v),
+  _ => null,
+};
+
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {
   Future<List<EngineSearchHit>> searchNodes(

@@ -145,7 +145,9 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               : l10n.resolveDiagnosticText(diag));
     final hasInterrupted = interrupted != null;
 
-    return DiagnosticBannerSurface(
+    return buildDiagnosticBannerSurface(
+      theme,
+      l10n,
       dotColor: needsContinue || isHealNotice || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,

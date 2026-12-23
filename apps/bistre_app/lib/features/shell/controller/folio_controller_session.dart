@@ -141,29 +141,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         handleLiveVoiceAudioEvent(event);
       case HostActionRequestedEvent():
         unawaited(handleHostActionRequested(event));
-      case ToolApprovalRequestedEvent():
-        if (session.isToolActivityTerminal(
-          event.threadId,
-          event.runId,
-          event.callId,
-        )) {
-          return;
-        }
-        recordToolActivity(
-          SessionStore.entryFromApproval(
-            event,
-            approvalSummary(event.toolName, event.argumentsJson),
-          ),
-        );
-      case ToolExecutionUpdatedEvent():
-        if (event.status != 'awaiting_approval') {
-          session.markApprovalResolved(event.runId, event.callId);
-        }
-        recordToolActivity(SessionStore.entryFromExecution(event));
-        if (event.threadId == threadStore.activeThread?.id &&
-            (event.checkpointId?.isNotEmpty ?? false)) {
-          unawaited(refreshCheckpoints());
-        }
+      case ToolApprovalRequestedEvent() || ToolExecutionUpdatedEvent():
+        onToolActivityEvent(event);
       case UpdateDownloadProgressEvent():
         // Leaf-only update: zero shell rebuilds while downloading chunks.
         updateDownloadProgress.value = event.progress;
@@ -196,6 +175,11 @@ mixin FolioSessionMixin on FolioControllerBase {
       case SubagentTranscriptUpdatedEvent(:final subRunId) ||
           SubagentMailboxUpdatedEvent(:final subRunId):
         session.bumpSubagentTranscriptRevision(subRunId);
+        if (!session.agentRuns.any(
+          (r) => r.id == subRunId || r.subRunId == subRunId,
+        )) {
+          maybeEnsureSubagentRunsLoaded(forceRefresh: true);
+        }
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
             event.threadId == threadStore.activeThread?.id) {
@@ -391,6 +375,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     ]);
     if (!isStillOn(threadId, generation)) return;
     notify(masks.fold(0, (acc, m) => acc | m));
+    maybeEnsureSubagentRunsLoaded();
   }
 
   Future<void> _loadAndCommitThread(
@@ -529,4 +514,48 @@ mixin FolioSessionMixin on FolioControllerBase {
       });
     });
   }
+
+  Future<T?> _steeringOp<T>(
+    Future<T?> Function(String tid) fn, {
+    String? threadId,
+    L10nKey? toast,
+  }) async {
+    final id = (threadId?.isNotEmpty ?? false)
+        ? threadId!
+        : threadStore.activeThread?.id;
+    if (id == null) return null;
+    return guardNullable<T>(() async {
+      final result = await fn(id);
+      await reloadSteering(id, toast: toast);
+      return result;
+    }, id);
+  }
+
+  @override
+  Future<bool> enqueueSteeringMessage(
+    String rawText, {
+    String lane = 'steer',
+  }) async {
+    final clean = rawText.trim();
+    if (clean.isEmpty) return false;
+    final ok = await _steeringOp((tid) async {
+      await gateway.enqueueSteering(threadId: tid, content: clean, lane: lane);
+      return true;
+    }, toast: L10nKey.toastSteeringQueued);
+    return ok ?? false;
+  }
+
+  Future<void> removeSteeringMessage(String steeringId) =>
+      _steeringOp((_) => gateway.deleteSteering(steeringId));
+
+  Future<void> promoteQueuedSteering(EngineSteeringMessage item) => _steeringOp(
+    (_) => gateway.promoteSteering(item.id),
+    threadId: item.threadId,
+  );
+
+  Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
+    String? steeringId,
+  }) => _steeringOp(
+    (tid) => gateway.takeSteeringMessage(tid, steeringId: steeringId),
+  );
 }

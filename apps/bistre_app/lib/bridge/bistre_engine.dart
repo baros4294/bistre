@@ -58,14 +58,6 @@ class FrbBistreEngineGateway
 
   Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
       frbRpcObj(m, f, p);
-  Future<T?> _optObj<T>(
-    String m,
-    T Function(_J) f, [
-    List<Object?> p = const [],
-  ]) async => switch (await frbRpcRaw(m, p)) {
-    final _J v => f(v),
-    _ => null,
-  };
   Future<List<T>> _list<T>(
     String m,
     T Function(_J) f, [
@@ -103,7 +95,9 @@ class FrbBistreEngineGateway
 
   @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
-      _optObj('boot_snapshot', EngineBootSnapshot.fromJson, [nodeWindowLimit]);
+      frbRpcOpt('boot_snapshot', EngineBootSnapshot.fromJson, [
+        nodeWindowLimit,
+      ]);
   @override
   Future<EngineHealth> getHealth() => _obj('health', EngineHealth.fromJson);
   @override
@@ -166,7 +160,7 @@ class FrbBistreEngineGateway
       _strList('get_provider_api_keys', [id]);
   @override
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(String p, String m) =>
-      _optObj('lookup_model_catalog_info', EngineModelCatalogInfo.fromJson, [
+      frbRpcOpt('lookup_model_catalog_info', EngineModelCatalogInfo.fromJson, [
         p,
         m,
       ]);
@@ -450,18 +444,18 @@ class FrbBistreEngineGateway
       _thread('summarize_into_new_chat', [id]);
   @override
   Future<EngineThreadGoal?> getThreadGoal(String id) =>
-      _optObj('get_thread_goal', EngineThreadGoal.fromJson, [id]);
+      frbRpcOpt('get_thread_goal', EngineThreadGoal.fromJson, [id]);
   @override
   Future<EngineThreadGoal?> setThreadGoal({
     required String threadId,
     required String objective,
-  }) => _optObj('set_thread_goal', EngineThreadGoal.fromJson, [
+  }) => frbRpcOpt('set_thread_goal', EngineThreadGoal.fromJson, [
     threadId,
     objective,
   ]);
   @override
   Future<EngineRawExchange?> rawExchange(String requestId) =>
-      _optObj('raw_exchange', EngineRawExchange.fromJson, [requestId]);
+      frbRpcOpt('raw_exchange', EngineRawExchange.fromJson, [requestId]);
   @override
   Future<String> getDiagnosticLog() => _str('diagnostic_log');
   @override
@@ -622,7 +616,7 @@ class FrbBistreEngineGateway
       _void('allow_unpriced_once', [threadId]);
   @override
   Future<EngineWorkspaceHooksStatus?> workspaceHooksStatus(String root) =>
-      _optObj('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
+      frbRpcOpt('workspace_hooks_status', EngineWorkspaceHooksStatus.fromJson, [
         root,
       ]);
   @override
@@ -855,7 +849,7 @@ class FrbBistreEngineGateway
   Future<bool> killBackgroundTask(String id) =>
       _bool('kill_background_task', [id]);
   @override
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => _optObj(
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => frbRpcOpt(
     'get_background_task_output',
     EngineBackgroundTask.fromJson,
     [id],
