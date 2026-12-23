@@ -86,9 +86,9 @@ mixin FolioThreadsMixin on FolioControllerBase {
           ),
     ];
     final refPrefix = inlineRefs.isEmpty ? '' : '${inlineRefs.join('\n')}\n\n';
-    final fullPrompt = threadStore.quotedExcerpt != null
-        ? '$refPrefix> ${threadStore.quotedExcerpt}\n\n$body'
-        : '$refPrefix$body';
+    final fullPrompt = threadStore.quotedExcerpt == null
+        ? '$refPrefix$body'
+        : '$refPrefix${threadStore.quotedExcerpt!.split('\n').map((l) => '> $l').join('\n')}\n\n$body';
 
     session.startingRuns.add(active.id);
     session.clearDiagnosticFor(active.id);
