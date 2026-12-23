@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'turn_rewind_perf_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _key(String k) => find.byKey(ValueKey<String>(k));
@@ -34,7 +35,10 @@ void registerTurnRewindTests() {
         await _settle(t);
 
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
-        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(
+          find.byType(ToolDiffViewer, skipOffstage: false),
+          findsNWidgets(2),
+        );
         expect(find.text(s.t(L10nKey.rewindConflictWarning)), findsOneWidget);
 
         await tapVisible(t, _key('rewind_action_both'));
@@ -172,7 +176,10 @@ void registerTurnRewindTests() {
         await _settle(t);
 
         expect(_key('rewind_preview_error'), findsNothing);
-        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(
+          find.byType(ToolDiffViewer, skipOffstage: false),
+          findsNWidgets(2),
+        );
         expect(
           t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
           isNotNull,
@@ -342,6 +349,8 @@ void registerTurnRewindTests() {
       });
     },
   );
+
+  registerTurnRewindPerfTests(_seedRewindGateway);
 }
 
 EngineRewindPreview _samplePreview() => const EngineRewindPreview(

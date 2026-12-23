@@ -174,8 +174,9 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     _l = BistreLocalizations.of(context);
+    final c = widget.controller;
     // The sources core parsed from the provider's response, not URLs scraped from text.
-    final sources = widget.controller.groundingFor(widget.node.id);
+    final sources = c.groundingFor(widget.node.id);
     final pretty = _prettyMeta();
     final media = MediaQuery.sizeOf(context);
     return _overlayModalFrame(
@@ -186,10 +187,10 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       trailing: EngravedButton(
         label: _l.t(L10nKey.chatActionCopy),
         compact: true,
-        onPressed: () => unawaited(widget.controller.copyText(pretty)),
+        onPressed: () => unawaited(c.copyText(pretty)),
       ),
       onClose: widget.onClose,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      reduceMotionOverride: c.reduceMotionOverride,
       maxWidth: (media.width * 0.92).clamp(280.0, 620.0),
       maxHeight: media.height * 0.78,
       body: ScrollEdgeFade.singleChild(
@@ -220,9 +221,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                   theme,
                   _l,
                   source: source,
-                  onOpenLink: () => widget.controller.openLink(source.url),
-                  onCopyLink: () =>
-                      unawaited(widget.controller.copyText(source.url)),
+                  onOpenLink: () => c.openLink(source.url),
+                  onCopyLink: () => unawaited(c.copyText(source.url)),
                 ),
             ],
             _foldableCodeBlock(
@@ -246,15 +246,14 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
   }
 
   Widget _buildRawExchange(bool loading, EngineRawExchange? exchange) {
+    if (loading) return const SizedBox.shrink();
     void copy(String text) => unawaited(widget.controller.copyText(text));
-    return BistreSpacing.only(t: BistreSpacing.s12).pad(
-      loading
-          ? const SizedBox.shrink()
-          : exchange == null
+    return BistreSpacing.only(t: 12).pad(
+      exchange == null
           ? InkText.caption(_l.t(L10nKey.chatTurnRawGone))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
+              spacing: 8,
               children: [
                 _foldableCodeBlock(
                   L10nKey.chatTurnRawRequest,
@@ -307,7 +306,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       ),
       DisclosureReveal(
         open: open,
-        child: (const EdgeInsetsDirectional.only(top: BistreSpacing.s8)).pad(
+        child: BistreSpacing.only(t: 8).pad(
           FolioSurface(
             borderRadius: 8,
             child: InkText(text, role: InkTextRole.codeBlock),
@@ -317,14 +316,6 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     ],
   );
 }
-
-/// Modal previewing a local image or text attachment cleanly with Escape and Android back support.
-/// One action in the file viewer's action row.
-typedef ViewerAction = ({
-  L10nKey label,
-  BistreUiIcon icon,
-  VoidCallback onPressed,
-});
 
 /// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
 /// sound file plays where the host can play it, and every file can be saved, shown in its
@@ -416,7 +407,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     final media = MediaQuery.sizeOf(context);
     final maxW = (media.width * 0.92).clamp(280.0, 720.0);
     final att = widget.attachment;
-    final actions = <ViewerAction>[
+    final btns = <Widget>[
       for (final (k, i, cb) in [
         (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
         (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
@@ -429,7 +420,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           widget.onOpenFolder,
         ),
       ])
-        if (cb != null) (label: k, icon: i, onPressed: cb),
+        if (cb != null)
+          EngravedButton(label: _l.t(k), compact: true, icon: i, onPressed: cb),
     ];
 
     return _overlayModalFrame(
@@ -441,7 +433,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
         children: [
           InkText.title(att.name, singleLine: true),
           InkText.caption(
-            _l.joinMeta(<String>[att.mimeType, _l.fileSize(att.sizeBytes)]),
+            _l.joinMeta([att.mimeType, _l.fileSize(att.sizeBytes)]),
           ),
         ],
       ),
@@ -450,26 +442,15 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       maxWidth: maxW,
       maxHeight: media.height * 0.82,
       body: _body(),
-      footer: actions.isEmpty
+      footer: btns.isEmpty
           ? null
-          : Wrap(
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              children: [
-                for (final a in actions)
-                  EngravedButton(
-                    label: _l.t(a.label),
-                    compact: true,
-                    icon: a.icon,
-                    onPressed: a.onPressed,
-                  ),
-              ],
-            ),
+          : Wrap(spacing: 8, runSpacing: 8, children: btns),
     );
   }
 
   Widget _body() {
-    final att = widget.attachment;
+    final att = widget.attachment,
+        noPrev = _note(_l.t(L10nKey.viewerNoPreview));
     if (_isImage && att.path.isNotEmpty) {
       return ClipRRect(
         borderRadius: BistreRadius.control,
@@ -489,7 +470,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
             semanticLabel: att.name.trim().isNotEmpty
                 ? att.name.trim()
                 : _l.t(L10nKey.viewerImageFallback),
-            errorBuilder: (_, _, _) => _note(_l.t(L10nKey.viewerNoPreview)),
+            errorBuilder: (_, _, _) => noPrev,
           ),
         ),
       );
@@ -498,7 +479,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     if (text == null) {
       return att.inlineReference.isNotEmpty
           ? _textPanel(att.inlineReference, cut: false)
-          : _note(_l.t(L10nKey.viewerNoPreview));
+          : noPrev;
     }
     return FutureBuilder<(String, bool)?>(
       future: text,
@@ -506,14 +487,13 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           ? const SizedBox(height: 48)
           : switch (snap.hasError ? null : snap.data) {
               final data? => _textPanel(data.$1, cut: data.$2),
-              null => _note(_l.t(L10nKey.viewerNoPreview)),
+              null => noPrev,
             },
     );
   }
 
   Widget _note(String message) =>
-      BistreSpacing.symV(BistreSpacing.s16)
-          .pad(InkText.compact(message, color: _t.inkMuted));
+      BistreSpacing.symV(16).pad(InkText.compact(message, color: _t.inkMuted));
 
   Widget _textPanel(String text, {required bool cut}) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -531,22 +511,22 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
             ),
           ),
           PositionedDirectional(
-            top: BistreSpacing.s4,
-            end: BistreSpacing.s4,
+            top: 4,
+            end: 4,
             child: BistreIconButton(
               icon: BistreUiIcon.copy,
               size: 14,
               semanticsLabel: _l.t(L10nKey.chatActionCopy),
-              onPressed: () => unawaited(() async {
-                await Clipboard.setData(ClipboardData(text: text));
-                widget.onCopied?.call();
-              }()),
+              onPressed: () => unawaited(
+                Clipboard.setData(ClipboardData(text: text))
+                    .then((_) => widget.onCopied?.call()),
+              ),
             ),
           ),
         ],
       ).flexible,
       if (cut)
-        BistreSpacing.only(t: BistreSpacing.s8).pad(
+        BistreSpacing.only(t: 8).pad(
           InkText.caption(
             _l.t(L10nKey.viewerTextCut, {
               'size': _l.fileSize(kMaxViewerTextBytes),

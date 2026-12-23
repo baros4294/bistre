@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -14,8 +15,33 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
-import '../feed/plain_preview.dart';
 import '../timeline/tool_timeline_view.dart';
+import 'turn_rewind_counts.dart';
+
+/// Tracks Esc presses on an empty composer to cancel streaming or open rewind on double-Esc.
+final class EmptyComposerEscapeTracker {
+  DateTime? _lastEmptyEscAt;
+  void reset() => _lastEmptyEscAt = null;
+
+  bool onKeyDown(LogicalKeyboardKey key, bool empty, FolioController ctrl) {
+    if (key != LogicalKeyboardKey.escape || !empty) {
+      _lastEmptyEscAt = null;
+      return false;
+    }
+    if (ctrl.isStreaming) {
+      _lastEmptyEscAt = null;
+      unawaited(ctrl.cancelStreaming());
+      return true;
+    }
+    final now = DateTime.now();
+    final isDouble =
+        _lastEmptyEscAt != null &&
+        now.difference(_lastEmptyEscAt!) <= const Duration(milliseconds: 500);
+    _lastEmptyEscAt = isDouble ? null : now;
+    if (isDouble) ctrl.openRewindMenu();
+    return isDouble;
+  }
+}
 
 typedef RewindDiag = ({String key, String? detail, String? reason});
 
@@ -28,35 +54,6 @@ RewindDiag rewindDiagFrom(Object error) {
   );
 }
 
-String? formatRewindDiag(BistreLocalizationController l, RewindDiag diag) {
-  final raw = (diag.reason ?? diag.detail)?.trim();
-  if (raw != null && raw.isNotEmpty) {
-    return l.hasKey(raw) ? l.resolveDiagnosticText(raw) : l.isolate(raw);
-  }
-  return l.hasKey(diag.key) ? l.resolveDiagnosticText(diag.key) : null;
-}
-
-int countFilesForTurn(String turnNodeId, FolioController ctrl) {
-  if (ctrl.checkpoints.isEmpty) return 0;
-  final children = <String, List<String>>{};
-  int? targetMs;
-  for (final n in ctrl.allThreadNodes) {
-    if (n.id == turnNodeId) targetMs = n.createdAtMs;
-    if (n.parentId case final p?) (children[p] ??= []).add(n.id);
-  }
-  final desc = <String>{};
-  for (final stack = [turnNodeId]; stack.isNotEmpty;) {
-    final id = stack.removeLast();
-    if (desc.add(id)) stack.addAll(children[id] ?? const []);
-  }
-  return {
-    for (final cp in ctrl.checkpoints)
-      if ((cp.nodeId != null && desc.contains(cp.nodeId)) ||
-          (cp.nodeId == null && targetMs != null && cp.createdAtMs >= targetMs))
-        cp.filePath,
-  }.length;
-}
-
 Widget buildRewindErrorBanner(
   BistreThemeData t,
   BistreLocalizationController l,
@@ -67,50 +64,53 @@ Widget buildRewindErrorBanner(
   required VoidCallback? onRetry,
   String? targetTag,
   VoidCallback? onDismiss,
-}) => buildDiagnosticBannerSurface(
-  t,
-  l,
-  key: ValueKey<String>('rewind_${scope}_error'),
-  dotColor: t.statusErr,
-  message: l.t(msg),
-  reason: formatRewindDiag(l, diag),
-  reduceMotionOverride: ctrl.reduceMotionOverride,
-  copyKey: ValueKey<String>('rewind_${scope}_error_copy'),
-  onCopyDetails: () => unawaited(
-    copyRedactedDiagnostic(
-      ctrl,
-      diag.key,
-      extra: ['scope=rewind.$scope', ?targetTag],
-      detail: diag.detail,
-      reason: diag.reason,
+}) {
+  final raw = (diag.reason ?? diag.detail)?.trim();
+  final reason = raw != null && raw.isNotEmpty
+      ? (l.hasKey(raw) ? l.resolveDiagnosticText(raw) : l.isolate(raw))
+      : (l.hasKey(diag.key) ? l.resolveDiagnosticText(diag.key) : null);
+  return buildDiagnosticBannerSurface(
+    t,
+    l,
+    key: ValueKey('rewind_${scope}_error'),
+    dotColor: t.statusErr,
+    message: l.t(msg),
+    reason: reason,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    copyKey: ValueKey('rewind_${scope}_error_copy'),
+    onCopyDetails: () => unawaited(
+      copyRedactedDiagnostic(
+        ctrl,
+        diag.key,
+        extra: ['scope=rewind.$scope', ?targetTag],
+        detail: diag.detail,
+        reason: diag.reason,
+      ),
     ),
-  ),
-  onDismiss: onDismiss,
-  actions: [
-    EngravedButton(
-      key: ValueKey<String>('rewind_${scope}_retry'),
-      label: l.t(L10nKey.commonRetry),
-      compact: true,
-      onPressed: onRetry,
-    ),
-  ],
-);
+    onDismiss: onDismiss,
+    actions: [
+      EngravedButton(
+        key: ValueKey('rewind_${scope}_retry'),
+        label: l.t(L10nKey.commonRetry),
+        compact: true,
+        onPressed: onRetry,
+      ),
+    ],
+  );
+}
 
 Widget buildRewindTurnRow(
   BistreThemeData t,
   BistreLocalizationController l,
-  FolioController ctrl,
-  EngineNode turn,
+  RewindTurnEntry entry,
   bool selected,
   VoidCallback? onTap,
 ) {
-  final summary = plainPreview(turn.content);
-  final count = countFilesForTurn(turn.id, ctrl);
   final accent = selected ? t.accentBrass : t.inkMuted;
   return BistreSpacing.only(b: 4).pad(
     BistreInteractive(
       onTap: onTap,
-      semanticsLabel: summary,
+      semanticsLabel: entry.summary,
       selected: selected,
       builder: (_, hov, _) => bistrePanel(
         selected
@@ -124,13 +124,15 @@ Widget buildRewindTurnRow(
             children: [
               BistreUiIcon.rewind.glyph(13, accent),
               InkText.compact(
-                summary,
+                entry.summary,
                 color: selected ? t.inkPrimary : t.inkSecondary,
                 singleLine: true,
               ).exp,
-              if (count > 0)
+              if (entry.fileCount > 0)
                 InkText.caption(
-                  l.t(L10nKey.rewindFilesCount, {'count': '$count'}),
+                  l.t(L10nKey.rewindFilesCount, {
+                    'count': '${entry.fileCount}',
+                  }),
                   color: accent,
                 ),
             ],
