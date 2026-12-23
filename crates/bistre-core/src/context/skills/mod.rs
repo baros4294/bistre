@@ -264,13 +264,13 @@ pub(crate) fn list_skills_state_with_home(
     thread_id: Option<&str>,
     home_dir: Option<&Path>,
 ) -> BistreResult<Vec<SkillStateEntry>> {
-    let disabled_global = load_string_set(storage, KV_GLOBAL_DISABLED)?;
-    let thread_overrides = match thread_id {
-        Some(tid) => load_bool_map(storage, &format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}"))?,
+    let disabled_global: HashSet<String> = load_kv_json(storage, KV_GLOBAL_DISABLED)?;
+    let thread_overrides: HashMap<String, bool> = match thread_id {
+        Some(tid) => load_kv_json(storage, &format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}"))?,
         None => HashMap::new(),
     };
-    let unloaded = match thread_id {
-        Some(tid) => load_string_set(storage, &format!("{KV_THREAD_UNLOADED_PREFIX}{tid}"))?,
+    let unloaded: HashSet<String> = match thread_id {
+        Some(tid) => load_kv_json(storage, &format!("{KV_THREAD_UNLOADED_PREFIX}{tid}"))?,
         None => HashSet::new(),
     };
 
@@ -325,10 +325,8 @@ pub(crate) fn list_skills_state_with_home(
 }
 
 fn read_skill_md_confined(skill_md_path: &Path) -> String {
-    let Some(parent) = skill_md_path.parent() else {
-        return String::new();
-    };
-    let Some(file_name) = skill_md_path.file_name() else {
+    let (Some(parent), Some(file_name)) = (skill_md_path.parent(), skill_md_path.file_name())
+    else {
         return String::new();
     };
     crate::skills::read_confined_utf8_capped(
@@ -386,13 +384,13 @@ pub(crate) fn set_skill_enabled_with_home(
     }
     if let Some(tid) = req.thread_id {
         let key = format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}");
-        let mut map = load_bool_map(storage, &key)?;
+        let mut map: HashMap<String, bool> = load_kv_json(storage, &key)?;
         map.insert(clean_slug.to_owned(), req.enabled);
         let serialized = serde_json::to_string(&map)
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
         storage.set_kv_meta(key, serialized)?;
     } else {
-        let mut set = load_string_set(storage, KV_GLOBAL_DISABLED)?;
+        let mut set: HashSet<String> = load_kv_json(storage, KV_GLOBAL_DISABLED)?;
         if req.enabled {
             set.remove(clean_slug);
         } else {
@@ -418,7 +416,9 @@ pub(crate) fn load_unloaded_skills(
     thread_id: &str,
 ) -> BistreResult<Vec<String>> {
     let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
-    let mut slugs: Vec<String> = load_string_set(storage, &key)?.into_iter().collect();
+    let mut slugs: Vec<String> = load_kv_json::<HashSet<String>>(storage, &key)?
+        .into_iter()
+        .collect();
     slugs.sort();
     Ok(slugs)
 }
@@ -439,15 +439,7 @@ pub(crate) fn format_unloaded_skills_overlay(unloaded: &[String]) -> Option<Stri
     Some(body)
 }
 
-pub(super) fn load_string_set(storage: &StorageHandle, key: &str) -> BistreResult<HashSet<String>> {
-    load_kv_json(storage, key)
-}
-
-fn load_bool_map(storage: &StorageHandle, key: &str) -> BistreResult<HashMap<String, bool>> {
-    load_kv_json(storage, key)
-}
-
-fn load_kv_json<T: serde::de::DeserializeOwned + Default>(
+pub(super) fn load_kv_json<T: serde::de::DeserializeOwned + Default>(
     storage: &StorageHandle,
     key: &str,
 ) -> BistreResult<T> {
