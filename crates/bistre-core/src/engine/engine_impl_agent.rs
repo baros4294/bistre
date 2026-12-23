@@ -66,7 +66,6 @@ impl InProcessEngine {
         self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
         self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
         self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (p, s, tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); crate::off_worker::blocking(move || reconcile_power_event_parts(&p, &s, &tx, event)).await };
-        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); crate::context_breakdown::branch_context_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &draft, &rates) }).await };
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
@@ -96,6 +95,50 @@ impl InProcessEngine {
         reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)
     }
 
+    pub fn context_breakdown(
+        &self,
+        thread_id: String,
+        leaf_node_id: String,
+        draft: String,
+    ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
+        let prices = self.pricing.snapshot();
+        let rev = self.storage.non_draft_revision();
+        let key = (thread_id.clone(), leaf_node_id.clone(), rev);
+        if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
+            return Box::pin(async move { Ok(cached.with_draft(&draft)) });
+        }
+        let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone());
+        Box::pin(off_worker(&self.storage, move |s| {
+            let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
+            let inv = crate::context_breakdown::build_invariant_breakdown(
+                s,
+                Some(&dir),
+                &thread_id,
+                &leaf_node_id,
+                &rates,
+            )?;
+            let inv = std::sync::Arc::new(inv);
+            let breakdown = inv.with_draft(&draft);
+            cache.insert(key, prices, inv);
+            Ok(breakdown)
+        }))
+    }
+
+    pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
+        let raw = match self.vault.get(&mcp::bearer_vault_key(server_id)) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    server_id,
+                    "mcp bearer lookup failed"
+                );
+                return None;
+            }
+        };
+        let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
+        (!s.trim().is_empty()).then_some(s)
+    }
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         self.events_tx.subscribe()
     }

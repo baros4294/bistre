@@ -67,7 +67,6 @@ Widget _goalStrip(
   final completed = goal.completed;
   final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
   return FolioSurface(
-    borderRadius: 11,
     padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
     child: Row(
       spacing: BistreSpacing.s8,
@@ -304,7 +303,6 @@ class _SideAnswerCard extends StatelessWidget {
     );
     return FolioSurface(
       tone: FolioTone.elevated,
-      borderRadius: 11,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(
         BistreSpacing.s12,

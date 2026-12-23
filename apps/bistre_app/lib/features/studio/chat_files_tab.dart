@@ -272,7 +272,7 @@ Widget _chatFileRow(
   required VoidCallback onShowInChat,
 }) => FolioSurface(
   tone: FolioTone.elevated,
-  borderRadius: 8,
+  borderRadius: BistreRadius.r8,
   padding: BistreSpacing.steb(10, 6, 4, 6),
   child: Row(
     spacing: 8,
