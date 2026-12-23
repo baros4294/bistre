@@ -1131,6 +1131,43 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         install_idx = win_job.index("uses: taiki-e/install-action@")
         self.assertLess(shim_idx, install_idx)
 
+    def test_mutants_windows_paths_cover_win32_modules_and_reject_dead_path(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        manifest_txt = (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8")
+        manifest_targets = {
+            line.strip()
+            for line in manifest_txt.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+
+        self.assertNotIn("pipe_identity_win32.rs", mutants_yml)
+
+        win32_files = sorted(
+            path.relative_to(REPO_ROOT).as_posix()
+            for path in (REPO_ROOT / "crates" / "bistre-crypto" / "src").glob("*_win32.rs")
+        )
+        self.assertIn("crates/bistre-crypto/src/fs_confinement_win32.rs", win32_files)
+        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
+            self.assertNotIn(win_file, manifest_targets)
+
+        expected_paths = (
+            "crates/bistre-crypto/src/pipe_identity.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
+        )
+        pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
+        detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
+            "\n  cargo-mutants-windows:\n", 1
+        )[0]
+        win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
+        win_paths_block = win_job.split("win_paths=(", 1)[1].split(")", 1)[0]
+        scheduled_block = win_job.split("\n          else\n", 1)[1]
+
+        for pathspec in expected_paths:
+            self.assertIn(f'"{pathspec}"', pr_block)
+            self.assertIn(f"'{pathspec}'", detect_job)
+            self.assertIn(f"'{pathspec}'", win_paths_block)
+            self.assertIn(f"--file '{pathspec}'", scheduled_block)
+
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         step_marker = "      - name: Run Android Kotlin unit tests\n"

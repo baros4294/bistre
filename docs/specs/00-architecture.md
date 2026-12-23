@@ -1,4 +1,4 @@
-# Spec 00: System Architecture & Execution Topology
+# Spec 00: System Architecture, Execution Topology
 
 ## 1. Layer Boundaries
 Bistre enforces strict one-way hexagonal dependencies (`ADR-0001`, `ADR-0003`):
@@ -14,15 +14,15 @@ Bistre enforces strict one-way hexagonal dependencies (`ADR-0001`, `ADR-0003`):
 1. `InProcessEngine`: Embedded directly inside the process (Android production and standalone desktop).
 2. `LocalIpcEngine` (`crates/bistre-core/src/engine/engine_rpc.rs`): Connects over Unix Domain Socket (`$XDG_RUNTIME_DIR/bistre-daemon-<16 hex of the data dir>.sock`) or Windows Named Pipe (`\\.\pipe\bistre-daemon-<16 hex of the data dir>`) to active-scoped `bistre-daemon` (`ADR-0013`). The endpoint name is predictable, so the channel is bound to the signed-in user: the daemon creates every pipe instance with an owner-only protected DACL (current user + `SYSTEM`, `bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity`) and rejects remote clients, and the client refuses any pipe whose server process runs as another account (`GetNamedPipeServerProcessId` + token user SID) or any Unix socket whose peer uid differs, before writing a request (`diag.daemon.unavailable` / `ipc_server_foreign_user`). The audited Win32 shims live in `bistre-crypto` (`windows-sys` features `Win32_Security_Authorization`, `Win32_System_Pipes`). Closing the Flutter window terminates the GUI process completely (0 MB Impeller/Dart RAM) while `bistre-daemon` stays alive strictly while an agent run or scheduled cron task is active (≤30 MB RSS), exiting cleanly once idle or immediately if `serve_local_ipc` exits with an unrecoverable error so `daemon.lock` is never orphaned. On Windows and Linux, default IPC-only desktop `bistre-ffi` builds open `IpcRawClient::open_desktop` (`crates/bistre-ffi/src/state.rs`) with bounded daemon relaunch and no in-process failover; opt-in `in-process-engine` desktop builds use `DesktopEngine` (`open_desktop_engine` in `crates/bistre-core/src/daemon/daemon_launch.rs`), which connects to the folder's daemon via `LocalIpcEngine` (starting it detached when none answers and failing over to `InProcessEngine` under `daemon.lock` when the daemon cannot relaunch) or opens `InProcessEngine` directly when no daemon binary is installed; one process ever writes a folder (`daemon.lock`). Every `EngineClient` method crosses the pipe through one generated RPC table, and events arrive on one subscription that replays the event log after a reconnect (`ADR-0003`).
 
-## 3. Process, Thread & Shutdown Ownership
+## 3. Process, Thread, Shutdown Ownership
 - Every background task runs on a bounded Tokio runtime or dedicated named OS thread (`bistre-sqlite-writer`).
 - Channels are strictly bounded (`cap=256`); contiguous token deltas merge under backpressure so memory never grows unboundedly.
 - Graceful shutdown (desktop window close through `didRequestAppExit`, Android `detached`; `FolioController.shutdownEngine` runs once) flushes pending chat deletes, window bounds, and quiet settings, then calls `shutdown_runtime`: runs are cancelled and every run's `wake` is notified, so runs in a backoff or approval wait record their final state instead of being aborted at the 5 s drain deadline. It then runs `reclaim_storage()` (`PRAGMA wal_checkpoint(TRUNCATE)` + `PRAGMA optimize`), and releases the data folder's writer lock (`daemon.lock`). With the daemon, `shutdown_runtime` only ends the app's event subscription: the daemon finishes live work and exits once idle.
 
 ## 4. Phased Rollout Waves (Day-1 Abstractions)
-All AIO, performance, i18n, and two-track OTA abstractions are locked from Day 1 while features ship vertically in three waves:
-- Phase 1 (Core Desktop & Android Client, self-updatable from Day 1): Core workspace (`bistre_app`, `bistre-core`, `bistre-storage`, `bistre-crypto`, `bistre-daemon`), Big 3 + OpenAI-compatible wire dialects, 5-class self-healing, synthesized AIO registry + Default models, in-process Rust tools + MCP (`2026-07-28` + legacy fallback), worktree sub-agents, `SKILL.md` loader, and Dual Trust + Wallet Shield.
-- Wave 2 (Voice & Image AIO): Speech-to-Text, streaming Text-to-Speech, and schema-driven OpenAPI async image generation/editing with WAL-before-POST idempotency.
+All AIO, performance, i18n, and two-track OTA abstractions were locked from Day 1 and all three rollout waves are shipped on `main` (see §6):
+- Phase 1 (Core Desktop, Android Client, self-updatable): Core workspace (`bistre_app`, `bistre-core`, `bistre-storage`, `bistre-crypto`, `bistre-daemon`), Big 3 + OpenAI-compatible wire dialects, 5-class self-healing, synthesized AIO registry + Default models, in-process Rust tools + MCP (`2026-07-28` + legacy fallback), worktree sub-agents, `SKILL.md` loader, and Dual Trust + Wallet Shield.
+- Wave 2 (Voice, Image AIO): Speech-to-Text, streaming Text-to-Speech, and schema-driven OpenAPI async image generation/editing with WAL-before-POST idempotency.
 - Wave 3 (Video): Async video generation and editing.
 
 ## 5. Source Module Layout & Structural Guards
