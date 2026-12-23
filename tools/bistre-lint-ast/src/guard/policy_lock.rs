@@ -46,6 +46,7 @@ pub(crate) const ROOT_MD_ALLOWLIST: &[&str] = &[
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
+    "SOUL.md",
     "THIRD_PARTY_NOTICES.md",
 ];
 
