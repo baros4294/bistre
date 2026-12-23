@@ -53,6 +53,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     _prefillCtrl.text = widget.controller.replyPrefill;
   }
 
+  void _hidePopover() => _popover.hide();
+
   @override
   void dispose() {
     _prefillCtrl.dispose();
@@ -62,9 +64,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller, effectivePreset = ctrl.effectiveTrustPreset;
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final effectivePreset = ctrl.effectiveTrustPreset;
     final toolsOff = effectivePreset == 'off';
     final webSearch = ctrl.effectiveWebSearchEndpoint;
     final hasActiveTool =
@@ -93,13 +96,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
             if (hasActiveTool)
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentBrass,
-                    shape: BoxShape.circle,
-                  ),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: theme.accentBrass,
+                  shape: BoxShape.circle,
                 ),
               ),
           ],
@@ -113,9 +115,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller, workspace = ctrl.workspaceRootPath;
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final workspace = ctrl.workspaceRootPath;
     final effectivePreset = ctrl.effectiveTrustPreset;
     final toolsOff = effectivePreset == 'off';
     final webSearch = ctrl.effectiveWebSearchEndpoint;
@@ -124,12 +127,17 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget row(Widget a, Widget b, {double gap = 8}) =>
-        Row(spacing: gap, children: [a.exp, b]);
+    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
+      children: [
+        a.exp,
+        if (gap > 0) SizedBox(width: gap),
+        b,
+      ],
+    );
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
-      onDismiss: _popover.hide,
+      onDismiss: _hidePopover,
       preferredWidth: 412,
       minWidth: 340,
       preferredMaxHeight: maxH,
@@ -147,7 +155,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               dimension: 28,
               semanticsLabel: l10n.t(L10nKey.settingsTitle),
               onPressed: () {
-                _popover.hide();
+                _hidePopover();
                 ctrl.openSettings(SettingsTab.agent);
               },
             ),
@@ -235,11 +243,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           row(
             _statusRow(
               theme,
-              BistreUiIcon.folder,
-              l10n.t(L10nKey.chatToolsWorkspace),
+              icon: BistreUiIcon.folder,
+              label: l10n.t(L10nKey.chatToolsWorkspace),
               // No "Off" caption; the empty detail and the button say it.
-              workspace.isNotEmpty ? workspace : null,
-              workspace.isNotEmpty,
+              detail: workspace.isNotEmpty ? workspace : null,
+              active: workspace.isNotEmpty,
             ),
             EngravedButton(
               label: l10n.t(L10nKey.settingsAgentChooseFolder),
@@ -259,9 +267,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           row(
             _statusRow(
               theme,
-              BistreUiIcon.globe,
-              l10n.t(L10nKey.chatToolsWebSearch),
-              toolsOff && webSearch.isNotEmpty
+              icon: BistreUiIcon.globe,
+              label: l10n.t(L10nKey.chatToolsWebSearch),
+              muted: toolsOff,
+              detail: toolsOff && webSearch.isNotEmpty
                   ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
                   : webSearch.isNotEmpty
                   ? (webSearch == 'auto' || webSearch == 'duckduckgo'
@@ -270,8 +279,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                         ? webSearch.substring('searxng:'.length)
                         : webSearch)
                   : null,
-              !toolsOff && webSearch.isNotEmpty,
-              muted: toolsOff,
+              active: !toolsOff && webSearch.isNotEmpty,
             ),
             BistreSwitch(
               value: webSearch.isNotEmpty,
@@ -307,11 +315,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 }
 
 Widget _statusRow(
-  BistreThemeData theme,
-  BistreUiIcon icon,
-  String label,
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
   String? detail,
-  bool active, {
+  bool active = false,
   bool muted = false,
 }) {
   final accent = active ? theme.statusOk : theme.inkMuted;

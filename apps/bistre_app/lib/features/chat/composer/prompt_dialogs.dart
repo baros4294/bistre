@@ -158,12 +158,10 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           id: base?.id ?? '',
           title: _title.text.trim(),
           body: _body.text.trim(),
-          tags: _tags.text
-              .split(',')
-              .map((t) => t.trim().toLowerCase())
-              .where((t) => t.isNotEmpty)
-              .toSet()
-              .toList(growable: false),
+          tags: {
+            for (final t in _tags.text.split(','))
+              if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+          }.toList(growable: false),
           scope: base?.scope ?? 'user',
           createdAtMs: base?.createdAtMs ?? 0,
         ),
@@ -227,12 +225,16 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           onSubmitted: () => unawaited(_submit()),
         ),
         if (_saveFailed)
-          DiagnosticBannerSurface(
+          KeyedSubtree(
             key: const Key('prompt_editor_error_banner'),
-            dotColor: theme.statusErr,
-            message: l10n.t(L10nKey.diagStorageIoError),
-            reduceMotionOverride: widget.reduceMotionOverride,
-            onDismiss: () => setState(() => _saveFailed = false),
+            child: buildDiagnosticBannerSurface(
+              theme,
+              l10n,
+              dotColor: theme.statusErr,
+              message: l10n.t(L10nKey.diagStorageIoError),
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onDismiss: () => setState(() => _saveFailed = false),
+            ),
           ),
       ],
     );
@@ -272,10 +274,7 @@ class _PromptVariableFillDialogState extends State<PromptVariableFillDialog> {
       for (final s in widget.variables)
         TextEditingController(text: s.defaultValue),
     ];
-    _focusNodes = List<FocusNode>.generate(
-      widget.variables.length,
-      (_) => FocusNode(),
-    );
+    _focusNodes = [for (final _ in widget.variables) FocusNode()];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _focusNodes.isNotEmpty) _focusNodes.first.requestFocus();
     });

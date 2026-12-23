@@ -110,11 +110,11 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   Widget _compactBtn(
     BistreLocalizationController l10n,
-    String key,
+    String id,
     L10nKey labelKey,
     VoidCallback? onPressed,
   ) => EngravedButton(
-    key: Key(key),
+    key: Key('composer_prompts_${id}_btn'),
     label: l10n.t(labelKey),
     compact: true,
     onPressed: onPressed,
@@ -122,27 +122,26 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
-      overlayBuilder: (ctx) {
-        final ctrl = widget.controller;
-        final maxH = (MediaQuery.sizeOf(ctx).height * 0.72).clamp(260.0, 560.0);
-        return BistreAnchoredPopover(
-          anchorContext: context,
-          link: _link,
-          onDismiss: _popover.hide,
-          preferredWidth: 420,
-          minWidth: 320,
-          preferredMaxHeight: maxH,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: ListenableBuilder(
-            listenable: ctrl.catalog,
-            builder: (c, _) => _buildPopoverBody(c),
-          ),
-        );
-      },
+      overlayBuilder: (ctx) => BistreAnchoredPopover(
+        anchorContext: context,
+        link: _link,
+        onDismiss: _popover.hide,
+        preferredWidth: 420,
+        minWidth: 320,
+        preferredMaxHeight: (MediaQuery.sizeOf(ctx).height * 0.72).clamp(
+          260.0,
+          560.0,
+        ),
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: ListenableBuilder(
+          listenable: ctrl.catalog,
+          builder: (c, _) => _buildPopoverBody(c),
+        ),
+      ),
       builder: (_, isOpen) => BistreIconButton(
         key: const Key('composer_prompts_button'),
         icon: BistreUiIcon.bookOpen,
@@ -152,7 +151,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         expanded: isOpen,
         semanticsLabel: l10n.t(L10nKey.composerPromptsButton),
         onPressed: () {
-          unawaited(widget.controller.ensurePromptsLoaded());
+          unawaited(ctrl.ensurePromptsLoaded());
           _popover.toggle();
         },
       ),
@@ -160,14 +159,11 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Widget _buildPopoverBody(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final allUser = widget.controller.allPromptTemplates.where(
-      (p) => p.isUserScope,
-    );
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    final allUser = ctrl.allPromptTemplates.where((p) => p.isUserScope);
     final hasHidden = allUser.any((p) => p.isHidden);
     final visible = _showHidden ? allUser : allUser.where((p) => !p.isHidden);
-    final tags = {for (final p in visible) ...p.tags}.toList(growable: false)
-      ..sort();
+    final tags = {for (final p in visible) ...p.tags}.toList()..sort();
     final activeTag = tags.contains(_selectedTag) ? _selectedTag : null;
     final query = _searchCtrl.text, draft = widget.currentDraftText().trim();
     final filtered = [
@@ -196,12 +192,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               onChanged: (_) => setState(() {}),
               onSubmitted: () {},
             ).exp,
-            _compactBtn(
-              l10n,
-              'composer_prompts_new_btn',
-              L10nKey.composerPromptsNew,
-              _openEditor,
-            ),
+            _compactBtn(l10n, 'new', L10nKey.composerPromptsNew, _openEditor),
           ],
         ),
         const SizedBox(height: BistreSpacing.s8),
@@ -250,27 +241,26 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
 
   Widget _buildFooter(BistreLocalizationController l10n, String draft) {
     final busy = _busy.contains(_kTransferKey);
+    Widget btn(String id, L10nKey k, VoidCallback? fn) =>
+        _compactBtn(l10n, id, k, fn);
     return Wrap(
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s8,
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _compactBtn(
-          l10n,
-          'composer_prompts_save_draft_btn',
+        btn(
+          'save_draft',
           L10nKey.composerPromptsSaveDraft,
           draft.isEmpty ? null : () => _openEditor(initialBody: draft),
         ),
-        _compactBtn(
-          l10n,
-          'composer_prompts_import_btn',
+        btn(
+          'import',
           L10nKey.composerPromptsImport,
           busy ? null : () => unawaited(_importJson()),
         ),
-        _compactBtn(
-          l10n,
-          'composer_prompts_export_btn',
+        btn(
+          'export',
           L10nKey.composerPromptsExport,
           busy ? null : () => unawaited(_exportJson()),
         ),
@@ -298,15 +288,13 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       return BistreSpacing.symV(BistreSpacing.s24)
           .pad(InkText.caption(l10n.t(emptyKey)).centered);
     }
-    return ScrollEdgeFade(
+    return ScrollEdgeFade.singleChild(
       fadeColor: BistreTheme.of(context).bgElevated,
-      child: SingleChildScrollView(
-        padding: BistreSpacing.symV(4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [for (final p in filtered) _buildRow(context, l10n, p)],
-        ),
+      padding: BistreSpacing.symV(4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (final p in filtered) _buildRow(context, l10n, p)],
       ),
     );
   }
@@ -374,7 +362,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     BistreLocalizationController l10n,
     EnginePromptTemplate p,
   ) {
-    final ctrl = widget.controller, busy = _busy.contains(p.id);
+    final ctrl = widget.controller,
+        busy = _busy.contains(p.id),
+        hid = p.isHidden;
     VoidCallback? guard(Future<void> Function() op) =>
         busy ? null : () => unawaited(_guardBusy(p.id, op));
     Widget act(BistreUiIcon i, L10nKey k, VoidCallback? fn) => BistreIconButton(
@@ -392,13 +382,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       ),
       if (p.isBuiltin)
         act(
-          p.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-          p.isHidden
-              ? L10nKey.composerPromptsUnhide
-              : L10nKey.composerPromptsHide,
-          guard(
-            () => ctrl.setPromptTemplateHidden(p.id, isHidden: !p.isHidden),
-          ),
+          hid ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+          hid ? L10nKey.composerPromptsUnhide : L10nKey.composerPromptsHide,
+          guard(() => ctrl.setPromptTemplateHidden(p.id, isHidden: !hid)),
         )
       else ...[
         act(

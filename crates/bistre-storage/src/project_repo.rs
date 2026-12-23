@@ -50,13 +50,22 @@ fn resolve_project_folder(mut project: ProjectRecord, data_dir: Option<&Path>) -
 const WORKSPACE_SELECT: &str =
     "SELECT id, name, root_path, instructions, created_at_ms FROM workspaces";
 
+fn reject_default_workspace(id: &str) -> BistreResult<()> {
+    if id == DEFAULT_WORKSPACE_ID {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "default_workspace_is_no_project",
+        ));
+    }
+    Ok(())
+}
+
 impl StorageHandle {
     /// Every project, oldest first (the default workspace is not one).
     pub fn list_projects(&self) -> BistreResult<Vec<ProjectRecord>> {
-        let conn = self.open_reader()?;
         let data_dir = self.data_dir();
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             &format!("{WORKSPACE_SELECT} WHERE id != ?1 ORDER BY created_at_ms ASC"),
             params![DEFAULT_WORKSPACE_ID],
             |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
@@ -68,10 +77,9 @@ impl StorageHandle {
         if project_id == DEFAULT_WORKSPACE_ID {
             return Ok(None);
         }
-        let conn = self.open_reader()?;
         let data_dir = self.data_dir();
         crate::query_opt(
-            &conn,
+            &*self.open_reader()?,
             &format!("{WORKSPACE_SELECT} WHERE id = ?1"),
             params![project_id],
             |row| read_project(row).map(|p| resolve_project_folder(p, data_dir)),
@@ -80,12 +88,7 @@ impl StorageHandle {
 
     /// Creates the project (empty id) or updates it; the caller has validated the fields.
     pub fn save_project(&self, mut project: ProjectRecord) -> BistreResult<ProjectRecord> {
-        if project.id == DEFAULT_WORKSPACE_ID {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "default_workspace_is_no_project",
-            ));
-        }
+        reject_default_workspace(&project.id)?;
         if project.id.trim().is_empty() {
             project.id = Uuid::now_v7().to_string();
             project.created_at_ms = now_unix_ms();
@@ -116,12 +119,7 @@ impl StorageHandle {
 
     /// Deletes the project; its chats move to the default workspace first, so none is lost.
     pub fn delete_project(&self, project_id: String) -> BistreResult<()> {
-        if project_id == DEFAULT_WORKSPACE_ID {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "default_workspace_is_no_project",
-            ));
-        }
+        reject_default_workspace(&project_id)?;
         self.write_tx(move |tx| {
             exec_cached(
                 tx,
@@ -149,10 +147,7 @@ impl StorageHandle {
                 tx,
                 "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?1)",
                 &target,
-            )? {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            if exec_cached(
+            )? || exec_cached(
                 tx,
                 "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
                 params![target, thread_id],

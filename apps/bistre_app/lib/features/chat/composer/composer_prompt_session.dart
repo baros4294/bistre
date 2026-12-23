@@ -19,11 +19,9 @@ bool tryApplyPromptTriggerToken(
 ) {
   if (!token.startsWith(kPromptTriggerTokenPrefix)) return false;
   final id = token.substring(kPromptTriggerTokenPrefix.length);
-  for (final p in ctrl.userPromptTemplates) {
-    if (p.id == id) {
-      hostKey.currentState?.selectPrompt(p, replaceSlashTrigger: true);
-      break;
-    }
+  final match = ctrl.userPromptTemplates.where((p) => p.id == id).firstOrNull;
+  if (match != null) {
+    hostKey.currentState?.selectPrompt(match, replaceSlashTrigger: true);
   }
   return true;
 }
@@ -77,11 +75,7 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
   }) {
     final vars = extractPromptVariables(template.body);
     if (vars.isEmpty) {
-      _applyPromptText(
-        template.body,
-        promptId: template.id,
-        replaceSlashTrigger: replaceSlashTrigger,
-      );
+      _applyPromptText(template.body, template.id, replaceSlashTrigger);
       return;
     }
     setState(() {
@@ -108,22 +102,21 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
   void _dismissModal() {
     if (_portal.isShowing) _portal.hide();
     setState(() {
-      _fillPrompt = null;
+      _fillPrompt = _editingPrompt = null;
       _fillVars = const <PromptVariableSpec>[];
       _editorOpen = false;
-      _editingPrompt = null;
       _editorInitialBody = '';
     });
     widget.focusNode.requestFocus();
   }
 
   void _applyPromptText(
-    String resolved, {
-    required String promptId,
-    required bool replaceSlashTrigger,
+    String resolved,
+    String promptId,
+    bool replaceSlashTrigger, [
     String? expectedThreadId,
     int? expectedDraftEpoch,
-  }) {
+  ]) {
     final tc = widget.textController, ctrl = widget.controller;
     if (!canApplyAsyncComposerInsert(
       ctrl,
@@ -161,13 +154,7 @@ class ComposerPromptHostState extends State<ComposerPromptHost> {
           final id = fill.id, replace = _replaceSlashTrigger;
           final tid = _targetThreadId, epoch = _targetDraftEpoch;
           _dismissModal();
-          _applyPromptText(
-            resolved,
-            promptId: id,
-            replaceSlashTrigger: replace,
-            expectedThreadId: tid,
-            expectedDraftEpoch: epoch,
-          );
+          _applyPromptText(resolved, id, replace, tid, epoch);
         },
       );
     }

@@ -213,17 +213,14 @@ fn shell_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+    ToolExecutionOutput::simple(
+        "shell",
+        ToolRiskTier::Tier2ExternalSideEffect,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+    )
+    .with_duration(started)
 }
 
 pub(crate) fn format_background_handle_output(

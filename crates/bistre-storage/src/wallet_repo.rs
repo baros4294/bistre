@@ -318,9 +318,8 @@ impl StorageHandle {
 
     /// Returns total recorded spend across all time in exact `MoneyMicros`.
     pub fn sum_wallet_spend_micros(&self) -> BistreResult<MoneyMicros> {
-        let conn = self.open_reader()?;
         query_micros(
-            &conn,
+            &*self.open_reader()?,
             "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger",
             [],
         )
@@ -328,9 +327,8 @@ impl StorageHandle {
 
     /// Returns recorded spend since `since_unix_ms` (e.g., start of current day) in exact `MoneyMicros`.
     pub fn sum_wallet_spend_since_micros(&self, since_unix_ms: i64) -> BistreResult<MoneyMicros> {
-        let conn = self.open_reader()?;
         query_micros(
-            &conn,
+            &*self.open_reader()?,
             "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger WHERE created_at_ms >= ?1",
             [since_unix_ms],
         )
@@ -338,8 +336,7 @@ impl StorageHandle {
 
     /// Settled spend of one chat, every purpose and all time (open reservations left out).
     pub fn thread_spend_micros(&self, thread_id: &str) -> BistreResult<MoneyMicros> {
-        let conn = self.open_reader()?;
-        thread_spend_micros_on(&conn, thread_id)
+        thread_spend_micros_on(&*self.open_reader()?, thread_id)
     }
 }
 

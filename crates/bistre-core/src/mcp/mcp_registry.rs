@@ -91,10 +91,7 @@ pub(crate) async fn search_registry(
     }
     let fetched = web.get(url.as_str(), MAX_REGISTRY_BYTES).await?;
     if fetched.truncated || !(200..300).contains(&fetched.status) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_registry",
-        ));
+        return Err(crate::tool_spill::err_mcp("mcp_registry"));
     }
     parse_registry_page(&fetched.body)
 }

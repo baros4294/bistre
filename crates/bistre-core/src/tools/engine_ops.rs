@@ -78,10 +78,7 @@ pub(crate) async fn dispatch_rewind_rpc(
             let (tid, ws, tgt, mode, ov, sk) = parse_params(params)?;
             to_payload(&engine.execute_rewind(tid, ws, tgt, mode, ov, sk).await?)
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_rpc_method",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_rpc_method")),
     }
 }
 

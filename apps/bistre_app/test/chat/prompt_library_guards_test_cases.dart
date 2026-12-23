@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/primitives/folio_skeleton_rows.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
@@ -146,8 +145,8 @@ void registerPromptLibraryGuardsTests() {
         );
         expect(
           find.descendant(
-            of: find.byKey(const Key('prompt_editor_dialog')),
-            matching: find.byType(DiagnosticBannerSurface),
+            of: find.byKey(const Key('prompt_editor_error_banner')),
+            matching: find.text(s.t(L10nKey.diagStorageIoError)),
           ),
           findsOneWidget,
         );
