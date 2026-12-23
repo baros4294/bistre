@@ -23,6 +23,41 @@ pub struct ScopedHistoryQuery<'a> {
     pub workspace_root: Option<&'a str>,
 }
 
+/// Caller-scoped access predicate for `memory_entries`: permits only `'global'`,
+/// `('thread', thread_id)`, and (when assigned) `('project', project_id)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryAccessScope<'a> {
+    pub thread_id: &'a str,
+    pub project_id: Option<&'a str>,
+}
+
+impl<'a> MemoryAccessScope<'a> {
+    #[must_use]
+    pub fn new(thread_id: &'a str, project_id: Option<&'a str>) -> Self {
+        let project_id = project_id.map(str::trim).filter(|s| !s.is_empty());
+        Self {
+            thread_id,
+            project_id,
+        }
+    }
+
+    #[must_use]
+    pub fn allows(&self, scope: &str, scope_id: &str) -> bool {
+        match scope {
+            "global" => true,
+            "thread" => scope_id == self.thread_id,
+            "project" => self.project_id.is_some_and(|p| p == scope_id),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum MemoryScopeFilter<'a> {
+    Unscoped(Option<&'a str>, Option<&'a str>),
+    Scoped(Option<&'a str>, &'a MemoryAccessScope<'a>),
+}
+
 impl StorageHandle {
     /// Scoped full-text search for `history_search` (`A-128`, `A-142`):
     /// - Defaults strictly to `scope.thread_id`; cross-thread recall requires `allow_cross_thread`.
@@ -61,22 +96,37 @@ impl StorageHandle {
         scope_id: Option<&str>,
         limit: u32,
     ) -> BistreResult<Vec<MemoryEntryRecord>> {
+        self.search_memory_entries_inner(query, MemoryScopeFilter::Unscoped(scope, scope_id), limit)
+    }
+
+    /// Caller-scoped BM25 search over `memory_entries` enforcing `MemoryAccessScope` on both FTS5
+    /// and `SQLITE_CORRUPT_VTAB` scan fallback paths.
+    pub fn search_memory_entries_scoped(
+        &self,
+        query: &str,
+        scope: Option<&str>,
+        access: &MemoryAccessScope<'_>,
+        limit: u32,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
+        self.search_memory_entries_inner(query, MemoryScopeFilter::Scoped(scope, access), limit)
+    }
+
+    fn search_memory_entries_inner(
+        &self,
+        query: &str,
+        filter: MemoryScopeFilter<'_>,
+        limit: u32,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
         let Some((trimmed, terms, lim)) = prepare_query(query, limit, 100) else {
             return Ok(Vec::new());
         };
         let conn = self.open_reader()?;
-        let scan = || search_memory_entries_by_scan(&conn, &terms, scope, scope_id, lim);
+        let scan = || search_memory_entries_by_scan(&conn, &terms, filter, lim);
         if self.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
         self.or_scan_on_fts_corrupt(
-            run_memory_fts_search(
-                &conn,
-                &sanitize_fts_or_query(&trimmed),
-                scope,
-                scope_id,
-                lim,
-            ),
+            run_memory_fts_search(&conn, &sanitize_fts_or_query(&trimmed), filter, lim),
             scan,
         )
     }
@@ -133,25 +183,56 @@ fn run_scoped_fts_query(
     q.query(conn, |r| map_search_hit(r, needle, true))
 }
 
-fn append_memory_scope(q: &mut SqlQuery, p: &str, scope: Option<&str>, id: Option<&str>) {
-    for (col, val) in [("scope", scope), ("scope_id", id)] {
-        let pre = format!(" AND {p}{col} = ?");
-        q.opt(&pre, val.map(|s| Value::Text(s.into())));
+pub(crate) fn append_memory_access(
+    q: &mut SqlQuery,
+    p: &str,
+    scope: Option<&str>,
+    access: &MemoryAccessScope<'_>,
+) {
+    q.opt(
+        &format!(" AND {p}scope = ?"),
+        scope.map(|s| Value::Text(s.into())),
+    );
+    q.bind(
+        &format!(" AND ({p}scope = 'global' OR ({p}scope = 'thread' AND {p}scope_id = ?"),
+        Value::Text(access.thread_id.to_owned()),
+        ")",
+    );
+    if let Some(pid) = access.project_id.map(str::trim).filter(|s| !s.is_empty()) {
+        q.bind(
+            &format!(" OR ({p}scope = 'project' AND {p}scope_id = ?"),
+            Value::Text(pid.to_owned()),
+            ")",
+        );
+    }
+    q.sql.push(')');
+}
+
+pub(crate) fn append_memory_filter(q: &mut SqlQuery, p: &str, filter: MemoryScopeFilter<'_>) {
+    match filter {
+        MemoryScopeFilter::Unscoped(scope, id) => {
+            for (col, val) in [("scope", scope), ("scope_id", id)] {
+                q.opt(
+                    &format!(" AND {p}{col} = ?"),
+                    val.map(|s| Value::Text(s.into())),
+                );
+            }
+        }
+        MemoryScopeFilter::Scoped(scope, access) => append_memory_access(q, p, scope, access),
     }
 }
 
 fn run_memory_fts_search(
     conn: &Connection,
     fts_query: &str,
-    scope: Option<&str>,
-    scope_id: Option<&str>,
+    filter: MemoryScopeFilter<'_>,
     limit: i64,
 ) -> BistreResult<Vec<MemoryEntryRecord>> {
     let mut q = SqlQuery::new(
         "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
     );
     q.bind.push(Value::Text(fts_query.to_owned()));
-    append_memory_scope(&mut q, "m.", scope, scope_id);
+    append_memory_filter(&mut q, "m.", filter);
     q.int(
         " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
         limit,
@@ -162,14 +243,13 @@ fn run_memory_fts_search(
 fn search_memory_entries_by_scan(
     conn: &Connection,
     terms: &[String],
-    scope: Option<&str>,
-    scope_id: Option<&str>,
+    filter: MemoryScopeFilter<'_>,
     limit: i64,
 ) -> BistreResult<Vec<MemoryEntryRecord>> {
     let mut q = SqlQuery::new(
         "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
-    append_memory_scope(&mut q, "", scope, scope_id);
+    append_memory_filter(&mut q, "", filter);
     for term in terms {
         let pat = escape_like_pattern(term);
         q.bind(" AND (key LIKE ?", Value::Text(pat.clone()), " ESCAPE '\\'");
