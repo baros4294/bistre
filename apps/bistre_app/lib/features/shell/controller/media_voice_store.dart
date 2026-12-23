@@ -17,11 +17,9 @@ class MediaVoiceStore extends ChangeNotifier {
   final voiceControlsState = ValueNotifier<int>(0);
   final liveVoiceTranscriptNotifier = ValueNotifier<int>(0);
 
-  String? liveVoiceSessionId;
+  String? liveVoiceSessionId, liveVoiceError;
   bool dictatingActive = false, liveVoiceConnecting = false;
-  String liveVoiceState = 'idle';
-  String? liveVoiceError;
-  String liveVoiceTranscript = '';
+  String liveVoiceState = 'idle', liveVoiceTranscript = '';
   bool liveVoiceTranscriptIsUser = false;
 
   String? get speakingNodeId => speakingNodeIdNotifier.value;
@@ -34,8 +32,7 @@ class MediaVoiceStore extends ChangeNotifier {
   final Map<String, List<ComposerAttachment>> attachmentsByThread =
       <String, List<ComposerAttachment>>{};
   int attachmentSeq = 0;
-  ComposerAttachment? playingAttachment;
-  ComposerAttachment? previewingAttachment;
+  ComposerAttachment? playingAttachment, previewingAttachment;
   EngineNode? inspectingTurnNode;
 
   static String _keyOf(String? threadId) =>
@@ -76,9 +73,8 @@ class MediaVoiceStore extends ChangeNotifier {
     }
   }
 
-  void clearAttachmentsFor(String? threadId) {
-    attachmentsByThread.remove(_keyOf(threadId));
-  }
+  void clearAttachmentsFor(String? threadId) =>
+      attachmentsByThread.remove(_keyOf(threadId));
 
   bool updateAttachmentSizeFor(String? threadId, String id, int size) {
     final key = _keyOf(threadId);

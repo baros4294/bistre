@@ -29,12 +29,10 @@ class FloatingVoicePill extends StatelessWidget {
       ctrl.liveVoiceError != null;
 
   @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder(
-      valueListenable: controller.voiceControlsState,
-      builder: (context, _, _) => _buildBody(context),
-    );
-  }
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller.voiceControlsState,
+    builder: (context, _, _) => _buildBody(context),
+  );
 
   Widget _buildBody(BuildContext context) {
     final ctrl = controller;
@@ -78,11 +76,12 @@ class FloatingVoicePill extends StatelessWidget {
               reduceMotionOverride: ctrl.reduceMotionOverride,
             )
           else
-            SizedBox.square(
-              dimension: 7,
-              child: bistrePanel(
-                hasError ? theme.statusErr : theme.inkMuted,
-                radius: BistreRadius.full,
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: hasError ? theme.statusErr : theme.inkMuted,
+                shape: BoxShape.circle,
               ),
             ),
           const SizedBox(width: BistreSpacing.s8),
@@ -114,11 +113,7 @@ class FloatingVoicePill extends StatelessWidget {
             WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
           ],
           const SizedBox(width: BistreSpacing.s8),
-          SizedBox(
-            width: 1,
-            height: 18,
-            child: ColoredBox(color: theme.borderHairline),
-          ),
+          Container(width: 1, height: 18, color: theme.borderHairline),
           const SizedBox(width: BistreSpacing.s4),
           if (!isLive) ...[
             Flexible(
@@ -207,7 +202,7 @@ class FloatingVoicePill extends StatelessWidget {
     VoidCallback onPressed, {
     bool circled = false,
   }) {
-    Widget btn = BistreIconButton(
+    final btn = BistreIconButton(
       icon: icon,
       size: circled ? 14 : 15,
       dimension: 34,
@@ -215,10 +210,9 @@ class FloatingVoicePill extends StatelessWidget {
       semanticsLabel: label,
       onPressed: onPressed,
     );
-    if (circled) {
-      btn = bistrePanel(theme.bgSurface, radius: BistreRadius.full, child: btn);
-    }
-    return btn;
+    return circled
+        ? bistrePanel(theme.bgSurface, radius: BistreRadius.full, child: btn)
+        : btn;
   }
 }
 

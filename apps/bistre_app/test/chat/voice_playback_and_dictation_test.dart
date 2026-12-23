@@ -207,9 +207,7 @@ void main() {
         debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
           final w = e.widget;
           if (w is PassageItem) passageRebuilds++;
-          if (w is ComposerDesktopTrailingActions ||
-              w is ComposerSendActions ||
-              w is FolioComposer) {
+          if (w is ComposerDesktopTrailingActions || w is FolioComposer) {
             composerRebuilds++;
           }
           prevHook?.call(e, builtOnce);

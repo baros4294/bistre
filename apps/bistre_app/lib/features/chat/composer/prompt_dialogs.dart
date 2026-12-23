@@ -31,6 +31,7 @@ Widget _promptDialogFrame(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s16,
       children: [
         SingleChildScrollView(
           child: Column(
@@ -39,7 +40,6 @@ Widget _promptDialogFrame(
             children: fields,
           ),
         ).flexible,
-        const SizedBox(height: BistreSpacing.s16),
         Wrap(
           alignment: WrapAlignment.end,
           spacing: BistreSpacing.s8,

@@ -11,6 +11,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shell/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, buildSubagentWakeupNote;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
@@ -19,40 +21,33 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
-    show PassageBranchPager, buildPassageMenuEntries, buildPassageSpeakButton;
+    show
+        buildPassageBranchPager,
+        buildPassageMenuEntries,
+        buildPassageSpeakButton;
 
-class PinnedContextBanner extends StatelessWidget {
-  const PinnedContextBanner({super.key, required this.onClear});
-
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.only(t: 4, b: 6).pad(
-      Row(
-        spacing: 6,
-        children: [
-          const Expanded(child: FolioDivider()),
-          const SizedBox(width: 4),
-          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
-          InkText.caption(
-            l10n.t(L10nKey.chatPinnedContextBanner),
-            color: theme.accentBrass,
-          ),
-          bistreCloseButton(
-            l10n.t(L10nKey.threadUnpin),
-            onClear,
-            size: 11,
-            dimension: 24,
-          ),
-          const SizedBox(width: 4),
-          const Expanded(child: FolioDivider()),
-        ],
-      ),
-    );
-  }
+Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  return BistreSpacing.only(t: 4, b: 6).pad(
+    Row(
+      spacing: 6,
+      children: [
+        const Expanded(child: FolioDivider()),
+        const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
+        InkText.caption(
+          l10n.t(L10nKey.chatPinnedContextBanner),
+          color: theme.accentBrass,
+        ),
+        bistreCloseButton(
+          l10n.t(L10nKey.threadUnpin),
+          onClear,
+          size: 11,
+          dimension: 24,
+        ),
+        const Expanded(child: FolioDivider()),
+      ],
+    ),
+  );
 }
 
 /// A summary standing in for earlier messages. The user can correct it (Edit) or bring the
@@ -423,14 +418,23 @@ class GoalCheckNote extends StatelessWidget {
 
 /// A reactive wakeup note core injected when a background shell task or subagent finished.
 class BackgroundTaskWakeupNote extends StatelessWidget {
-  const BackgroundTaskWakeupNote({super.key});
+  const BackgroundTaskWakeupNote({super.key, this.node});
+
+  final EngineNode? node;
 
   @override
-  Widget build(BuildContext context) => _feedSystemNote(
-    context,
-    BistreUiIcon.terminal,
-    L10nKey.chatBgTaskWakeupNote,
-  );
+  Widget build(BuildContext context) {
+    final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
+    if (ctrl != null) {
+      final sub = buildSubagentWakeupNote(context, ctrl, node!);
+      if (sub != null) return sub;
+    }
+    return _feedSystemNote(
+      context,
+      BistreUiIcon.terminal,
+      L10nKey.chatBgTaskWakeupNote,
+    );
+  }
 }
 
 Widget _feedSystemNote(
