@@ -126,7 +126,7 @@ impl StorageHandle {
 
     /// Deletes every thread in `thread_ids` and all derived rows in one immediate transaction,
     /// recording a durable pending-scrub flag in `kv_meta` when at least one thread is removed
-    /// and scheduling a coalesced background forensic scrub (`D4-05`, `A-121`).
+    /// and scheduling a coalesced background forensic scrub (`D4-05`).
     pub fn delete_threads_batch(&self, thread_ids: Vec<String>) -> BistreResult<u32> {
         let ids = dedup_thread_ids(thread_ids);
         if ids.is_empty() {

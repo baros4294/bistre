@@ -1,5 +1,5 @@
 //! CWD-safe shell chat-grant scoping, direct-argv binary launcher, and Tier-3 shell-interpreter
-//! gating (`3D-P0-2`/`D1-02`, `D1-05`, `A-027`).
+//! gating (`3D-P0-2`/`D1-02`, `D1-05`).
 
 use std::path::{Path, PathBuf};
 

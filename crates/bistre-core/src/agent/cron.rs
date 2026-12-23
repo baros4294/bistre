@@ -260,7 +260,7 @@ fn poll_due_cron_jobs_with_misfire_inner(
 
 impl InProcessEngine {
     /// Starts the run a due job asks for: creates a chat named after the job, prepares an
-    /// isolated fail-closed cron worktree when `job.use_worktree` is true (`A-137`), starts
+    /// isolated fail-closed cron worktree when `job.use_worktree` is true, starts
     /// the run, and ensures terminal async completion or failure always transitions `last_status`
     /// out of `"started"` (`3B D4-6`).
     pub fn start_scheduled_run(&self, job: CronJobRecord) -> BoxFuture<'_, BistreResult<String>> {
@@ -349,7 +349,7 @@ impl InProcessEngine {
         });
     }
 
-    /// Creates a fail-closed isolated cron worktree (`A-137`): missing workspace roots or git/copy
+    /// Creates a fail-closed isolated cron worktree: missing workspace roots or git/copy
     /// failure returns an error instead of falling back to the live user workspace.
     async fn prepare_cron_worktree(&self, job_id: &str, thread_id: &str) -> BistreResult<PathBuf> {
         let roots = crate::projects::workspace_roots_for(&self.storage, Some(thread_id))?;

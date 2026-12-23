@@ -123,7 +123,6 @@ mod imp {
             );
         }
 
-        /// Returns how many times `name` has fired in this scope.
         #[must_use]
         pub fn hit_count(&self, name: &str) -> usize {
             lock_or_recover(&REGISTRY, "failpoint_registry")

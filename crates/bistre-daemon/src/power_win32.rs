@@ -273,7 +273,7 @@ pub(crate) fn create_owner_only_pipe(
 }
 
 /// Hidden top-level Win32 window receiving `WM_QUERYENDSESSION` / `WM_ENDSESSION` broadcasts
-/// even when `bistre-daemon` runs detached/windowless (`A-081`).
+/// even when `bistre-daemon` runs detached/windowless.
 #[derive(Debug)]
 pub(crate) struct Win32SessionShutdownWatcher {
     hwnd: Arc<AtomicIsize>,

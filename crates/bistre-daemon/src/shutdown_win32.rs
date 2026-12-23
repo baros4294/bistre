@@ -1,10 +1,10 @@
 //! Windows console-control (`CTRL_C`/`CTRL_CLOSE`/`CTRL_LOGOFF`/`CTRL_SHUTDOWN`) signal listener
-//! (`A-081`, `D5-5`).
+//! (`D5-5`).
 
 #![cfg(windows)]
 
 /// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
-/// `CTRL_SHUTDOWN`) (`A-081`).
+/// `CTRL_SHUTDOWN`).
 pub(crate) async fn wait_for_windows_console_signal() {
     let mut ctrl_close = match tokio::signal::windows::ctrl_close() {
         Ok(sig) => Some(sig),

@@ -1,4 +1,4 @@
-//! Bounded local IPC framing (`A-085`): 4 MiB inline frame ceiling with transparent bounded
+//! Bounded local IPC framing: 4 MiB inline frame ceiling with transparent bounded
 //! multi-chunk handoff up to 64 MiB total so oversized single allocations and retained multi-MiB
 //! buffers are impossible on both client and daemon streams.
 
@@ -15,9 +15,9 @@ pub const MAX_INLINE_IPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// Persistent reader buffer capacity threshold above which buffers are released after a frame.
 pub const MAX_RETAINED_FRAME_BUF_BYTES: usize = 256 * 1024;
-/// Periodic heartbeat frame interval emitted by the daemon event stream (`A-080`).
+/// Periodic heartbeat frame interval emitted by the daemon event stream.
 pub const IPC_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
-/// Maximum silence tolerated on an open daemon event stream before detecting a half-open socket (`A-080`).
+/// Maximum silence tolerated on an open daemon event stream before detecting a half-open socket.
 pub const IPC_EVENT_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long one frame may take to arrive.
 pub const IPC_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
@@ -147,7 +147,7 @@ where
         .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }
 
-/// Reads one frame of the daemon event stream with a bounded liveness timeout (`A-080`).
+/// Reads one frame of the daemon event stream with a bounded liveness timeout.
 pub async fn read_ipc_frame_when_ready<R, T>(reader: &mut R) -> BistreResult<T>
 where
     R: AsyncRead + Unpin,

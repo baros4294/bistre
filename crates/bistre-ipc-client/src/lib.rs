@@ -1,11 +1,11 @@
 //! Thin local IPC transport connecting desktop UIs to persistent `bistre-daemon` without
-//! pulling `bistre-core`, `rusqlite`, `reqwest`, `rustls`, `tiktoken`, or `regex` (`A-002`).
+//! pulling `bistre-core`, `rusqlite`, `reqwest`, `rustls`, `tiktoken`, or `regex`.
 //!
 //! Provides:
 //! - Owner-verified Named Pipe / Unix Domain Socket streams (`client`)
 //! - Persistent multiplexed unary RPC pool with `D5-6` non-replay safety (`pool`)
-//! - Single-flight relaunch, crash-loop circuit breaker (`A-083`), protocol handshake (`A-082`),
-//!   and cursor-replaying event follower with cancellation (`A-080`, `A-084`) (`relaunch`)
+//! - Single-flight relaunch, crash-loop circuit breaker, protocol handshake,
+//! and cursor-replaying event follower with cancellation (`relaunch`)
 //! - Cross-process `StartupLock`, `WriterLock`, and `bundled_daemon_exe` discovery (`locks`)
 //! - Thin untyped JSON/binary client (`raw_client::IpcRawClient`) for desktop `bistre-ffi`
 

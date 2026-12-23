@@ -7,7 +7,7 @@
 //!   `x-goog-api-key` and, for 307/308, the request body.
 //! - **OTA**: update feeds and artifacts; credential-free, `.no_proxy()`, public-only DNS
 //!   resolution, and at most [`MAX_OTA_REDIRECTS`] redirects rejecting HTTPS->HTTP downgrades,
-//!   loopback, and RFC1918 / non-public targets (`A-079`).
+//! loopback, and RFC1918 / non-public targets.
 //! - **loopback**: local MCP servers and local-server discovery (no proxy, no redirects).
 //! - **public web**: model-directed fetches through `PublicWebTransport` (public-IP pinning).
 #![expect(
@@ -29,7 +29,7 @@ use crate::sse::INITIAL_LINE_TIMEOUT;
 
 const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 
-/// Hard global ceiling on bodies read through [`read_body_capped`] (`A-135`).
+/// Hard global ceiling on bodies read through [`read_body_capped`].
 pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
 
 /// Monotonic generation bumped on OS wake / network restoration so idle TCP/HTTP2 pools drop.
@@ -39,7 +39,6 @@ static HTTP_POOL_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SHARED_PROVIDER_POOL: LazyLock<SwappableHttpPool> =
     LazyLock::new(|| SwappableHttpPool::with_optional_client(None, provider_client));
 
-/// Returns the current HTTP keepalive pool generation counter.
 pub(crate) fn http_pool_generation() -> u64 {
     HTTP_POOL_GENERATION.load(Ordering::Acquire)
 }
@@ -160,7 +159,7 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
 /// Most redirects an OTA feed or artifact request follows.
 pub(crate) const MAX_OTA_REDIRECTS: usize = 6;
 
-/// Validates an initial OTA feed or artifact URL before issuing a request (`A-079`).
+/// Validates an initial OTA feed or artifact URL before issuing a request.
 /// Accepts public `https://` URLs and loopback `http://` test feeds; refuses RFC1918,
 /// link-local, loopback `https://`, embedded credentials, and non-HTTP(S) schemes.
 pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'static str> {
@@ -186,7 +185,7 @@ pub(crate) fn validate_ota_initial_url(url: &reqwest::Url) -> Result<(), &'stati
     }
 }
 
-/// Validates one OTA redirect hop from `origin` to `target` (`A-079`).
+/// Validates one OTA redirect hop from `origin` to `target`.
 ///
 /// - Rejects hop counts at or above [`MAX_OTA_REDIRECTS`].
 /// - Rejects any HTTPS->HTTP downgrade unconditionally.
@@ -226,7 +225,7 @@ pub(crate) fn validate_ota_redirect(
 }
 
 /// Builds the hardened OTA client: credential-free, `.no_proxy()`, public-only DNS resolver,
-/// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets (`A-079`).
+/// and strict redirect validation rejecting downgrades, loopback, and RFC1918 targets.
 pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
     ensure_tls_provider();
     reqwest::Client::builder()
@@ -308,7 +307,7 @@ pub(crate) fn public_stream_client(
 }
 
 /// Reads the post-decompression body of `resp` up to `min(max_bytes, MAX_CAPPED_BODY_BYTES)`:
-/// returns `broken` on I/O error and `too_large` as soon as the decompressed stream exceeds cap (`A-135`).
+/// returns `broken` on I/O error and `too_large` as soon as the decompressed stream exceeds cap.
 pub(crate) async fn read_body_capped(
     mut resp: reqwest::Response,
     max_bytes: usize,
