@@ -123,7 +123,7 @@ impl StdioTransport {
         if cmd_str.is_empty() {
             return Err(crate::tool_spill::err_invalid("mcp_stdio_command_empty"));
         }
-        crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
+        crate::mcp_stdio::record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
         apply_user_env_overlay(&mut cmd, resolved_env);
         cmd.args(&server.args);

@@ -624,7 +624,7 @@ impl BackgroundTaskManager {
     /// Signals all running background tasks to stop and awaits supervisor completion up to
     /// `timeout`, aborting stragglers on expiry. Returns `true` when every supervisor finished
     /// before the deadline.
-    pub async fn kill_all_and_drain(&self, timeout: Duration) -> bool {
+    pub async fn terminate_all_tasks(&self, timeout: Duration) -> bool {
         self.kill_all();
         let mut supervisors = std::mem::take(&mut *lock_or_recover(
             &self.supervisors,

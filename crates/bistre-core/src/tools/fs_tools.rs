@@ -186,7 +186,7 @@ pub(crate) fn run(
 
 /// The workspace root a path names and the path inside it; secret files are refused.
 fn resolve(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
-    let (root, rel) = crate::agent_context::resolve_root_and_path(roots, raw)
+    let (root, rel) = crate::agent_context::resolve_workspace_path(roots, raw)
         .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
     let rel = rel.trim().trim_start_matches("./").to_owned();
     if !rel.is_empty() && is_forbidden_secret_path(&rel) {

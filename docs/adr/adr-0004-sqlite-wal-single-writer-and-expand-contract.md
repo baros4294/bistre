@@ -1,4 +1,4 @@
-# ADR-0004: Bundled SQLite WAL Single-Writer Actor, Expand-Contract Migrations
+# ADR-0004: Bundled SQLite WAL Single-Writer Actor with Expand-Contract Migrations
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
