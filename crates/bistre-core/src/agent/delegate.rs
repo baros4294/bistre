@@ -8,8 +8,8 @@ use std::{
 };
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, BistreResult, EngineEvent, MoneyMicros, ProviderProfile,
-    RunStatus, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    BackgroundTaskStatus, BistreResult, EngineEvent, MoneyMicros, ProviderProfile, RunStatus,
+    ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
@@ -17,7 +17,8 @@ use tokio::sync::broadcast;
 
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    ResolvedSubagentSpec, resolve_subagent_spec, run_worktree_helper_task, update_and_emit_run,
+    ResolvedSubagentSpec, SubagentResumeEnv, resolve_subagent_spec, run_worktree_helper_task,
+    update_and_emit_run,
 };
 use crate::{
     agent::subagent::scheduler::BuildCommandEnv,
@@ -274,15 +275,8 @@ fn delegate_tool_output(
 }
 
 struct BgHelperJob {
-    storage: Arc<StorageHandle>,
-    services: StreamServices,
-    events_tx: broadcast::Sender<EngineEvent>,
-    tools: ActiveToolCatalog,
+    env: SubagentResumeEnv,
     cfg: HelperConfig,
-    provider: ProviderProfile,
-    keys: crate::credentials::KeyRing,
-    model: String,
-    cancel_flag: Arc<AtomicBool>,
     use_worktree: bool,
     thread_id: String,
     parent_run_id: String,
@@ -295,46 +289,47 @@ struct BgHelperJob {
 
 async fn run_background_helper_task(job: BgHelperJob) {
     let h_started = Instant::now();
+    let e = &job.env;
     let h_ctx = HelperContext {
-        provider: &job.provider,
-        keys: &job.keys,
-        model: &job.model,
-        cancel_flag: &job.cancel_flag,
+        provider: &e.provider,
+        keys: &e.keys,
+        model: &e.model,
+        cancel_flag: &e.parent_cancel_flag,
     };
+    let ids = (
+        job.thread_id.as_str(),
+        job.parent_run_id.as_str(),
+        job.sub_run_id.as_deref(),
+        job.index + 1,
+        job.use_worktree,
+        job.task.as_str(),
+    );
     let (outcome, conflict) = run_worktree_helper_task(
-        &job.storage,
-        &job.services,
-        &job.events_tx,
+        &e.storage,
+        &e.services,
+        &e.events_tx,
         &h_ctx,
-        (job.tools, job.cfg),
-        (
-            &job.thread_id,
-            &job.parent_run_id,
-            job.sub_run_id.as_deref(),
-            job.index + 1,
-            job.use_worktree,
-            &job.task,
-        ),
+        (e.catalog.clone(), job.cfg),
+        ids,
     )
     .await;
-    let (status, summary_text) = finish_helper_run_record(
-        &job.storage,
-        &job.events_tx,
+    let p_cancel = e.parent_cancel_flag.load(Ordering::SeqCst);
+    let (status, summary) = finish_helper_run_record(
+        &e.storage,
+        &e.events_tx,
         job.sub_run_id.as_deref(),
         &outcome.result,
-        job.cancel_flag.load(Ordering::SeqCst),
+        p_cancel,
         outcome.child_stopped,
         conflict,
         outcome.total_cost,
     );
+    let wakeup_id = job
+        .sub_run_id
+        .unwrap_or_else(|| format!("helper_{}", job.index + 1));
     job.subagent_guard
         .finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
-            job.sub_run_id
-                .unwrap_or_else(|| format!("helper_{}", job.index + 1)),
-            job.label,
-            status,
-            h_started,
-            summary_text,
+            wakeup_id, job.label, status, h_started, summary,
         ));
 }
 
@@ -347,34 +342,33 @@ fn launch_background_helpers(
     scope: (&str, &str, Instant),
 ) -> ToolExecutionOutput {
     let (thread_id, run_id, started) = scope;
+    let base_env = SubagentResumeEnv {
+        storage: Arc::clone(storage),
+        services: services.clone(),
+        events_tx: events_tx.clone(),
+        provider: ctx.provider.clone(),
+        keys: ctx.keys.clone(),
+        model: spec.effective_model,
+        catalog: spec.tools,
+        parent_cancel_flag: Arc::clone(ctx.cancel_flag),
+    };
     let mut lines = Vec::with_capacity(spec.tasks.len());
     for (index, task) in spec.tasks.into_iter().enumerate() {
         let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
-        let sub_run_id = start_helper_run_record(
-            storage,
-            events_tx,
-            (thread_id, run_id, &task),
-            (
-                spec.caps.max_steps,
-                spec.caps.spawn_depth,
-                Some(spec.profile.name.as_str()),
-            ),
-            None,
+        let lim = (
+            spec.caps.max_steps,
+            spec.caps.spawn_depth,
+            Some(spec.profile.name.as_str()),
         );
+        let sub_run_id =
+            start_helper_run_record(storage, events_tx, (thread_id, run_id, &task), lim, None);
         let title: String = task.chars().take(72).collect();
         let display_id = sub_run_id
             .clone()
             .unwrap_or_else(|| format!("helper_{}", index + 1));
         tokio::spawn(run_background_helper_task(BgHelperJob {
-            storage: Arc::clone(storage),
-            services: services.clone(),
-            events_tx: events_tx.clone(),
-            tools: spec.tools.clone(),
+            env: base_env.clone(),
             cfg: spec.cfg.clone(),
-            provider: ctx.provider.clone(),
-            keys: ctx.keys.clone(),
-            model: spec.effective_model.clone(),
-            cancel_flag: Arc::clone(ctx.cancel_flag),
             use_worktree: spec.use_worktree,
             thread_id: thread_id.to_owned(),
             parent_run_id: run_id.to_owned(),
@@ -459,6 +453,8 @@ pub(crate) fn finish_helper_run_record(
     conflict_preserved: bool,
     cost_micros: MoneyMicros,
 ) -> (BackgroundTaskStatus, String) {
+    use BackgroundTaskStatus as B;
+    use RunStatus as R;
     let existing = sub_run_id.and_then(|id| match storage.get_agent_run(id) {
         Ok(run) => run.map(|r| r.status),
         Err(err) => {
@@ -471,41 +467,26 @@ pub(crate) fn finish_helper_run_record(
         }
     });
     let (bg_status, run_status, summary_text, err_key) =
-        if conflict_preserved || existing == Some(RunStatus::ConflictPreserved) {
+        if conflict_preserved || existing == Some(R::ConflictPreserved) {
             let summary = match res {
                 Ok(s) => cap_subagent_summary(s),
                 Err(err) => format!("Conflict preserved: {err}"),
             };
-            (
-                BackgroundTaskStatus::Completed,
-                RunStatus::ConflictPreserved,
-                summary,
-                None,
-            )
-        } else if child_stopped || existing == Some(RunStatus::Stopped) {
-            (
-                BackgroundTaskStatus::Killed,
-                RunStatus::Stopped,
-                "Stopped".to_owned(),
-                None,
-            )
+            (B::Completed, R::ConflictPreserved, summary, None)
+        } else if child_stopped || existing == Some(R::Stopped) {
+            (B::Killed, R::Stopped, "Stopped".to_owned(), None)
         } else {
             match res {
-                Ok(s) => (
-                    BackgroundTaskStatus::Completed,
-                    RunStatus::Completed,
-                    cap_subagent_summary(s),
-                    None,
-                ),
+                Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
                 Err(err) if parent_cancelled => (
-                    BackgroundTaskStatus::Killed,
-                    RunStatus::Cancelled,
+                    B::Killed,
+                    R::Cancelled,
                     format!("Cancelled: {err}"),
                     Some(err.key.as_key().to_owned()),
                 ),
                 Err(err) => (
-                    BackgroundTaskStatus::Failed,
-                    RunStatus::Failed,
+                    B::Failed,
+                    R::Failed,
                     format!("Helper failed: {err}"),
                     Some(err.key.as_key().to_owned()),
                 ),
@@ -529,10 +510,6 @@ pub(crate) fn finish_helper_run_record(
     (bg_status, summary_text)
 }
 
-fn cancelled() -> BistreError {
-    crate::tool_spill::err_stream("cancelled")
-}
-
 async fn acquire_writer_permit(
     semaphore: Option<Arc<tokio::sync::Semaphore>>,
     cancel_flag: &AtomicBool,
@@ -545,7 +522,7 @@ async fn acquire_writer_permit(
         .await
         .map_err(|_| crate::tool_spill::err_internal("writer_semaphore_closed"))?;
     if cancel_flag.load(Ordering::SeqCst) {
-        return Err(cancelled());
+        return Err(crate::agent::subagent::runner::cancelled());
     }
     Ok(Some(permit))
 }

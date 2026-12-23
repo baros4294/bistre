@@ -43,12 +43,14 @@ pub(crate) fn update_and_emit_run(
 ) {
     match storage.update_agent_run(sub_run_id.to_owned(), patch) {
         Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            sub_run_id,
-            ctx_label,
-            "run update failed"
-        ),
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                sub_run_id,
+                ctx_label,
+                "run update failed"
+            );
+        }
     }
 }
 
@@ -150,13 +152,16 @@ pub(crate) fn resolve_subagent_spec(
 /// Probes git availability once per parent run and prepares an isolated overlay worktree,
 /// persisting `worktree_path` and `base_commit_sha` onto the child `agent_runs` record.
 pub(crate) async fn prepare_child_worktree_session(
-    storage: &StorageHandle,
-    services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    infra: (
+        &StorageHandle,
+        &StreamServices,
+        &broadcast::Sender<EngineEvent>,
+    ),
     parent_run_id: &str,
     sub_run_id: Option<&str>,
     child_tools: &mut ActiveToolCatalog,
 ) -> Option<SubagentWorktreeState> {
+    let (storage, services, events_tx) = infra;
     let (repo_root, srid) = (child_tools.workspace_root.clone()?, sub_run_id?);
     let svc = &services.workspace_env;
     if svc.lookup(parent_run_id, "git").is_none() {
@@ -164,15 +169,12 @@ pub(crate) async fn prepare_child_worktree_session(
         let ok = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(git_path))
             .await
             .is_ok_and(|res| res.is_ok());
-        svc.record(
-            parent_run_id,
-            "git",
-            if ok {
-                EnvProbeStatus::Available
-            } else {
-                EnvProbeStatus::Unavailable("not_a_git_repo".into())
-            },
-        );
+        let st = if ok {
+            EnvProbeStatus::Available
+        } else {
+            EnvProbeStatus::Unavailable("not_a_git_repo".into())
+        };
+        svc.record(parent_run_id, "git", st);
     }
     let state = match prepare_overlay_worktree(&repo_root, &services.data_dir, srid).await {
         Ok(state) => state,
@@ -188,18 +190,13 @@ pub(crate) async fn prepare_child_worktree_session(
     let wt_pb = PathBuf::from(&state.worktree_path);
     child_tools.workspace_root = Some(wt_pb.clone());
     child_tools.workspace_roots = vec![wt_pb];
-    update_and_emit_run(
-        storage,
-        events_tx,
-        srid,
-        AgentRunUpdate {
-            worktree_path: Some(Some(state.worktree_path.clone())),
-            base_commit_sha: Some(state.base_commit_sha.clone()),
-            worktree_owner: Some(Some("subagent".to_owned())),
-            ..AgentRunUpdate::default()
-        },
-        "persist_worktree_meta",
-    );
+    let patch = AgentRunUpdate {
+        worktree_path: Some(Some(state.worktree_path.clone())),
+        base_commit_sha: Some(state.base_commit_sha.clone()),
+        worktree_owner: Some(Some("subagent".to_owned())),
+        ..AgentRunUpdate::default()
+    };
+    update_and_emit_run(storage, events_tx, srid, patch, "persist_worktree_meta");
     Some(state)
 }
 
@@ -215,15 +212,12 @@ pub(crate) async fn finalize_child_worktree_session(
     let Some(state) = state.filter(|_| !child_stopped) else {
         return false;
     };
-    let (src_root, wt_path) = (
+    let (src, wt) = (
         Path::new(&state.source_root),
         Path::new(&state.worktree_path),
     );
     if !run_ok {
-        note_write(
-            "worktree_cleanup",
-            cleanup_subagent_worktree(src_root, wt_path).await,
-        );
+        note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
         return false;
     }
     match apply_worktree_diff(state).await {
@@ -239,10 +233,7 @@ pub(crate) async fn finalize_child_worktree_session(
             true
         }
         Ok(WorktreeApplyOutcome::Clean { .. } | WorktreeApplyOutcome::NoChanges) => {
-            note_write(
-                "worktree_cleanup",
-                cleanup_subagent_worktree(src_root, wt_path).await,
-            );
+            note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
             if let Some(srid) = sub_run_id {
                 let p = AgentRunUpdate {
                     conflict_diff: Some(None),
@@ -275,9 +266,7 @@ pub(crate) async fn run_worktree_helper_task(
     let (thread_id, parent_run_id, sub_run_id, index, use_worktree, task) = ids;
     let wt_state = if use_worktree {
         prepare_child_worktree_session(
-            storage,
-            services,
-            events_tx,
+            (storage, services, events_tx),
             parent_run_id,
             sub_run_id,
             &mut tools,
@@ -324,10 +313,9 @@ async fn attach_or_prepare_resume_worktree(
         ));
     }
     if spec.use_worktree {
+        let infra = (env.storage.as_ref(), &env.services, &env.events_tx);
         return prepare_child_worktree_session(
-            &env.storage,
-            &env.services,
-            &env.events_tx,
+            infra,
             parent_run_id,
             Some(&run.id),
             &mut spec.tools,
@@ -364,25 +352,26 @@ async fn run_resumed_subagent_task(
     subagent_guard: crate::bg_tasks::AsyncSubagentGuard,
 ) {
     let started = Instant::now();
-    let sub_run_id = run.id.clone();
-    let parent_run_id = run.parent_run_id.clone().unwrap_or_else(|| run.id.clone());
+    let (st, svc, tx) = (&env.storage, &env.services, &env.events_tx);
+    let parent_run_id = run.parent_run_id.as_deref().unwrap_or(&run.id);
+    let profile_depth = (
+        run.profile_name.as_deref().unwrap_or("explore"),
+        run.spawn_depth.saturating_sub(1),
+        Some(run.max_steps.max(run.step_index.saturating_add(1))),
+        run.cost_micros,
+    );
     let spec = resolve_subagent_spec(
-        &env.storage,
-        &env.services,
+        st,
+        svc,
         &env.catalog,
-        (&run.thread_id, &parent_run_id, &env.model),
-        (
-            run.profile_name.as_deref().unwrap_or("explore"),
-            run.spawn_depth.saturating_sub(1),
-            Some(run.max_steps.max(run.step_index.saturating_add(1))),
-            run.cost_micros,
-        ),
+        (&run.thread_id, parent_run_id, &env.model),
+        profile_depth,
         (&Value::Null, Vec::new()),
     );
     let (res, child_stopped, total_cost, wt_state) = match spec {
         Ok(mut s) => {
-            let wt = attach_or_prepare_resume_worktree(&env, &run, &parent_run_id, &mut s).await;
-            let history = load_resume_history(&env.storage, &sub_run_id);
+            let wt = attach_or_prepare_resume_worktree(&env, &run, parent_run_id, &mut s).await;
+            let history = load_resume_history(st, &run.id);
             let h_ctx = HelperContext {
                 provider: &env.provider,
                 keys: &env.keys,
@@ -390,11 +379,11 @@ async fn run_resumed_subagent_task(
                 cancel_flag: &env.parent_cancel_flag,
             };
             let out = make_helper(
-                (&env.storage, &env.services, &env.events_tx),
+                (st, svc, tx),
                 &h_ctx,
                 &s.tools,
                 s.cfg,
-                (&run.thread_id, &parent_run_id, Some(&sub_run_id), 1),
+                (&run.thread_id, parent_run_id, Some(&run.id), 1),
             )
             .run_loop(history, run.step_index)
             .await;
@@ -403,30 +392,31 @@ async fn run_resumed_subagent_task(
         Err(err) => (Err(err), false, run.cost_micros, None),
     };
     let conflict = finalize_child_worktree_session(
-        &env.storage,
-        &env.events_tx,
-        Some(&sub_run_id),
+        st,
+        tx,
+        Some(&run.id),
         wt_state.as_ref(),
         res.is_ok(),
         child_stopped,
     )
     .await;
-    let (bg_status, summary_text) = finish_helper_run_record(
-        &env.storage,
-        &env.events_tx,
-        Some(&sub_run_id),
+    let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
+    let (bg_status, summary) = finish_helper_run_record(
+        st,
+        tx,
+        Some(&run.id),
         &res,
-        env.parent_cancel_flag.load(Ordering::SeqCst),
+        p_cancel,
         child_stopped,
         conflict,
         total_cost,
     );
     subagent_guard.finish_with_wakeup(subagent_wakeup(
-        sub_run_id,
+        run.id,
         "resumed_subagent".to_owned(),
         bg_status,
         started,
-        summary_text,
+        summary,
     ));
 }
 

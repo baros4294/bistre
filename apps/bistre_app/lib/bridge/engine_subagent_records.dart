@@ -1,6 +1,5 @@
 import 'bistre_engine_gateway.dart' show normalizeApprovalDecision;
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 /// Isolated subagent control, transcript forensics, worktree lifecycle, and scoped approval RPCs.
 abstract interface class EngineSubagentGateway {

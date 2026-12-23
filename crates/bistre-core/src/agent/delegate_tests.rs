@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    AgentRunRecord, DiagnosticKey, EngineEvent, MoneyMicros, ProviderDialect, ProviderProfile,
-    RunStatus, SubagentControlAction, SubagentControlRequest, SubagentInspectMode, ThreadMode,
-    ToolApprovalDecision, TrustPreset, UnattendedPolicy,
+    AgentRunRecord, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, ProviderDialect,
+    ProviderProfile, RunStatus, SubagentControlAction, SubagentControlRequest, SubagentInspectMode,
+    ThreadMode, ToolApprovalDecision, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::{CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};

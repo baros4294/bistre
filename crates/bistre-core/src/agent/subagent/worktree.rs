@@ -123,8 +123,8 @@ pub(crate) async fn prepare_overlay_worktree(
             base_commit_sha = Some(commit_overlay_base(&git_exe, &target_dir).await?);
         }
     }
-    let used_git_worktree = base_commit_sha.is_some();
-    if !used_git_worktree {
+    let used_git = base_commit_sha.is_some();
+    if !used_git {
         let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
         crate::off_worker::blocking(move || overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut 0, 0))
             .await?;
@@ -134,7 +134,7 @@ pub(crate) async fn prepare_overlay_worktree(
         source_root,
         &target_dir,
         base_commit_sha,
-        used_git_worktree,
+        used_git,
     ))
 }
 
@@ -152,19 +152,11 @@ async fn run_git_args(git_exe: &Path, repo: &Path, args: &[&str], label: &str) {
 }
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
-    const COMMIT_ARGS: &[&str] = &[
-        "-c",
-        "user.name=bistre-subagent",
-        "-c",
-        "user.email=subagent@bistre.local",
-        "commit",
-        "--allow-empty",
-        "--no-verify",
-        "-m",
-        "bistre-overlay-base",
-    ];
+    const COMMIT_ARGS: &str = "-c user.name=bistre-subagent -c user.email=subagent@bistre.local \
+        commit --allow-empty --no-verify -m bistre-overlay-base";
+    let args: Vec<&str> = COMMIT_ARGS.split_ascii_whitespace().collect();
     run_git_args(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_args(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
+    run_git_args(git_exe, worktree, &args, "overlay_commit").await;
 
     let mut rev = git_cmd(git_exe, worktree);
     rev.args(["rev-parse", "HEAD"]);
@@ -185,10 +177,11 @@ fn patch_file_path(wt: &Path, sub_run_id: &str) -> PathBuf {
 }
 
 fn remove_patch_file_for_worktree_sync(worktree_path: &Path) {
-    let Some(name) = worktree_path.file_name().and_then(|n| n.to_str()) else {
-        return;
-    };
-    let Some(sub_run_id) = name.strip_prefix("wt-") else {
+    let Some(sub_run_id) = worktree_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("wt-"))
+    else {
         return;
     };
     let patch_path = patch_file_path(worktree_path, sub_run_id);

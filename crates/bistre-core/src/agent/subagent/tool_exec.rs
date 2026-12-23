@@ -245,7 +245,7 @@ async fn request_interactive_subagent_permit(
         run_id: child_id.to_owned(),
         call_id: call.call_id.clone(),
     };
-    let (tx, rx) = oneshot::channel();
+    let (tx_chan, rx) = oneshot::channel();
     let request = EngineEvent::ToolApprovalRequested {
         thread_id: helper.thread_id.to_owned(),
         run_id: child_id.to_owned(),
@@ -255,31 +255,27 @@ async fn request_interactive_subagent_permit(
         risk_tier: risk,
         allowlist_prefix: allowlist_prefix.map(str::to_owned),
     };
-    lock_or_recover(&helper.services.pending_approvals, "pending_approvals").insert(
+    let (st, svc, tx) = (helper.storage, &helper.services, helper.events_tx);
+    lock_or_recover(&svc.pending_approvals, "pending_approvals").insert(
         key.clone(),
         PendingApproval {
-            reply: tx,
+            reply: tx_chan,
             request: request.clone(),
         },
     );
     set_subagent_status(helper, child_id, RunStatus::WaitingApproval);
-    emit_logged(
-        helper.storage,
-        helper.events_tx,
-        Some(helper.thread_id.to_owned()),
-        request,
-    );
+    emit_logged(st, tx, Some(helper.thread_id.to_owned()), request);
     let (response, cancelled_waiting) =
-        wait_for_decision(rx, &stop_scope.combined, &helper.services.wake).await;
-    lock_or_recover(&helper.services.pending_approvals, "pending_approvals").remove(&key);
+        wait_for_decision(rx, &stop_scope.combined, &svc.wake).await;
+    lock_or_recover(&svc.pending_approvals, "pending_approvals").remove(&key);
     if !cancelled_waiting && !stop_scope.stop.load(Ordering::SeqCst) {
         set_subagent_status(helper, child_id, RunStatus::Running);
     }
     match response.decision {
         ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
             record_approval_grants(
-                helper.storage,
-                &helper.services.thread_auto_approvals,
+                st,
+                &svc.thread_auto_approvals,
                 helper.thread_id,
                 &call.name,
                 parsed_args,
@@ -288,16 +284,13 @@ async fn request_interactive_subagent_permit(
                 allowlist_prefix,
                 &response,
             );
-            Ok(helper
-                .services
-                .broker
-                .issue(helper.thread_id, &call.name, parsed_args))
+            Ok(svc.broker.issue(helper.thread_id, &call.name, parsed_args))
         }
         ToolApprovalDecision::Deny | ToolApprovalDecision::Stop => {
             if response.decision == ToolApprovalDecision::Stop {
                 stop_scope.stop.store(true, Ordering::SeqCst);
             } else if !cancelled_waiting {
-                lock_or_recover(&helper.services.thread_auto_approvals, "approval_memory").deny(
+                lock_or_recover(&svc.thread_auto_approvals, "approval_memory").deny(
                     child_id,
                     &call.name,
                     parsed_args,
