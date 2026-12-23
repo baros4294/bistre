@@ -525,10 +525,7 @@ impl InProcessEngine {
                     out.usage.output_tokens,
                 ),
             );
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_title",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_title"));
         }
         crate::diag_log::record(
             "info",
@@ -647,10 +644,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let text = content.trim();
         if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "summary_length",
-            ));
+            return Err(crate::tool_spill::err_invalid("summary_length"));
         }
         self.storage
             .rewrite_compaction_summary(thread_id, node_id, text)
@@ -716,10 +710,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let text = source.content.trim();
         if text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_message",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_message"));
         }
         let defaults = load_default_models(&self.storage);
         let lang = target_language
@@ -739,10 +730,7 @@ impl InProcessEngine {
             )
             .await?;
         if out.text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_translation",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_translation"));
         }
         let meta = serde_json::json!({
             "provider_id": out.provider.id,
