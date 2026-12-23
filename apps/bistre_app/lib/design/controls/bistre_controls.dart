@@ -547,13 +547,15 @@ class _BistreSwitchState extends State<BistreSwitch>
                 final t = BistreMotion.easeOut.transform(_ctrl.value);
                 final dx = (isRtl ? -1.0 : 1.0) * (t * 18.0);
                 return DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: BistreHsv.lerpColor(offTrack, onTrack, t),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: BistreHsv.lerpColor(offBorder, theme.accentWax, t),
-                      width: focused && !widget.value ? 2 : 1,
+                    radius: BistreRadius.full,
+                    borderColor: BistreHsv.lerpColor(
+                      offBorder,
+                      theme.accentWax,
+                      t,
                     ),
+                    borderWidth: focused && !widget.value ? 2 : 1,
                     boxShadow: focused && widget.value
                         ? dualFocusRingShadows(theme)
                         : null,
@@ -695,7 +697,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
 
             return bistrePanel(
               theme.bgSurface,
-              radius: BorderRadius.circular(9),
+              radius: BistreRadius.control,
               border: theme.borderControl,
               child: (const EdgeInsetsDirectional.all(3)).pad(content),
             );
@@ -769,14 +771,12 @@ Widget _buildSegmentTile<T>(
   pressScale: 1.0,
   focusBorderRadius: BistreRadius.r6,
   builder: (context, hovered, _) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: bistreBox(
       color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      borderRadius: BistreRadius.chip,
-      border: Border.all(
-        color: selected && theme.cardShadow.isEmpty
-            ? theme.borderControl
-            : theme.borderControl.withValues(alpha: 0),
-      ),
+      radius: BistreRadius.chip,
+      borderColor: selected && theme.cardShadow.isEmpty
+          ? theme.borderControl
+          : theme.borderControl.withValues(alpha: 0),
       boxShadow: selected ? theme.cardShadow : null,
     ),
     child: BistreSpacing.xy(9, 6)
