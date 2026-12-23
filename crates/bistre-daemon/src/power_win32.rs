@@ -1,6 +1,6 @@
 //! Windows Modern Standby (S0ix) & S3 power-request inhibitor and suspend/resume listener.
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Mutex, mpsc};
 
 use bistre_core::power::{PowerGuardBackend, PowerLeasePolicy};
 use bistre_protocol::{
