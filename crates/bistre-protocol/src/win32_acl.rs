@@ -76,22 +76,26 @@ impl OwnerOnlySecurityDescriptor {
     }
 
     /// Builds `D:P(A;{ace_flags};GA;;;<current user SID>)(A;{ace_flags};GA;;;SY)`.
+    pub fn from_sddl_flags(ace_flags: &str) -> io::Result<Self> {
+        let sid = current_user_sid_string()?;
+        Self::from_sddl(&format!(
+            "D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)"
+        ))
+    }
+
+    /// Builds a self-relative Win32 security descriptor from an SDDL string.
     #[expect(
         unsafe_code,
         reason = "Audited Win32 SDDL conversion FFI for owner-only protected DACLs (A-049, R2-E2)."
     )]
-    pub fn from_sddl_flags(ace_flags: &str) -> io::Result<Self> {
-        let sid = current_user_sid_string()?;
-        let sddl: Vec<u16> = format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)")
-            .encode_utf16()
-            .chain(core::iter::once(0))
-            .collect();
+    pub fn from_sddl(sddl: &str) -> io::Result<Self> {
+        let wide: Vec<u16> = sddl.encode_utf16().chain(core::iter::once(0)).collect();
         let mut descriptor: *mut c_void = ptr::null_mut();
-        // SAFETY: `sddl` is a NUL-terminated UTF-16 string that outlives the call; the
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; the
         // descriptor out-pointer is valid and the size out-pointer may be null.
         let ok = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
+                wide.as_ptr(),
                 SDDL_REVISION_1,
                 &raw mut descriptor,
                 ptr::null_mut(),
