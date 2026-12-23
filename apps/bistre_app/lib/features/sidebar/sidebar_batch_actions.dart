@@ -173,7 +173,7 @@ extension SidebarBatchActions on FolioControllerBase {
         await activateThread(threadStore.threads.first);
       }
       if (session.disposed) return;
-      await refreshHealthAndStorageStats(this);
+      await refreshStorageHealth(this);
       if (!session.disposed) notify();
     });
   }

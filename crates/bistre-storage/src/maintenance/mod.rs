@@ -98,7 +98,7 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
-        restore::stage_and_validate_backup_with_kv(src_path, &self.db_path, kv_overrides)
+        restore::stage_backup_with_kv(src_path, &self.db_path, kv_overrides)
     }
 
     /// Commits a previously staged database restore onto the live database, updating all
@@ -110,7 +110,7 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         self.fts_repair.clear_deadline();
         let _quiesce = self.read_pool.quiesce();
@@ -141,7 +141,7 @@ impl StorageHandle {
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
     /// atomically replaces the live SQLite database from `src_path`.
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         let staged = self.stage_restore_database(src_path, &[])?;
         self.commit_staged_restore(staged)
     }

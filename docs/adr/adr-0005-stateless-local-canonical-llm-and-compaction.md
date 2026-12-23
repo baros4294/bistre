@@ -1,4 +1,4 @@
-# ADR-0005: Stateless Local-Canonical LLM Defaults, Reversible Branch-Safe Compaction
+# ADR-0005: Stateless Local-Canonical LLM Defaults with Reversible Branch-Safe Compaction
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

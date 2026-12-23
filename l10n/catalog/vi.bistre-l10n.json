@@ -615,7 +615,7 @@
       "placeholders": {}
     },
     "chat.action.save_resend": {
-      "message": "Lưu & gửi lại",
+      "message": "Gửi lại bản sửa",
       "context": "Confirm edited user prompt and regenerate reply",
       "tone": "concise_action",
       "max_chars": 32,
@@ -1727,7 +1727,7 @@
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
-      "message": "Tăng hạn mức & thử lại",
+      "message": "Tăng hạn mức",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
       "tone": "concise_action",
       "max_chars": 28,
@@ -1942,7 +1942,7 @@
       "placeholders": {}
     },
     "chat.inspector.usage_spend_limit": {
-      "message": "Mức dùng và giới hạn chi tiêu",
+      "message": "Giới hạn chi tiêu",
       "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -5431,7 +5431,7 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "Xác minh & kết nối",
+      "message": "Kết nối",
       "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
@@ -5809,7 +5809,7 @@
       "placeholders": {}
     },
     "rewind.restore_both": {
-      "message": "Khôi phục mã và hội thoại",
+      "message": "Khôi phục tất cả",
       "context": "Primary rewind action that restores workspace files and conversation branch",
       "tone": "concise_action",
       "max_chars": 40,
@@ -6553,11 +6553,16 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_remove": {
-      "message": "Xóa tiền tố đã cho phép",
+      "message": "Xóa tiền tố đã cho phép {prefix}",
       "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
       "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "git status"
+        }
+      }
     },
     "settings.agent.shell_allowlist_title": {
       "message": "Tiền tố lệnh shell đã cho phép",
@@ -6854,7 +6859,7 @@
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
-      "message": "Độ bão hòa và độ sáng",
+      "message": "Độ bão hòa / độ sáng",
       "context": "Accessible label for 2D saturation-value color pad",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -7155,14 +7160,14 @@
       }
     },
     "settings.appearance.show_tokens": {
-      "message": "Hiển thị token & chi phí",
+      "message": "Hiển thị chi tiết mức dùng",
       "context": "Toggle displaying model token counts and estimated cost below replies",
       "tone": "calm_editorial",
       "max_chars": 56,
       "placeholders": {}
     },
     "settings.appearance.surface_group_accents": {
-      "message": "Màu nhấn và viền",
+      "message": "Màu nhấn",
       "context": "Group header for accent and border colors in theme customizer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7211,7 +7216,7 @@
       "placeholders": {}
     },
     "settings.appearance.theme_section": {
-      "message": "Giao diện & Bố cục",
+      "message": "Giao diện",
       "context": "Appearance section header for theme and layout",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7239,14 +7244,14 @@
       "placeholders": {}
     },
     "settings.appearance.token_bg_elevated": {
-      "message": "Khung soạn và cửa sổ nổi",
+      "message": "Bề mặt nổi",
       "context": "Label for elevated composer and popup surface color token",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.appearance.token_bg_surface": {
-      "message": "Thanh bên và thẻ",
+      "message": "Bảng điều khiển",
       "context": "Label for sidebar and card surface color token",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7302,7 +7307,7 @@
       "placeholders": {}
     },
     "settings.appearance.typography_section": {
-      "message": "Kiểu chữ & Phông chữ",
+      "message": "Kiểu chữ",
       "context": "Section heading for font family and size controls",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7337,7 +7342,7 @@
       "placeholders": {}
     },
     "settings.assistant.tools_heading": {
-      "message": "Công cụ & Tác nhân",
+      "message": "Công cụ tác nhân",
       "context": "Section heading in assistant editor for per-assistant tool settings",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -8547,7 +8552,7 @@
       "placeholders": {}
     },
     "settings.ota.section_title": {
-      "message": "Cập nhật ứng dụng & dữ liệu",
+      "message": "Cập nhật ứng dụng",
       "context": "OTA updates section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -8623,7 +8628,7 @@
       }
     },
     "settings.prefs.behavior_heading": {
-      "message": "Hành vi & hướng dẫn",
+      "message": "Hành vi",
       "context": "Behavior and global instructions section heading",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -8742,7 +8747,7 @@
       "placeholders": {}
     },
     "settings.prefs.rendering_heading": {
-      "message": "Hiển thị & mã nguồn",
+      "message": "Hiển thị",
       "context": "Rendering preferences section heading",
       "tone": "calm_editorial",
       "max_chars": 31,
@@ -9134,7 +9139,7 @@
       "placeholders": {}
     },
     "settings.provider.background_private_locked": {
-      "message": "Tắt Yêu cầu riêng tư trong An toàn & Ngân sách để bật chế độ nền phía máy chủ.",
+      "message": "Tắt Yêu cầu riêng tư trong An toàn để bật chế độ nền phía máy chủ.",
       "context": "Notice shown when background long decode is disabled by Private requests",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9271,7 +9276,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "Định dạng API & xác thực",
+      "message": "Kết nối",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -9350,7 +9355,7 @@
       "placeholders": {}
     },
     "settings.provider.store_server_private": {
-      "message": "Tắt khi Yêu cầu riêng tư đang bật trong An toàn & Ngân sách.",
+      "message": "Tắt khi Yêu cầu riêng tư đang bật trong An toàn.",
       "context": "Provider Advanced settings, under Allow server-side storage while Private requests is on in Safety & Budget (the switch is hidden then)",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -9556,14 +9561,14 @@
       "placeholders": {}
     },
     "settings.sleep.policy_deny": {
-      "message": "Bỏ qua & tiếp",
+      "message": "Bỏ qua công cụ",
       "context": "Unattended policy option to deny external actions and continue",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.sleep.policy_pause": {
-      "message": "Tạm dừng & báo",
+      "message": "Tạm dừng",
       "context": "Unattended policy option to pause and alert user",
       "tone": "concise_action",
       "max_chars": 24,
@@ -9584,7 +9589,7 @@
       "placeholders": {}
     },
     "settings.sleep.section_title": {
-      "message": "Chạy nền & chống gián đoạn",
+      "message": "Duy trì chạy nền",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -9806,7 +9811,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_title": {
-      "message": "Xuất & nhập dữ liệu",
+      "message": "Chuyển dữ liệu",
       "context": "Section heading for Export & Import in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -9916,7 +9921,7 @@
       }
     },
     "settings.storage.section_title": {
-      "message": "Lưu trữ cục bộ & Sao lưu",
+      "message": "Lưu trữ cục bộ",
       "context": "Storage section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -9994,42 +9999,42 @@
       "placeholders": {}
     },
     "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP & Vận hành",
+      "message": "MCP",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.memory_schedules": {
-      "message": "Bộ nhớ & Lịch trình",
+      "message": "Bộ nhớ",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.workspace_tools": {
-      "message": "Không gian & Công cụ",
+      "message": "Không gian",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.profile_language": {
-      "message": "Hồ sơ & Ngôn ngữ",
+      "message": "Hồ sơ",
       "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.typography_theme": {
-      "message": "Kiểu chữ & Giao diện",
+      "message": "Giao diện",
       "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.updates.storage_backup": {
-      "message": "Lưu trữ & Sao lưu",
+      "message": "Lưu trữ",
       "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10174,14 +10179,14 @@
       "placeholders": {}
     },
     "settings.sync.pull": {
-      "message": "Kéo & khôi phục",
+      "message": "Khôi phục bản chụp",
       "context": "Button label to download, decrypt, and restore the remote snapshot",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.sync.pull_confirm": {
-      "message": "Xác nhận kéo & thay thế dữ liệu cục bộ",
+      "message": "Xác nhận khôi phục bản chụp",
       "context": "Second-step confirmation label before pulling and replacing local data",
       "tone": "concise_action",
       "max_chars": 64,
@@ -10277,14 +10282,14 @@
       "placeholders": {}
     },
     "settings.tab.agent": {
-      "message": "Tác nhân, Công cụ & Lịch trình",
+      "message": "Tác nhân",
       "context": "Settings navigation tab for workspace tools, MCP, and search",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
     "settings.tab.appearance": {
-      "message": "Giao diện & Ngôn ngữ",
+      "message": "Giao diện",
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
@@ -10305,7 +10310,7 @@
       "placeholders": {}
     },
     "settings.tab.memory": {
-      "message": "Bộ nhớ & Kỹ năng",
+      "message": "Bộ nhớ",
       "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10319,7 +10324,7 @@
       "placeholders": {}
     },
     "settings.tab.providers": {
-      "message": "Nhà cung cấp & Khóa",
+      "message": "Nhà cung cấp",
       "context": "Settings tab 1 label for API keys and models",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10333,14 +10338,14 @@
       "placeholders": {}
     },
     "settings.tab.trust": {
-      "message": "An toàn & Ngân sách",
+      "message": "An toàn",
       "context": "Settings tab label for permissions and spend limits",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.tab.updates": {
-      "message": "Cập nhật & Lưu trữ",
+      "message": "Hệ thống",
       "context": "Settings navigation tab combining OTA updates and local storage",
       "tone": "concise_action",
       "max_chars": 40,
@@ -10396,7 +10401,7 @@
       "placeholders": {}
     },
     "settings.trust.mask_titles": {
-      "message": "Ẩn tiêu đề trò chuyện trên cửa sổ & thông báo",
+      "message": "Ẩn tiêu đề trò chuyện bên ngoài",
       "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11768,14 +11773,14 @@
       "placeholders": {}
     },
     "subagent.action.interrupt_continue": {
-      "message": "Ngắt & tiếp tục",
+      "message": "Ngắt lệnh",
       "context": "Button to interrupt a running subagent and continue with new guidance",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "subagent.action.redirect": {
-      "message": "Gửi & tiếp tục",
+      "message": "Chuyển hướng",
       "context": "Button to send guidance and resume a stopped subagent",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11826,7 +11831,7 @@
       "placeholders": {}
     },
     "subagent.composer.placeholder_stopped": {
-      "message": "Chuyển hướng và tiếp tục...",
+      "message": "Chuyển hướng trợ lý...",
       "context": "Input placeholder when redirecting a stopped or finished subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11847,7 +11852,7 @@
       "placeholders": {}
     },
     "subagent.conflict.discard": {
-      "message": "Hủy & dọn dẹp",
+      "message": "Hủy thay đổi",
       "context": "Button to discard a conflicted worktree and clean up stale worktrees",
       "tone": "concise_action",
       "max_chars": 26,

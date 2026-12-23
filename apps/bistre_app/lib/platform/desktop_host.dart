@@ -604,55 +604,13 @@ class BistreDesktopHost {
   static Future<bool> copyPicture(String filePath) async {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
     if (safePath == null || !canCopyPictures) return false;
-    if (Platform.isAndroid) {
-      return _invokeBool('copyPicture', {'path': safePath});
-    }
-    final file = File(safePath);
-    if (await file.length() > kMaxCopiedPictureFileBytes) return false;
-    final buffer = await ui.ImmutableBuffer.fromUint8List(
-      await file.readAsBytes(),
+    return copyPictureImpl(
+      _channel,
+      safePath,
+      maxFileBytes: kMaxCopiedPictureFileBytes,
+      maxSidePx: kMaxCopiedPictureSidePx,
+      onBuffer: debugOnCopyPictureBuffer,
     );
-    debugOnCopyPictureBuffer?.call(buffer);
-    ui.ImageDescriptor? descriptor;
-    ui.Codec? codec;
-    ui.Image? image;
-    try {
-      try {
-        descriptor = await ui.ImageDescriptor.encoded(buffer);
-      } on Exception {
-        return false;
-      }
-      final w = descriptor.width, h = descriptor.height;
-      final side = w > h ? w : h;
-      final scale = side > kMaxCopiedPictureSidePx
-          ? kMaxCopiedPictureSidePx / side
-          : 1.0;
-      int dim(int d) =>
-          side <= 0 ? d : (d * scale).round().clamp(1, kMaxCopiedPictureSidePx);
-      codec = await descriptor.instantiateCodec(
-        targetWidth: dim(w),
-        targetHeight: dim(h),
-      );
-      image = (await codec.getNextFrame()).image;
-      final rgba = await image.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
-      );
-      final png = Platform.isWindows
-          ? await image.toByteData(format: ui.ImageByteFormat.png)
-          : null;
-      if (rgba == null) return false;
-      return await _invokeBool('copyPicture', {
-        'rgba': rgba.buffer.asUint8List(),
-        'width': image.width,
-        'height': image.height,
-        if (png != null) 'png': png.buffer.asUint8List(),
-      });
-    } finally {
-      image?.dispose();
-      codec?.dispose();
-      descriptor?.dispose();
-      buffer.dispose();
-    }
   }
 
   static Future<DesktopWindowBounds?> readWindowBounds() async => _isDesktop
@@ -685,9 +643,8 @@ class BistreDesktopHost {
 
   static void _deleteChimeDirSync(String dirPath) {
     final dir = Directory(dirPath);
-    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath)) {
+    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath))
       dir.deleteSync(recursive: true);
-    }
   }
 
   static void _sweepStaleChimeDirsSync(String tempPath) {

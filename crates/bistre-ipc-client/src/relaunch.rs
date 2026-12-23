@@ -19,9 +19,7 @@ use tokio::sync::{broadcast, watch};
 use crate::client::{DaemonStream, open_daemon_stream, read_ipc_frame_when_ready, write_ipc_frame};
 use crate::handshake::handshake_matches;
 pub use crate::handshake::{DaemonHandshake, probe_handshake};
-use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_and_settle_daemon_opt,
-};
+use crate::locks::{DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt};
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker.
@@ -92,10 +90,7 @@ impl RelaunchCoordinator {
         } else {
             None
         };
-        if probe_and_settle_daemon_opt(endpoint, data_dir)
-            .await?
-            .is_some()
-        {
+        if probe_daemon_health_opt(endpoint, data_dir).await?.is_some() {
             drop(startup_lock);
             self.record_daemon_reconnect();
             return Ok(true);

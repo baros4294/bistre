@@ -104,12 +104,12 @@ pub struct McpDiscoveryReport {
 }
 
 /// Normalizes and deterministically sorts MCP tools so LLM prompt-cache prefixes never churn.
-pub fn normalize_and_sort_tools(
+pub fn canonicalize_tools(
     server_id: &str,
     raw_tools: &[Value],
     cache: crate::mcp_era::ListCache,
 ) -> Vec<McpDiscoveredTool> {
-    crate::mcp_era::normalize_and_sort_tools_bounded(server_id, raw_tools, cache)
+    crate::mcp_era::canonicalize_tools_bounded(server_id, raw_tools, cache)
 }
 
 /// Closes the legacy session `era` holds for `server` with bodiless `DELETE` (best effort).
@@ -190,7 +190,7 @@ pub async fn discover_http_mcp_server_with_auth(
     }
     Ok(McpDiscoveryReport {
         negotiated_protocol: session.protocol_version,
-        tools: normalize_and_sort_tools(&server.id, &raw_tools, cache),
+        tools: canonicalize_tools(&server.id, &raw_tools, cache),
         quarantined_stdout_lines: Vec::new(),
     })
 }

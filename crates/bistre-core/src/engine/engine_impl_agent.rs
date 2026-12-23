@@ -214,10 +214,10 @@ impl InProcessEngine {
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
         let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-            self.bg_tasks.kill_all_and_drain(run_drain_timeout),
+            self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let tail_bg_clean = self.bg_tasks.kill_all_and_drain(run_drain_timeout).await;
+        let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
         self.storage

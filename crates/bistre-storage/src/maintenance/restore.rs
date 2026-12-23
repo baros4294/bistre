@@ -90,7 +90,7 @@ pub(crate) struct SwappedRestoreState {
 
 /// Copies `src_path` into a private sibling temp file, validates and migrates it in staged mode,
 /// applies any `kv_overrides` before sealing, and returns its `attachments.sha256` digests.
-pub(crate) fn stage_and_validate_backup_with_kv(
+pub(crate) fn stage_backup_with_kv(
     src_path: &Path,
     target_db_path: &Path,
     kv_overrides: &[(&str, &str)],
