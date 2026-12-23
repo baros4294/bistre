@@ -180,26 +180,27 @@ class AndroidServicePlan {
     required this.activeCount,
     required this.holdLocks,
     this.keepReady = false,
+    this.needsMic = false,
+    this.needsMediaPlayback = false,
   });
 
-  final bool run, holdLocks, keepReady;
+  final bool run, holdLocks, keepReady, needsMic, needsMediaPlayback;
   final int activeCount;
+
+  Object get _key =>
+      (run, activeCount, holdLocks, keepReady, needsMic, needsMediaPlayback);
 
   @override
   bool operator ==(Object other) =>
-      other is AndroidServicePlan &&
-      other.run == run &&
-      other.activeCount == activeCount &&
-      other.holdLocks == holdLocks &&
-      other.keepReady == keepReady;
+      other is AndroidServicePlan && other._key == _key;
 
   @override
-  int get hashCode => Object.hash(run, activeCount, holdLocks, keepReady);
+  int get hashCode => _key.hashCode;
 }
 
-/// The service follows active runs, starting runs, and running background tasks, plus optional
-/// quiet keep-ready mode (zero wake locks); while every active run waits for approval it keeps
-/// no wake lock.
+/// The service follows active runs, starting runs, active voice/TTS media, and running background
+/// tasks, plus optional quiet keep-ready mode (zero wake locks); while every active run waits for
+/// approval it keeps no wake lock.
 AndroidServicePlan androidServicePlan({
   required int liveRuns,
   required int waitingForApproval,
@@ -207,15 +208,25 @@ AndroidServicePlan androidServicePlan({
   int startingRuns = 0,
   int activeBackgroundTasks = 0,
   bool keepReadyInBackground = false,
+  bool dictatingActive = false,
+  bool liveVoiceActive = false,
+  bool liveVoiceConnecting = false,
+  bool speakingActive = false,
 }) {
+  final needsMic = dictatingActive || liveVoiceActive || liveVoiceConnecting;
+  final needsMediaPlayback =
+      speakingActive || liveVoiceActive || liveVoiceConnecting;
+  final activeMedia = needsMic || needsMediaPlayback;
   final activeWork = liveRuns + startingRuns + activeBackgroundTasks;
-  final activeRunMode = keepAwake && activeWork > 0;
+  final activeRunMode = (keepAwake && activeWork > 0) || activeMedia;
   final quietKeepReady = !activeRunMode && keepReadyInBackground;
   return AndroidServicePlan(
     run: activeRunMode || quietKeepReady,
-    activeCount: activeWork,
-    holdLocks: activeRunMode && activeWork > waitingForApproval,
+    activeCount: activeWork > 0 ? activeWork : (activeMedia ? 1 : 0),
+    holdLocks: (keepAwake && activeWork > waitingForApproval) || activeMedia,
     keepReady: quietKeepReady,
+    needsMic: needsMic,
+    needsMediaPlayback: needsMediaPlayback,
   );
 }
 

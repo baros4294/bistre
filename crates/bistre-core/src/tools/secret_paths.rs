@@ -197,16 +197,12 @@ pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
 pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
-    const BLOCKED_SUBSTRS: &[&str] = &[
-        "bistre_vault",
-        "bistre.sqlite",
-        "vault.bin",
-        "id_rsa",
-        "id_ed25519",
-        "cryptunprotectdata",
-    ];
+    const BLOCKED: &str =
+        "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
-    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+    BLOCKED
+        .split_ascii_whitespace()
+        .any(|needle| lower.contains(needle))
         || cmd
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
@@ -217,19 +213,11 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
+    use io::ErrorKind::{InvalidData, InvalidInput, PermissionDenied};
     match err.kind() {
-        io::ErrorKind::NotFound => {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail)
-        }
-        io::ErrorKind::PermissionDenied => {
-            crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked")
-        }
-        io::ErrorKind::InvalidData => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large")
-        }
-        io::ErrorKind::InvalidInput => {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "not_a_file")
-        }
+        PermissionDenied => crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked"),
+        InvalidData => crate::tool_spill::err_invalid("file_too_large"),
+        InvalidInput => crate::tool_spill::err_invalid("not_a_file"),
         _ => BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail),
     }
 }
@@ -316,15 +304,11 @@ pub(crate) fn verify_no_reparse_ancestors(
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
-                    Err(_) => {
-                        return Err(crate::tool_spill::err_internal("write_target_check"));
-                    }
+                    Err(_) => return Err(crate::tool_spill::err_internal("write_target_check")),
                 }
             }
             Component::CurDir => {}
-            _ => {
-                return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
-            }
+            _ => return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked")),
         }
     }
     Ok(canon_root)
