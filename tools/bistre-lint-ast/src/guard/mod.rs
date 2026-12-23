@@ -353,14 +353,14 @@ fn apply_legacy_hygiene_allowlist(
                 format!(
                     "legacy_hygiene_allowlist entry `{key}` references removed or untracked file `{rel}`."
                 ),
-                "Prune stale legacy_hygiene_allowlist entries via interactive `just policy-rehash`.",
+                "Prune stale legacy_hygiene_allowlist entries via `just policy-rehash`.",
             ));
             continue;
         }
         let actual = raw_hits.get(key).map_or(0, Vec::len);
         if actual < cap {
             infos.push(format!(
-                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten during next policy update."
+                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten via `just policy-rehash`."
             ));
         }
     }

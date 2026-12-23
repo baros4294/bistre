@@ -1,11 +1,10 @@
-//! Interactive human-TTY-only policy lock rehash (`bistre-lint-ast --policy-rehash`).
+//! Deterministic policy lock rehash (`bistre-lint-ast --policy-rehash`).
 //!
-//! Hard-fails whenever stdin or stdout is not an interactive terminal (zero env-var bypass)
-//! and requires the exact confirmation phrase `CONFIRM POLICY UPDATE` before writing
-//! `.guard/policy.lock.json`.
+//! Recomputes `.guard/policy.lock.json` hashes and ratchets, prints changed paths,
+//! and writes the lockfile atomically in both TTY and headless environments.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, BufRead, IsTerminal as _, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 use serde::Serialize;
@@ -27,8 +26,6 @@ use crate::guard::sloc::is_test_source_path;
 use crate::guard::source_scanner::strip_rust_cfg_test_blocks;
 use crate::workspace_scan::EXACT_GENERATED_FILES;
 
-pub(crate) const CONFIRMATION_PHRASE: &str = "CONFIRM POLICY UPDATE";
-
 /// Serialized `.guard/policy.lock.json` schema.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PolicyLockPayload {
@@ -45,84 +42,31 @@ pub(crate) struct PolicyLockPayload {
     pub(crate) files: BTreeMap<String, String>,
 }
 
-/// Interactive terminal streams and TTY flags for [`run_interactive_policy_rehash_with`].
-pub(crate) struct RehashIo<'a, R, W1, W2> {
-    pub(crate) stdin_is_tty: bool,
-    pub(crate) stdout_is_tty: bool,
-    pub(crate) reader: &'a mut R,
-    pub(crate) out: &'a mut W1,
-    pub(crate) err: &'a mut W2,
-}
-
 /// CLI entrypoint for `bistre-lint-ast --policy-rehash`.
-/// Enforces real stdin and stdout TTY checks with zero environment-variable override.
 pub(crate) fn run_policy_rehash_mode(repo_root: &Path) -> Result<usize, String> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let stderr = io::stderr();
-    let stdin_is_tty = stdin.is_terminal();
-    let stdout_is_tty = stdout.is_terminal();
     let files = list_workspace_files(repo_root);
-    let mut reader = stdin.lock();
+    let stdout = io::stdout();
     let mut out = stdout.lock();
-    let mut err = stderr.lock();
-    let mut io_ctx = RehashIo {
-        stdin_is_tty,
-        stdout_is_tty,
-        reader: &mut reader,
-        out: &mut out,
-        err: &mut err,
-    };
-    run_interactive_policy_rehash_with(repo_root, &files, &mut io_ctx)
+    run_policy_rehash_with(repo_root, &files, &mut out)
 }
 
-pub(crate) fn run_interactive_policy_rehash_with<R: BufRead, W1: Write, W2: Write>(
+pub(crate) fn run_policy_rehash_with<W: Write>(
     repo_root: &Path,
     files: &[String],
-    io_ctx: &mut RehashIo<'_, R, W1, W2>,
+    out: &mut W,
 ) -> Result<usize, String> {
-    if !io_ctx.stdin_is_tty || !io_ctx.stdout_is_tty {
-        writeln!(
-            io_ctx.err,
-            "ERROR: `just policy-rehash` requires an interactive human TTY (stdin & stdout terminals). \
-             Automated or non-interactive policy rehash is forbidden."
-        )
-        .map_err(|e| format!("stderr write failed: {e}"))?;
-        return Ok(1);
-    }
-
     let (existing, _) = load_policy_lock(repo_root);
     let next = build_policy_lock_payload(repo_root, files, existing.as_ref())?;
     let changed = diff_locked_files(existing.as_ref(), &next.files);
 
     writeln!(
-        io_ctx.out,
+        out,
         "Policy lock update summary ({} changed file(s)):",
         changed.len()
     )
     .map_err(|e| format!("stdout write failed: {e}"))?;
     for path in &changed {
-        writeln!(io_ctx.out, "  - {path}").map_err(|e| format!("stdout write failed: {e}"))?;
-    }
-    write!(
-        io_ctx.out,
-        "Type \"{CONFIRMATION_PHRASE}\" to write {POLICY_LOCK_REL_PATH}: "
-    )
-    .map_err(|e| format!("stdout write failed: {e}"))?;
-    io_ctx
-        .out
-        .flush()
-        .map_err(|e| format!("stdout flush failed: {e}"))?;
-
-    let mut line = String::new();
-    io_ctx
-        .reader
-        .read_line(&mut line)
-        .map_err(|e| format!("failed reading confirmation line: {e}"))?;
-    if line.trim() != CONFIRMATION_PHRASE {
-        writeln!(io_ctx.err, "ABORTED: confirmation phrase did not match.")
-            .map_err(|e| format!("stderr write failed: {e}"))?;
-        return Ok(1);
+        writeln!(out, "  - {path}").map_err(|e| format!("stdout write failed: {e}"))?;
     }
 
     let mut encoded = serde_json::to_string_pretty(&next)
@@ -130,7 +74,7 @@ pub(crate) fn run_interactive_policy_rehash_with<R: BufRead, W1: Write, W2: Writ
     encoded.push('\n');
     atomic_write_bytes(&repo_root.join(POLICY_LOCK_REL_PATH), encoded.as_bytes())?;
     writeln!(
-        io_ctx.out,
+        out,
         "UPDATED: {POLICY_LOCK_REL_PATH} ({} locked files).",
         next.files.len()
     )

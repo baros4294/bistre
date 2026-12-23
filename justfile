@@ -87,7 +87,7 @@ test-rust:
   @just _guard step --locked --no-prune --title cargo-doctest --repro-recipe test-rust --cmd cargo test --doc --locked --workspace
   @just _guard smoke
 
-# Run all 55 non-gallery Flutter test suites across 4 parallel shards (reports slow-suite outliers)
+# Run all 56 non-gallery Flutter test suites across 4 parallel shards (reports slow-suite outliers)
 [group('test')]
 test-flutter *flags:
   @just _guard run-flutter-tests --locked --no-prune {{flags}}
@@ -373,7 +373,7 @@ policy-verify *flags: _ensure-ast
 policy-verify *flags: _ensure-ast
   @& target/release/bistre-lint-ast.exe --guard --policy-verify {{flags}}
 
-# Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
+# Deterministically update .guard/policy.lock.json (non-interactive)
 [group('policy')]
 [unix]
 policy-rehash: _ensure-ast

@@ -73,7 +73,7 @@ DateTime _newestGuardSourceMtime(Directory dir) {
 }
 
 /// Delegates a static guard command directly to the native `bistre-lint-ast` binary,
-/// inheriting stdio (preserving TTY interactivity for `--policy-rehash`).
+/// inheriting stdio.
 Future<int> runNativeGuardDelegated(
   Directory repoRoot,
   List<String> nativeArgs,

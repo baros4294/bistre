@@ -146,7 +146,7 @@ fn check_dir_file_counts(
                     format!(
                         "stale dir_file_count_allowlist entry `{dir}` (now {count} <= {MAX_FILES_PER_DIR}; remove it)."
                     ),
-                    "Prune stale allowlist entries via interactive `just policy-rehash`.",
+                    "Prune stale allowlist entries via `just policy-rehash`.",
                 ));
             }
         }
@@ -216,13 +216,13 @@ fn check_file_sloc_ratchets(
                     1,
                     "ratchet-file-lines",
                     format!("stale file_lines_allowlist entry `{rel}` (file removed; prune it)."),
-                    "Prune removed file entries via interactive `just policy-rehash`.",
+                    "Prune removed file entries via `just policy-rehash`.",
                 ));
                 continue;
             }
             if is_test_source_path(rel) {
                 infos.push(format!(
-                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 test file `{rel}` no longer needs file_lines_allowlist; prune during next policy update."
+                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 test file `{rel}` no longer needs file_lines_allowlist; prune via `just policy-rehash`."
                 ));
                 continue;
             }
@@ -236,7 +236,7 @@ fn check_file_sloc_ratchets(
             }) && sloc <= MAX_FILE_SLOC
             {
                 infos.push(format!(
-                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 allowlisted `{rel}` shrank to {sloc} <= {MAX_FILE_SLOC} SLOC; prune during next policy update."
+                    "INFO: [ratchet-file-lines] {POLICY_LOCK_REL_PATH}:1 allowlisted `{rel}` shrank to {sloc} <= {MAX_FILE_SLOC} SLOC; prune via `just policy-rehash`."
                 ));
             }
         }
@@ -360,7 +360,7 @@ fn check_subsystem_caps_and_stale_splinters(
                 format!(
                     "stale splinter_file_allowlist entry `{allowed}` (file removed; prune it)."
                 ),
-                "Prune stale splinter allowlist entries via interactive `just policy-rehash`.",
+                "Prune stale splinter allowlist entries via `just policy-rehash`.",
             ));
         }
     }
