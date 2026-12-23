@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -36,7 +35,6 @@ class StorageFileManagerRow extends StatelessWidget {
             const SizedBox(width: 6),
             BistreTwoPressConfirmButton.icon(
               key: ValueKey('storage_delete_${f.relPath}'),
-              icon: BistreUiIcon.trash,
               iconSize: 12,
               semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
                 'name': f.relPath,
