@@ -53,8 +53,9 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final c = controller, rm = l.t(L10nKey.settingsAgentShellAllowlistRemove);
+    final t = BistreTheme.of(context),
+        l = BistreLocalizations.of(context),
+        c = controller;
     final rows = [
       for (final e in c.shellPrefixAllowlist.entries)
         for (final p in e.value)
@@ -63,7 +64,9 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
             BistreUiIcon.terminal,
             p,
             subtitle: e.key,
-            removeLabel: rm,
+            removeLabel: l.t(L10nKey.settingsAgentShellAllowlistRemove, {
+              'prefix': p,
+            }),
             onRemove: () =>
                 unawaited(c.removeShellPrefixAllowlistEntry(e.key, p)),
           ),

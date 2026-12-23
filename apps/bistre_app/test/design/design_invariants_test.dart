@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import 'control_contrast_cases.dart';
+import 'typography_tabular_scaling_cases.dart';
 
 void main() {
   test('dark theme code surface and localized duration formatting', () {
@@ -706,4 +707,5 @@ void main() {
   });
 
   registerControlContrastCases();
+  registerTypographyTabularScalingTests();
 }

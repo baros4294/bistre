@@ -604,9 +604,8 @@ class BistreDesktopHost {
   static Future<bool> copyPicture(String filePath) async {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
     if (safePath == null || !canCopyPictures) return false;
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid)
       return _invokeBool('copyPicture', {'path': safePath});
-    }
     final file = File(safePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
     final buffer = await ui.ImmutableBuffer.fromUint8List(
@@ -662,8 +661,7 @@ class BistreDesktopHost {
       : null;
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (!_isDesktop) return;
-    await _invokeBool('setWindowBounds', bounds.toHostMap());
+    if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
@@ -686,9 +684,8 @@ class BistreDesktopHost {
 
   static void _deleteChimeDirSync(String dirPath) {
     final dir = Directory(dirPath);
-    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath)) {
+    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath))
       dir.deleteSync(recursive: true);
-    }
   }
 
   static void _sweepStaleChimeDirsSync(String tempPath) {
@@ -713,9 +710,7 @@ class BistreDesktopHost {
     final wav = CalmChime.wavBytes();
     if (_isWinOrAndroid) {
       await playWavBytes(wav);
-      return;
-    }
-    if (Platform.isLinux) {
+    } else if (Platform.isLinux) {
       try {
         if (await core.linuxPlayWavBytes(wavBytes: wav)) return;
       } on Object catch (e) {
@@ -731,14 +726,12 @@ class BistreDesktopHost {
           chimeFile = null;
         }
         if (chimeFile == null) {
-          final tempPath = Directory.systemTemp.path;
+          final sysTemp = Directory.systemTemp;
           await _runChimeIo(
             'chime_sweep',
-            () => _sweepStaleChimeDirsSync(tempPath),
+            () => _sweepStaleChimeDirsSync(sysTemp.path),
           );
-          final chimeDir = await Directory.systemTemp.createTemp(
-            _kChimeTempPrefix,
-          );
+          final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
           chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;

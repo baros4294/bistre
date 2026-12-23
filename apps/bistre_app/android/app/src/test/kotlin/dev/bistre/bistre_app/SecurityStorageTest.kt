@@ -26,7 +26,7 @@ import javax.crypto.SecretKey
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class SecurityAndStorageTest {
+class SecurityStorageTest {
     private lateinit var app: Application
 
     @Before

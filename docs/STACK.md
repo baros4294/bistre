@@ -38,7 +38,8 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
   - Never put internal tracking/audit IDs (`A-xxx`, `R2-xx`, `EVO-xx`) in comments; state the invariant directly instead.
 - No `TODO`, `FIXME`, `HACK`, `XXX`, dead code, boilerplate, BOM, or CRLF (except `.bat`, `.cmd`, `.iss`, `.rc`); `.ps1` stays ASCII.
 - Lint exceptions: Rust `#[expect(.., reason)]` only when unavoidable, never for `unwrap_used`, `expect_used`, `panic`, `dead_code`, `unused_*`, `unreachable_*`, or `unsafe_code` outside audited shims; Dart never suppresses `bistre_*` or safety/dead-code rules.
-- File/folder names are lowercase (`-`, `_`, `.`), except tool-required names in `tools/bistre-lint-ast/src/guard/gates/doc_links.rs`.
+- File/folder names are lowercase (`-`, `_`, `.`), except tool-required names in `tools/bistre-lint-ast/src/guard/gates/naming_gates.rs`.
+- Naming guard (`just guard`): file names forbid `_and_`, `-and-`, and CamelCase `And`, and stay `<= 38` chars / `<= 4` word segments (excluding test suffixes). Rust and Dart function, type, and test identifiers forbid `_and_` (and CamelCase `And` on types/Dart), stay `<= 50` chars, and `<= 6` snake_case segments. Natural `"and"` in prose, docs, and comments stays allowed. Legacy exceptions are ratcheted in `.guard/policy.lock.json`.
 
 ## 6. Build, Disk, CI, Doc Ownership
 

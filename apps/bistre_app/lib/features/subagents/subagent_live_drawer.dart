@@ -72,7 +72,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     run.heldBy,
     run.partialThinkingBuffer,
     run.partialTextBuffer,
-    run.isConflictPreserved,
+    run.hasPendingWorktreeReview,
   );
 
   @override

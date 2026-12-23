@@ -164,11 +164,10 @@ Widget sidebarQuietFooter(
   required void Function(VoidCallback action) onCloseThen,
 }) => BistreSpacing.steb(10, 8, 10, 10).pad(
   Row(
+    spacing: 4,
     children: [
-      if (ctrl.profileAvatarPath.isNotEmpty) ...[
+      if (ctrl.profileAvatarPath.isNotEmpty)
         UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
-        const SizedBox(width: 8),
-      ],
       quietSidebarAction(
         theme,
         icon: BistreUiIcon.settings,
@@ -176,8 +175,7 @@ Widget sidebarQuietFooter(
         selected: ctrl.settingsOpen,
         onTap: () => onCloseThen(ctrl.openSettings),
       ).exp,
-      if (showStudioButton) ...[
-        const SizedBox(width: 4),
+      if (showStudioButton)
         BistreIconButton(
           icon: BistreUiIcon.server,
           size: 15,
@@ -186,8 +184,6 @@ Widget sidebarQuietFooter(
           semanticsLabel: l10n.t(L10nKey.studioTitle),
           onPressed: () => onCloseThen(ctrl.toggleStudioPane),
         ),
-      ],
-      const SizedBox(width: 4),
       BistreIconButton(
         icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
         size: 15,
