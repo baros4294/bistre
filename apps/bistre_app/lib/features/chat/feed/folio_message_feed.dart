@@ -689,11 +689,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index >= entries.length) {
-              // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
@@ -708,7 +703,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
                     hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
+                    toolActivities: uncommittedToolRows(
+                      ctrl.toolActivities,
+                      visibleNodes,
+                    ),
                     layoutMode: ctrl.layoutMode,
                     prefs: ctrl.uiPrefs,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -783,8 +781,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             VoidCallback? whenIdle(Future<void> Function() fn) =>
                 idle ? asyncTap(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
-            final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             final nodeSources = isAst
                 ? ctrl.groundingFor(node.id)
                 : const <EngineGroundingSource>[];
@@ -795,7 +791,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (isPinnedStart)
+                    if (ctrl.pinnedContextNodeId == node.id)
                       buildPinnedContextBanner(
                         context,
                         () => unawaited(ctrl.toggleContextStartPin(node.id)),
@@ -816,9 +812,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         layoutMode: ctrl.layoutMode,
                         showTokenMetrics: ctrl.showTokenMetrics,
                         prefs: ctrl.uiPrefs,
-                        isPinnedContextStart: isPinnedStart,
+                        isPinnedContextStart:
+                            ctrl.pinnedContextNodeId == node.id,
                         branchInfo: branchInfo,
-                        showBottomDivider: !isLast && isAst,
+                        showBottomDivider: index + 1 != itemCount && isAst,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.
