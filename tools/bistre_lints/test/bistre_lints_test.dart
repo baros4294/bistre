@@ -636,6 +636,23 @@ int ok(int a, int b) => a + b;
     expect(collector.complexFunctions, hasLength(3));
   });
 
+  test('ignores comments, doc comments, and blank lines when counting function body lines', () {
+    final commentedBody = List<String>.generate(
+      45,
+      (i) => '  // explanatory comment line $i\n\n  final v$i = $i;',
+    ).join('\n');
+    final collector = _analyze('''
+void wellCommented() {
+  /*
+   * Multi-line block comment explaining the algorithm
+   * across several lines without adding executable SLOC.
+   */
+$commentedBody
+}
+''');
+    expect(collector.complexFunctions, isEmpty);
+  });
+
   test('forbids direct ui.instantiateImageCodecWithSize and ImageDescriptor disposed outside try/finally', () {
     final collector = _analyze('''
 import 'dart:ui' as ui;

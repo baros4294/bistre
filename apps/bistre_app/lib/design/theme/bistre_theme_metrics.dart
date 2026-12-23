@@ -232,14 +232,8 @@ class BistreMotion {
 
 /// Canonical corner radii for Bistre surfaces, cards, controls, chips, and pills.
 abstract final class BistreRadius {
-  static const double r4 = 4,
-      r6 = 6,
-      r8 = 8,
-      r10 = 10,
-      r12 = 12,
-      r14 = 14,
-      r16 = 16;
-  static const double pill = 999;
+  static const double r4 = 4, r6 = 6, r8 = 8, r10 = 10;
+  static const double r12 = 12, r14 = 14, r16 = 16, pill = 999;
 
   static const BorderRadius tiny = BorderRadius.all(Radius.circular(r4)),
       chip = BorderRadius.all(Radius.circular(r6)),
