@@ -228,7 +228,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         threadId = ctrl.activeThread?.id,
         visibleNodes = ctrl.visibleBranchNodes,
         visibleCount = visibleNodes.length,
-        headId = visibleNodes.firstOrNull?.id,
         tailId = visibleNodes.lastOrNull?.id,
         streamLen = _liveSize();
 
@@ -250,7 +249,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         visibleCount > _lastNodeCount &&
         _lastNodeCount > 0 &&
         tailId == _lastTailId &&
-        headId != _lastHeadId;
+        visibleNodes.firstOrNull?.id != _lastHeadId;
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
