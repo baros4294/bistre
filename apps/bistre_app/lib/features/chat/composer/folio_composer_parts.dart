@@ -76,12 +76,8 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
   }
 
   int get _form {
-    final need = _need;
-    for (var form = 0; form < need.length; form++) {
-      final w = need[form];
-      if (w == null || _width >= w) return form;
-    }
-    return need.length;
+    final i = _need.indexWhere((w) => w == null || _width >= w);
+    return i < 0 ? _measuredForms : i;
   }
 
   /// After each layout: remember the width this form needs and the toolbar width; rebuild
@@ -287,6 +283,15 @@ Future<void> pasteIntoComposer({
   onTextChanged(textController.text);
 }
 
+const _mentionSpecs = [
+  ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
+  ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
+  ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
+  ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
+  ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
+  ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
+];
+
 /// The slash and mention suggestions the composer offers for the text typed so far.
 List<ComposerTriggerItem> buildComposerTriggerItems({
   required String prefix,
@@ -295,55 +300,44 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
   required FolioController ctrl,
 }) {
   final q = query.toLowerCase();
-  ComposerTriggerItem entry(String token, L10nKey desc, BistreUiIcon icon) =>
+  ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
       ComposerTriggerItem(
-        token: token,
-        label: token.trimRight(),
-        description: l10n.t(desc),
-        icon: icon,
+        token: t,
+        label: t.trimRight(),
+        description: l10n.t(d),
+        icon: i,
       );
+  final nodes = ctrl.visibleBranchNodes;
+  final idle = !ctrl.isStreaming;
+  final slashSpecs = [
+    ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
+    ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
+    ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
+    ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+    ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
+    if (idle && nodes.any((n) => n.role == 'user'))
+      ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
+    ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
+    ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
+    if (nodes.isNotEmpty) ...[
+      ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
+      if (idle && nodes.last.role == 'assistant') ...[
+        ('/continue', L10nKey.composerSlashContinueDesc, BistreUiIcon.reply),
+        ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
+      ],
+      if (idle) ...[
+        (
+          '/summarize',
+          L10nKey.composerSlashSummarizeDesc,
+          BistreUiIcon.newChat,
+        ),
+        ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
+      ],
+    ],
+  ];
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
-          for (final (t, d, i) in [
-            ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-            ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
-            ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
-            ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
-            ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
-            if (!ctrl.isStreaming &&
-                ctrl.visibleBranchNodes.any((n) => n.role == 'user'))
-              ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
-            ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
-            if (ctrl.visibleBranchNodes.isNotEmpty) ...[
-              ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
-              if (!ctrl.isStreaming) ...[
-                if (ctrl.visibleBranchNodes.last.role == 'assistant') ...[
-                  (
-                    '/continue',
-                    L10nKey.composerSlashContinueDesc,
-                    BistreUiIcon.reply,
-                  ),
-                  (
-                    '/guide',
-                    L10nKey.composerSlashGuideDesc,
-                    BistreUiIcon.refresh,
-                  ),
-                ],
-                (
-                  '/summarize',
-                  L10nKey.composerSlashSummarizeDesc,
-                  BistreUiIcon.newChat,
-                ),
-                (
-                  '/fork',
-                  L10nKey.chatActionBranchNewChat,
-                  BistreUiIcon.branchTree,
-                ),
-              ],
-            ],
-          ])
-            entry(t, d, i),
+          for (final (t, d, i) in slashSpecs) entry(t, d, i),
           for (final skill in ctrl.discoveredSkills)
             if (ctrl.catalog.isSkillEnabled(skill.name))
               ComposerTriggerItem(
@@ -355,19 +349,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
               ),
         ]
       : <ComposerTriggerItem>[
-          for (final (t, d, i) in const [
-            ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
-            ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-            ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
-            (
-              '@memory ',
-              L10nKey.composerMentionMemoryDesc,
-              BistreUiIcon.memory,
-            ),
-            ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
-            ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
-          ])
-            entry(t, d, i),
+          for (final (t, d, i) in _mentionSpecs) entry(t, d, i),
           for (final (name, isDir) in ctrl.workspaceEntries)
             ComposerTriggerItem(
               token: '@file $name ',

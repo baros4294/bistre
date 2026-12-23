@@ -33,8 +33,7 @@ pub(crate) fn apply_v20_to_v21_tx(tx: &Transaction<'_>) -> BistreResult<()> {
 pub(crate) fn purge_legacy_builtin_prompts(conn: &Connection) -> BistreResult<()> {
     if durability::query_exists(
         conn,
-        "SELECT EXISTS(SELECT 1 FROM prompt_templates WHERE is_builtin = 1) \
-         OR EXISTS(SELECT 1 FROM kv_meta WHERE key = ?1)",
+        "SELECT EXISTS(SELECT 1 FROM prompt_templates WHERE is_builtin = 1) OR EXISTS(SELECT 1 FROM kv_meta WHERE key = ?1)",
         LEGACY_PROMPTS_SEEDED_KV_KEY,
     )? {
         exec_cached(
@@ -42,11 +41,7 @@ pub(crate) fn purge_legacy_builtin_prompts(conn: &Connection) -> BistreResult<()
             "DELETE FROM prompt_templates WHERE is_builtin = 1",
             [],
         )?;
-        exec_cached(
-            conn,
-            "DELETE FROM kv_meta WHERE key = ?1",
-            [LEGACY_PROMPTS_SEEDED_KV_KEY],
-        )?;
+        crate::boot_snapshot::delete_kv_meta_on(conn, LEGACY_PROMPTS_SEEDED_KV_KEY)?;
     }
     Ok(())
 }
@@ -62,10 +57,10 @@ fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreRes
     .collect();
     let from_settings =
         crate::boot_snapshot::get_kv_meta_on(tx, KV_APP_SETTINGS_KEY)?.and_then(|s| {
-            let Ok(v) = serde_json::from_str::<Value>(&s) else {
-                return None;
-            };
-            v.get("prompt_presets_json")?.as_str().map(str::to_owned)
+            match serde_json::from_str::<Value>(&s) {
+                Ok(v) => v.get("prompt_presets_json")?.as_str().map(str::to_owned),
+                Err(_) => None,
+            }
         });
     let from_legacy = crate::boot_snapshot::get_kv_meta_on(tx, LEGACY_PROMPT_PRESETS_KV_KEY)?;
     let mut candidates = Vec::new();
@@ -92,11 +87,11 @@ fn migrate_legacy_prompt_presets_tx(tx: &Transaction<'_>, now: i64) -> BistreRes
     {
         if existing.insert((title.clone(), body.clone())) {
             let ts = now.saturating_sub(i64::try_from(idx).unwrap_or(0));
-            tx.execute(
+            exec_cached(
+                tx,
                 "INSERT INTO prompt_templates (id, title, body, tags_json, scope, is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, '[]', 'system', 0, 0, 0, ?4, ?4)",
                 params![Uuid::now_v7().to_string(), title, body, ts],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
         }
     }
     Ok(())

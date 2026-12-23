@@ -44,36 +44,39 @@ class _StepMeta {
       return empty;
     }
     if (decoded is! Map<String, Object?>) return empty;
-    final map = decoded;
-    final calls = <_Call>[];
-    final rawCalls = map['tool_calls'];
-    if (rawCalls is List) {
-      for (final c in rawCalls) {
-        if (c is! Map<String, Object?>) continue;
-        final id = c['call_id'];
-        final name = c['name'];
-        if (id is! String || name is! String) continue;
-        final args = c['arguments_json'];
-        calls.add(_Call(id, name, args is String ? args : ''));
-      }
-    }
-    final r = map['tool_result'] is Map<String, Object?>
-        ? map['tool_result']! as Map<String, Object?>
+    final calls = <_Call>[
+      if (decoded['tool_calls'] case final List<Object?> raw)
+        for (final c in raw)
+          if (c case {'call_id': final String id, 'name': final String name})
+            _Call(
+              id,
+              name,
+              c['arguments_json'] is String
+                  ? c['arguments_json']! as String
+                  : '',
+            ),
+    ];
+    final r = decoded['tool_result'] is Map<String, Object?>
+        ? decoded['tool_result']! as Map<String, Object?>
         : const <String, Object?>{};
     String s(Map<String, Object?> m, String k, [String d = '']) =>
         m[k] is String ? m[k]! as String : d;
-    String? opt(String k) => map[k] is String && (map[k]! as String).isNotEmpty
-        ? map[k]! as String
-        : null;
+    String? opt(Map<String, Object?> m, String k) {
+      final v = s(m, k);
+      return v.isEmpty ? null : v;
+    }
+
     return _StepMeta(
       calls: calls,
       resultCallId: s(r, 'call_id'),
       resultName: s(r, 'name'),
       isError: r['is_error'] == true,
-      riskTier: s(map, 'risk_tier', 'tier0_read_only'),
-      diffText: opt('diff_text'),
-      checkpointId: opt('checkpoint_id'),
-      durationMs: map['duration_ms'] is int ? map['duration_ms']! as int : 0,
+      riskTier: s(decoded, 'risk_tier', 'tier0_read_only'),
+      diffText: opt(decoded, 'diff_text'),
+      checkpointId: opt(decoded, 'checkpoint_id'),
+      durationMs: decoded['duration_ms'] is int
+          ? decoded['duration_ms']! as int
+          : 0,
     );
   }
 }

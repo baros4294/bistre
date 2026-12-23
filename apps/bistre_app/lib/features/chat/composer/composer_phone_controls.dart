@@ -12,6 +12,11 @@ import '../../../l10n/l10n_keys.g.dart';
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
 
+Widget _composerHitTarget(String tip, Widget child) => TapTargetExpander(
+  minSize: minTapTarget,
+  child: HoverHint(message: tip, child: child),
+);
+
 /// Circular icon-only action button (Send, Queue, Stop) following `DESIGN.md` §1.2
 /// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
 /// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
@@ -46,53 +51,45 @@ class ComposerCircleAction extends StatelessWidget {
         : muted || !enabled
         ? theme.inkMuted
         : theme.inkPrimary;
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: HoverHint(
-        message: semanticsLabel,
-        child: BistreInteractive(
-          onTap: onPressed,
-          enabled: enabled,
-          semanticsLabel: semanticsLabel,
-          pressScale: 0.96,
-          hoverScale: 1.012,
-          showDefaultFocusRing: false,
-          builder: (_, hovered, focused) {
-            final isPrimaryEnabled = primary && enabled;
-            final bg = isPrimaryEnabled
-                ? theme.accentWax
-                : danger && enabled
-                ? theme.statusErr.withValues(alpha: hovered ? 0.22 : 0.14)
-                : hovered && enabled
-                ? theme.hoverTint
-                : theme.bgSurface;
-            return SizedBox.square(
-              dimension: size,
-              child: EaseDecoration(
-                decoration: BoxDecoration(
-                  color: bg,
-                  shape: BoxShape.circle,
-                  border: focused && !isPrimaryEnabled
-                      ? Border.all(color: theme.accentBrass, width: 2)
-                      : danger && enabled
-                      ? Border.all(
-                          color: theme.statusErr.withValues(alpha: 0.45),
-                        )
-                      : null,
-                  boxShadow: !isPrimaryEnabled
-                      ? null
-                      : focused
-                      ? dualFocusRingShadows(
-                          theme,
-                          baseShadows: theme.cardShadow,
-                        )
-                      : theme.cardShadow,
-                ),
-                child: BistreIcon(icon, size: iconSize, color: fg).centered,
+    return _composerHitTarget(
+      semanticsLabel,
+      BistreInteractive(
+        onTap: onPressed,
+        enabled: enabled,
+        semanticsLabel: semanticsLabel,
+        pressScale: 0.96,
+        hoverScale: 1.012,
+        showDefaultFocusRing: false,
+        builder: (_, hovered, focused) {
+          final isPrimaryEnabled = primary && enabled;
+          final bg = isPrimaryEnabled
+              ? theme.accentWax
+              : danger && enabled
+              ? theme.statusErr.withValues(alpha: hovered ? 0.22 : 0.14)
+              : hovered && enabled
+              ? theme.hoverTint
+              : theme.bgSurface;
+          return SizedBox.square(
+            dimension: size,
+            child: EaseDecoration(
+              decoration: BoxDecoration(
+                color: bg,
+                shape: BoxShape.circle,
+                border: focused && !isPrimaryEnabled
+                    ? Border.all(color: theme.accentBrass, width: 2)
+                    : danger && enabled
+                    ? Border.all(color: theme.statusErr.withValues(alpha: 0.45))
+                    : null,
+                boxShadow: !isPrimaryEnabled
+                    ? null
+                    : focused
+                    ? dualFocusRingShadows(theme, baseShadows: theme.cardShadow)
+                    : theme.cardShadow,
               ),
-            );
-          },
-        ),
+              child: BistreIcon(icon, size: iconSize, color: fg).centered,
+            ),
+          );
+        },
       ),
     );
   }
@@ -135,55 +132,49 @@ class ComposerGhostChip extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final hasText = label.isNotEmpty;
     final tonal = ComposerTrayPillScope.isTonal(context);
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: HoverHint(
-        message: semanticsLabel,
-        child: BistreInteractive(
-          onTap: onPressed,
-          semanticsLabel: semanticsLabel,
-          expanded: expanded,
-          pressScale: 0.96,
-          hoverScale: 1.012,
-          showDefaultFocusRing: false,
-          builder: (_, hovered, focused) => EaseDecoration(
-            decoration: BoxDecoration(
-              color: active || hovered
-                  ? theme.hoverTint
-                  : tonal
-                  ? theme.bgElevated
-                  : null,
-              borderRadius: BistreRadius.control,
-              border: focused
-                  ? Border.all(color: theme.accentBrass, width: 2)
-                  : active
-                  ? Border.all(color: theme.accentBrass)
-                  : tonal
-                  ? Border.all(color: theme.borderControl)
-                  : null,
-            ),
-            child:
-                BistreSpacing.xy(
-                  hasText ? (tonal ? 8 : 9) : 8,
-                  tonal ? 4 : 5,
-                ).pad(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      leading,
-                      if (hasText)
-                        InkText.label(
-                          label,
-                          softWrap: false,
-                          color: active ? theme.inkPrimary : theme.inkSecondary,
-                          singleLine: true,
-                        ).flexible,
-                    ],
-                  ),
+    return _composerHitTarget(
+      semanticsLabel,
+      BistreInteractive(
+        onTap: onPressed,
+        semanticsLabel: semanticsLabel,
+        expanded: expanded,
+        pressScale: 0.96,
+        hoverScale: 1.012,
+        showDefaultFocusRing: false,
+        builder: (_, hovered, focused) => EaseDecoration(
+          decoration: BoxDecoration(
+            color: active || hovered
+                ? theme.hoverTint
+                : tonal
+                ? theme.bgElevated
+                : null,
+            borderRadius: BistreRadius.control,
+            border: focused
+                ? Border.all(color: theme.accentBrass, width: 2)
+                : active
+                ? Border.all(color: theme.accentBrass)
+                : tonal
+                ? Border.all(color: theme.borderControl)
+                : null,
+          ),
+          child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, tonal ? 4 : 5)
+              .pad(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    leading,
+                    if (hasText)
+                      InkText.label(
+                        label,
+                        softWrap: false,
+                        color: active ? theme.inkPrimary : theme.inkSecondary,
+                        singleLine: true,
+                      ).flexible,
+                  ],
                 ),
-          ).constrain(minHeight: tonal ? 30 : 32),
-        ),
+              ),
+        ).constrain(minHeight: tonal ? 30 : 32),
       ),
     );
   }
@@ -311,29 +302,37 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             ],
           );
         }
+        Widget iconBtn(
+          BistreUiIcon icon,
+          bool active,
+          L10nKey labelKey,
+          VoidCallback onPressed,
+        ) => BistreIconButton(
+          icon: icon,
+          size: 15,
+          dimension: 32,
+          active: active,
+          color: active ? theme.accentWax : theme.inkSecondary,
+          semanticsLabel: l10n.t(labelKey),
+          onPressed: onPressed,
+        );
         return Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
             if (canDictate)
-              BistreIconButton(
-                icon: BistreUiIcon.mic,
-                size: 15,
-                dimension: 32,
-                active: dictating,
-                color: dictating ? theme.accentWax : theme.inkSecondary,
-                semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-                onPressed: onDictate,
+              iconBtn(
+                BistreUiIcon.mic,
+                dictating,
+                L10nKey.composerVoiceDictate,
+                onDictate,
               ),
             if (canCaptureMic)
-              BistreIconButton(
-                icon: BistreUiIcon.audioLines,
-                size: 15,
-                dimension: 32,
-                active: liveVoiceActive,
-                color: liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-                semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-                onPressed: onToggleLive,
+              iconBtn(
+                BistreUiIcon.audioLines,
+                liveVoiceActive,
+                L10nKey.composerLiveVoicePill,
+                onToggleLive,
               ),
             ComposerCircleAction(
               icon: BistreUiIcon.send,
@@ -354,70 +353,57 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
 /// Phone composer: the one action at the end of the row. Empty field: bare voice mic icon.
 /// Text typed: circular `accentWax` send arrow. A reply running: circular stop, plus
 /// circular `accentWax` queue arrow once there is text.
-class ComposerSendActions extends StatelessWidget {
-  const ComposerSendActions({
-    super.key,
-    required this.streaming,
-    required this.hasText,
-    required this.dictating,
-    this.canDictate = true,
-    required this.onSend,
-    required this.onSteerNow,
-    required this.onStop,
-    required this.onDictate,
-  });
-
-  final bool streaming, hasText, dictating, canDictate;
-  final VoidCallback onSend, onSteerNow, onStop, onDictate;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final send = ComposerCircleAction(
-      key: ValueKey(streaming ? 'composer_queue_phone' : 'composer_send_phone'),
-      icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-      primary: hasText,
-      semanticsLabel: l10n.t(
-        streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+Widget buildComposerSendActions(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required bool streaming,
+  required bool hasText,
+  required bool dictating,
+  bool canDictate = true,
+  required VoidCallback onSend,
+  required VoidCallback onSteerNow,
+  required VoidCallback onStop,
+  required VoidCallback onDictate,
+}) => Row(
+  mainAxisSize: MainAxisSize.min,
+  spacing: 6,
+  children: [
+    if (streaming && hasText)
+      EngravedButton(
+        label: l10n.t(L10nKey.composerSteerNowAction),
+        compact: true,
+        onPressed: onSteerNow,
       ),
-      onPressed: hasText ? onSend : null,
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (streaming && hasText) ...[
-          EngravedButton(
-            label: l10n.t(L10nKey.composerSteerNowAction),
-            compact: true,
-            onPressed: onSteerNow,
-          ),
-          const SizedBox(width: 4),
-        ],
-        if (streaming) ...[
-          ComposerCircleAction(
-            key: const ValueKey('composer_stop_phone'),
-            icon: BistreUiIcon.stop,
-            danger: true,
-            iconSize: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionStop),
-            onPressed: onStop,
-          ),
-          if (hasText) const SizedBox(width: 6),
-        ],
-        if (hasText || (!streaming && !canDictate))
-          send
-        else if (!streaming)
-          BistreIconButton(
-            icon: BistreUiIcon.mic,
-            size: 16,
-            dimension: 36,
-            active: dictating,
-            color: dictating ? theme.accentWax : theme.inkSecondary,
-            semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-            onPressed: onDictate,
-          ),
-      ],
-    );
-  }
-}
+    if (streaming)
+      ComposerCircleAction(
+        key: const ValueKey('composer_stop_phone'),
+        icon: BistreUiIcon.stop,
+        danger: true,
+        iconSize: 13,
+        semanticsLabel: l10n.t(L10nKey.chatActionStop),
+        onPressed: onStop,
+      ),
+    if (hasText || (!streaming && !canDictate))
+      ComposerCircleAction(
+        key: ValueKey(
+          streaming ? 'composer_queue_phone' : 'composer_send_phone',
+        ),
+        icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
+        primary: hasText,
+        semanticsLabel: l10n.t(
+          streaming ? L10nKey.composerQueueAction : L10nKey.shellComposerSend,
+        ),
+        onPressed: hasText ? onSend : null,
+      )
+    else if (!streaming)
+      BistreIconButton(
+        icon: BistreUiIcon.mic,
+        size: 16,
+        dimension: 36,
+        active: dictating,
+        color: dictating ? theme.accentWax : theme.inkSecondary,
+        semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
+        onPressed: onDictate,
+      ),
+  ],
+);

@@ -125,13 +125,9 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
-      children: [
-        a.exp,
-        if (gap > 0) SizedBox(width: gap),
-        b,
-      ],
-    );
+    Widget cap(L10nKey k, [Color? c]) => InkText.caption(l10n.t(k), color: c);
+    Widget row(Widget a, Widget b, {double gap = 8}) =>
+        Row(spacing: gap, children: [a.exp, b]);
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
@@ -162,10 +158,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            InkText.caption(
-              l10n.t(L10nKey.chatModeHeading),
-              color: theme.inkSecondary,
-            ),
+            cap(L10nKey.chatModeHeading, theme.inkSecondary),
             const SizedBox(height: 6),
             BistreSegmentedControl(
               expand: true,
@@ -173,11 +166,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
               options: [
-                for (final (v, k) in const [
-                  ('act', L10nKey.modeAct),
-                  ('plan', L10nKey.modePlan),
-                ])
-                  BistreSegmentedOption(value: v, label: l10n.t(k)),
+                BistreSegmentedOption(
+                  value: 'act',
+                  label: l10n.t(L10nKey.modeAct),
+                ),
+                BistreSegmentedOption(
+                  value: 'plan',
+                  label: l10n.t(L10nKey.modePlan),
+                ),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -185,13 +181,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 2,
                 children: [
-                  InkText.caption(
-                    l10n.t(L10nKey.chatPersistentMode),
-                    color: theme.inkPrimary,
-                  ),
-                  const SizedBox(height: 2),
-                  InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
+                  cap(L10nKey.chatPersistentMode, theme.inkPrimary),
+                  cap(L10nKey.chatPersistentModeHint),
                 ],
               ),
               BistreSwitch(
@@ -204,10 +197,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           row(
-            InkText.caption(
-              l10n.t(L10nKey.settingsTrustPresetHeading),
-              color: theme.inkSecondary,
-            ),
+            cap(L10nKey.settingsTrustPresetHeading, theme.inkSecondary),
             BistreDropdown(
               key: const ValueKey('composer_tool_access_dropdown'),
               semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
@@ -235,14 +225,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ],
           const SizedBox(height: 5),
-          InkText.caption(l10n.t(trustPresetDescriptionKey(effectivePreset))),
+          cap(trustPresetDescriptionKey(effectivePreset)),
           ...div,
           // 3. Workspace folder with native OS folder picker
           row(
-            _StatusRow(
+            _statusRow(
+              theme,
               icon: BistreUiIcon.folder,
               label: l10n.t(L10nKey.chatToolsWorkspace),
-              // No "Off" caption; the empty detail and the button say it.
               detail: workspace.isNotEmpty ? workspace : null,
               active: workspace.isNotEmpty,
             ),
@@ -262,7 +252,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           const SizedBox(height: BistreSpacing.s8),
           // 4. Web search toggle (keyless Free default or configured endpoint)
           row(
-            _StatusRow(
+            _statusRow(
+              theme,
               icon: BistreUiIcon.globe,
               label: l10n.t(L10nKey.chatToolsWebSearch),
               muted: toolsOff,
@@ -288,10 +279,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             gap: 6,
           ),
           ...div,
-          InkText.caption(
-            l10n.t(L10nKey.chatToolsPrefillLabel),
-            color: theme.inkSecondary,
-          ),
+          cap(L10nKey.chatToolsPrefillLabel, theme.inkSecondary),
           const SizedBox(height: BistreSpacing.s4),
           QuillInput(
             controller: _prefillCtrl,
@@ -311,72 +299,54 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 }
 
 /// Dedicated composer pill displaying Plan Mode status and toggling Act <-> Plan on click.
-class ComposerPlanModePill extends StatelessWidget {
-  const ComposerPlanModePill({
-    super.key,
-    required this.controller,
-    this.compact = false,
-  });
-
-  final FolioController controller;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final isPlan = controller.activeThreadMode == 'plan';
-    final planLabel = l10n.t(L10nKey.modePlan);
-    return ComposerGhostChip(
-      label: compact && !isPlan ? '' : planLabel,
-      semanticsLabel: isPlan
-          ? planLabel
-          : l10n.t(L10nKey.shortcutTogglePlanMode),
-      active: isPlan,
-      leading: BistreUiIcon.document.glyph(
-        14,
-        isPlan ? theme.accentBrass : theme.inkSecondary,
-      ),
-      onPressed: () =>
-          unawaited(controller.setActiveThreadMode(isPlan ? 'act' : 'plan')),
-    );
-  }
+Widget buildComposerPlanModePill(
+  BuildContext context,
+  FolioController ctrl, {
+  Key? key,
+  bool compact = false,
+}) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final isPlan = ctrl.activeThreadMode == 'plan';
+  final planLabel = l10n.t(L10nKey.modePlan);
+  return ComposerGhostChip(
+    key: key,
+    label: compact && !isPlan ? '' : planLabel,
+    semanticsLabel: isPlan ? planLabel : l10n.t(L10nKey.shortcutTogglePlanMode),
+    active: isPlan,
+    leading: BistreUiIcon.document.glyph(
+      14,
+      isPlan ? theme.accentBrass : theme.inkSecondary,
+    ),
+    onPressed: () =>
+        unawaited(ctrl.setActiveThreadMode(isPlan ? 'act' : 'plan')),
+  );
 }
 
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.icon,
-    required this.label,
-    required this.detail,
-    required this.active,
-    this.muted = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final String? detail;
-  final bool active, muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final accent = active ? theme.statusOk : theme.inkMuted;
-    Widget line(String s, Color c) =>
-        InkText.caption(s, color: c, singleLine: true);
-    return Row(
-      spacing: BistreSpacing.s8,
-      children: [
-        BistreIcon(icon, size: 13, color: accent),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            line(label, muted ? theme.inkMuted : theme.inkPrimary),
-            // A folder path keeps its own order in RTL.
-            if (detail case final text?)
-              OwnDirection(text: text, child: line(text, accent)),
-          ],
-        ).exp,
-      ],
-    );
-  }
+Widget _statusRow(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  String? detail,
+  bool active = false,
+  bool muted = false,
+}) {
+  final accent = active ? theme.statusOk : theme.inkMuted;
+  Widget line(String s, Color c) =>
+      InkText.caption(s, color: c, singleLine: true);
+  return Row(
+    spacing: BistreSpacing.s8,
+    children: [
+      BistreIcon(icon, size: 13, color: accent),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(label, muted ? theme.inkMuted : theme.inkPrimary),
+          // A folder path keeps its own order in RTL.
+          if (detail case final text?)
+            OwnDirection(text: text, child: line(text, accent)),
+        ],
+      ).exp,
+    ],
+  );
 }

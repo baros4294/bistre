@@ -65,13 +65,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
-  bool _hasAtLeastTwoTurns() {
-    var c = 0;
-    for (final n in widget.nodes) {
-      if (!isToolStepNode(n) && ++c >= 2) return true;
-    }
-    return false;
-  }
+  bool _hasAtLeastTwoTurns() =>
+      widget.nodes.where((n) => !isToolStepNode(n)).take(2).length >= 2;
 
   List<(int, int, EngineNode)> _visibleTurns() {
     var n = 0;
@@ -93,19 +88,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
     ];
   }
 
-  ({double width, double maxHeight, Offset offset}) _popoverGeometry(
-    BuildContext context,
-    TextDirection dir,
-  ) => PopoverPlacement.sidePlacementFor(
-    context,
-    anchorContext: _railKey.currentContext,
-    dir: dir,
-    preferredWidth: _preferredMaxWidth,
-    minBesideWidth: _minBesideRailWidth,
-    preferredMaxHeight: _preferredMaxHeight,
-    gap: _railGap,
-  );
-
   @override
   Widget build(BuildContext context) {
     if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
@@ -114,6 +96,46 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final showRail = widget.visible || _mapOverlay.isShowing;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final railButtons = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, k, fn, s) in [
+          (BistreUiIcon.chevronUp, L10nKey.chatNavTop, widget.onJumpTop, 13.0),
+          (
+            BistreUiIcon.chevronStart,
+            L10nKey.chatNavPrev,
+            widget.onJumpPrev,
+            12.0,
+          ),
+        ])
+          _btn(l10n, i, k, fn, size: s),
+        ValueListenableBuilder<bool>(
+          valueListenable: _mapOverlay.openListenable,
+          builder: (_, open, _) => _btn(
+            l10n,
+            BistreUiIcon.branchTree,
+            L10nKey.chatNavMap,
+            _toggleMap,
+            on: open,
+          ),
+        ),
+        for (final (i, k, fn, s) in [
+          (
+            BistreUiIcon.chevronEnd,
+            L10nKey.chatNavNext,
+            widget.onJumpNext,
+            12.0,
+          ),
+          (
+            BistreUiIcon.chevronDown,
+            L10nKey.chatJumpToLatest,
+            widget.onJumpLatest,
+            13.0,
+          ),
+        ])
+          _btn(l10n, i, k, fn, size: s),
+      ],
+    );
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
@@ -139,50 +161,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                   padding: BistreSpacing.xy(3, 4),
                   borderRadius: 12,
                   boxShadow: theme.cardShadow,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _railBtn(
-                          BistreUiIcon.chevronUp,
-                          l10n,
-                          L10nKey.chatNavTop,
-                          widget.onJumpTop,
-                        ),
-                        _railBtn(
-                          BistreUiIcon.chevronStart,
-                          l10n,
-                          L10nKey.chatNavPrev,
-                          widget.onJumpPrev,
-                          size: 12,
-                        ),
-                        ValueListenableBuilder<bool>(
-                          valueListenable: _mapOverlay.openListenable,
-                          builder: (_, mapOpen, _) => _railBtn(
-                            BistreUiIcon.branchTree,
-                            l10n,
-                            L10nKey.chatNavMap,
-                            _toggleMap,
-                            active: mapOpen,
-                            expanded: mapOpen,
-                          ),
-                        ),
-                        _railBtn(
-                          BistreUiIcon.chevronEnd,
-                          l10n,
-                          L10nKey.chatNavNext,
-                          widget.onJumpNext,
-                          size: 12,
-                        ),
-                        _railBtn(
-                          BistreUiIcon.chevronDown,
-                          l10n,
-                          L10nKey.chatJumpToLatest,
-                          widget.onJumpLatest,
-                        ),
-                      ],
-                    ),
-                  ),
+                  child: SingleChildScrollView(child: railButtons),
                 ),
               ),
             ),
@@ -201,20 +180,19 @@ class _MessageNavRailState extends State<MessageNavRail> {
     });
   }
 
-  Widget _railBtn(
-    BistreUiIcon icon,
+  Widget _btn(
     BistreLocalizationController l10n,
+    BistreUiIcon icon,
     L10nKey key,
     VoidCallback onPressed, {
     double size = 13,
-    bool? active,
-    bool? expanded,
+    bool? on,
   }) => BistreIconButton(
     icon: icon,
     size: size,
     dimension: 28,
-    active: active,
-    expanded: expanded,
+    active: on,
+    expanded: on,
     semanticsLabel: l10n.t(key),
     onPressed: onPressed,
   );
@@ -270,7 +248,15 @@ class _MessageNavRailState extends State<MessageNavRail> {
     _selectedRow = entries.isEmpty
         ? 0
         : _selectedRow.clamp(0, entries.length - 1);
-    final geom = _popoverGeometry(context, dir);
+    final geom = PopoverPlacement.sidePlacementFor(
+      context,
+      anchorContext: _railKey.currentContext,
+      dir: dir,
+      preferredWidth: _preferredMaxWidth,
+      minBesideWidth: _minBesideRailWidth,
+      preferredMaxHeight: _preferredMaxHeight,
+      gap: _railGap,
+    );
 
     final s = BistreTypography.labelStrong(
       theme.inkPrimary,
@@ -282,6 +268,74 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
+    final filterHint = l10n.t(L10nKey.chatNavFilterPlaceholder);
+    final mapBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          spacing: 4,
+          children: [
+            InkText.label(mapTitle, singleLine: true).exp,
+            InkChip(
+              label: l10n.t(L10nKey.chatNavPromptsOnly),
+              tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
+              selected: _promptsOnly,
+              onSelected: () => setState(() {
+                _promptsOnly = !_promptsOnly;
+                _selectedRow = 0;
+              }),
+            ),
+            bistreCloseButton(
+              l10n.t(L10nKey.shellClose),
+              _hideMap,
+              size: 12,
+              dimension: 24,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        QuillInput(
+          controller: _filterCtrl,
+          focusNode: _filterFocus,
+          placeholder: filterHint,
+          semanticsLabel: filterHint,
+          maxLines: 1,
+          compact: true,
+          submitOnEnter: false,
+          onChanged: (_) => setState(() => _selectedRow = 0),
+          onSubmitted: () {
+            if (entries.isNotEmpty) _jumpAndHide(entries[_selectedRow].$1);
+          },
+        ),
+        const SizedBox(height: 8),
+        const FolioDivider(),
+        const SizedBox(height: 4),
+        BistreListboxLiveAnnouncement(
+          announcement: entries.isEmpty
+              ? ''
+              : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
+        ),
+        (entries.isEmpty
+                ? BistreLiveStatus.text(
+                    l10n.t(L10nKey.sidebarEmptyFiltered),
+                    color: theme.inkMuted,
+                    padding: const EdgeInsetsDirectional.all(14),
+                    debounce: BistreLiveStatus.defaultDebounce,
+                  )
+                : ScrollEdgeFade(
+                    fadeColor: theme.bgElevated,
+                    child: ListView.builder(
+                      controller: _mapScroll,
+                      itemExtent: rowExtent,
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) =>
+                          _buildMapRow(theme, l10n, entries[i], i),
+                    ),
+                  ).constrain(maxHeight: entries.length * rowExtent))
+            .flexible,
+      ],
+    );
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -309,91 +363,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                       FolioSurface(
                         tone: FolioTone.elevated,
                         boxShadow: theme.floatingShadow,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                InkText.label(mapTitle, singleLine: true).exp,
-                                InkChip(
-                                  label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                  tooltip: l10n.t(
-                                    L10nKey.chatNavPromptsOnlyHint,
-                                  ),
-                                  selected: _promptsOnly,
-                                  onSelected: () => setState(() {
-                                    _promptsOnly = !_promptsOnly;
-                                    _selectedRow = 0;
-                                  }),
-                                ),
-                                const SizedBox(width: 4),
-                                bistreCloseButton(
-                                  l10n.t(L10nKey.shellClose),
-                                  _hideMap,
-                                  size: 12,
-                                  dimension: 24,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            QuillInput(
-                              controller: _filterCtrl,
-                              focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
-                              semanticsLabel: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
-                              maxLines: 1,
-                              compact: true,
-                              submitOnEnter: false,
-                              onChanged: (_) =>
-                                  setState(() => _selectedRow = 0),
-                              onSubmitted: () {
-                                if (entries.isNotEmpty) {
-                                  _jumpAndHide(entries[_selectedRow].$1);
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 8),
-                            const FolioDivider(),
-                            const SizedBox(height: 4),
-                            BistreListboxLiveAnnouncement(
-                              announcement: entries.isEmpty
-                                  ? ''
-                                  : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
-                            ),
-                            (entries.isEmpty
-                                    ? BistreLiveStatus.text(
-                                        l10n.t(L10nKey.sidebarEmptyFiltered),
-                                        color: theme.inkMuted,
-                                        padding:
-                                            const EdgeInsetsDirectional.all(14),
-                                        debounce:
-                                            BistreLiveStatus.defaultDebounce,
-                                      )
-                                    : ScrollEdgeFade(
-                                        fadeColor: theme.bgElevated,
-                                        child: ListView.builder(
-                                          controller: _mapScroll,
-                                          itemExtent: rowExtent,
-                                          itemCount: entries.length,
-                                          itemBuilder: (context, rowIdx) =>
-                                              _buildMapRow(
-                                                theme,
-                                                l10n,
-                                                entries[rowIdx],
-                                                rowIdx,
-                                              ),
-                                        ),
-                                      ).constrain(
-                                        maxHeight: entries.length * rowExtent,
-                                      ))
-                                .flexible,
-                          ],
-                        ),
+                        child: mapBody,
                       ).constrain(
                         minWidth: geom.width,
                         maxWidth: geom.width,
@@ -431,19 +401,19 @@ class _MessageNavRailState extends State<MessageNavRail> {
         radius: BistreRadius.control,
         child: BistreSpacing.sym(8).pad(
           Row(
+            spacing: 6,
             children: [
               InkText.caption(
                 turnNum,
                 color: isUser ? theme.accentBrass : theme.inkMuted,
               ),
-              const SizedBox(width: 6),
               InkText.label(
                 l10n.t(
                   isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
                 ),
                 color: isUser ? theme.accentBrass : theme.inkSecondary,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 2),
               InkText.caption(
                 preview,
                 color: theme.inkPrimary,
