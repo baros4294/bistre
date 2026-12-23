@@ -624,7 +624,7 @@ void main() {
   );
 
   testWidgets(
-    '200% Arabic RTL sidebar wraps segmented tabs and keeps filter box inside sidebar bounds',
+    '200% Arabic RTL sidebar keeps segmented tabs on one row and filter box inside sidebar bounds',
     (t) async {
       for (final layout in const [ShellLayout.desktop, ShellLayout.phone]) {
         final gw = RecordingStubGateway(seedConnectedOpenAi: true)
@@ -645,6 +645,7 @@ void main() {
           final tabsRect = t.getRect(tabs);
           expect(tabsRect.left, greaterThanOrEqualTo(sbRect.left + 11.5));
           expect(tabsRect.right, lessThanOrEqualTo(sbRect.right - 11.5));
+          final tabCentersY = <double>[];
           for (final key in const [
             L10nKey.sidebarTabAssistant,
             L10nKey.sidebarTabChat,
@@ -653,9 +654,10 @@ void main() {
             final r = t.getRect(
               find.descendant(of: tabs, matching: find.text(s.t(key))),
             );
-            expect(r.left, greaterThanOrEqualTo(tabsRect.left));
-            expect(r.right, lessThanOrEqualTo(tabsRect.right));
+            tabCentersY.add(r.center.dy);
           }
+          expect(tabCentersY[1], closeTo(tabCentersY[0], 1.0));
+          expect(tabCentersY[2], closeTo(tabCentersY[0], 1.0));
           final filterRect = t.getRect(
             find
                 .ancestor(
