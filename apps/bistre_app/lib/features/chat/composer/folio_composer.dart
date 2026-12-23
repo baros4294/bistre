@@ -513,13 +513,12 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final needsShorten =
-        ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
     final scale = textScaleOf(context), compact = isCompactViewport(context);
+    final hPad = compact ? 10.0 : 16.0;
     Widget gaugeFor(bool c) => buildComposerContextGauge(
       ctrl,
       compact: c,
-      overLimit: needsShorten,
+      overLimit: ctrl.lastDiagnosticKey == 'diag.provider.context_overflow',
       draftText: () => _textController.text,
     );
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
@@ -617,8 +616,8 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final compactH = isCompactHeight(context);
-    final chipW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
+    final compactH = isCompactHeight(context),
+        chipW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
     final sheet = DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
@@ -660,12 +659,7 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
             const FolioDivider(),
           ],
-          BistreSpacing.steb(
-            compact ? 10 : 16,
-            compact ? 8 : 12,
-            compact ? 10 : 16,
-            8,
-          ).pad(
+          BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
             compact
                 ? _buildCompactRow(context, composerField, gaugeFor)
                 : composerField,
