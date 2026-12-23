@@ -321,7 +321,7 @@ void main() {
 
         expect(
           tester.getSemantics(announcer).label,
-          'Patch conflict in lib/app.dart',
+          l10n.t(L10nKey.subagentConflictApplyFailed),
         );
         expect(FocusManager.instance.primaryFocus, focusBefore);
         _noLive(tester, applyBtn);
@@ -396,7 +396,7 @@ void main() {
         await pumpFrames(tester, 4);
         expect(
           tester.getSemantics(controlAnnouncer).label,
-          'Helper stop failed',
+          l10n.t(L10nKey.asyncPanelLoadFailed),
         );
         _noLive(tester, stopBtn);
         _noLive(tester, find.byType(EditableText));

@@ -76,21 +76,18 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
 
   Widget _buildRow(
     BuildContext ctx,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
     SubagentTreeNode node,
     int cap,
   ) {
-    final run = node.run, statusColor = subagentStatusColor(theme, run.status);
-    final approvals = pendingSubagentApprovalsFor(widget.controller, run);
-    final profile = l10n.t(subagentProfileKey(run));
-    final depth = run.spawnDepth > 0 ? run.spawnDepth : node.depth + 1;
-    return BistreSpacing.only(
-      s: (node.depth * 12.0).clamp(0.0, 36.0),
-      b: 2,
-    ).pad(
+    final r = node.run, c = subagentStatusColor(t, r.status);
+    final profile = l.t(subagentProfileKey(r));
+    final depth = r.spawnDepth > 0 ? r.spawnDepth : node.depth + 1;
+    final padS = (node.depth * 12.0).clamp(0.0, 36.0);
+    return BistreSpacing.only(s: padS, b: 2).pad(
       subagentSurfaceBox(
-        theme,
+        t,
         padding: BistreSpacing.xy(10, 10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,23 +96,22 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
             Row(
               spacing: 8,
               children: [
-                subagentStatusDot(statusColor),
+                subagentStatusDot(c),
                 InkText.label(profile, singleLine: true).exp,
                 InkText.caption(
-                  l10n.t(L10nKey.subagentDepthBadge, {'depth': depth}),
-                  color: theme.inkMuted,
+                  l.t(L10nKey.subagentDepthBadge, {'depth': depth}),
+                  color: t.inkMuted,
                 ),
               ],
             ),
-            _buildRowMeta(theme, l10n, run, statusColor, cap),
-            for (final ap in approvals)
+            _buildRowMeta(t, l, r, c, cap),
+            for (final ap in pendingSubagentApprovalsFor(widget.controller, r))
               buildSubagentApprovalCard(
                 ctx,
                 widget.controller,
                 profile,
                 ap,
-                onInspect: () =>
-                    SubagentOverlayCoordinator.openDrawer(ctx, run),
+                onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, r),
               ),
             BistreSpacing.only(t: 4).pad(
               Wrap(
@@ -125,10 +121,10 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                   ...buildSubagentRunButtons(
                     ctx,
                     widget.controller,
-                    run,
+                    r,
                     conflictFirst: false,
                   ),
-                  subagentControlBtn(l10n, run),
+                  subagentControlBtn(l, r),
                 ],
               ),
             ),
@@ -139,30 +135,26 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
   }
 
   Widget _buildRowMeta(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    EngineAgentRun run,
+    BistreThemeData t,
+    BistreLocalizationController l,
+    EngineAgentRun r,
     Color statusColor,
     int cap,
   ) {
-    final rtl = l10n.textDirection == TextDirection.rtl;
-    final heldByKey = subagentHeldByKey(run.heldBy);
-    final cost = formatMicrosUsd(
-      run.costMicros,
+    final rtl = l.textDirection == TextDirection.rtl;
+    final costStr = formatMicrosUsd(
+      r.costMicros,
       showSubCent: true,
       isolateLtr: rtl,
     );
     final costLabel = cap > 0
-        ? l10n.t(L10nKey.subagentCostOfCeiling, {
-            'cost': cost,
+        ? l.t(L10nKey.subagentCostOfCeiling, {
+            'cost': costStr,
             'limit': formatMicrosUsd(cap, isolateLtr: rtl),
           })
-        : cost;
-    final thinking = run.partialThinkingBuffer.trim();
-    final preview = thinking.isNotEmpty
-        ? thinking
-        : run.partialTextBuffer.trim();
-
+        : costStr;
+    final p0 = r.partialThinkingBuffer.trim();
+    final preview = p0.isNotEmpty ? p0 : r.partialTextBuffer.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 4,
@@ -170,7 +162,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
         if (preview.isNotEmpty)
           InkText.compact(
             preview,
-            color: theme.inkSecondary,
+            color: t.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -178,17 +170,14 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
           spacing: 8,
           runSpacing: 2,
           children: [
-            InkText.caption(
-              l10n.t(subagentStatusKey(run.status)),
-              color: statusColor,
-            ),
-            if (heldByKey != null)
-              InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
-            InkText.caption(
-              formatSubagentElapsed(run, widget.controller.now()),
-              color: theme.inkMuted,
-            ),
-            InkText.caption(costLabel, color: theme.inkSecondary),
+            for (final (text, color) in [
+              (l.t(subagentStatusKey(r.status)), statusColor),
+              if (subagentHeldByKey(r.heldBy) case final k?)
+                (l.t(k), t.accentBrass),
+              (formatSubagentElapsed(r, widget.controller.now()), t.inkMuted),
+              (costLabel, t.inkSecondary),
+            ])
+              InkText.caption(text, color: color),
           ],
         ),
       ],

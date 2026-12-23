@@ -76,8 +76,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   @override
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final changed = !identical(oldWidget.controller, widget.controller);
-    _syncFeedUrl(force: changed);
+    _syncFeedUrl(force: !identical(oldWidget.controller, widget.controller));
     syncSubTabTarget();
   }
 
