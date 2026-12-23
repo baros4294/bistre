@@ -6581,11 +6581,16 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_remove": {
-      "message": "Xóa tiền tố đã cho phép",
+      "message": "Xóa tiền tố đã cho phép {prefix}",
       "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
       "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "git status"
+        }
+      }
     },
     "settings.agent.shell_allowlist_title": {
       "message": "Tiền tố lệnh shell đã cho phép",

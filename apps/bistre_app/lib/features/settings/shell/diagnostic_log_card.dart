@@ -43,8 +43,8 @@ class MobileSettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final hasOverflow = matches.length > kSettingsSearchCollapsedLimit;
     final visibleMatches = expanded || !hasOverflow
         ? matches
@@ -68,37 +68,35 @@ class MobileSettingsCard extends StatelessWidget {
                 focusNode: focusNode,
                 borderRadius: BistreRadius.surface,
                 onPressed: onTap,
-                child: ExcludeSemantics(
-                  child: BistreSpacing.xy(14, 13).pad(
-                    Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: 36,
-                          child: bistrePanel(
-                            theme.accentBrass.withValues(alpha: 0.14),
-                            radius: BistreRadius.control,
-                            border: theme.accentBrass.withValues(alpha: 0.45),
-                            child: icon.glyph(18, theme.accentBrass).centered,
-                          ),
+                child: BistreSpacing.xy(14, 13).pad(
+                  Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 36,
+                        child: bistrePanel(
+                          theme.accentBrass.withValues(alpha: 0.14),
+                          radius: BistreRadius.control,
+                          border: theme.accentBrass.withValues(alpha: 0.45),
+                          child: icon.glyph(18, theme.accentBrass).centered,
                         ),
-                        const SizedBox(width: BistreSpacing.s12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 2,
-                          children: [
-                            InkText.label(label),
-                            InkText.caption(
-                              summary,
-                              color: theme.inkSecondary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ).exp,
-                        const SizedBox(width: 10),
-                        BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: BistreSpacing.s12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          InkText.label(label),
+                          InkText.caption(
+                            summary,
+                            color: theme.inkSecondary,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ).exp,
+                      const SizedBox(width: 10),
+                      BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
+                    ],
                   ),
                 ),
               ),
@@ -212,17 +210,11 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   void _maybeExpandForSearch({bool fromInit = false}) {
     if (widget.controller.prefs.pendingSettingsDisclosureId !=
-        SettingsDisclosureIds.diagnosticLog) {
+            SettingsDisclosureIds.diagnosticLog ||
+        _expanded)
       return;
-    }
-    if (!_expanded) {
-      if (fromInit) {
-        _expanded = true;
-      } else {
-        setState(() => _expanded = true);
-      }
-      unawaited(_refresh());
-    }
+    fromInit ? _expanded = true : setState(() => _expanded = true);
+    unawaited(_refresh());
   }
 
   Future<void> _refresh() async {
@@ -255,8 +247,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    VoidCallback? busyAct(Future<void> Function() fn) =>
+        _loading ? null : () => unawaited(fn());
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -318,9 +312,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsStorageRefreshFiles),
                           compact: true,
-                          onPressed: _loading
-                              ? null
-                              : () => unawaited(_refresh()),
+                          onPressed: busyAct(_refresh),
                         ),
                         BistreSettingAnchor(
                           anchorKey: 'updates.diagnostic_log_clear',
@@ -328,9 +320,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                           child: EngravedButton(
                             label: l10n.t(L10nKey.settingsStorageAppLogClear),
                             compact: true,
-                            onPressed: _loading
-                                ? null
-                                : () => unawaited(_clear()),
+                            onPressed: busyAct(_clear),
                           ),
                         ),
                       ],

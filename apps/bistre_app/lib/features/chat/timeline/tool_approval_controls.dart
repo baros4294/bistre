@@ -135,17 +135,15 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     compact: true,
     expanded: exp,
     trailing: widget.isActiveApproval && hint != null
-        ? ExcludeSemantics(
-            child: bistrePanel(
-              t.bgSurface,
-              radius: BistreRadius.chip,
-              border: t.borderHairline,
-              borderWidth: 0.75,
-              child: BistreSpacing.xy(
-                4,
-                1,
-              ).pad(InkText.caption(hint, color: t.inkMuted)),
-            ),
+        ? bistrePanel(
+            t.bgSurface,
+            radius: BistreRadius.chip,
+            border: t.borderHairline,
+            borderWidth: 0.75,
+            child: BistreSpacing.xy(
+              4,
+              1,
+            ).pad(InkText.caption(hint, color: t.inkMuted)),
           )
         : null,
     onPressed: _busy ? null : tap,
