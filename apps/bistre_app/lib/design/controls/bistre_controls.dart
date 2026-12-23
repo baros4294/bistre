@@ -677,27 +677,19 @@ class BistreSegmentedControl<T> extends StatelessWidget {
             );
             Widget row(bool useExpand) => Row(
               mainAxisSize: useExpand ? MainAxisSize.max : MainAxisSize.min,
+              spacing: _tileGap,
               children: [
-                for (var i = 0; i < options.length; i++) ...[
-                  if (i > 0) const SizedBox(width: _tileGap),
-                  if (useExpand)
-                    Expanded(
-                      flex: naturalWidths[i].ceil().clamp(1, 10000),
-                      child: tile(options[i]),
-                    )
-                  else
-                    tile(options[i]),
-                ],
+                for (var i = 0; i < options.length; i++)
+                  useExpand
+                      ? Expanded(
+                          flex: naturalWidths[i].ceil().clamp(1, 10000),
+                          child: tile(options[i]),
+                        )
+                      : tile(options[i]),
               ],
             );
             final content = fitsSingleRow
                 ? row(expand)
-                : options.length <= 4
-                ? Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [for (final opt in options) tile(opt)],
-                  )
                 : ScrollEdgeFade.singleChild(
                     axis: Axis.horizontal,
                     child: row(false),
@@ -782,7 +774,7 @@ Widget _buildSegmentTile<T>(
     decoration: bistreBox(
       color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
       radius: BistreRadius.chip,
-      borderColor: selected
+      borderColor: selected && theme.cardShadow.isEmpty
           ? theme.borderControl
           : theme.borderControl.withValues(alpha: 0),
       boxShadow: selected ? theme.cardShadow : null,
