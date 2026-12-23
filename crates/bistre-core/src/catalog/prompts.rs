@@ -143,52 +143,46 @@ impl InProcessEngine {
         &self,
         command: bistre_protocol::PromptLibraryCommand,
     ) -> BoxFuture<'_, BistreResult<bistre_protocol::PromptLibraryResult>> {
-        Box::pin(crate::off_worker::off_worker(&self.storage, move |s| {
-            execute_prompt_library_command(s, command)
-        }))
-    }
-}
-
-fn execute_prompt_library_command(
-    storage: &bistre_storage::StorageHandle,
-    command: bistre_protocol::PromptLibraryCommand,
-) -> BistreResult<bistre_protocol::PromptLibraryResult> {
-    use bistre_protocol::{PromptLibraryCommand as Cmd, PromptLibraryResult as Res};
-    match command {
-        Cmd::Save { prompt } => {
-            let p = validate_prompt(prompt)?;
-            if p.id.is_empty() && storage.count_prompt_templates()? >= MAX_PROMPT_TEMPLATES {
-                return Err(invalid("too_many_prompt_templates"));
-            }
-            storage
-                .save_prompt_template(p)
-                .map(|prompt| Res::Saved { prompt })
-        }
-        Cmd::Delete { id } => storage
-            .delete_prompt_template(non_empty_id(&id)?)
-            .map(|()| Res::Ok),
-        Cmd::SetHidden { id, is_hidden } => storage
-            .set_prompt_template_hidden(non_empty_id(&id)?, is_hidden)
-            .map(|prompt| Res::Saved { prompt }),
-        Cmd::IncrementUsage { id } => {
-            if !id.trim().is_empty() {
-                storage.increment_prompt_template_usage(id.trim().to_owned())?;
-            }
-            Ok(Res::Ok)
-        }
-        Cmd::ExportJson => serde_json::to_string_pretty(&PromptLibraryBundle {
-            format_version: PROMPT_EXPORT_FORMAT_VERSION,
-            prompts: storage
-                .list_prompt_templates(None, true)?
-                .into_iter()
-                .filter(|p| !p.is_builtin)
-                .collect(),
-        })
-        .map(|json| Res::Exported { json })
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
-        Cmd::ImportJson { raw_json } => {
-            import_prompts_json_sync(storage, &raw_json).map(|count| Res::Imported { count })
-        }
+        use bistre_protocol::{PromptLibraryCommand as Cmd, PromptLibraryResult as Res};
+        Box::pin(crate::off_worker::off_worker(
+            &self.storage,
+            move |storage| match command {
+                Cmd::Save { prompt } => {
+                    let p = validate_prompt(prompt)?;
+                    if p.id.is_empty() && storage.count_prompt_templates()? >= MAX_PROMPT_TEMPLATES
+                    {
+                        return Err(invalid("too_many_prompt_templates"));
+                    }
+                    storage
+                        .save_prompt_template(p)
+                        .map(|prompt| Res::Saved { prompt })
+                }
+                Cmd::Delete { id } => storage
+                    .delete_prompt_template(non_empty_id(&id)?)
+                    .map(|()| Res::Ok),
+                Cmd::SetHidden { id, is_hidden } => storage
+                    .set_prompt_template_hidden(non_empty_id(&id)?, is_hidden)
+                    .map(|prompt| Res::Saved { prompt }),
+                Cmd::IncrementUsage { id } => {
+                    if !id.trim().is_empty() {
+                        storage.increment_prompt_template_usage(id.trim().to_owned())?;
+                    }
+                    Ok(Res::Ok)
+                }
+                Cmd::ExportJson => serde_json::to_string_pretty(&PromptLibraryBundle {
+                    format_version: PROMPT_EXPORT_FORMAT_VERSION,
+                    prompts: storage
+                        .list_prompt_templates(None, true)?
+                        .into_iter()
+                        .filter(|p| !p.is_builtin)
+                        .collect(),
+                })
+                .map(|json| Res::Exported { json })
+                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
+                Cmd::ImportJson { raw_json } => import_prompts_json_sync(storage, &raw_json)
+                    .map(|count| Res::Imported { count }),
+            },
+        ))
     }
 }
 
