@@ -600,6 +600,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "chat.action.regenerate_with_model": {
+      "message": "إعادة المحاولة بنموذج آخر",
+      "context": "Open model picker to regenerate an AI reply with another model",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.action.reply": {
       "message": "رد",
       "context": "Quote-reply to a message in composer",
