@@ -292,21 +292,15 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => BistreSpacing.steb(16, 10, 10, 10).pad(
-    Row(
-      children: [
-        BistreUiIcon.sliders.glyph(15, theme.accentBrass),
-        const SizedBox(width: 8),
-        InkText.label(
-          l10n.t(L10nKey.chatInspectorTitle),
-          color: theme.inkPrimary,
-          isHeader: true,
-        ).exp,
-        bistreCloseButton(
-          l10n.t(L10nKey.settingsClose),
-          ctrl.toggleInspector,
-          size: 14,
-        ),
-      ],
+    BistrePanelHeader(
+      title: l10n.t(L10nKey.chatInspectorTitle),
+      titleColor: theme.inkPrimary,
+      leading: BistreUiIcon.sliders.glyph(15, theme.accentBrass),
+      trailing: bistreCloseButton(
+        l10n.t(L10nKey.settingsClose),
+        ctrl.toggleInspector,
+        size: 14,
+      ),
     ),
   );
 

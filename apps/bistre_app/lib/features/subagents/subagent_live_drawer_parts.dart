@@ -55,24 +55,23 @@ Widget buildSubagentDrawerHeader(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        Row(
-          spacing: 6,
-          children: [
-            InkText.label(l10n.t(L10nKey.subagentDrawerTitle)).exp,
-            buildSubagentControlButton(
-              l10n,
-              run,
-              busy: sendingControl,
-              onPressed: () =>
-                  unawaited(onControl(run.isActive ? 'stop' : 'continue')),
-            ),
-            bistreCloseButton(
-              l10n.t(L10nKey.subagentDrawerClose),
-              onClose,
-              size: 14,
-              dimension: 32,
-            ),
-          ],
+        BistrePanelHeader(
+          title: l10n.t(L10nKey.subagentDrawerTitle),
+          badge: buildSubagentControlButton(
+            l10n,
+            run,
+            busy: sendingControl,
+            onPressed: () =>
+                unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+          ),
+          badgeGap: 6,
+          trailing: bistreCloseButton(
+            l10n.t(L10nKey.subagentDrawerClose),
+            onClose,
+            size: 14,
+            dimension: 32,
+          ),
+          trailingGap: 6,
         ),
         Wrap(
           spacing: 8,
