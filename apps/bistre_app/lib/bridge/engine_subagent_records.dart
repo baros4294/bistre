@@ -1,6 +1,5 @@
 import 'bistre_engine_gateway.dart' show normalizeApprovalDecision;
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show frbRpcObj, frbRpcRaw;
 
 /// Isolated subagent control, transcript forensics, worktree lifecycle, and scoped approval RPCs.
 abstract interface class EngineSubagentGateway {
@@ -9,6 +8,8 @@ abstract interface class EngineSubagentGateway {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   });
   Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
     required String subRunId,
@@ -32,12 +33,18 @@ mixin FrbSubagentRpcMixin {
     required String runId,
     required String callId,
     required String decision,
+    String? feedback,
+    bool saveAllowlist = false,
   }) async =>
       (await frbRpcRaw('respond_tool_approval_scoped', [
             threadId,
             runId,
             callId,
-            normalizeApprovalDecision(decision),
+            <String, Object?>{
+              'decision': normalizeApprovalDecision(decision),
+              'feedback': ?feedback,
+              'save_allowlist': saveAllowlist,
+            },
           ]))!
           as bool;
 

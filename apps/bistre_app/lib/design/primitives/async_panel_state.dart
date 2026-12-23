@@ -33,6 +33,12 @@ sealed class AsyncPanelState<T> {
     AsyncPanelRefreshing<T>(:final data) => data,
     _ => null,
   };
+
+  /// Transitions to refreshing when prior data exists, otherwise initial loading.
+  AsyncPanelState<T> get busy => switch (dataOrNull) {
+    final data? => AsyncPanelState.refreshing(data),
+    null => const AsyncPanelState.loading(),
+  };
 }
 
 /// Initial fetch in flight; panels render calm skeleton rows instead of empty copy.

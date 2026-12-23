@@ -5752,6 +5752,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "search.filter_clear": {
+      "message": "مسح",
+      "context": "Action button resetting active project, role, and date filters in global search",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "search.filter_last_30_days": {
       "message": "آخر 30 يومًا",
       "context": "Filter chip limiting global search hits to the past 30 days",
@@ -12556,6 +12563,13 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "tool.approve_with_note": {
+      "message": "موافقة مع ملاحظة",
+      "context": "Approve single tool invocation and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 26,
+      "placeholders": {}
+    },
     "tool.comment": {
       "message": "تعليق",
       "context": "Toggle inline feedback input on a pending tool approval card",
@@ -12568,6 +12582,13 @@
       "context": "Reject this tool call; the identical call is refused again without asking for the rest of this run",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.deny_with_note": {
+      "message": "رفض مع ملاحظة",
+      "context": "Reject this tool call and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "tool.diff_added": {
@@ -12604,6 +12625,13 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_hint": {
+      "message": "يضيف Enter سطرًا جديدًا. اختر إجراءً لإرسال ملاحظتك.",
+      "context": "Helper caption below the inline steering feedback input on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "tool.feedback_label": {
@@ -12733,6 +12761,13 @@
       "context": "Reject this tool call and stop the whole agent run",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.stop_with_note": {
+      "message": "إيقاف مع ملاحظة",
+      "context": "Reject this tool call, stop the run, and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "tray.open": {
