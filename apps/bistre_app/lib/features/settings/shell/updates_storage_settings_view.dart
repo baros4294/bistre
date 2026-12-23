@@ -233,22 +233,18 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreUiIcon icon,
     Future<void> Function() action, [
     Map<String, Object?> confirmArgs = const {},
-  ]) {
-    final tr = BistreLocalizations.of(context).t;
-    return BistreTwoPressConfirmButton.labeled(
-      label: tr(labelKey),
-      confirmLabel: tr(confirmKey, confirmArgs),
-      icon: icon,
-      iconSize: 13,
-      onConfirmed: () => unawaited(action()),
-    );
-  }
+  ]) => BistreTwoPressConfirmButton.labeled(
+    label: BistreLocalizations.of(context).t(labelKey),
+    confirmLabel: BistreLocalizations.of(context).t(confirmKey, confirmArgs),
+    icon: icon,
+    iconSize: 13,
+    onConfirmed: () => unawaited(action()),
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final tr = l10n.t;
     final ctrl = widget.controller;
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
@@ -256,12 +252,13 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
         controller: subTabScroll,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
         children: [
-          SettingsSubTabBar<UpdatesSubTab>(
+          buildSettingsSubTabBar<UpdatesSubTab>(
+            context,
             keyPrefix: 'updates',
             options: kUpdatesSubTabs,
             selected: subTab,
             onSelected: selectSubTab,
-            semanticsLabel: tr(L10nKey.settingsTabUpdates),
+            semanticsLabel: l10n.t(L10nKey.settingsTabUpdates),
           ),
           const SizedBox(height: BistreSpacing.s16),
           if (subTab == UpdatesSubTab.updates)
@@ -459,7 +456,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               ),
             ),
           ),
-        SettingsToggleRow(
+        settingsToggleRow(
           anchorKey: 'updates.auto_check',
           label: tr(L10nKey.settingsOtaAutoCheck),
           value: s.otaAutoCheck,
@@ -467,7 +464,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           onChanged: (v) =>
               unawaited(ctrl.updateSettings(s.copyWith(otaAutoCheck: v))),
         ),
-        SettingsDropdownRow<String>(
+        settingsDropdownRow<String>(
           anchorKey: 'updates.channel',
           dropdownKey: const ValueKey('updates_ota_channel_dropdown'),
           label: tr(L10nKey.settingsOtaChannel),

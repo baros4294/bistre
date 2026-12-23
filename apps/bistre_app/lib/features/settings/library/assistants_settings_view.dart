@@ -390,14 +390,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
-    final showDetailOnly =
-        ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
     return SettingsMasterDetailPane(
-      showingDetail: showDetailOnly,
+      showingDetail:
+          ctrl.assistants.isEmpty || _creating || _mobileShowingDetail,
       onWideChanged: (wide) => _lastWide = wide,
       mobileBackLabel: ctrl.assistants.isNotEmpty
           ? l10n.t(L10nKey.settingsTabAssistants)
@@ -475,7 +474,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   }) {
     final val = (milli ?? defaultMilli) / 1000.0;
     final label = l10n.t(labelKey);
-    return SettingsToggleRow(
+    return settingsToggleRow(
       anchorKey: anchorKey,
       label: label,
       description: milli != null
@@ -603,13 +602,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsOptionTile(
+                  buildSettingsOptionTile(
+                    context,
                     label: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
                     selected: _defaultProviderId.isEmpty,
                     onTap: () => setState(() => _defaultProviderId = ''),
                   ),
                   for (final p in ctrl.providers)
-                    SettingsOptionTile(
+                    buildSettingsOptionTile(
+                      context,
                       label: p.name,
                       leading: providerLabIcon(p, size: 15),
                       selected: _defaultProviderId == p.id,
@@ -678,63 +679,62 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          BistreSpacing.only(b: 8).pad(_buildActionBar(theme, l10n, ctrl)),
+          BistreSpacing.only(b: 8).pad(_buildActionBar(l10n, ctrl)),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => BistreActionBar(
-    primary: EngravedButton(
-      label: _creating
-          ? l10n.t(L10nKey.settingsAssistantsCreateAction)
-          : l10n.t(L10nKey.settingsAssistantsSaveAction),
-      primary: true,
-      onPressed: () => unawaited(_save()),
-    ),
-    secondary: [
-      if (widget.inlineModal)
-        EngravedButton(
-          label: l10n.t(L10nKey.threadCancel),
-          onPressed: ctrl.dismissAssistantEditor,
-        ),
-      if (!widget.inlineModal && !_creating && _selectedId != null)
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-          icon: BistreUiIcon.copy,
-          iconSize: 13,
-          onPressed: () async {
-            final source = _selectedAssistant(ctrl);
-            if (source == null) return;
-            final ok = await ctrl.duplicateAssistant(
-              source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
-                'name': source.name,
-              }),
-            );
-            final copy = ctrl.activeAssistant;
-            if (ok && mounted && copy != null) {
-              setState(() => _loadAssistant(copy));
-            }
-          },
-        ),
-      if (!widget.inlineModal &&
-          !_creating &&
-          _selectedId != null &&
-          ctrl.assistants.length > 1)
-        BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('assistant_delete_$_selectedId'),
-          label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
-          icon: BistreUiIcon.trash,
-          iconSize: 13,
-          compact: false,
-          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
-        ),
-    ],
-  );
+  ) {
+    final canEdit = !widget.inlineModal && !_creating && _selectedId != null;
+    return BistreActionBar(
+      primary: EngravedButton(
+        label: _creating
+            ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+            : l10n.t(L10nKey.settingsAssistantsSaveAction),
+        primary: true,
+        onPressed: () => unawaited(_save()),
+      ),
+      secondary: [
+        if (widget.inlineModal)
+          EngravedButton(
+            label: l10n.t(L10nKey.threadCancel),
+            onPressed: ctrl.dismissAssistantEditor,
+          ),
+        if (canEdit)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAssistantsDuplicate),
+            icon: BistreUiIcon.copy,
+            iconSize: 13,
+            onPressed: () async {
+              final source = _selectedAssistant(ctrl);
+              if (source == null) return;
+              final ok = await ctrl.duplicateAssistant(
+                source.id,
+                l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
+                  'name': source.name,
+                }),
+              );
+              final copy = ctrl.activeAssistant;
+              if (ok && mounted && copy != null) {
+                setState(() => _loadAssistant(copy));
+              }
+            },
+          ),
+        if (canEdit && ctrl.assistants.length > 1)
+          BistreTwoPressConfirmButton.labeled(
+            key: ValueKey<String>('assistant_delete_$_selectedId'),
+            label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+            confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+            icon: BistreUiIcon.trash,
+            iconSize: 13,
+            compact: false,
+            onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
+          ),
+      ],
+    );
+  }
 }

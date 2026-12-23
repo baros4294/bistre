@@ -23,8 +23,9 @@ use crate::{
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
-    lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
+    WalletSpendBreakdown, WorktreeConflictResult, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -74,7 +75,7 @@ impl InProcessEngine {
         self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
         self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
-        self.export_thread(thread_id: String, format: String) -> String => off_worker(&self.storage, move |s| s.export_thread(&thread_id, &format)).await;
+        self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await;
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
@@ -294,20 +295,10 @@ macro_rules! in_process_methods {
     };
 }
 
-use bistre_protocol::{
-    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice, WorktreeConflictResult,
-};
-
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
     in_process_methods! {
-        Work Mutating fn synthesize_speech(
-            provider_id: String,
-            model_id: String,
-            text: String,
-            voice: Option<String>,
-        ) -> Vec<u8>;
+        Work Mutating fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
         Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
         Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }

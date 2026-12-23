@@ -133,4 +133,18 @@ mixin FrbPromptRpcMixin {
     await _promptCmd({'op': 'import_json', 'raw_json': rawJson}),
     'count',
   );
+
+  Future<String> exportThread({
+    required String threadId,
+    required String format,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) => frbRpcStr('export_thread', [
+    threadId,
+    format,
+    branchScope,
+    includeThinking,
+    includeTools,
+  ]);
 }

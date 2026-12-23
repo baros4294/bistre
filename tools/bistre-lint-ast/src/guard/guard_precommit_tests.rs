@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use crate::guard::fs_util::{atomic_write_bytes, run_cli_command, sha256_hex};
@@ -19,9 +18,7 @@ use crate::guard::policy_lock::{
     POLICY_LOCK_REL_PATH, PolicyLockData, check_generated_file_headers, compiled_numeric_ratchets,
     load_policy_lock, run_sloc_report,
 };
-use crate::guard::policy_rehash::{
-    CONFIRMATION_PHRASE, RehashIo, build_policy_lock_payload, run_interactive_policy_rehash_with,
-};
+use crate::guard::policy_rehash::{build_policy_lock_payload, run_policy_rehash_with};
 use crate::guard::pre_commit::{
     list_staged_deleted_files, run_pre_commit_on_staged, run_pre_commit_on_staged_with_deletions,
 };
@@ -168,7 +165,7 @@ fn pre_commit_rejects_staged_policy_tamper_ratchet_hygiene_and_fmt() -> Result<(
 }
 
 #[test]
-fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(), String> {
+fn policy_rehash_runs_deterministically_and_prunes_allowlists() -> Result<(), String> {
     let tmp = make_tmp_dir("policy_rehash")?;
     atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo ok\n")?;
     atomic_write_bytes(
@@ -186,60 +183,24 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
   "file_lines_allowlist": {"crates/bistre-core/src/small.rs": 500},
   "legacy_hygiene_allowlist": {"crates/bistre-core/src/small.rs::rust-regex-outside-lazylock": 2},
   "clippy_complexity_baseline": {"bistre-core": 3},
-  "files": {"justfile": "0000000000000000000000000000000000000000000000000000000000000000"}
+  "files": {
+    "clippy.toml": "1111111111111111111111111111111111111111111111111111111111111111",
+    "justfile": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
 }
 "#;
     atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), initial.as_bytes())?;
 
-    // Non-TTY stdin or stdout must fail closed without touching policy.lock.json.
-    let mut r1 = Cursor::new(format!("{CONFIRMATION_PHRASE}\n"));
-    let (mut out1, mut err1) = (Vec::new(), Vec::new());
-    let mut io1 = RehashIo {
-        stdin_is_tty: false,
-        stdout_is_tty: true,
-        non_interactive: false,
-        reader: &mut r1,
-        out: &mut out1,
-        err: &mut err1,
-    };
-    assert_eq!(
-        run_interactive_policy_rehash_with(&tmp, &files, &mut io1)?,
-        1
-    );
-    assert!(String::from_utf8_lossy(&err1).contains("interactive human TTY"));
-
-    // Wrong confirmation phrase must abort without modifying lockfile.
-    let mut r2 = Cursor::new("YES\n");
-    let (mut out2, mut err2) = (Vec::new(), Vec::new());
-    let mut io2 = RehashIo {
-        stdin_is_tty: true,
-        stdout_is_tty: true,
-        non_interactive: false,
-        reader: &mut r2,
-        out: &mut out2,
-        err: &mut err2,
-    };
-    assert_eq!(
-        run_interactive_policy_rehash_with(&tmp, &files, &mut io2)?,
-        1
-    );
-    assert!(String::from_utf8_lossy(&err2).contains("ABORTED"));
-
-    // Exact phrase writes updated lockfile, prunes graduated entries, keeps clippy baseline.
-    let mut r3 = Cursor::new(format!("{CONFIRMATION_PHRASE}\n"));
-    let (mut out3, mut err3) = (Vec::new(), Vec::new());
-    let mut io3 = RehashIo {
-        stdin_is_tty: true,
-        stdout_is_tty: true,
-        non_interactive: false,
-        reader: &mut r3,
-        out: &mut out3,
-        err: &mut err3,
-    };
-    assert_eq!(
-        run_interactive_policy_rehash_with(&tmp, &files, &mut io3)?,
-        0
-    );
+    // Headless execution prints sorted changed paths, updates lockfile, prunes allowlists,
+    // and preserves clippy complexity baselines.
+    let mut out = Vec::new();
+    assert_eq!(run_policy_rehash_with(&tmp, &files, &mut out)?, 0);
+    let stdout = String::from_utf8_lossy(&out);
+    assert!(stdout.contains("Policy lock update summary (2 changed file(s)):"));
+    let deleted_pos = stdout.find("  - clippy.toml (deleted)");
+    let justfile_pos = stdout.find("  - justfile");
+    assert!(deleted_pos.is_some() && justfile_pos.is_some() && deleted_pos < justfile_pos);
+    assert!(stdout.contains("UPDATED: .guard/policy.lock.json (1 locked files)."));
     let (updated, _) = load_policy_lock(&tmp);
     let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
     assert_eq!(
@@ -250,15 +211,21 @@ fn policy_rehash_enforces_tty_confirmation_and_prunes_allowlists() -> Result<(),
     assert!(lock.legacy_hygiene_allowlist.is_empty());
     assert!(lock.splinter_file_allowlist.is_empty());
     assert_eq!(lock.clippy_complexity_baseline.get("bistre-core"), Some(&3));
+
+    // Re-running with no file changes is deterministic and reports zero changed files.
+    let mut out2 = Vec::new();
+    assert_eq!(run_policy_rehash_with(&tmp, &files, &mut out2)?, 0);
+    assert!(String::from_utf8_lossy(&out2).contains("(0 changed file(s))"));
     rm_dir(&tmp);
     Ok(())
 }
 
 #[test]
-fn policy_rehash_non_interactive_flag_writes_without_tty() -> Result<(), String> {
-    let tmp = make_tmp_dir("policy_rehash_non_interactive")?;
-    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo non-tty\n")?;
-    let files = vec!["justfile".to_owned()];
+fn policy_rehash_cli_accepts_yes_and_non_interactive_flags() -> Result<(), String> {
+    let tmp = make_tmp_dir("policy_rehash_cli_yes")?;
+    init_git_repo(&tmp)?;
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo yes-flag\n")?;
+    git_ok(&tmp, &["add", "justfile"])?;
     let initial = r#"{
   "schema_version": 1,
   "ratchets": {},
@@ -266,30 +233,21 @@ fn policy_rehash_non_interactive_flag_writes_without_tty() -> Result<(), String>
 }
 "#;
     atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), initial.as_bytes())?;
-
-    let mut reader = Cursor::new("");
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let mut io_ctx = RehashIo {
-        stdin_is_tty: false,
-        stdout_is_tty: false,
-        non_interactive: true,
-        reader: &mut reader,
-        out: &mut out,
-        err: &mut err,
-    };
-    assert_eq!(
-        run_interactive_policy_rehash_with(&tmp, &files, &mut io_ctx)?,
-        0
-    );
-    assert_eq!(String::from_utf8_lossy(&err), "");
-    let stdout_text = String::from_utf8_lossy(&out);
-    assert!(stdout_text.contains("Policy lock update summary (1 changed file(s))"));
-    assert!(stdout_text.contains("UPDATED:"));
+    let root_str = tmp.to_string_lossy().into_owned();
+    for flag in ["--yes", "-y", "--non-interactive"] {
+        let args = vec![
+            "--policy-rehash".to_owned(),
+            flag.to_owned(),
+            "--root".to_owned(),
+            root_str.clone(),
+        ];
+        assert_eq!(crate::guard::cli::run_guard_cli(&args)?, 0);
+    }
     let (updated, _) = load_policy_lock(&tmp);
     let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
     assert_eq!(
         lock.files.get("justfile").map(String::as_str),
-        Some(sha256_hex(b"default:\n\techo non-tty\n").as_str())
+        Some(sha256_hex(b"default:\n\techo yes-flag\n").as_str())
     );
     rm_dir(&tmp);
     Ok(())

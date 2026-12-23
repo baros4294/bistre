@@ -1558,6 +1558,90 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.export.branch_scope": {
+      "message": "Branch scope",
+      "context": "Section label for selecting active branch vs all branches in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.confirm": {
+      "message": "Export",
+      "context": "Primary confirmation button in the Export conversation sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.content": {
+      "message": "Content",
+      "context": "Section label for optional thinking and tool output toggles in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format": {
+      "message": "Format",
+      "context": "Section label for choosing Markdown, HTML, or JSON in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format_html": {
+      "message": "HTML",
+      "context": "HTML export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_html_hint": {
+      "message": "Print / PDF",
+      "context": "Subtitle on the HTML export format tile",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.format_json": {
+      "message": "JSON",
+      "context": "JSON export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_markdown": {
+      "message": "Markdown",
+      "context": "Markdown export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.include_thinking": {
+      "message": "Include thinking",
+      "context": "Checkbox label to include model thinking blocks in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.include_tools": {
+      "message": "Include tool output",
+      "context": "Checkbox label to include tool output and tool calls in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.scope_active": {
+      "message": "Active branch",
+      "context": "Branch scope segment option to export only the active conversation branch",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.export.scope_all": {
+      "message": "All branches",
+      "context": "Branch scope segment option to export every branch in the conversation",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.find_match_count": {
       "message": "{current} of {total}",
       "context": "Active match index and total match count in the inline find bar",

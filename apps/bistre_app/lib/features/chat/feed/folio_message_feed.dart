@@ -660,7 +660,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
@@ -699,7 +700,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
                     assistantName: assistantName,
                     provider: activeProv,
@@ -776,15 +778,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             }
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
+            final astIdle = isAst && idle;
             final hasBody = node.content.trim().isNotEmpty;
-            VoidCallback asyncTap(Future<void> Function() fn) =>
-                () => unawaited(fn());
             VoidCallback? when(bool cond, Future<void> Function() fn) =>
-                cond ? asyncTap(fn) : null;
+                cond ? () => unawaited(fn()) : null;
             VoidCallback? whenIdle(Future<void> Function() fn) =>
                 when(idle, fn);
             final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             return ReadingColumn(
               key: revealKey,
@@ -814,12 +814,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         prefs: ctrl.uiPrefs,
                         isPinnedContextStart: isPinnedStart,
                         branchInfo: branchInfo,
-                        showBottomDivider: !isLast && isAst,
+                        showBottomDivider: index + 1 != itemCount && isAst,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.
                             isTouchPlatform && index + 2 >= itemCount,
-                        onCopy: asyncTap(() => ctrl.copyText(node.content)),
+                        onCopy: () => unawaited(ctrl.copyText(node.content)),
                         onCopyPlain: when(
                           hasBody,
                           () =>
@@ -841,9 +841,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                           () => ctrl.toggleContextStartPin(node.id),
                         ),
                         isPinnedReply: ctrl.isNodePinned(node.id),
-                        onTogglePinReply: asyncTap(
-                          () => ctrl.togglePinNode(node.id),
-                        ),
+                        onTogglePinReply: () =>
+                            unawaited(ctrl.togglePinNode(node.id)),
                         onInspectTurnDetails: () => ctrl.openTurnDetails(node),
                         onTranslate: when(
                           hasBody && idle,
@@ -864,7 +863,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         onEditResend: node.role == 'user' && idle
                             ? (e) => ctrl.editUserMessageAndResend(node.id, e)
                             : null,
-                        onEditReply: isAst && idle
+                        onEditReply: astIdle
                             ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
                             : null,
                         isExcluded: ctrl.isExcluded(node.id),
@@ -877,7 +876,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               ? ctrl.regenerateFromAssistantNode(node)
                               : ctrl.regenerateFromUserNode(node),
                         ),
-                        onRegenerateWithModel: isAst && idle
+                        onRegenerateWithModel: astIdle
                             ? (p, m) => ctrl.regenerateFromAssistantNode(
                                 node,
                                 providerId: p,
@@ -885,7 +884,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                               )
                             : null,
                         onContinue: when(
-                          isAst && node.isIncomplete && idle,
+                          astIdle && node.isIncomplete,
                           () => ctrl.continueTurn(node),
                         ),
                         onDelete: whenIdle(
@@ -921,12 +920,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     ctrl.selectSiblingBranch(parentKey, delta);
     // Smooth programmatic glide when switching sibling branch (DESIGN §6).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _scrollController.hasClients &&
-          _scrollController.position.pixels >
-              _scrollController.position.maxScrollExtent) {
-        _jumpToLatest();
-      }
+      if (!mounted || !_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
     });
   }
 }

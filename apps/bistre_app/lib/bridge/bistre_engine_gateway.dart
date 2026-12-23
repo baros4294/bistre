@@ -257,6 +257,9 @@ abstract interface class EngineThreadGateway {
   Future<String> exportThread({
     required String threadId,
     required String format,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
   });
   Future<int> importThreadsJson(String rawJson);
   Future<int> exportChatsZip(String destPath);
