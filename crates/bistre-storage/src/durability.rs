@@ -107,7 +107,6 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
             set_pragma(conn, "cache_size", -8000_i64)?;
         }
         ConnectionRole::ReadOnly => {
-            // Never invoke write-mode `PRAGMA journal_mode = WAL` on SQLITE_OPEN_READ_ONLY handles.
             set_pragma(conn, "query_only", "ON")?;
             set_pragma(conn, "cache_size", -2000_i64)?;
         }
@@ -432,9 +431,9 @@ fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Valu
             .iter_mut()
             .filter_map(serde_json::Value::as_object_mut)
         {
-            call.remove("thought_signature");
-            call.remove("signature");
-            call.remove("encrypted_content");
+            for k in ["thought_signature", "signature", "encrypted_content"] {
+                call.remove(k);
+            }
         }
     }
     if depth < 4

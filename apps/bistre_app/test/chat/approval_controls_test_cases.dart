@@ -196,7 +196,7 @@ void registerApprovalControlsTests() {
         await pumpFrames(t, 4);
         expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
 
-        await t.tap(find.text(s.t(L10nKey.toolDeny)));
+        await t.tap(find.text(s.t(L10nKey.toolDenyWithNote)));
         await pumpFrames(t, 4);
         expect(s.gateway.callsTo('respondToolApproval').single.args, {
           'threadId': tid,
@@ -283,6 +283,51 @@ void registerApprovalControlsTests() {
       expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
     });
   });
+
+  testWidgets(
+    'Steering note updates labels, Enter does not deny, and all decisions forward feedback',
+    (t) async {
+      final cases = <(L10nKey?, String?, String, bool)>[
+        (L10nKey.toolApproveWithNote, null, 'approve_once', false),
+        (L10nKey.toolApproveChat, null, 'approve_for_thread', false),
+        (null, 'cargo test', 'approve_once', true),
+        (L10nKey.toolStopWithNote, null, 'stop', false),
+      ];
+      for (final (key, prefixLbl, wantDecision, wantAllow) in cases) {
+        await withShell(t, (s) async {
+          final tid = await emitShell(s, prefix: 'cargo test');
+          await t.tap(find.text(s.t(L10nKey.toolComment)));
+          await pumpFrames(t, 4);
+          final input = find.byWidgetPredicate(
+            (w) =>
+                w is QuillInput &&
+                w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
+          );
+          await t.enterText(input, '  Check edge cases next  ');
+          await pumpFrames(t, 4);
+          expect(find.text(s.t(L10nKey.toolApproveWithNote)), findsOneWidget);
+          expect(find.text(s.t(L10nKey.toolDenyWithNote)), findsOneWidget);
+          expect(find.text(s.t(L10nKey.toolStopWithNote)), findsOneWidget);
+          await t.sendKeyEvent(LogicalKeyboardKey.enter);
+          await pumpFrames(t, 4);
+          expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
+          final label = key != null
+              ? s.t(key)
+              : s.l10n.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': prefixLbl});
+          await t.tap(find.text(label));
+          await pumpFrames(t, 4);
+          expect(s.gateway.callsTo('respondToolApproval').single.args, {
+            'threadId': tid,
+            'runId': 'run-9',
+            'callId': 'call_shell_1',
+            'decision': wantDecision,
+            'feedback': 'Check edge cases next',
+            'saveAllowlist': wantAllow,
+          });
+        });
+      }
+    },
+  );
 
   testWidgets(
     'ShellPrefixAllowlistCard lists, removes, and clears saved prefixes',

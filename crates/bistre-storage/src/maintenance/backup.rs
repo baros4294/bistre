@@ -102,6 +102,15 @@ fn run_online_backup(
     Ok(())
 }
 
+fn is_fatal_storage_err(err: &BistreError) -> bool {
+    matches!(
+        classify_storage_error(err),
+        StorageErrorKind::StorageDiskFull
+            | StorageErrorKind::StorageReadOnly
+            | StorageErrorKind::StorageCorrupt
+    )
+}
+
 fn map_backup_sqlite_err(
     err: rusqlite::Error,
     err_key: DiagnosticKey,
@@ -109,12 +118,10 @@ fn map_backup_sqlite_err(
 ) -> BistreError {
     tracing::error!(error = %err, stage = detail, "SQLite online backup failed");
     let mapped = map_sqlite_err(err);
-    match classify_storage_error(&mapped) {
-        StorageErrorKind::StorageDiskFull
-        | StorageErrorKind::StorageReadOnly
-        | StorageErrorKind::StorageCorrupt => mapped,
-        _ if err_key == DiagnosticKey::ExportFailed => mapped,
-        _ => BistreError::with_detail(err_key, detail),
+    if is_fatal_storage_err(&mapped) || err_key == DiagnosticKey::ExportFailed {
+        mapped
+    } else {
+        BistreError::with_detail(err_key, detail)
     }
 }
 
@@ -122,10 +129,9 @@ fn remove_file_if_exists(path: &Path, context: &str) -> bool {
     match std::fs::remove_file(path) {
         Ok(()) => true,
         Err(err) => {
-            if let std::io::ErrorKind::NotFound = err.kind() {
-                return false;
+            if err.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(error = %err, context, "file removal skipped");
             }
-            tracing::debug!(error = %err, context, "file removal skipped");
             false
         }
     }
@@ -171,14 +177,13 @@ pub(crate) fn backup_before_migration_unlocked(
     if let Err(err) = vacuum_into_atomic(conn, &backup_path, DiagnosticKey::StorageMigrationFailed)
     {
         remove_file_if_exists(&backup_path, "partial_pre_migration_backup");
-        return Err(match classify_storage_error(&err) {
-            StorageErrorKind::StorageDiskFull
-            | StorageErrorKind::StorageReadOnly
-            | StorageErrorKind::StorageCorrupt => err,
-            _ => BistreError::with_detail(
+        return Err(if is_fatal_storage_err(&err) {
+            err
+        } else {
+            BistreError::with_detail(
                 DiagnosticKey::StorageMigrationFailed,
                 format!("backup_v{from}"),
-            ),
+            )
         });
     }
     Ok(())
