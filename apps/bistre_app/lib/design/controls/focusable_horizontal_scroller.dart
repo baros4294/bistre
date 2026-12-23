@@ -161,6 +161,7 @@ class _FocusableHorizontalScrollerState
         fadeColor: widget.fadeColor,
         child: RawScrollbar(
           controller: _ctrl,
+          thumbVisibility: _canScroll,
           thumbColor: theme.inkMuted.withValues(alpha: 0.28),
           radius: const Radius.circular(999),
           thickness: 4,
