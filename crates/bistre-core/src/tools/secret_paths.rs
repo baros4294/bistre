@@ -217,10 +217,9 @@ pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static st
         io::ErrorKind::NotFound => {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail)
         }
-        io::ErrorKind::PermissionDenied => BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_symlink_or_hardlink_blocked",
-        ),
+        io::ErrorKind::PermissionDenied => {
+            crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked")
+        }
         io::ErrorKind::InvalidData => {
             BistreError::with_detail(DiagnosticKey::InvalidInput, "file_too_large")
         }
@@ -253,37 +252,25 @@ pub fn open_workspace_file_confined(
 ) -> BistreResult<std::fs::File> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     let (file, verified_rel) =
         open_confined(workspace_root, Path::new(trimmed), ConfinedOpen::Read)
             .map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     let meta = file
         .metadata()
         .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, not_found_detail))?;
     if !meta.is_file() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "not_a_file",
-        ));
+        return Err(crate::tool_spill::err_invalid("not_a_file"));
     }
     let links =
         file_link_count(&file).map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     if links > 1 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_hardlink_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_hardlink_blocked"));
     }
     Ok(file)
 }
@@ -308,10 +295,7 @@ pub(crate) fn verify_no_reparse_ancestors(
 ) -> BistreResult<PathBuf> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     let canon_root =
         normalize_windows_verbatim(std::fs::canonicalize(workspace_root).map_err(|_| {
@@ -324,27 +308,18 @@ pub(crate) fn verify_no_reparse_ancestors(
                 cur.push(seg);
                 match is_path_reparse_or_symlink(&cur) {
                     Ok(true) => {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::ToolTierBlocked,
-                            "tier3_symlink_escape_blocked",
-                        ));
+                        return Err(crate::tool_spill::err_tier("tier3_symlink_escape_blocked"));
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
                     Err(_) => {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::InternalError,
-                            "write_target_check",
-                        ));
+                        return Err(crate::tool_spill::err_internal("write_target_check"));
                     }
                 }
             }
             Component::CurDir => {}
             _ => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "tier3_secret_path_blocked",
-                ));
+                return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
             }
         }
     }
@@ -398,10 +373,7 @@ pub(crate) fn atomic_write_in_workspace(
         if dir.remove_file(&tmp_rel).is_err() {
             tracing::debug!("atomic edit temp file cleanup skipped after write error");
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "temp_write",
-        ));
+        return Err(crate::tool_spill::err_internal("temp_write"));
     }
     drop(tmp);
 
@@ -419,10 +391,7 @@ pub(crate) fn atomic_write_in_workspace(
                 if dir.remove_file(&tmp_rel).is_err() {
                     tracing::debug!("atomic edit temp file was already gone");
                 }
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InternalError,
-                    "atomic_rename_failed",
-                ));
+                return Err(crate::tool_spill::err_internal("atomic_rename_failed"));
             }
         }
     }
@@ -433,14 +402,8 @@ pub(crate) fn atomic_write_in_workspace(
 pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     match dir.symlink_metadata(to) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Ok(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "move_target_exists",
-        )),
-        Err(_) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_target",
-        )),
+        Ok(_) => Err(crate::tool_spill::err_invalid("move_target_exists")),
+        Err(_) => Err(crate::tool_spill::err_internal("move_target")),
     }
 }
 
@@ -471,14 +434,8 @@ pub(crate) fn rename_with_rollback(
         tracing::debug!("move rollback left non-empty parent directory");
     }
     if err.kind() == io::ErrorKind::AlreadyExists {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "move_target_exists",
-        ))
+        Err(crate::tool_spill::err_invalid("move_target_exists"))
     } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "move_failed",
-        ))
+        Err(crate::tool_spill::err_internal("move_failed"))
     }
 }

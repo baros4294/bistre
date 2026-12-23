@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -69,27 +70,17 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final awaiting = e.status == 'awaiting_approval',
         failed = e.status == 'failed',
         running = e.status == 'running';
-    final args = memoizedDecodeToolArgs(
-      e.id,
-      e.argumentsJson.trim().isNotEmpty
-          ? e.argumentsJson
-          : (awaiting ? e.outputText : ''),
-    );
+    final preview = resolveToolPreviewData(e, l10n, synthesizeDiff: awaiting);
+    final args = preview.args, effectiveDiff = preview.diff;
+    final hasDiff = effectiveDiff != null && effectiveDiff.isNotEmpty;
     final label = humanToolName(e.toolName, l10n, args: args);
     final mcpNs = mcpServerNamespace(e.toolName);
     final target = extractToolTarget(e, args),
         cleanOutput = e.outputText.trim();
-    final rawDiff = e.diffText?.trim() ?? '';
-    final effectiveDiff = rawDiff.isNotEmpty
-        ? rawDiff
-        : (awaiting ? synthesizePendingEditDiff(e.toolName, args, l10n) : null);
-    final hasDiff = effectiveDiff != null && effectiveDiff.isNotEmpty;
     final diffCounts = hasDiff
         ? memoizedDiffLineCounts(e.id, effectiveDiff)
         : null;
-    final fullShellCmd = isShellTool(lower)
-        ? (args['command'] as String? ?? '').trim()
-        : '';
+    final fullShellCmd = preview.shellCmd;
     final isSearchList = isSearchOrListTool(lower),
         isWebSearch = lower == 'web_search',
         isWebFetch = lower == 'web_fetch';
@@ -122,8 +113,19 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             fetchUrl.isNotEmpty &&
             widget.onOpenLink != null
         ? () => widget.onOpenLink!(fetchUrl)
-        : canExpand
-        ? () => setState(() => _expanded = !_expanded)
+        : (canExpand ? () => setState(() => _expanded = !_expanded) : null);
+    final rowIcon = failed
+        ? BistreUiIcon.info
+        : (awaiting ? BistreUiIcon.shield : toolIconFor(e.toolName));
+    final countPill = matchCount != null
+        ? l10n.t(
+            lower == 'grep'
+                ? L10nKey.chatActivityMatchesCount
+                : L10nKey.chatActivityFilesCount,
+            {'count': matchCount},
+          )
+        : isWebSearch && searchHits.isNotEmpty
+        ? l10n.t(L10nKey.chatActivityResultsCount, {'count': searchHits.length})
         : null;
 
     return Column(
@@ -143,12 +145,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   child: Row(
                     spacing: 6,
                     children: [
-                      (failed
-                              ? BistreUiIcon.info
-                              : awaiting
-                              ? BistreUiIcon.shield
-                              : toolIconFor(e.toolName))
-                          .glyph(12, iconColor),
+                      rowIcon.glyph(12, iconColor),
                       if (mcpNs != null) _pill(theme, mcpNs),
                       Row(
                         spacing: 6,
@@ -172,45 +169,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null ||
-                          (isWebSearch && searchHits.isNotEmpty))
-                        _pill(
-                          theme,
-                          l10n.t(
-                            matchCount == null
-                                ? L10nKey.chatActivityResultsCount
-                                : lower == 'grep'
-                                ? L10nKey.chatActivityMatchesCount
-                                : L10nKey.chatActivityFilesCount,
-                            {'count': matchCount ?? searchHits.length},
-                          ),
-                        ),
+                      if (countPill != null) _pill(theme, countPill),
                       if (diffCounts != null &&
                           (diffCounts.added > 0 || diffCounts.removed > 0))
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 4,
-                          children: [
-                            for (final (n, k, c) in [
-                              (
-                                diffCounts.added,
-                                L10nKey.toolDiffAdded,
-                                theme.statusOk,
-                              ),
-                              (
-                                diffCounts.removed,
-                                L10nKey.toolDiffRemoved,
-                                theme.statusErr,
-                              ),
-                            ])
-                              if (n > 0)
-                                InkText.caption(
-                                  l10n.t(k, {'count': n}),
-                                  color: c,
-                                  singleLine: true,
-                                ),
-                          ],
-                        ),
+                        _diffBadges(l10n, theme, diffCounts),
                       if (e.durationMs > 0)
                         InkText.caption(
                           l10n.formatDuration(
@@ -248,16 +210,27 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ),
         if (awaiting) ...[
           const SizedBox(height: 6),
-          ToolApprovalPreview(entry: e),
-          const SizedBox(height: 8),
-          ToolApprovalControls(
-            entry: e,
-            isActiveApproval: widget.isActiveApproval,
-            onToolApproval: widget.onToolApproval,
-            onApproveOnce: widget.onApproveOnce,
-            onApproveChat: widget.onApproveChat,
-            onDeny: widget.onDeny,
-            onStop: widget.onStop,
+          BistreLiveStatus(
+            announcement:
+                '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+            excludeSemantics: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                ToolApprovalPreview(entry: e),
+                ToolApprovalControls(
+                  entry: e,
+                  isActiveApproval: widget.isActiveApproval,
+                  onToolApproval: widget.onToolApproval,
+                  onApproveOnce: widget.onApproveOnce,
+                  onApproveChat: widget.onApproveChat,
+                  onDeny: widget.onDeny,
+                  onStop: widget.onStop,
+                ),
+              ],
+            ),
           ),
         ] else if (_expanded && canExpand) ...[
           const SizedBox(height: 4),
@@ -330,6 +303,23 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             ).align(AlignmentDirectional.centerStart),
         ],
       ),
+    );
+  }
+
+  Widget _diffBadges(
+    BistreLocalizationController l,
+    BistreThemeData t,
+    ({int added, int removed}) d,
+  ) {
+    Widget b(int n, L10nKey k, Color c) =>
+        InkText.caption(l.t(k, {'count': n}), color: c, singleLine: true);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        if (d.added > 0) b(d.added, L10nKey.toolDiffAdded, t.statusOk),
+        if (d.removed > 0) b(d.removed, L10nKey.toolDiffRemoved, t.statusErr),
+      ],
     );
   }
 

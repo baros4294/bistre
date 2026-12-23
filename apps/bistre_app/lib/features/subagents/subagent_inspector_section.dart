@@ -13,7 +13,7 @@ import 'subagent_overlay_coordinator.dart';
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
 /// lifecycle states, `held_by` attribution badges, `spawn_depth`, elapsed time,
 /// per-subagent cost rolled up against the Wallet Shield ceiling, scoped Tier-2
-/// approvals with `Semantics(liveRegion: true)`, 1-click `Stop`/`Continue`,
+/// approvals with sibling `BistreLiveStatus.announcer`, 1-click `Stop`/`Continue`,
 /// Live Child Drawer launcher, and 3-Way Conflict Preview Sheet launcher.
 class SubagentInspectorSection extends StatefulWidget {
   const SubagentInspectorSection({
@@ -85,6 +85,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     final run = node.run, statusColor = subagentStatusColor(theme, run.status);
     final approvals = pendingSubagentApprovalsFor(widget.controller, run);
     final profile = l10n.t(subagentProfileKey(run));
+    final depth = run.spawnDepth > 0 ? run.spawnDepth : node.depth + 1;
     return BistreSpacing.only(
       s: (node.depth * 12.0).clamp(0.0, 36.0),
       b: 2,
@@ -102,11 +103,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
                 subagentStatusDot(statusColor),
                 InkText.label(profile, singleLine: true).exp,
                 InkText.caption(
-                  l10n.t(L10nKey.subagentDepthBadge, {
-                    'depth': run.spawnDepth > 0
-                        ? run.spawnDepth
-                        : node.depth + 1,
-                  }),
+                  l10n.t(L10nKey.subagentDepthBadge, {'depth': depth}),
                   color: theme.inkMuted,
                 ),
               ],
@@ -151,19 +148,20 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
   ) {
     final rtl = l10n.textDirection == TextDirection.rtl;
     final heldByKey = subagentHeldByKey(run.heldBy);
-    final costStr = formatMicrosUsd(
+    final cost = formatMicrosUsd(
       run.costMicros,
       showSubCent: true,
       isolateLtr: rtl,
     );
     final costLabel = cap > 0
         ? l10n.t(L10nKey.subagentCostOfCeiling, {
-            'cost': costStr,
+            'cost': cost,
             'limit': formatMicrosUsd(cap, isolateLtr: rtl),
           })
-        : costStr;
-    final preview = run.partialThinkingBuffer.trim().isNotEmpty
-        ? run.partialThinkingBuffer.trim()
+        : cost;
+    final thinking = run.partialThinkingBuffer.trim();
+    final preview = thinking.isNotEmpty
+        ? thinking
         : run.partialTextBuffer.trim();
 
     return Column(

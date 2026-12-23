@@ -19,7 +19,6 @@ import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
 import 'turn_timeline.dart';
 
-export 'activity_timeline_rows.dart' show ScopedToolApprovalCallback;
 export 'disclosure_activity_rows.dart' show ToolResultImages;
 
 /// Borderless Thinking + Tool activity timeline (ADR-0022).

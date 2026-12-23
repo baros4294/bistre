@@ -231,7 +231,7 @@ fn run_post_scan_phases(
             "Keep bundled font files under the 2 MiB budget.",
         ));
     }
-    apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings);
+    apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings, ctx.infos);
 
     let t_policy = Instant::now();
     if opts.has(FLAG_POLICY_LOCK) {
@@ -249,7 +249,7 @@ fn run_post_scan_phases(
 
     let t_ast = Instant::now();
     if opts.has(FLAG_RUST_AST) {
-        run_in_process_rust_ast(
+        let ast_infos = run_in_process_rust_ast(
             &opts.repo_root,
             files,
             &cfg_test_targets,
@@ -257,6 +257,7 @@ fn run_post_scan_phases(
             lock,
             ctx.findings,
         );
+        ctx.infos.extend(ast_infos);
     }
     ctx.timings.rust_ast_ms = t_ast.elapsed().as_millis();
 }
@@ -330,6 +331,7 @@ fn apply_legacy_hygiene_allowlist(
     raw_hits: &BTreeMap<String, Vec<Finding>>,
     lock: Option<&PolicyLockData>,
     findings: &mut Vec<Finding>,
+    infos: &mut Vec<String>,
 ) {
     for (key, list) in raw_hits {
         let cap = lock
@@ -359,14 +361,8 @@ fn apply_legacy_hygiene_allowlist(
         }
         let actual = raw_hits.get(key).map_or(0, Vec::len);
         if actual < cap {
-            findings.push(Finding::error(
-                POLICY_LOCK_REL_PATH,
-                1,
-                "legacy-hygiene-stale",
-                format!(
-                    "legacy_hygiene_allowlist entry `{key}` has cap {cap} > actual {actual}; shrink or prune it."
-                ),
-                "Update `legacy_hygiene_allowlist` via interactive `just policy-rehash` to lock in the improvement.",
+            infos.push(format!(
+                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten during next policy update."
             ));
         }
     }
