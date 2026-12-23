@@ -11,7 +11,6 @@ pub(crate) mod i18n_sync;
 pub(crate) mod manifest_gates;
 pub(crate) mod rust_perf_gates;
 pub(crate) mod spec_parity;
-pub(crate) mod spec_sync;
 pub(crate) mod sprawl_gates;
 pub(crate) mod test_bounds;
 pub(crate) mod test_hygiene;
