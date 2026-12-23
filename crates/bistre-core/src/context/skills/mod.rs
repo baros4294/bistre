@@ -8,9 +8,9 @@
 
 mod runtime_tools;
 
-pub(crate) use runtime_tools::{
-    dispatch_skill_resource, dispatch_skill_search, dispatch_skill_unload,
-};
+pub(crate) use runtime_tools::{build_skills_index_section, dispatch_skill_tool};
+#[cfg(test)]
+pub(crate) use runtime_tools::{dispatch_skill_load_with_home, dispatch_skill_resource_with_home};
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -211,8 +211,7 @@ pub(crate) fn validate_template_tokens_preserved(
     let present = extract_template_tokens(new_body);
     let missing: Vec<&String> = required.difference(&present).collect();
     if !missing.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
+        return Err(crate::tool_spill::err_invalid(
             "skill_template_tokens_dropped",
         ));
     }
@@ -239,12 +238,31 @@ pub(crate) fn opaque_skill_slug(source: &str, raw_name: &str) -> String {
     format!("{source}:{slug}")
 }
 
-/// Lists deduplicated skills across app and workspace roots with global + per-thread toggle state.
+/// Lists deduplicated skills across workspace, app, and opt-in user-global roots with global +
+/// per-thread toggle state.
 pub(crate) fn list_skills_state(
     storage: &StorageHandle,
     data_dir: &Path,
     workspace_roots: &[PathBuf],
     thread_id: Option<&str>,
+) -> BistreResult<Vec<SkillStateEntry>> {
+    let home = crate::rules::resolve_user_home_dir();
+    list_skills_state_with_home(
+        storage,
+        data_dir,
+        workspace_roots,
+        thread_id,
+        home.as_deref(),
+    )
+}
+
+/// Same as [`list_skills_state`] with an explicit `home_dir` for deterministic testing.
+pub(crate) fn list_skills_state_with_home(
+    storage: &StorageHandle,
+    data_dir: &Path,
+    workspace_roots: &[PathBuf],
+    thread_id: Option<&str>,
+    home_dir: Option<&Path>,
 ) -> BistreResult<Vec<SkillStateEntry>> {
     let disabled_global = load_string_set(storage, KV_GLOBAL_DISABLED)?;
     let thread_overrides = match thread_id {
@@ -266,6 +284,14 @@ pub(crate) fn list_skills_state(
         ));
     }
     sources.push(("app".to_owned(), crate::skill_install::list(data_dir)));
+    if crate::rules::external_user_dirs_enabled(storage)
+        && let Some(home) = home_dir
+    {
+        sources.push((
+            "user".to_owned(),
+            crate::skills::discover_user_global_skills(home),
+        ));
+    }
 
     for (source, list) in sources {
         for item in list {
@@ -273,13 +299,7 @@ pub(crate) fn list_skills_state(
                 continue;
             }
             let slug = opaque_skill_slug(&source, &item.name);
-            let raw = match std::fs::read_to_string(&item.path) {
-                Ok(text) => text,
-                Err(err) => {
-                    tracing::debug!(%err, skill = %item.name, "unable to read skill frontmatter");
-                    String::new()
-                }
-            };
+            let raw = read_skill_md_confined(Path::new(&item.path));
             let fm = parse_full_frontmatter(&raw, &item.name);
             let enabled_global = !disabled_global.contains(&slug);
             let enabled_thread = thread_overrides.get(&slug).copied();
@@ -304,6 +324,31 @@ pub(crate) fn list_skills_state(
     Ok(entries)
 }
 
+fn read_skill_md_confined(skill_md_path: &Path) -> String {
+    let Some(parent) = skill_md_path.parent() else {
+        return String::new();
+    };
+    let Some(file_name) = skill_md_path.file_name() else {
+        return String::new();
+    };
+    crate::skills::read_confined_utf8_capped(
+        parent,
+        Path::new(file_name),
+        crate::skills::MAX_INSTRUCTION_READ_BYTES,
+    )
+    .map_or_else(String::new, |(text, _)| text)
+}
+
+/// Input parameters for toggling a skill's global or per-thread enabled state.
+pub(crate) struct SkillToggleRequest<'a> {
+    /// Opaque skill slug (e.g. `ws0:foo`, `app:bar`, `user:baz`).
+    pub(crate) slug: &'a str,
+    /// Target enabled state.
+    pub(crate) enabled: bool,
+    /// Optional thread ID for a per-thread override (`None` toggles globally).
+    pub(crate) thread_id: Option<&'a str>,
+}
+
 /// Sets global or per-thread enable/disable state for one opaque skill slug.
 pub(crate) fn set_skill_enabled(
     storage: &StorageHandle,
@@ -313,23 +358,42 @@ pub(crate) fn set_skill_enabled(
     enabled: bool,
     thread_id: Option<&str>,
 ) -> BistreResult<SkillStateEntry> {
-    let clean_slug = slug.trim();
+    let home = crate::rules::resolve_user_home_dir();
+    set_skill_enabled_with_home(
+        storage,
+        data_dir,
+        workspace_roots,
+        &SkillToggleRequest {
+            slug,
+            enabled,
+            thread_id,
+        },
+        home.as_deref(),
+    )
+}
+
+/// Same as [`set_skill_enabled`] with an explicit `home_dir` for deterministic testing.
+pub(crate) fn set_skill_enabled_with_home(
+    storage: &StorageHandle,
+    data_dir: &Path,
+    workspace_roots: &[PathBuf],
+    req: &SkillToggleRequest<'_>,
+    home_dir: Option<&Path>,
+) -> BistreResult<SkillStateEntry> {
+    let clean_slug = req.slug.trim();
     if clean_slug.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "skill_slug_empty",
-        ));
+        return Err(crate::tool_spill::err_invalid("skill_slug_empty"));
     }
-    if let Some(tid) = thread_id {
+    if let Some(tid) = req.thread_id {
         let key = format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}");
         let mut map = load_bool_map(storage, &key)?;
-        map.insert(clean_slug.to_owned(), enabled);
+        map.insert(clean_slug.to_owned(), req.enabled);
         let serialized = serde_json::to_string(&map)
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
         storage.set_kv_meta(key, serialized)?;
     } else {
         let mut set = load_string_set(storage, KV_GLOBAL_DISABLED)?;
-        if enabled {
+        if req.enabled {
             set.remove(clean_slug);
         } else {
             set.insert(clean_slug.to_owned());
@@ -341,7 +405,8 @@ pub(crate) fn set_skill_enabled(
         storage.set_kv_meta(KV_GLOBAL_DISABLED.to_owned(), serialized)?;
     }
 
-    let all = list_skills_state(storage, data_dir, workspace_roots, thread_id)?;
+    let all =
+        list_skills_state_with_home(storage, data_dir, workspace_roots, req.thread_id, home_dir)?;
     all.into_iter()
         .find(|e| e.slug == clean_slug)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))
