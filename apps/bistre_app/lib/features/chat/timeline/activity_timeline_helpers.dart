@@ -287,11 +287,12 @@ String consequenceHeaderLabel({
     ];
   }
 
+  final iso = l10n.isolateLtr;
   final secondary = <String>[];
   String lead;
   if (editedFiles.isNotEmpty) {
     lead = editedFiles.length == 1
-        ? tr(L10nKey.chatActivityEditedFile, {'file': editedFiles.first})
+        ? tr(L10nKey.chatActivityEditedFile, {'file': iso(editedFiles.first)})
         : tr(L10nKey.chatActivityEditedFiles, {'count': editedFiles.length});
     if (shellCount > 0) {
       secondary.add(tr(L10nKey.chatActivityRanCommands, {'count': shellCount}));
@@ -299,7 +300,7 @@ String consequenceHeaderLabel({
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (shellCount > 0) {
     lead = shellCount == 1 && firstShellCmd != null && firstShellCmd.isNotEmpty
-        ? tr(L10nKey.chatActivityRanCommand, {'command': firstShellCmd})
+        ? tr(L10nKey.chatActivityRanCommand, {'command': iso(firstShellCmd)})
         : tr(L10nKey.chatActivityRanCommands, {'count': shellCount});
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (leadOtherTool != null) {
@@ -309,7 +310,7 @@ String consequenceHeaderLabel({
     );
     final label = humanToolName(leadOtherTool.toolName, l10n, args: args);
     final target = extractToolTarget(leadOtherTool, args);
-    lead = target.isEmpty ? label : '$label $target';
+    lead = target.isEmpty ? label : '$label ${iso(target)}';
     secondary.addAll(explorationParts(useFileNoun: false));
   } else if (readCount == 1 &&
       searchCount == 0 &&
@@ -318,7 +319,7 @@ String consequenceHeaderLabel({
       agentCount == 0 &&
       firstReadFile != null &&
       firstReadFile.isNotEmpty) {
-    lead = '${tr(L10nKey.toolNameRead)} $firstReadFile';
+    lead = '${tr(L10nKey.toolNameRead)} ${iso(firstReadFile)}';
   } else {
     final parts = explorationParts(useFileNoun: true);
     lead = parts.isEmpty

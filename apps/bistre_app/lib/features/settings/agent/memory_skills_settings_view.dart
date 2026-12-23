@@ -248,6 +248,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     errorText: _cronErrors[0] == null
                         ? null
                         : l10n.t(_cronErrors[0]!),
+                    technical: true,
                     onChanged: (_) => _clearCronErr(0),
                     onSubmitted: () => unawaited(_addSchedule()),
                   );
@@ -306,6 +307,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   description: _formatCronMeta(l10n, job, ctrl.now()),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
                     children: [
                       BistreSwitch(
                         value: job.enabled,
@@ -314,7 +316,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         onChanged: (enabled) =>
                             unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
                       ),
-                      const SizedBox(width: 6),
                       BistreTwoPressConfirmButton.icon(
                         key: ValueKey('cron_delete_${job.id}'),
                         icon: BistreUiIcon.trash,
@@ -338,12 +339,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
                   children: [
                     InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
                       color: theme.inkMuted,
                     ),
-                    const SizedBox(height: 10),
                     EngravedButton(
                       label: l10n.t(L10nKey.settingsAgentChooseFolder),
                       compact: true,
@@ -389,24 +390,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                     ),
                                 ],
                               ).exp,
-                              BistreSwitch(
-                                value: ctrl.catalog.isSkillEnabled(sk.name),
-                                semanticsLabel: l10n.t(
-                                  L10nKey.skillsToggleSemantics,
-                                  <String, Object?>{'name': sk.name},
-                                ),
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                                onChanged: (enabled) => unawaited(
-                                  ctrl.setSkillEnabled(
-                                    slug:
-                                        ctrl.catalog
-                                            .skillStateFor(sk.name)
-                                            ?.slug ??
-                                        sk.name,
-                                    enabled: enabled,
-                                  ),
-                                ),
-                              ),
+                              buildSkillEnableSwitch(ctrl, l10n, sk.name),
                               const SizedBox(width: 8),
                               (_expandedSkillPath == sk.path
                                       ? BistreUiIcon.chevronUp

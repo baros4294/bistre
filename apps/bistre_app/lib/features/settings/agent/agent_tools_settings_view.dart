@@ -227,15 +227,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     focusNode: _mcpFields.focus[i],
     placeholder: tr(ph),
     errorText: _mcpErrors[i] == null ? null : tr(_mcpErrors[i]!),
+    technical: i == 1,
     onChanged: (_) =>
         _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
     onSubmitted: () => unawaited(_addMcpServer()),
   );
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     return SettingsScrollAnchorHost(
       controller: subTabScroll,
       child: ScrollEdgeFade(
@@ -419,7 +419,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       ShellPrefixAllowlistCard(controller: ctrl),
       const SizedBox(height: 16),
       if (ctrl.workspaceHooks case final hooks?) ...[
-        WorkspaceHooksCard(
+        buildWorkspaceHooksCard(
+          l10n,
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
@@ -457,15 +458,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   label: tr(L10nKey.settingsAgentMcpRegistryOpen),
                   compact: true,
                   expanded: _registryOpen,
-                  trailing: BistreIcon(
-                    _registryOpen
-                        ? BistreUiIcon.chevronUp
-                        : BistreUiIcon.chevronDown,
-                    size: 11,
-                    color: _registryOpen
-                        ? theme.accentBrass
-                        : theme.inkSecondary,
-                  ),
+                  trailing:
+                      (_registryOpen
+                              ? BistreUiIcon.chevronUp
+                              : BistreUiIcon.chevronDown)
+                          .glyph(
+                            11,
+                            _registryOpen
+                                ? theme.accentBrass
+                                : theme.inkSecondary,
+                          ),
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
                 ),
@@ -496,17 +498,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
+                    spacing: 8,
                     children: [
                       const BistreIcon.accent(BistreUiIcon.server),
-                      const SizedBox(width: 8),
                       SettingsPageHeader(
                         title: tr(L10nKey.settingsAgentMcpTitle),
                         role: InkTextRole.titleMedium,
                       ).exp,
-                      if (!narrow) ...[
-                        const SizedBox(width: 8),
+                      if (!narrow)
                         Wrap(spacing: 6, runSpacing: 6, children: secondary),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -549,9 +549,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   ] else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
                       children: [
                         Expanded(flex: 2, child: nameF),
-                        const SizedBox(width: 8),
                         Expanded(flex: 3, child: targetF),
                       ],
                     ),

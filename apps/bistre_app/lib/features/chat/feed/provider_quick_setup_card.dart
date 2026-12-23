@@ -219,7 +219,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         connDiags.contains(diag)) {
       return l10n.t(L10nKey.providerSetupErrorUnreachable, {
         'provider': localName,
-        'host': localHost,
+        'host': l10n.isolateLtr(localHost),
       });
     }
     return l10n.t(L10nKey.byKey[diag] ?? L10nKey.providerSetupErrorSave);
@@ -316,7 +316,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final active = _resolveLocalPreset(presets);
     final isCustom = active == null || active.iconSlug == 'server';
     return [
-      if (presets.isNotEmpty) ...[
+      if (presets.isNotEmpty)
         buildQuickSetupPresetSelector(
           theme,
           l10n,
@@ -324,8 +324,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           activeSlug: active?.iconSlug,
           onSelected: _selectPreset,
         ),
-        const SizedBox(height: BistreSpacing.s16),
-      ],
       _field(
         1,
         'quick_setup_server_url_input',
@@ -333,21 +331,17 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         tr(L10nKey.providerSetupServerUrlPlaceholder),
       ),
       if (!isCustom)
-        BistreSpacing.only(t: BistreSpacing.s8).pad(
-          InkText.caption(
-            tr(L10nKey.providerSetupModelsAutoHint),
-            color: theme.inkMuted,
-          ),
+        InkText.caption(
+          tr(L10nKey.providerSetupModelsAutoHint),
+          color: theme.inkMuted,
         )
       else ...[
-        const SizedBox(height: BistreSpacing.s12),
         _field(
           2,
           'quick_setup_model_input',
           L10nKey.providerFieldModel,
           tr(L10nKey.providerFieldModelPlaceholder),
         ),
-        const SizedBox(height: BistreSpacing.s12),
         _field(
           3,
           'quick_setup_custom_api_key_input',

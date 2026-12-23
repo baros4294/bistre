@@ -126,9 +126,9 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
             LabelControlLayout(
               label: Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 8,
                 children: [
                   const BistreIcon.accent(BistreUiIcon.globe),
-                  const SizedBox(width: 8),
                   SettingsPageHeader(
                     title: l10n.t(L10nKey.settingsAgentWebSearch),
                     role: InkTextRole.titleMedium,
@@ -160,6 +160,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                     : null,
                 actionLabel: l10n.t(L10nKey.threadSave),
                 submitOnEnter: true,
+                technical: true,
                 onChanged: (_) {
                   if (_urlInvalid) setState(() => _urlInvalid = false);
                 },

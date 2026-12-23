@@ -60,6 +60,18 @@ class BistreLiveStatus extends StatefulWidget {
   }) : child = const SizedBox.shrink(),
        excludeSemantics = true;
 
+  /// Pairs a zero-size [BistreLiveStatus.announcer] sibling alongside [child]
+  /// in a tight vertical [Column] without wrapping [child] in a live region.
+  static Widget beside({required String announcement, required Widget child}) =>
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BistreLiveStatus.announcer(announcement: announcement),
+          child,
+        ],
+      );
+
   /// Canonical debounce interval for dynamic search counts and live voice text.
   static const Duration defaultDebounce = Duration(milliseconds: 300);
 

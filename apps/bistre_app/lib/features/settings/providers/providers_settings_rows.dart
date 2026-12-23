@@ -189,6 +189,7 @@ class ProviderIconRow extends StatelessWidget {
           ? picker
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 Wrap(
                   spacing: 6,
@@ -207,7 +208,6 @@ class ProviderIconRow extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 picker,
               ],
             ),
@@ -326,8 +326,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -382,12 +381,14 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               controller: _ctrls[1],
               focusNode: _focus[1],
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
+              technical: true,
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldModel),
               controller: _ctrls[2],
               focusNode: _focus[2],
               placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
+              technical: true,
             ),
             SettingsInputRow(
               label: l10n.t(L10nKey.providerFieldApiKey),
@@ -396,6 +397,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               focusNode: _focus[3],
               placeholder: l10n.t(L10nKey.providerFieldApiKeyPlaceholder),
               obscureText: true,
+              technical: true,
             ),
             (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
               Row(

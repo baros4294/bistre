@@ -187,16 +187,16 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   String _statusAnnouncement(
     BistreLocalizationController l,
     bool blocked,
-    List<EngineRewindFilePreview> files,
+    int fileCount,
   ) {
-    final previewStatus = _loading
+    final preview = _loading
         ? l.t(L10nKey.asyncPanelLoading)
-        : files.isEmpty
+        : fileCount == 0
         ? l.t(L10nKey.rewindNoFileChanges)
-        : l.t(L10nKey.rewindFilesCount, {'count': '${files.length}'});
+        : l.t(L10nKey.rewindFilesCount, {'count': '$fileCount'});
     return blocked
-        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), previewStatus])
-        : previewStatus;
+        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), preview])
+        : preview;
   }
 
   @override
@@ -206,10 +206,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final turns = _isCheckpointMode ? const <EngineNode>[] : _userTurns();
     final blocked = ctrl.isStreaming || (_preview?.activeRunBlocking ?? false);
     final files = _preview?.files ?? const <EngineRewindFilePreview>[];
-    final statusAnnouncement = _statusAnnouncement(l, blocked, files);
-    const sep = Column(
-      children: [SizedBox(height: 12), FolioDivider(), SizedBox(height: 12)],
-    );
+    final sep = BistreSpacing.symV(12).pad(const FolioDivider());
 
     return BistreModalDialog(
       key: const ValueKey<String>('turn_rewind_modal'),
@@ -224,7 +221,9 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          BistreLiveStatus.announcer(announcement: statusAnnouncement),
+          BistreLiveStatus.announcer(
+            announcement: _statusAnnouncement(l, blocked, files.length),
+          ),
           if (blocked)
             _padB(
               12,

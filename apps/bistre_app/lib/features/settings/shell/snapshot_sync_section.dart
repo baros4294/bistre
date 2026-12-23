@@ -176,6 +176,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
       focusNode: _node(field),
       placeholder: placeholder,
       obscureText: obscure,
+      technical: true,
       onChanged: (_) {
         if (!_dirty) setState(() => _dirty = true);
       },
@@ -268,6 +269,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
         children: [
           InkText.caption(
             l10n.t(L10nKey.settingsSyncConflictBanner, {
@@ -276,7 +278,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             }),
             color: theme.statusWarn,
           ),
-          const SizedBox(height: 10),
           BistreActionBar(
             breakpoint: 480,
             primary: EngravedButton(

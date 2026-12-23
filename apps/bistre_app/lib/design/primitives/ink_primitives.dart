@@ -52,12 +52,7 @@ class BistreScaffold extends StatelessWidget {
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const FolioDivider(),
-                Expanded(child: body),
-                footer,
-              ],
+              children: [header, const FolioDivider(), body.exp, footer],
             ),
           ),
     );
@@ -411,15 +406,13 @@ class WaxSealBadge extends StatelessWidget {
         child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: BistreSpacing.s8,
             children: [
               CustomPaint(
                 size: const Size.square(10),
                 painter: SealGlyphPainter(color: accent, status: status),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              Flexible(
-                child: InkText.caption(label, color: accent, singleLine: true),
-              ),
+              InkText.caption(label, color: accent, singleLine: true).flexible,
             ],
           ),
         ),
@@ -452,6 +445,7 @@ class QuillInput extends StatefulWidget {
     this.contentInsertionConfiguration,
     this.trailing,
     this.textDirection,
+    this.technical = false,
   }) : assert(
          semanticsLabel != '',
          'QuillInput requires a non-empty semanticsLabel.',
@@ -464,7 +458,7 @@ class QuillInput extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final int maxLines, minLines;
   final bool submitOnEnter, obscureText, frameless, compact, hasError;
-  final bool showFocusBorder;
+  final bool showFocusBorder, technical;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
@@ -575,23 +569,19 @@ class _QuillInputState extends State<QuillInput>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final isEmpty = widget.controller.text.isEmpty;
-    _wasEmpty = isEmpty;
-
-    final topAlign = !widget.obscureText && widget.minLines > 1;
-    final wrapsPlaceholder = !widget.obscureText && widget.maxLines > 1;
+    final isEmpty = _wasEmpty = widget.controller.text.isEmpty;
     // A one-line field always submits on Enter (`submitOnEnter` only shapes the
     // multi-line composer, where Enter may also add a line).
     final singleLine = widget.obscureText || widget.maxLines == 1;
     final editorStack = Stack(
-      alignment: topAlign
+      alignment: !widget.obscureText && widget.minLines > 1
           ? AlignmentDirectional.topStart
           : AlignmentDirectional.centerStart,
       children: [
         if (isEmpty)
           QuillPlaceholder(
             text: widget.placeholder,
-            maxLines: wrapsPlaceholder ? widget.maxLines : 1,
+            maxLines: widget.obscureText ? 1 : widget.maxLines,
           ),
         Semantics(
           label: widget.semanticsLabel,
@@ -611,7 +601,9 @@ class _QuillInputState extends State<QuillInput>
             contextMenuBuilder: buildBistreEditableContextMenu,
             rendererIgnoresPointer: true,
             mouseCursor: MouseCursor.defer,
-            textDirection: widget.textDirection,
+            textDirection:
+                widget.textDirection ??
+                (widget.technical ? TextDirection.ltr : null),
             maxLines: widget.obscureText ? 1 : widget.maxLines,
             minLines: widget.obscureText ? 1 : widget.minLines,
             obscureText: widget.obscureText,
@@ -623,8 +615,8 @@ class _QuillInputState extends State<QuillInput>
             textInputAction: singleLine
                 ? TextInputAction.done
                 : TextInputAction.newline,
-            enableSuggestions: !widget.obscureText,
-            autocorrect: !widget.obscureText,
+            enableSuggestions: !widget.obscureText && !widget.technical,
+            autocorrect: !widget.obscureText && !widget.technical,
             onChanged: widget.onChanged,
             onSubmitted: singleLine
                 ? (_) {
@@ -659,10 +651,7 @@ class _QuillInputState extends State<QuillInput>
         ? editorStack
         : Row(
             spacing: BistreSpacing.s4,
-            children: [
-              Expanded(child: wrapEditor(editorStack)),
-              trailing,
-            ],
+            children: [wrapEditor(editorStack).exp, trailing],
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);

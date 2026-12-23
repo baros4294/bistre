@@ -390,11 +390,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       if (_subpage == 'import') {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s16,
           children: [
             SettingsSubpageHeader(
               onBack: () => setState(() => _subpage = 'main'),
             ),
-            const SizedBox(height: BistreSpacing.s16),
             ProviderShareImportCard(
               controller: ctrl,
               autofocus: true,
@@ -573,11 +573,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           child: LayoutBuilder(
             builder: (context, cardBox) {
               final identityHeader = Row(
+                spacing: 14,
                 children: [
                   providerLabIcon(p, size: 24, framed: true),
-                  const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
                     children: [
                       Wrap(
                         spacing: 8,
@@ -603,7 +604,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 2),
                       InkText.caption(
                         p.baseUrl,
                         maxLines: 2,
@@ -648,9 +648,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: BistreSpacing.s12,
                   children: [
                     identityHeader,
-                    const SizedBox(height: BistreSpacing.s12),
                     BistreActionBar(secondary: actions, breakpoint: 460),
                   ],
                 );
@@ -744,13 +744,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               controller: _ctrl(_ProviderField.baseUrl),
               focusNode: _node(_ProviderField.baseUrl),
               placeholder: l10n.t(L10nKey.placeholderServerUrl),
+              technical: true,
               trailing: buildProviderBaseUrlResetButton(l10n, () {
                 final def =
                     ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                setState(() {
-                  _ctrl(_ProviderField.baseUrl).text = def;
-                  _syncedBaseUrl = def;
-                });
+                _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = def;
+                setState(() {});
                 unawaited(
                   ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
                 );
@@ -758,7 +757,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
-            ProviderModelConfigRow(
+            buildProviderModelConfigRow(
+              l10n,
               providerId: p.id,
               loadingModels: loadingModels,
               loadedModels: loadedModels,
@@ -796,13 +796,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               onSave: () => unawaited(_flushUnsavedConfig(p)),
               onDeleteConfirmed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
-                if (mounted) {
-                  setState(() {
-                    _selectedId = null;
-                    _mobileShowingDetail = false;
-                    _syncSelection();
-                  });
-                }
+                if (!mounted) return;
+                setState(() {
+                  _selectedId = null;
+                  _mobileShowingDetail = false;
+                  _syncSelection();
+                });
               }()),
             ),
           ],

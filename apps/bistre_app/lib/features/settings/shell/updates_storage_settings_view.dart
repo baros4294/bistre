@@ -15,7 +15,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/screen/folio_shell_parts.dart' show UpdateTopBanner;
+import '../../shell/screen/folio_shell_parts.dart' show updateProgressLabel;
 import 'diagnostic_log_card.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
@@ -154,10 +154,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       spacing: 6,
       children: [
         InkText.caption(
-          UpdateTopBanner.progressLabel(
-            BistreLocalizations.of(context),
-            sample,
-          ),
+          updateProgressLabel(BistreLocalizations.of(context), sample),
           color: BistreTheme.of(context).inkSecondary,
         ),
         FolioProgressBar(
@@ -489,12 +486,12 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           controller: _feedUrlCtrl,
           focusNode: _feedUrlFocus,
           placeholder: tr(L10nKey.placeholderOwnerRepo),
+          technical: true,
           errorText: _feedUrlInvalid
               ? tr(L10nKey.settingsOtaInvalidFeedUrl)
               : null,
-          onChanged: (_) {
-            if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
-          },
+          onChanged: (_) =>
+              _feedUrlInvalid ? setState(() => _feedUrlInvalid = false) : null,
           onSubmitted: () => unawaited(_saveFeedAndCheck()),
           bottomExtra: _compactBtn(L10nKey.settingsAppearanceFontReset, () {
             setState(() {

@@ -163,6 +163,7 @@ class SettingsLabeledInput extends StatelessWidget {
     this.errorText,
     this.hasError = false,
     this.textDirection,
+    this.technical = false,
   });
 
   final String label, placeholder;
@@ -170,11 +171,10 @@ class SettingsLabeledInput extends StatelessWidget {
   final FocusNode focusNode;
   final Key? inputKey;
   final int maxLines;
-  final bool obscureText;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
   final String? errorText;
-  final bool hasError;
+  final bool obscureText, hasError, technical;
   final TextDirection? textDirection;
 
   @override
@@ -182,9 +182,9 @@ class SettingsLabeledInput extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
       children: [
         InkText.caption(label, color: theme.inkMuted),
-        const SizedBox(height: 4),
         QuillInput(
           key: inputKey,
           controller: controller,
@@ -196,6 +196,7 @@ class SettingsLabeledInput extends StatelessWidget {
           errorText: errorText,
           hasError: hasError || (errorText != null && errorText!.isNotEmpty),
           textDirection: textDirection,
+          technical: technical,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
         ),
@@ -225,6 +226,8 @@ class SettingsInputActionBar extends StatelessWidget {
     this.responsive = false,
     this.narrowMaxLines = 1,
     this.extraActions = const [],
+    this.textDirection,
+    this.technical = false,
   });
 
   final TextEditingController controller;
@@ -236,8 +239,10 @@ class SettingsInputActionBar extends StatelessWidget {
   final String? semanticsLabel, errorText;
   final Widget? actionLeading;
   final bool primaryAction, actionEnabled, compact, submitOnEnter, responsive;
+  final bool technical;
   final int narrowMaxLines;
   final List<Widget> extraActions;
+  final TextDirection? textDirection;
 
   Widget _buildInput(int maxLines) => QuillInput(
     controller: controller,
@@ -248,6 +253,8 @@ class SettingsInputActionBar extends StatelessWidget {
     maxLines: maxLines,
     compact: compact,
     submitOnEnter: submitOnEnter,
+    textDirection: textDirection,
+    technical: technical,
     onChanged: onChanged,
     onSubmitted: onSubmit,
   );
@@ -268,11 +275,8 @@ class SettingsInputActionBar extends StatelessWidget {
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
-            children: [
-              field.exp,
-              const SizedBox(width: BistreSpacing.s8),
-              btn,
-            ],
+            spacing: BistreSpacing.s8,
+            children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
     return Column(
@@ -353,6 +357,7 @@ class SettingsInputRow extends StatelessWidget {
     this.onSubmitted,
     this.anchorKey,
     this.textDirection,
+    this.technical = false,
   });
 
   final String label, placeholder;
@@ -361,7 +366,7 @@ class SettingsInputRow extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final int maxLines, minLines;
-  final bool obscureText;
+  final bool obscureText, technical;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onSubmitted;
   final TextDirection? textDirection;
@@ -379,6 +384,7 @@ class SettingsInputRow extends StatelessWidget {
       obscureText: obscureText,
       submitOnEnter: false,
       textDirection: textDirection,
+      technical: technical,
       onChanged: onChanged,
       onSubmitted: onSubmitted ?? () {},
     );
@@ -391,11 +397,8 @@ class SettingsInputRow extends StatelessWidget {
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                input,
-                const SizedBox(height: BistreSpacing.s8),
-                bottomExtra!,
-              ],
+              spacing: BistreSpacing.s8,
+              children: [input, bottomExtra!],
             ),
     );
   }
