@@ -231,16 +231,6 @@ pub(crate) async fn run_helpers(
                                 let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                                 child_tools.workspace_root = Some(wt_pb.clone());
                                 child_tools.workspace_roots = vec![wt_pb];
-                                note_write(
-                                    "helper_worktree_path",
-                                    storage.update_agent_run(
-                                        srid.to_owned(),
-                                        AgentRunUpdate {
-                                            worktree_path: Some(Some(state.worktree_path.clone())),
-                                            ..AgentRunUpdate::default()
-                                        },
-                                    ),
-                                );
                                 wt_state = Some(state);
                             }
                             let helper = Helper {
