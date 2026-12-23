@@ -1,5 +1,5 @@
 //! Pure unit tests for FFI error formatting, UI metadata projection, `DeltaBatch` coalescing,
-//! and pre-attached startup event buffering (`A-085`, `A-149`).
+//! and pre-attached startup event buffering.
 
 use bistre_protocol::{BistreError, DiagnosticKey, StreamChunk};
 use serde_json::{Value, json};

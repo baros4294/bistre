@@ -49,7 +49,7 @@ class FlutterWindow : public Win32Window {
   void EmitWindowBoundsChanged();
   void EnsureTrayIcon(bool enable);
   void ShowTrayBalloon(const std::wstring& title, const std::wstring& body,
-                       bool play_sound = false);
+                       bool play_sound = false, bool critical = false);
   void HandleDesktopHostCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -106,6 +106,8 @@ class FlutterWindow : public Win32Window {
   bool tray_icon_added_ = false;
   // The icon was added only to show a notification; it goes when the balloon closes.
   bool tray_for_balloon_only_ = false;
+  // Originating thread ID for the active tray balloon notification (empty if none).
+  std::string last_notification_thread_id_;
   // Tray menu labels from the app's catalog; Quit closes for real instead of hiding.
   std::wstring tray_quick_ask_label_ = L"Quick Ask";
   std::wstring tray_open_label_ = L"Bistre";

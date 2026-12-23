@@ -221,7 +221,7 @@ Widget buildProviderEmptyState(
 }) => FolioSurface(
   tone: FolioTone.elevated,
   padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-  borderRadius: 14,
+  borderRadius: BistreRadius.r14,
   boxShadow: theme.cardShadow,
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,

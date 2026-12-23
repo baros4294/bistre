@@ -1,5 +1,5 @@
 //! Deferred trigram FTS5 forensic scrub, durable `kv_meta` pending flag, and coalesced
-//! single-writer actor dispatch (`D4-05`, `A-121`).
+//! single-writer actor dispatch (`D4-05`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

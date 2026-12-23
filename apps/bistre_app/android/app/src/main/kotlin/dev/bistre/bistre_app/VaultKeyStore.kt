@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Typed Android Keystore error surfacing whether the wrapped vault key suffered a permanent
- * invalidation vs. a transient Keystore HAL/TEE failure (`A-110`).
+ * invalidation vs. a transient Keystore HAL/TEE failure.
  *
  * Neither condition silently rotates or destroys an existing wrapped vault key.
  */
@@ -35,14 +35,14 @@ class VaultKeyException(
 }
 
 /**
- * Android half of the secret vault (ADR-0010, `SECURITY.md`, `A-110`).
+ * Android half of the secret vault (ADR-0010, `SECURITY.md`).
  *
  * A non-exportable AES-256-GCM key in the Android Keystore (StrongBox when the device has one,
  * otherwise TEE) wraps a random 32-byte vault data key. Only the wrapped form is stored, in
  * `noBackupFilesDir` (never part of Auto Backup). The Rust core receives the unwrapped data key
  * through `init_runtime` and seals every vault entry with it; this class never sees API keys.
  *
- * Safety invariant (`A-110`):
+ * Safety invariant:
  * - If a wrapped key already exists on disk and unwrapping fails, NEVER silently overwrite or
  *   rotate the wrapped key. Distinguish `KeyPermanentlyInvalidatedException` (and authenticated
  *   GCM tag/format corruption) from transient Keystore HAL/TEE/lockscreen failures and fail

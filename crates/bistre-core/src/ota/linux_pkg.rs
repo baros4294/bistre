@@ -1,6 +1,6 @@
 //! OS-agnostic Linux package selection (DNF4/DNF5, multiarch dpkg), POSIX-safe `.deb` staging,
-//! `AppImage` rollback receipt state machine, and external handover command builders (`3B-P0-4`,
-//! `A-031`, `A-104`). Factored outside Linux-only `#[cfg]` gates so unit tests execute on Windows.
+//! `AppImage` rollback receipt state machine, and external handover command builders (`3B-P0-4`).
+//! Factored outside Linux-only `#[cfg]` gates so unit tests execute on Windows.
 
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
@@ -138,7 +138,7 @@ pub(crate) fn is_bistre_dpkg_list_filename(file_name: &str) -> bool {
 }
 
 /// Detects whether Bistre was installed via Debian/Ubuntu `dpkg`, supporting both single-arch
-/// `bistre.list` and multiarch `bistre:amd64.list` / `bistre:arm64.list` files (`A-104`).
+/// `bistre.list` and multiarch `bistre:amd64.list` / `bistre:arm64.list` files.
 pub(crate) fn detect_dpkg_installed_in(dpkg_info_dir: &Path) -> bool {
     for candidate in ["bistre.list", "bistre:amd64.list", "bistre:arm64.list"] {
         if std::fs::symlink_metadata(dpkg_info_dir.join(candidate)).is_ok_and(|m| m.is_file()) {
@@ -340,7 +340,7 @@ pub(crate) fn build_package_relaunch_handover_args(
     ]
 }
 
-/// RAII owner of a freshly staged randomized `.deb` directory (`3B-P0-4`, `A-031`).
+/// RAII owner of a freshly staged randomized `.deb` directory (`3B-P0-4`).
 #[cfg(any(not(any(windows, target_os = "android")), test))]
 #[derive(Debug)]
 pub(crate) struct StagedDebDir {
@@ -371,7 +371,7 @@ impl Drop for StagedDebDir {
 }
 
 /// Computes `(lowercase_sha256_hex, size_bytes)` directly from an already-opened `File` handle,
-/// rewinding to byte 0 first so there is zero path-reopen TOCTOU (`A-031`).
+/// rewinding to byte 0 first so there is zero path-reopen TOCTOU.
 pub(crate) fn sha256_open_file(file: &mut std::fs::File) -> BistreResult<(String, u64)> {
     file.rewind()
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_payload_read"))?;

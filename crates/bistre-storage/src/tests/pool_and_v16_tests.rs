@@ -1,4 +1,4 @@
-//! Tests for the bounded SQLite read pool, `v15 -> v16` migration, `A-018`/`A-076`/`A-123`/`A-174`
+//! Tests for the bounded SQLite read pool, `v15 -> v16` migration
 //! fixes, lazy checkpoint metadata, batched unread summary, and atomic crash recovery.
 
 use bistre_protocol::{
@@ -45,7 +45,7 @@ fn read_pool_bounds_reuses_and_quiesces_for_wal_truncation() -> TestResult {
 
     storage.delete_thread(thread.id)?;
     storage.flush_forensic_scrub()?;
-    // EVO-01: idle readers stay warm across quiesce when `wal_checkpoint(TRUNCATE)` succeeds with `busy == 0`.
+    // idle readers stay warm across quiesce when `wal_checkpoint(TRUNCATE)` succeeds with `busy == 0`.
     assert_eq!(storage.read_pool.counts(), (4, 0));
     let stats = storage.reclaim_storage()?;
     assert_eq!(stats.busy, 0);
@@ -80,7 +80,7 @@ fn seed_v15_chunks_fixture(db_path: &Path, thread_id: &str, run_id: &str) -> Tes
 }
 
 /// Explicit `v15 -> v16` fixture migration test: verifies all 5 covering indexes (including
-/// `A-018` `wallet_ledger(thread_id, cost_micros)`), rowid-backed `agent_run_chunks` preserving
+// `wallet_ledger(thread_id, cost_micros)`), rowid-backed `agent_run_chunks` preserving
 /// existing rows, guarded FTS5 `UPDATE` triggers, idempotency, and `v17` downgrade rejection.
 #[test]
 fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResult {
@@ -159,7 +159,7 @@ fn v15_to_v16_migration_indexes_chunks_triggers_and_v17_downgrade() -> TestResul
     Ok(())
 }
 
-/// `A-123`: `delete_node` removes node attachments, `fork_thread` rebinds attachment IDs inside
+/// `delete_node` removes node attachments, `fork_thread` rebinds attachment IDs inside
 /// metadata, `list_agent_runs` hydrates `agent_run_chunks`, and crash wallet sweep reconciles
 /// committed assistant spend instead of zeroing it.
 #[test]
@@ -257,7 +257,7 @@ fn atomicity_fixes_attachments_fork_chunks_and_wallet_reconciliation() -> TestRe
     Ok(())
 }
 
-/// `A-174`: `scan_snippet` aligns snippets cleanly when `to_lowercase()` expands characters
+/// `scan_snippet` aligns snippets cleanly when `to_lowercase()` expands characters
 /// (e.g. Turkish `U+0130` `'İ'` -> `"i\u{0307}"`).
 #[test]
 fn scan_snippet_handles_unicode_casefold_expansion_without_drift() {
@@ -271,7 +271,7 @@ fn scan_snippet_handles_unicode_casefold_expansion_without_drift() {
     assert!(snippet.chars().count() <= 100);
 }
 
-/// Verifies `A-076` lightweight summary, pinned, tree-outline, and window-jump queries.
+/// Verifies lightweight summary, pinned, tree-outline, and window-jump queries.
 #[test]
 fn a076_summary_pinned_tree_and_window_around() -> TestResult {
     let dir = tempdir()?;

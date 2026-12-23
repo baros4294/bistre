@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Run-scoped Android foreground service for active Bistre agent runs and voice/media sessions
- * (`3C P1-2`, `3B D3-4`, `A-024`, ADR-0012, ADR-0013).
+ * (`3C P1-2`, `3B D3-4`, ADR-0012, ADR-0013).
  *
  * Lifecycle invariants:
  * - Declares `dataSync|microphone|mediaPlayback|shortService` in the manifest, but passes ONLY the
@@ -392,7 +392,7 @@ class BistreAgentService : Service() {
         }
 
         /**
-         * Computes the dynamically active, permission-satisfied FGS type bitmask (`A-024`).
+         * Computes the dynamically active, permission-satisfied FGS type bitmask.
          * Never includes `FOREGROUND_SERVICE_TYPE_MICROPHONE` on text-only runs or when
          * `RECORD_AUDIO` has not been granted.
          */

@@ -115,7 +115,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final showFooter = isAwake || needsBatteryAction;
 
     // Map nodeId -> 1-based assistant turn index for Sources rows, offsetting by
-    // unloaded earlier turns when the lightweight thread summary (`A-076`) reports more.
+    // unloaded earlier turns when the lightweight thread summary reports more.
     final turnByNode = <String, int>{};
     if (sources.isNotEmpty) {
       final visibleAssistants = ctrl.visibleBranchNodes
@@ -414,7 +414,7 @@ Widget buildGroundingSourceRow(
   final cited = source.citedText;
   return FolioSurface(
     tone: FolioTone.elevated,
-    borderRadius: 8,
+    borderRadius: BistreRadius.r8,
     padding: BistreSpacing.steb(10, 8, 4, 8),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,

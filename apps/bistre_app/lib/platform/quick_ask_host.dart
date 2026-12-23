@@ -206,7 +206,6 @@ class BistreQuickAskHost {
     }
   }
 
-  /// Syncs the Linux quick entry hotkey conflict/unsupported status into [refused].
   static Future<void> syncLinuxQuickEntryHotkey(
     String combo,
     ValueNotifier<bool> refused,
@@ -217,7 +216,6 @@ class BistreQuickAskHost {
     }
   }
 
-  /// Persists localized Linux tray menu labels via `kv_meta`.
   static Future<void> setLinuxTrayLabels({
     required String quickAsk,
     required String open,
@@ -252,17 +250,49 @@ class BistreQuickAskHost {
     }
   }
 
-  /// Shows a desktop completion notification only when unfocused and [shouldSkip] is false.
+  static final Set<String> _notifiedFailureRuns = <String>{};
+
+  static void clearFailureAlertForThread(String threadId) =>
+      _notifiedFailureRuns.removeWhere((k) => k.startsWith('$threadId:'));
+
+  static bool claimFailureAlert(String threadId, String dedupeKey) {
+    if (!_notifiedFailureRuns.add('$threadId:$dedupeKey')) return false;
+    if (_notifiedFailureRuns.length > 64) {
+      _notifiedFailureRuns.remove(_notifiedFailureRuns.first);
+    }
+    return true;
+  }
+
+  static String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+  }) => switch (kind) {
+    'approval' =>
+      masked
+          ? 'Tool approval needed'
+          : '$threadTitle — ${(detail?.isNotEmpty ?? false) ? detail : 'Tool approval needed'}',
+    'failure' => masked ? 'Run failed' : '$threadTitle — Run failed',
+    _ => masked ? '' : threadTitle,
+  };
+
+  /// Shows a desktop notification only when unfocused and [shouldSkip] is false.
   static Future<void> notifyIfUnfocused({
+    String title = 'Bistre',
     required String body,
     required bool playSound,
     required bool Function() shouldSkip,
+    String urgency = 'normal',
+    String? threadId,
   }) async {
     if (!await BistreDesktopHost.isWindowFocused() && !shouldSkip()) {
       await BistreDesktopHost.showNotification(
-        title: 'Bistre',
+        title: title,
         body: body,
         playSound: playSound,
+        urgency: urgency,
+        threadId: threadId,
       );
     }
   }
