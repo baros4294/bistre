@@ -4,7 +4,7 @@ name: Sync Linux Goldens
 # verifies byte-exact determinism, and dispatches CI when opted in:
 #   1. Push to `main` whose HEAD commit message contains `Sync-Goldens: true`, or
 #      manual dispatch on `main`: pushes `chore/sync-linux-goldens-<short-sha>`,
-#      opens a pull request against `main`, and dispatches `ci.yml` and `policy-gate.yml`.
+#      opens a pull request against `main`, and dispatches `ci.yml`.
 #   2. Manual dispatch (`gh workflow run sync-goldens.yml --ref <branch>`) on a
 #      feature branch: commits and pushes directly to `<branch>` and dispatches `ci.yml`.
 on:
@@ -148,7 +148,7 @@ jobs:
 
           - Updated ${changed_count} PNG(s) under \`apps/bistre_app/test/goldens/linux/\`.
           - Verified byte-exact determinism with \`BISTRE_GOLDENS=compare\`.
-          - Dispatched \`.github/workflows/ci.yml\` on \`${SYNC_BRANCH}\` and \`.github/workflows/policy-gate.yml\` for this pull request so \`ci-gate\` and \`bistre/policy-gate\` both run on the synced commit.
+          - Dispatched \`.github/workflows/ci.yml\` on \`${SYNC_BRANCH}\` so \`ci-gate\` runs on the synced commit.
           EOF
           )"
             pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$commit_title" --body "$pr_body")"
@@ -164,5 +164,4 @@ jobs:
             exit 1
           fi
           gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"
-          gh workflow run policy-gate.yml --repo "$REPO" --ref main -f "pr_number=${pr_number}"
-          echo "Synced ${changed_count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI and Policy Gate for PR #${pr_number}."
+          echo "Synced ${changed_count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI for PR #${pr_number}."

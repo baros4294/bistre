@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+
+import '../../../design/layout/label_control_layout.dart';
 
 /// Composer toolbar layout: `leading`, then `gauge` and `trailing` at the end, in one row
 /// whenever their real widths fit (any locale, any text size); otherwise two rows (leading +
@@ -35,22 +36,16 @@ class ComposerToolbarLayout extends MultiChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     RenderComposerToolbarLayout renderObject,
-  ) {
-    renderObject
-      ..textDirection = Directionality.of(context)
-      ..onMeasured = onMeasured
-      ..gap = gap
-      ..rowGap = rowGap;
-  }
+  ) => renderObject.update(
+    textDirection: Directionality.of(context),
+    onMeasured: onMeasured,
+    gap: gap,
+    rowGap: rowGap,
+  );
 }
 
-class _ToolbarParentData extends ContainerBoxParentData<RenderBox> {}
-
 /// Render object for [ComposerToolbarLayout].
-class RenderComposerToolbarLayout extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _ToolbarParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _ToolbarParentData> {
+class RenderComposerToolbarLayout extends BistreMultiChildRenderBox {
   RenderComposerToolbarLayout({
     required TextDirection textDirection,
     this.onMeasured,
@@ -61,48 +56,28 @@ class RenderComposerToolbarLayout extends RenderBox
        _rowGap = rowGap;
 
   TextDirection _textDirection;
-  set textDirection(TextDirection v) {
-    if (v == _textDirection) return;
-    _textDirection = v;
-    markNeedsLayout();
-  }
-
-  double _gap;
-  set gap(double v) {
-    if (v == _gap) return;
-    _gap = v;
-    markNeedsLayout();
-  }
-
-  double _rowGap;
-  set rowGap(double v) {
-    if (v == _rowGap) return;
-    _rowGap = v;
-    markNeedsLayout();
-  }
-
+  double _gap, _rowGap;
   void Function(double need, double width)? onMeasured;
 
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _ToolbarParentData) {
-      child.parentData = _ToolbarParentData();
+  void update({
+    required TextDirection textDirection,
+    required void Function(double need, double width)? onMeasured,
+    required double gap,
+    required double rowGap,
+  }) {
+    this.onMeasured = onMeasured;
+    if (textDirection == _textDirection && gap == _gap && rowGap == _rowGap) {
+      return;
     }
+    _textDirection = textDirection;
+    _gap = gap;
+    _rowGap = rowGap;
+    markNeedsLayout();
   }
 
-  List<RenderBox> get _kids => getChildrenAsList();
-
   @override
-  Size computeDryLayout(BoxConstraints constraints) =>
-      _layout(constraints, dry: true);
-
-  @override
-  void performLayout() {
-    size = _layout(constraints, dry: false);
-  }
-
-  Size _layout(BoxConstraints constraints, {required bool dry}) {
-    final kids = _kids;
+  Size layoutChildren(BoxConstraints constraints, {required bool dry}) {
+    final kids = getChildrenAsList();
     if (kids.length != 3) return constraints.smallest;
     final [leading, gauge, trailing] = kids;
     final maxW = constraints.maxWidth;
@@ -115,18 +90,15 @@ class RenderComposerToolbarLayout extends RenderBox
     final oneRow = need <= maxW;
     final loose = BoxConstraints(maxWidth: maxW);
 
-    Size measure(RenderBox child, BoxConstraints c) => dry
-        ? child.getDryLayout(c)
-        : (child..layout(c, parentUsesSize: true)).size;
-
-    final gaugeSize = measure(gauge, loose);
-    final trailingSize = measure(trailing, loose);
+    final gaugeSize = measureChild(gauge, loose, dry);
+    final trailingSize = measureChild(trailing, loose, dry);
     final leadingMax = oneRow
         ? maxW - _gap - gaugeSize.width - _gap - trailingSize.width
         : maxW - _gap - gaugeSize.width;
-    final leadingSize = measure(
+    final leadingSize = measureChild(
       leading,
       BoxConstraints(maxWidth: math.max(0, leadingMax)),
+      dry,
     );
 
     final rtl = _textDirection == TextDirection.rtl;
@@ -141,19 +113,19 @@ class RenderComposerToolbarLayout extends RenderBox
         trailingSize.height,
       ].reduce(math.max);
       if (!dry) {
-        _place(
+        placeChild(
           leading,
           x(0, leadingSize.width),
           (height - leadingSize.height) / 2,
         );
         final trailingStart = maxW - trailingSize.width;
-        _place(
+        placeChild(
           trailing,
           x(trailingStart, trailingSize.width),
           (height - trailingSize.height) / 2,
         );
         final gaugeStart = trailingStart - _gap - gaugeSize.width;
-        _place(
+        placeChild(
           gauge,
           x(gaugeStart, gaugeSize.width),
           (height - gaugeSize.height) / 2,
@@ -163,17 +135,17 @@ class RenderComposerToolbarLayout extends RenderBox
       final first = math.max(leadingSize.height, gaugeSize.height);
       height = first + _rowGap + trailingSize.height;
       if (!dry) {
-        _place(
+        placeChild(
           leading,
           x(0, leadingSize.width),
           (first - leadingSize.height) / 2,
         );
-        _place(
+        placeChild(
           gauge,
           x(maxW - gaugeSize.width, gaugeSize.width),
           (first - gaugeSize.height) / 2,
         );
-        _place(
+        placeChild(
           trailing,
           x(maxW - trailingSize.width, trailingSize.width),
           first + _rowGap,
@@ -186,23 +158,11 @@ class RenderComposerToolbarLayout extends RenderBox
     return constraints.constrain(Size(maxW, height));
   }
 
-  void _place(RenderBox child, double dx, double dy) {
-    (child.parentData! as _ToolbarParentData).offset = Offset(dx, dy);
-  }
-
-  @override
-  double computeMinIntrinsicWidth(double height) =>
-      _kids.fold(0, (w, c) => math.max(w, c.getMinIntrinsicWidth(height)));
-
   @override
   double computeMaxIntrinsicWidth(double height) =>
-      _kids.fold(0.0, (w, c) => w + c.getMaxIntrinsicWidth(height)) + 2 * _gap;
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
+      getChildrenAsList().fold(
+        0.0,
+        (w, c) => w + c.getMaxIntrinsicWidth(height),
+      ) +
+      2 * _gap;
 }

@@ -23,13 +23,9 @@ const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
 /// Normalizes legacy `'default'`, `'auto'`, and empty strings to `'adaptive'`.
 String normalizeThinkingValue(String raw) {
   final clean = raw.trim();
-  if (clean.isEmpty ||
-      clean.toLowerCase() == 'default' ||
-      clean.toLowerCase() == 'auto' ||
-      clean.toLowerCase() == 'adaptive') {
-    return 'adaptive';
-  }
-  return clean;
+  return const {'', 'default', 'auto', 'adaptive'}.contains(clean.toLowerCase())
+      ? 'adaptive'
+      : clean;
 }
 
 /// Human-readable label for a thinking setting: localized for Adaptive and built-in stops,
@@ -116,9 +112,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     if (isImeComposing(_customCtrl.value)) return;
     final norm = normalizeThinkingValue(raw);
     final nextText = _isKnownPreset(norm) ? '' : norm;
-    if (_customCtrl.text != nextText) {
-      _customCtrl.text = nextText;
-    }
+    if (_customCtrl.text != nextText) _customCtrl.text = nextText;
   }
 
   void _applyCustom() {
@@ -163,39 +157,33 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         ),
         if (levels.length > 1) ...[
           const SizedBox(height: BistreSpacing.s8),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          BistreSlider(
+            value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
+            min: 0,
+            max: (levels.length - 1).toDouble(),
+            unset: at < 0,
+            valueLabel: at < 0
+                ? thinkingDisplayLabel(l10n, widget.value)
+                : l10n.t(levels[at].$2),
+            reduceMotionOverride: widget.reduceMotionOverride,
+            semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
+            onChanged: (v) {
+              final i = v.round().clamp(0, levels.length - 1);
+              if (i != at) widget.onChanged(levels[i].$1);
+            },
+          ),
+          Row(
+            spacing: 8,
             children: [
-              BistreSlider(
-                value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
-                min: 0,
-                max: (levels.length - 1).toDouble(),
-                unset: at < 0,
-                valueLabel: at < 0
-                    ? thinkingDisplayLabel(l10n, widget.value)
-                    : l10n.t(levels[at].$2),
-                reduceMotionOverride: widget.reduceMotionOverride,
-                semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
-                onChanged: (v) {
-                  final i = v.round().clamp(0, levels.length - 1);
-                  if (i != at) widget.onChanged(levels[i].$1);
-                },
-              ),
-              Row(
-                spacing: 8,
-                children: [
-                  InkText.caption(
-                    l10n.t(L10nKey.chatThinkingFaster),
-                    singleLine: true,
-                  ).exp,
-                  InkText.caption(
-                    l10n.t(L10nKey.chatThinkingThorough),
-                    textAlign: TextAlign.end,
-                    singleLine: true,
-                  ).exp,
-                ],
-              ),
+              InkText.caption(
+                l10n.t(L10nKey.chatThinkingFaster),
+                singleLine: true,
+              ).exp,
+              InkText.caption(
+                l10n.t(L10nKey.chatThinkingThorough),
+                textAlign: TextAlign.end,
+                singleLine: true,
+              ).exp,
             ],
           ),
         ],
@@ -300,21 +288,18 @@ class _ThinkingControlState extends State<ThinkingControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: BistreSpacing.s8,
         children: [
-          Row(
-            spacing: 8,
-            children: [
-              InkText.label(
-                l10n.t(L10nKey.chatReasoningEffort),
-                singleLine: true,
-              ).exp,
-              if (explicit)
-                InkText.caption(
-                  label,
-                  color: theme.accentBrass,
-                  textAlign: TextAlign.end,
-                  singleLine: true,
-                ).flexible,
-            ],
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatReasoningEffort),
+            singleLine: true,
+            badgeGap: 8,
+            badge: explicit
+                ? InkText.caption(
+                    label,
+                    color: theme.accentBrass,
+                    textAlign: TextAlign.end,
+                    singleLine: true,
+                  ).flexible
+                : null,
           ),
           ThinkingEffortPicker(
             value: widget.value,

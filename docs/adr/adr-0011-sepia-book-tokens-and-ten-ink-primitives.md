@@ -1,9 +1,9 @@
-# ADR-0011: Sepia Book WCAG AA/AAA Tokens, 10 Ink Primitives & Frequency-Aware Motion
+# ADR-0011: Sepia Book WCAG AA/AAA Tokens, 10 Ink Primitives, Frequency-Aware Motion
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Generic AI client UIs suffer visual slop (unmotivated gradients, inconsistent component proliferation, janky layout animations, broken dark-mode contrast, and emoji icons).
 - Bistre's brand emblem `apps/bistre_app/assets/icons/bistre-icon.svg` establishes an archival warm-paper, bistre ink, vermilion seal, and brass palette.
 - Flutter 3.50 exposes `MediaQuery.reduceMotionOf` (`PR #190287`), `vector_graphics 1.3.1` pre-compiles SVGs to fast binary `.vec` files, and Impeller is now the default renderer on Windows, Linux, and Android API 29+.
