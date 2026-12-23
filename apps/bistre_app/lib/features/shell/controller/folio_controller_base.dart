@@ -57,8 +57,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   String tKey(L10nKey key) => translateKey?.call(key) ?? key.key;
 
-  void attachPendingCrashReport(String? report) =>
-      session.pendingCrashReport = report;
+  void attachPendingCrashReport(String? r) => session.pendingCrashReport = r;
 
   late final SessionStore session;
   final ThreadStore threadStore;
@@ -172,16 +171,16 @@ abstract class FolioControllerBase extends ChangeNotifier {
     if (session.disposed) return;
     final key = extractDiagKey(error), detail = extractDiagDetail(error);
     final reason = extractDiagReason(detail);
-    final inSettings = prefs.settingsOpen && (threadId?.isEmpty ?? true);
-    if (inSettings) {
+    final forSettings = prefs.settingsOpen && (threadId?.isEmpty ?? true);
+    if (forSettings) {
       session.setSettingsDiagnostic(key, detail: detail, reason: reason);
     } else {
-      final tid = threadId ?? threadStore.activeThread?.id;
+      final tid = threadId ?? activeThread?.id;
       session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
       session.chatState.lastDiagnosticDetail = detail;
     }
-    recordUiLog('error', inSettings ? 'settings' : 'action', '$key ($error)');
-    notify(inSettings ? StoreMask.session : StoreMask.sessionComposer);
+    recordUiLog('error', forSettings ? 'settings' : 'action', '$key ($error)');
+    notify(forSettings ? StoreMask.session : StoreMask.sessionComposer);
   }
 
   void clearSettingsDiagnostic() {
@@ -275,8 +274,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
       catalog.assistants.firstOrNull;
 
   bool get isStreaming =>
-      threadStore.activeThread != null &&
-      isThreadStreaming(threadStore.activeThread!.id);
+      activeThread != null && isThreadStreaming(activeThread!.id);
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
@@ -329,6 +327,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get sideAnswer;
 
   Future<bool> refreshAgentRuns();
+  Future<void> ensureAgentRunsLoaded();
+  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false});
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
     int keep = 0,
@@ -480,6 +480,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceStateEvent(LiveVoiceStateEvent event);
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
+  void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
   void closeInlineEditor({required bool project, bool respectGuard = false}) {

@@ -160,22 +160,22 @@ mixin FolioLibraryMixin on FolioControllerBase {
     catalog.library.installingSkill = true;
     notify(StoreMask.catalog);
     try {
-      return await guardBool(() async {
-        await gateway.installSkill(clean);
-        catalog.library.appSkills = await gateway.listAppSkills();
-        showToast(L10nKey.toastSkillInstalled, tone: ToastTone.ok);
-      });
+      return await _mutateAppSkills(
+        () => gateway.installSkill(clean),
+        L10nKey.toastSkillInstalled,
+        tone: ToastTone.ok,
+      );
     } finally {
       catalog.library.installingSkill = false;
       notify(StoreMask.catalog);
     }
   }
 
-  Future<void> _mutateAppSkills(
+  Future<bool> _mutateAppSkills(
     Future<void> Function() action,
     L10nKey toast, {
     ToastTone tone = ToastTone.info,
-  }) => guardVoid(() async {
+  }) => guardBool(() async {
     await action();
     catalog.library.appSkills = await gateway.listAppSkills();
     showToast(toast, tone: tone);

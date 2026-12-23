@@ -25,9 +25,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> ensureSystemFontsLoaded() async {
     if (prefs.systemFontsLoaded || prefs.loadingSystemFonts) return;
     prefs.loadingSystemFonts = true;
-    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
-    prefs.systemFontsLoaded = true;
-    prefs.loadingSystemFonts = false;
+    prefs
+      ..systemFonts = await BistreFontManager.discoverSystemFonts()
+      ..systemFontsLoaded = true
+      ..loadingSystemFonts = false;
     if (!session.disposed) notify(StoreMask.prefs);
   }
 
@@ -250,9 +251,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     notify(StoreMask.prefs);
   }
 
-  void openStudioPane() {
-    if (!prefs.studioPaneOpen) toggleStudioPane();
-  }
+  void openStudioPane() => prefs.studioPaneOpen ? null : toggleStudioPane();
 
   void toggleStudioPane() {
     prefs.studioPaneOpen = !prefs.studioPaneOpen;
@@ -457,9 +456,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final base = prefs.pendingQuietSettings ?? prevSettings;
     final next = patch(base);
     final seq = ++prefs.settingsSeq;
-    prefs.settings = next;
-    prefs.sidebarOpen = next.sidebarOpen;
-    sidebarOpenNotifier.value = prefs.sidebarOpen;
+    _applyLocalSettings(next);
     if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
     if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
@@ -500,6 +497,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
       applySettingsPatch((_) => next, quiet: quiet);
 
+  void _applyLocalSettings(EngineSettings s) {
+    prefs.settings = s;
+    prefs.sidebarOpen = sidebarOpenNotifier.value = s.sidebarOpen;
+  }
+
   Future<bool> _enqueueSettingsPersist(
     int seq,
     EngineSettings next, {
@@ -523,9 +525,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
         if (prevSettings != null &&
             !session.disposed &&
             seq == prefs.settingsSeq) {
-          prefs.settings = prevSettings;
-          prefs.sidebarOpen = prevSettings.sidebarOpen;
-          sidebarOpenNotifier.value = prevSettings.sidebarOpen;
+          _applyLocalSettings(prevSettings);
         }
         failControllerWithToast(this, e);
         return false;

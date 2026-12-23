@@ -62,12 +62,6 @@ Future<void> reloadBranchAfterMutation(
   ctrl.threadStore.branchGeneration++;
 }
 
-/// Shared non-fatal async guard extension on [FolioControllerBase].
-extension FolioControllerNonFatalExt on FolioControllerBase {
-  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
-      runNonFatal<void>(where, action, null);
-}
-
 /// Refreshes engine health and storage stats concurrently unless disposed.
 Future<void> refreshHealthAndStorageStats(FolioControllerBase ctrl) async {
   final (health, stats) = await (

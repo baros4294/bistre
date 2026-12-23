@@ -166,10 +166,8 @@ class FolioLibraryState {
   List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false,
-      promptsLoaded = false,
-      wipePending = false,
-      installingSkill = false;
+  bool loaded = false, promptsLoaded = false;
+  bool wipePending = false, installingSkill = false;
 }
 
 /// What the Android foreground service should do.

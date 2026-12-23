@@ -65,15 +65,8 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
 }
 
 /// Pure-Widgets selection checkbox rendered on sidebar thread rows in selection mode.
-class SidebarSelectionCheckbox extends StatelessWidget {
-  const SidebarSelectionCheckbox({super.key, required this.checked});
-
-  final bool checked;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreSpacing.only(e: 8).pad(
+Widget buildSidebarSelectionCheckbox(BistreThemeData theme, bool checked) =>
+    BistreSpacing.only(e: 8).pad(
       SizedBox.square(
         dimension: 16,
         child: bistrePanel(
@@ -87,8 +80,6 @@ class SidebarSelectionCheckbox extends StatelessWidget {
         ),
       ),
     );
-  }
-}
 
 /// Compact pure-Widgets bulk action bar shown while sidebar selection mode is active.
 class SidebarBulkActionBar extends StatelessWidget {

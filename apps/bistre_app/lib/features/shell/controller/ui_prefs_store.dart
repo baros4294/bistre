@@ -97,26 +97,23 @@ class UiPrefsStore extends ChangeNotifier {
     settingsOpen = true;
   }
 
+  static String? _nonEmpty(String? s) => s != null && s.isNotEmpty ? s : null;
+
   void setSettingsTarget({
     String? anchorKey,
     String? disclosureId,
     String? settingKey,
   }) {
-    final resolved = (anchorKey != null && anchorKey.isNotEmpty)
-        ? anchorKey
-        : ((settingKey != null && settingKey.isNotEmpty) ? settingKey : null);
-    highlightedSettingKey = resolved;
-    pendingSettingsAnchorKey = resolved;
-    pendingSettingsDisclosureId =
-        (disclosureId != null && disclosureId.isNotEmpty) ? disclosureId : null;
+    highlightedSettingKey = pendingSettingsAnchorKey =
+        _nonEmpty(anchorKey) ?? _nonEmpty(settingKey);
+    pendingSettingsDisclosureId = _nonEmpty(disclosureId);
     settingsNavigationSeq++;
   }
 
   void clearSettingsTarget({bool clearHighlight = false}) {
     if (clearHighlight) highlightedSettingKey = null;
-    pendingSettingsAnchorKey = null;
-    pendingSettingsDisclosureId = null;
-    pendingSettingsProviderId = null;
+    pendingSettingsAnchorKey = pendingSettingsDisclosureId =
+        pendingSettingsProviderId = null;
   }
 
   String? lastWindowTitleKey;

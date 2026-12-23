@@ -137,32 +137,25 @@ mixin FolioExtrasMixin on FolioControllerBase {
         gateway.getKvMeta('agent.workspace_folders'),
         loadProjects(),
       ).wait;
-      final dmMap = decodeKvJsonMap(rawDm);
-      if (dmMap != null) {
-        catalog.defaultModels = DefaultModelsConfig.fromJson(dmMap);
-      }
+      if (decodeKvJsonMap(rawDm) case final m?)
+        catalog.defaultModels = DefaultModelsConfig.fromJson(m);
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
       prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
       // The tray and run-at-startup are re-applied each launch: the host forgets the tray,
       // and an update may have moved the app.
-      if (prefs.uiPrefs.systemTrayEnabled) {
+      if (prefs.uiPrefs.systemTrayEnabled)
         unawaited(BistreDesktopHost.setTrayEnabled(true));
-      }
-      if (prefs.uiPrefs.runOnStartup) {
+      if (prefs.uiPrefs.runOnStartup)
         unawaited(BistreDesktopHost.setAutoStart(true));
-      }
       unawaited(
         BistreDesktopHost.setQuickEntryHotkey(prefs.uiPrefs.quickEntryShortcut),
       );
-      final mediaMap = decodeKvJsonMap(rawMedia);
-      if (mediaMap != null) {
-        prefs.mediaOptions = MediaOptions.fromJson(mediaMap);
-      }
+      if (decodeKvJsonMap(rawMedia) case final m?)
+        prefs.mediaOptions = MediaOptions.fromJson(m);
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
-      final decodedFolders = decodeKvStringList(rawFolders);
-      if (decodedFolders != null) {
-        threadStore.workspaceFolders = decodedFolders;
+      if (decodeKvStringList(rawFolders) case final fs?) {
+        threadStore.workspaceFolders = fs;
       } else if (threadStore.workspaceRootPath.isNotEmpty) {
         threadStore.workspaceFolders = <String>[threadStore.workspaceRootPath];
       }
@@ -220,12 +213,11 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
       runNonFatal('load_provider_adv', () async {
-        final decoded = decodeKvJsonMap(
-          await gateway.getKvMeta('provider.adv:$providerId'),
-        );
-        return decoded != null
-            ? ProviderAdvancedConfig.fromJson(decoded)
-            : const ProviderAdvancedConfig();
+        final raw = await gateway.getKvMeta('provider.adv:$providerId');
+        return switch (decodeKvJsonMap(raw)) {
+          final m? => ProviderAdvancedConfig.fromJson(m),
+          null => const ProviderAdvancedConfig(),
+        };
       }, const ProviderAdvancedConfig());
 
   Future<bool> saveProviderAdvanced(

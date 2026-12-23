@@ -12,6 +12,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope;
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
@@ -216,11 +218,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final streamLen = _liveSize();
 
     final streaming = ctrl.isStreaming;
-    if (_wasStreaming && !streaming) {
-      _completionNotice.value = true;
-    } else if (streaming && _completionNotice.value) {
-      _completionNotice.value = false;
-    }
+    if (_wasStreaming != streaming) _completionNotice.value = !streaming;
     _wasStreaming = streaming;
 
     if (threadId != _lastThreadId) {
@@ -542,7 +540,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       thumbColor: theme.inkMuted.withValues(alpha: 0.22),
                       radius: const Radius.circular(999),
                       thickness: 4,
-                      child: _buildFeedContent(context, theme, l10n, ctrl),
+                      child: SubagentActionsScope(
+                        controller: ctrl,
+                        child: _buildFeedContent(context, theme, l10n, ctrl),
+                      ),
                     ),
                   ),
                 ),
@@ -759,7 +760,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 : node.role == 'user' && (node.usageMeta?.goalCheck ?? false)
                 ? const GoalCheckNote()
                 : node.role == 'user' && (node.usageMeta?.bgTaskWakeup ?? false)
-                ? const BackgroundTaskWakeupNote()
+                ? BackgroundTaskWakeupNote(node: node)
                 : null;
             if (specialCard != null) {
               return ReadingColumn(key: revealKey, child: specialCard);
@@ -784,9 +785,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (isPinnedStart)
-                      PinnedContextBanner(
-                        onClear: () =>
-                            unawaited(ctrl.toggleContextStartPin(node.id)),
+                      buildPinnedContextBanner(
+                        context,
+                        () => unawaited(ctrl.toggleContextStartPin(node.id)),
                       ),
                     SearchHighlightListener(
                       listenable: ctrl.search,
