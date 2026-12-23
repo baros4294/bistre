@@ -16,7 +16,7 @@ Widget buildFolioWelcomeDesk(
   required ScrollController scrollController,
   required FolioController controller,
 }) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final l10n = BistreLocalizations.of(context);
   final isPhone = isPhoneWidth(context);
   final needsSetup = !controller.hasConfiguredProvider;
   return LayoutBuilder(
@@ -37,14 +37,14 @@ Widget buildFolioWelcomeDesk(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: BistreSpacing.s24,
                   children: [
-                    DecoratedBox(
-                      decoration: rubricMark(theme),
-                      child: BistreSpacing.steb(
+                    RubricMark(
+                      padding: BistreSpacing.steb(
                         BistreSpacing.s12,
                         BistreSpacing.s4,
                         BistreSpacing.s8,
                         BistreSpacing.s4,
-                      ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+                      ),
+                      child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
                     ),
                     if (needsSetup)
                       ProviderQuickSetupCard(

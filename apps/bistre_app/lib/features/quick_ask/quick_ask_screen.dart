@@ -315,7 +315,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming
-      ? const EdgeInsets.symmetric(horizontal: 24)
+      ? BistreSpacing.sym(24)
             .pad(
               Column(
                 mainAxisSize: MainAxisSize.min,
