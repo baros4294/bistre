@@ -58,15 +58,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     widget.onSelectPrompt(prompt);
   }
 
-  void _moveHighlight(int next) {
-    setState(() => _highlightedIndex = next);
-    BistreListboxScroll.revealKeyedItem(
-      context,
-      _rowKeys[next],
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-    );
-  }
-
   void _setFilter(VoidCallback fn) => setState(() {
     fn();
     _highlightedIndex = 0;
@@ -80,7 +71,12 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       composingValue: _searchCtrl.value,
     );
     if (next == null) return KeyEventResult.ignored;
-    _moveHighlight(next);
+    setState(() => _highlightedIndex = next);
+    BistreListboxScroll.revealKeyedItem(
+      context,
+      _rowKeys[next],
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
     return KeyEventResult.handled;
   }
 
@@ -206,6 +202,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         ? 0
         : _highlightedIndex.clamp(0, filtered.length - 1);
 
+    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -216,7 +213,28 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: BistreSpacing.s8,
         children: [
-          _buildSearchRow(l10n, filtered, safeIdx),
+          Row(
+            spacing: BistreSpacing.s8,
+            children: [
+              QuillInput(
+                key: const Key('composer_prompts_search_input'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                maxLines: 1,
+                semanticsLabel: searchLabel,
+                placeholder: searchLabel,
+                onChanged: (_) => _setFilter(() {}),
+                onSubmitted: () {
+                  if (filtered.isNotEmpty) _selectPrompt(filtered[safeIdx]);
+                },
+              ).exp,
+              _compactBtn(
+                'composer_prompts_new_btn',
+                l10n.t(L10nKey.composerPromptsNew),
+                _openEditor,
+              ),
+            ],
+          ),
           if (tags.isNotEmpty || hasHidden)
             _buildTagBar(l10n, tags, activeTag, hasHidden),
           const FolioDivider(),
@@ -242,70 +260,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     );
   }
 
-  Widget _buildSearchRow(
-    BistreLocalizationController l10n,
-    List<EnginePromptTemplate> filtered,
-    int safeIdx,
-  ) {
-    final searchLabel = l10n.t(L10nKey.composerPromptsSearch);
-    return Row(
-      spacing: BistreSpacing.s8,
-      children: [
-        QuillInput(
-          key: const Key('composer_prompts_search_input'),
-          controller: _searchCtrl,
-          focusNode: _searchFocus,
-          maxLines: 1,
-          semanticsLabel: searchLabel,
-          placeholder: searchLabel,
-          onChanged: (_) => _setFilter(() {}),
-          onSubmitted: () {
-            if (filtered.isNotEmpty) _selectPrompt(filtered[safeIdx]);
-          },
-        ).exp,
-        _compactBtn(
-          'composer_prompts_new_btn',
-          l10n.t(L10nKey.composerPromptsNew),
-          _openEditor,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTagBar(
-    BistreLocalizationController l10n,
-    List<String> tags,
-    String? activeTag,
-    bool hasHidden,
-  ) {
-    Widget chip(String l, bool sel, VoidCallback onSel) =>
-        InkChip(label: l, selected: sel, onSelected: onSel);
-    return Wrap(
-      spacing: BistreSpacing.s4,
-      runSpacing: BistreSpacing.s4,
-      children: [
-        chip(
-          l10n.t(L10nKey.composerPromptsAllTags),
-          activeTag == null,
-          () => _setFilter(() => _selectedTag = null),
-        ),
-        for (final tag in tags)
-          chip(
-            tag,
-            activeTag == tag,
-            () =>
-                _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
-          ),
-        if (hasHidden)
-          chip(
-            l10n.t(L10nKey.composerPromptsShowHidden),
-            _showHidden,
-            () => _setFilter(() => _showHidden = !_showHidden),
-          ),
-      ],
-    );
-  }
-
   Widget _buildFooter(BistreLocalizationController l10n, String draft) => Wrap(
     spacing: BistreSpacing.s8,
     runSpacing: BistreSpacing.s8,
@@ -327,6 +281,36 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         l10n.t(L10nKey.composerPromptsExport),
         () => unawaited(_exportJson()),
       ),
+    ],
+  );
+
+  Widget _buildTagBar(
+    BistreLocalizationController l10n,
+    List<String> tags,
+    String? activeTag,
+    bool hasHidden,
+  ) => Wrap(
+    spacing: BistreSpacing.s4,
+    runSpacing: BistreSpacing.s4,
+    children: [
+      InkChip(
+        label: l10n.t(L10nKey.composerPromptsAllTags),
+        selected: activeTag == null,
+        onSelected: () => _setFilter(() => _selectedTag = null),
+      ),
+      for (final tag in tags)
+        InkChip(
+          label: tag,
+          selected: activeTag == tag,
+          onSelected: () =>
+              _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
+        ),
+      if (hasHidden)
+        InkChip(
+          label: l10n.t(L10nKey.composerPromptsShowHidden),
+          selected: _showHidden,
+          onSelected: () => _setFilter(() => _showHidden = !_showHidden),
+        ),
     ],
   );
 

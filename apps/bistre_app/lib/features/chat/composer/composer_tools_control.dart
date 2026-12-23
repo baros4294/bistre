@@ -53,8 +53,6 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     _prefillCtrl.text = widget.controller.replyPrefill;
   }
 
-  void _hidePopover() => _popover.hide();
-
   @override
   void dispose() {
     _prefillCtrl.dispose();
@@ -127,17 +125,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget row(Widget a, Widget b, {double gap = 8}) => Row(
-      children: [
-        a.exp,
-        if (gap > 0) SizedBox(width: gap),
-        b,
-      ],
-    );
+    Widget row(Widget a, Widget b, {double gap = 8}) =>
+        Row(spacing: gap, children: [a.exp, b]);
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
-      onDismiss: _hidePopover,
+      onDismiss: _popover.hide,
       preferredWidth: 412,
       minWidth: 340,
       preferredMaxHeight: maxH,
@@ -155,7 +148,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               dimension: 28,
               semanticsLabel: l10n.t(L10nKey.settingsTitle),
               onPressed: () {
-                _hidePopover();
+                _popover.hide();
                 ctrl.openSettings(SettingsTab.agent);
               },
             ),

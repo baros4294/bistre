@@ -280,6 +280,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         if (streaming) {
           return Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 6,
             children: [
               if (ready) ...[
                 ComposerCircleAction(
@@ -290,7 +291,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   semanticsLabel: l10n.t(L10nKey.composerQueueAction),
                   onPressed: onSend,
                 ),
-                const SizedBox(width: 6),
                 EngravedButton(
                   key: const ValueKey('composer_steer_now'),
                   label: l10n.t(L10nKey.composerSteerNowAction),
@@ -298,7 +298,6 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   compact: true,
                   onPressed: onSteerNow,
                 ),
-                const SizedBox(width: 6),
               ],
               ComposerCircleAction(
                 key: const ValueKey('composer_stop'),
@@ -312,29 +311,37 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
             ],
           );
         }
+        Widget voiceBtn(
+          BistreUiIcon icon,
+          bool active,
+          L10nKey label,
+          VoidCallback onPressed,
+        ) => BistreIconButton(
+          icon: icon,
+          size: 15,
+          dimension: 32,
+          active: active,
+          color: active ? theme.accentWax : theme.inkSecondary,
+          semanticsLabel: l10n.t(label),
+          onPressed: onPressed,
+        );
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (canDictate)
-              BistreIconButton(
-                icon: BistreUiIcon.mic,
-                size: 15,
-                dimension: 32,
-                active: dictating,
-                color: dictating ? theme.accentWax : theme.inkSecondary,
-                semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-                onPressed: onDictate,
+              voiceBtn(
+                BistreUiIcon.mic,
+                dictating,
+                L10nKey.composerVoiceDictate,
+                onDictate,
               ),
             if (canCaptureMic) ...[
               if (canDictate) const SizedBox(width: 2),
-              BistreIconButton(
-                icon: BistreUiIcon.audioLines,
-                size: 15,
-                dimension: 32,
-                active: liveVoiceActive,
-                color: liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-                semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-                onPressed: onToggleLive,
+              voiceBtn(
+                BistreUiIcon.audioLines,
+                liveVoiceActive,
+                L10nKey.composerLiveVoicePill,
+                onToggleLive,
               ),
             ],
             const SizedBox(width: 6),

@@ -17,6 +17,8 @@ String? _optStr(Object? v) {
 
 int? _optInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 bool? _optBool(Object? v) => v is bool ? v : null;
+Map<String, Object?> _subMap(Object? v) =>
+    v is Map<String, Object?> ? v : const {};
 
 /// Returns true when [v] is a finite, strictly positive floating-point number.
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
@@ -248,36 +250,24 @@ class MediaOptions {
   });
 
   factory MediaOptions.fromJson(Map<String, Object?> json) {
-    var img = switch (json['image']) {
-      final Map<String, Object?> m => ImageMediaOptions.fromJson(m),
-      _ => const ImageMediaOptions(),
-    };
-    var vid = switch (json['video']) {
-      final Map<String, Object?> m => VideoMediaOptions.fromJson(m),
-      _ => const VideoMediaOptions(),
-    };
-    final aud = switch (json['audio']) {
-      final Map<String, Object?> m => AudioMediaOptions.fromJson(m),
-      _ => const AudioMediaOptions(),
-    };
+    final img = ImageMediaOptions.fromJson(_subMap(json['image']));
+    final vid = VideoMediaOptions.fromJson(_subMap(json['video']));
+    final aud = AudioMediaOptions.fromJson(_subMap(json['audio']));
     // Migrate legacy flat keys when scoped keys are absent.
-    final legacyRatio = _optStr(json['aspect_ratio']);
-    final legacyRes = _optStr(json['resolution']);
-    final legacyDur = _optInt(json['duration_s']);
-    if (legacyRatio != null || legacyRes != null) {
-      img = img.copyWith(
+    final legacyRatio = _optStr(json['aspect_ratio']),
+        legacyRes = _optStr(json['resolution']);
+    return MediaOptions(
+      image: img.copyWith(
         aspectRatio: img.aspectRatio ?? legacyRatio,
         resolution: img.resolution ?? legacyRes,
-      );
-    }
-    if (legacyRatio != null || legacyRes != null || legacyDur != null) {
-      vid = vid.copyWith(
+      ),
+      video: vid.copyWith(
         aspectRatio: vid.aspectRatio ?? legacyRatio,
         resolution: vid.resolution ?? legacyRes,
-        durationS: vid.durationS ?? legacyDur,
-      );
-    }
-    return MediaOptions(image: img, video: vid, audio: aud);
+        durationS: vid.durationS ?? _optInt(json['duration_s']),
+      ),
+      audio: aud,
+    );
   }
 
   /// The settings key core reads (`media_gen::MEDIA_OPTIONS_KEY`).
@@ -315,7 +305,7 @@ class MediaOptions {
       MediaControlKind.image => <String>[
         ?image.aspectRatio,
         ?image.resolution,
-        if (image.quality case final q?) q,
+        ?image.quality,
         if (image.outputFormat case final f?) f.toUpperCase(),
         if (image.count case final c? when c > 1) '${c}x',
       ],

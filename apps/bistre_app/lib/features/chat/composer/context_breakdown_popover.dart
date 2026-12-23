@@ -106,14 +106,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Color _colorFor(BistreThemeData theme, String kind) => switch (kind) {
     'messages' => theme.inkSecondary,
     'built_in_tools' => theme.statusWarn,
-    'mcp_tools' || 'attachments' => theme.accentWax,
-    'system_prompt' => theme.accentBrass,
+    'mcp_tools' || 'attachments' || 'saved_memory' => theme.accentWax,
+    'system_prompt' || 'skills_index' => theme.accentBrass,
     'project_instructions' => theme.inkPrimary,
-    'workspace_instructions' || 'workspace_rules' => theme.inkMuted,
-    'skills_index' => theme.accentBrass,
-    'loaded_skills' => theme.statusOk,
-    'saved_memory' => theme.accentWax,
-    'draft' => theme.statusOk,
+    'loaded_skills' || 'draft' => theme.statusOk,
     _ => theme.inkMuted,
   };
 

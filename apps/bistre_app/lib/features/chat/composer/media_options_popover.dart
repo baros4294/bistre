@@ -39,22 +39,11 @@ class MediaOptionsPopoverBody extends StatefulWidget {
       _MediaOptionsPopoverBodyState();
 }
 
-enum _MediaField {
-  ratio,
-  size,
-  duration,
-  count,
-  fps,
-  seed,
-  neg,
-  voice,
-  speed,
-  instr,
-}
+enum _Field { ratio, size, dur, count, fps, seed, neg, voice, speed, instr }
 
 class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
-  final Map<_MediaField, (TextEditingController, FocusNode)> _fields = {
-    for (final key in _MediaField.values)
+  final Map<_Field, (TextEditingController, FocusNode)> _fields = {
+    for (final key in _Field.values)
       key: (TextEditingController(), FocusNode()),
   };
 
@@ -86,55 +75,52 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     super.dispose();
   }
 
-  void _syncField(_MediaField field, String next) {
+  void _syncField(_Field field, String next) {
     final (ctrl, focus) = _fields[field]!;
-    if (focus.hasFocus || isImeComposing(ctrl.value)) return;
-    if (ctrl.text != next) ctrl.text = next;
-  }
-
-  void _syncControllersFromValue() {
-    final v = widget.value;
-    switch (_kind) {
-      case MediaControlKind.image:
-        _syncField(_MediaField.ratio, v.image.aspectRatio ?? '');
-        _syncField(_MediaField.size, v.image.resolution ?? '');
-        _syncField(_MediaField.count, v.image.count?.toString() ?? '');
-        _syncField(_MediaField.seed, v.image.seed?.toString() ?? '');
-        _syncField(_MediaField.neg, v.image.negativePrompt ?? '');
-      case MediaControlKind.video:
-        _syncField(_MediaField.ratio, v.video.aspectRatio ?? '');
-        _syncField(_MediaField.size, v.video.resolution ?? '');
-        _syncField(_MediaField.duration, v.video.durationS?.toString() ?? '');
-        _syncField(_MediaField.fps, v.video.fps?.toString() ?? '');
-        _syncField(_MediaField.seed, v.video.seed?.toString() ?? '');
-        _syncField(_MediaField.neg, v.video.negativePrompt ?? '');
-      case MediaControlKind.audio:
-        _syncField(_MediaField.voice, v.audio.voice ?? '');
-        _syncField(
-          _MediaField.speed,
-          v.audio.speedMilli == null ? '' : '${v.audio.speedMilli! / 1000.0}',
-        );
-        _syncField(_MediaField.instr, v.audio.instructions ?? '');
-        _syncField(_MediaField.duration, v.audio.durationS?.toString() ?? '');
+    if (!focus.hasFocus && !isImeComposing(ctrl.value) && ctrl.text != next) {
+      ctrl.text = next;
     }
   }
 
-  int? _parsePositiveClamped(String s, int max) {
-    final parsed = int.tryParse(s);
-    return parsed == null || parsed < 1 ? null : parsed.clamp(1, max);
+  void _syncControllersFromValue() {
+    final v = widget.value, sp = v.audio.speedMilli;
+    switch (_kind) {
+      case MediaControlKind.image:
+        _syncField(_Field.ratio, v.image.aspectRatio ?? '');
+        _syncField(_Field.size, v.image.resolution ?? '');
+        _syncField(_Field.count, v.image.count?.toString() ?? '');
+        _syncField(_Field.seed, v.image.seed?.toString() ?? '');
+        _syncField(_Field.neg, v.image.negativePrompt ?? '');
+      case MediaControlKind.video:
+        _syncField(_Field.ratio, v.video.aspectRatio ?? '');
+        _syncField(_Field.size, v.video.resolution ?? '');
+        _syncField(_Field.dur, v.video.durationS?.toString() ?? '');
+        _syncField(_Field.fps, v.video.fps?.toString() ?? '');
+        _syncField(_Field.seed, v.video.seed?.toString() ?? '');
+        _syncField(_Field.neg, v.video.negativePrompt ?? '');
+      case MediaControlKind.audio:
+        _syncField(_Field.voice, v.audio.voice ?? '');
+        _syncField(_Field.speed, sp == null ? '' : '${sp / 1000.0}');
+        _syncField(_Field.instr, v.audio.instructions ?? '');
+        _syncField(_Field.dur, v.audio.durationS?.toString() ?? '');
+    }
   }
 
-  void _resetActive() => widget.onChanged(switch (_kind) {
-    MediaControlKind.image => widget.value.copyWith(
-      image: const ImageMediaOptions(),
-    ),
-    MediaControlKind.video => widget.value.copyWith(
-      video: const VideoMediaOptions(),
-    ),
-    MediaControlKind.audio => widget.value.copyWith(
-      audio: const AudioMediaOptions(),
-    ),
-  });
+  int? _parsePositiveClamped(String s, int max) => switch (int.tryParse(s)) {
+    final p? when p >= 1 => p.clamp(1, max),
+    _ => null,
+  };
+
+  String? _nonEmpty(String s) => s.isEmpty ? null : s;
+
+  void _resetActive() {
+    final v = widget.value;
+    widget.onChanged(switch (_kind) {
+      MediaControlKind.image => v.copyWith(image: const ImageMediaOptions()),
+      MediaControlKind.video => v.copyWith(video: const VideoMediaOptions()),
+      MediaControlKind.audio => v.copyWith(audio: const AudioMediaOptions()),
+    });
+  }
 
   List<T> _orDefault<T>(List<T> values, List<T> fallback) =>
       values.isNotEmpty ? values : fallback;
@@ -171,104 +157,132 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     );
   }
 
-  List<Widget> _buildShapeAndSizeGroups({
-    required List<String> ratios,
-    required List<String> sizes,
-    required String? aspectRatio,
-    required String? resolution,
-    required void Function(String? next) onAspectRatio,
-    required void Function(String? next) onResolution,
-  }) => <Widget>[
-    _chipGroup<String>(
-      L10nKey.chatMediaShape,
-      ratios,
-      aspectRatio,
-      (c) => c,
-      onAspectRatio,
-      leading: (c) => switch (aspectOf(c)) {
-        final r? => MediaShapeGlyph(aspect: r),
-        null => null,
-      },
-      customRow: _customApplyRow(
-        _MediaField.ratio,
-        L10nKey.chatMediaCustomShapePlaceholder,
-        (s) => onAspectRatio(s.isEmpty ? null : s),
+  Widget _buildVisualControls({
+    required List<Widget> primary,
+    required List<Widget> moreBeforeWatermark,
+    List<Widget> moreAfterWatermark = const [],
+  }) {
+    final isVid = _kind == MediaControlKind.video;
+    final img = widget.value.image, vid = widget.value.video;
+    void patch(
+      ImageMediaOptions Function(ImageMediaOptions) onImg,
+      VideoMediaOptions Function(VideoMediaOptions) onVid,
+    ) => widget.onChanged(
+      isVid
+          ? widget.value.copyWith(video: onVid(vid))
+          : widget.value.copyWith(image: onImg(img)),
+    );
+    void onRatio(String? c) => patch(
+      (x) => x.copyWith(aspectRatio: c),
+      (x) => x.copyWith(aspectRatio: c),
+    );
+    void onRes(String? c) => patch(
+      (x) => x.copyWith(resolution: c),
+      (x) => x.copyWith(resolution: c),
+    );
+    return _col([
+      _chipGroup<String>(
+        L10nKey.chatMediaShape,
+        _orDefault(
+          widget.info.aspectRatios,
+          isVid ? _kDefaultVideoRatios : _kDefaultImageRatios,
+        ),
+        isVid ? vid.aspectRatio : img.aspectRatio,
+        onRatio,
+        leading: (c) => switch (aspectOf(c)) {
+          final r? => MediaShapeGlyph(aspect: r),
+          null => null,
+        },
+        customRow: _customApplyRow(
+          _Field.ratio,
+          L10nKey.chatMediaCustomShapePlaceholder,
+          (s) => onRatio(_nonEmpty(s)),
+        ),
       ),
-    ),
-    _chipGroup<String>(
-      L10nKey.chatMediaSize,
-      sizes,
-      resolution,
-      (c) => c,
-      onResolution,
-      customRow: _customApplyRow(
-        _MediaField.size,
-        L10nKey.chatMediaCustomSizePlaceholder,
-        (s) => onResolution(s.isEmpty ? null : s),
+      _chipGroup<String>(
+        L10nKey.chatMediaSize,
+        _orDefault(
+          widget.info.resolutions,
+          isVid ? _kDefaultVideoSizes : _kDefaultImageSizes,
+        ),
+        isVid ? vid.resolution : img.resolution,
+        onRes,
+        customRow: _customApplyRow(
+          _Field.size,
+          L10nKey.chatMediaCustomSizePlaceholder,
+          (s) => onRes(_nonEmpty(s)),
+        ),
       ),
-    ),
-  ];
-
-  List<Widget> _buildSeedAndNegativeFields({
-    required void Function(int? next) onSeed,
-    required void Function(String? next) onNegativePrompt,
-  }) => <Widget>[
-    _labeledCustomField(
-      L10nKey.chatMediaSeed,
-      _MediaField.seed,
-      L10nKey.chatMediaSeedPlaceholder,
-      (s) {
-        final parsed = int.tryParse(s);
-        onSeed(parsed == null || parsed < 0 ? null : parsed);
-      },
-    ),
-    _labeledCustomField(
-      L10nKey.chatMediaNegativePrompt,
-      _MediaField.neg,
-      L10nKey.chatMediaNegativePromptPlaceholder,
-      (s) => onNegativePrompt(s.isEmpty ? null : s),
-    ),
-  ];
+      ...primary,
+      _moreDisclosure([
+        ...moreBeforeWatermark,
+        _triBoolGroup(
+          L10nKey.chatMediaWatermark,
+          isVid ? vid.watermark : img.watermark,
+          (v) => patch(
+            (x) => x.copyWith(watermark: v),
+            (x) => x.copyWith(watermark: v),
+          ),
+        ),
+        ...moreAfterWatermark,
+        _labeledCustomField(
+          L10nKey.chatMediaSeed,
+          _Field.seed,
+          L10nKey.chatMediaSeedPlaceholder,
+          (s) {
+            final p = switch (int.tryParse(s)) {
+              final n? when n >= 0 => n,
+              _ => null,
+            };
+            patch((x) => x.copyWith(seed: p), (x) => x.copyWith(seed: p));
+          },
+        ),
+        _labeledCustomField(
+          L10nKey.chatMediaNegativePrompt,
+          _Field.neg,
+          L10nKey.chatMediaNegativePromptPlaceholder,
+          (s) => patch(
+            (x) => x.copyWith(negativePrompt: _nonEmpty(s)),
+            (x) => x.copyWith(negativePrompt: _nonEmpty(s)),
+          ),
+        ),
+      ]),
+    ]);
+  }
 
   Widget _buildImageControls(BistreThemeData theme) {
     final img = widget.value.image;
     void emit(ImageMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(image: next));
 
-    return _col([
-      ..._buildShapeAndSizeGroups(
-        ratios: _orDefault(widget.info.aspectRatios, _kDefaultImageRatios),
-        sizes: _orDefault(widget.info.resolutions, _kDefaultImageSizes),
-        aspectRatio: img.aspectRatio,
-        resolution: img.resolution,
-        onAspectRatio: (c) => emit(img.copyWith(aspectRatio: c)),
-        onResolution: (c) => emit(img.copyWith(resolution: c)),
-      ),
-      _chipGroup<String>(
-        L10nKey.chatMediaQuality,
-        const <String>['low', 'medium', 'high', 'xhigh', 'max'],
-        img.quality,
-        (c) => thinkingDisplayLabel(_l10n, c),
-        (c) => emit(img.copyWith(quality: c)),
-      ),
-      _chipGroup<String>(
-        L10nKey.chatMediaOutputFormat,
-        _kImageFormats,
-        img.outputFormat,
-        (c) => c.toUpperCase(),
-        (c) => emit(img.copyWith(outputFormat: c)),
-      ),
-      _moreDisclosure([
+    return _buildVisualControls(
+      primary: [
+        _chipGroup<String>(
+          L10nKey.chatMediaQuality,
+          const ['low', 'medium', 'high', 'xhigh', 'max'],
+          img.quality,
+          (c) => emit(img.copyWith(quality: c)),
+          label: (c) => thinkingDisplayLabel(_l10n, c),
+        ),
+        _chipGroup<String>(
+          L10nKey.chatMediaOutputFormat,
+          _kImageFormats,
+          img.outputFormat,
+          (c) => emit(img.copyWith(outputFormat: c)),
+          label: (c) => c.toUpperCase(),
+        ),
+      ],
+      moreBeforeWatermark: [
         _chipGroup<String>(
           L10nKey.chatMediaBackground,
-          const <String>['transparent', 'opaque'],
+          const ['transparent', 'opaque'],
           img.background,
-          (c) => _l10n.t(
+          (c) => emit(img.copyWith(background: c)),
+          label: (c) => _l10n.t(
             c == 'transparent'
                 ? L10nKey.chatMediaBgTransparent
                 : L10nKey.chatMediaBgOpaque,
           ),
-          (c) => emit(img.copyWith(background: c)),
         ),
         if (img.background == 'transparent')
           BistreSpacing.only(b: BistreSpacing.s8).pad(
@@ -279,32 +293,23 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           ),
         _clampedIntGroup(
           L10nKey.chatMediaCount,
-          const <int>[1, 2, 3, 4],
+          const [1, 2, 3, 4],
           img.count,
-          (c) => '$c',
-          _MediaField.count,
-          L10nKey.chatMediaCount,
+          _Field.count,
           10,
           (n) => emit(img.copyWith(count: n)),
         ),
-        _triBoolGroup(
-          L10nKey.chatMediaWatermark,
-          img.watermark,
-          (v) => emit(img.copyWith(watermark: v)),
-        ),
+      ],
+      moreAfterWatermark: [
         _chipGroup<String>(
           L10nKey.chatMediaModeration,
-          const <String>['low'],
+          const ['low'],
           img.moderation,
-          (c) => _l10n.t(L10nKey.chatEffortLow),
           (c) => emit(img.copyWith(moderation: c)),
+          label: (_) => _l10n.t(L10nKey.chatEffortLow),
         ),
-        ..._buildSeedAndNegativeFields(
-          onSeed: (v) => emit(img.copyWith(seed: v)),
-          onNegativePrompt: (v) => emit(img.copyWith(negativePrompt: v)),
-        ),
-      ]),
-    ]);
+      ],
+    );
   }
 
   Widget _buildVideoControls() {
@@ -312,31 +317,25 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     void emit(VideoMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(video: next));
 
-    return _col([
-      ..._buildShapeAndSizeGroups(
-        ratios: _orDefault(widget.info.aspectRatios, _kDefaultVideoRatios),
-        sizes: _orDefault(widget.info.resolutions, _kDefaultVideoSizes),
-        aspectRatio: vid.aspectRatio,
-        resolution: vid.resolution,
-        onAspectRatio: (c) => emit(vid.copyWith(aspectRatio: c)),
-        onResolution: (c) => emit(vid.copyWith(resolution: c)),
-      ),
-      _clampedIntGroup(
-        L10nKey.chatMediaLength,
-        _orDefault(widget.info.durationsS, _kDefaultVideoDurations),
-        vid.durationS,
-        (c) => _l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$c'}),
-        _MediaField.duration,
-        L10nKey.chatMediaCustomLengthPlaceholder,
-        120,
-        (n) => emit(vid.copyWith(durationS: n)),
-      ),
-      _triBoolGroup(
-        L10nKey.chatMediaGenerateAudio,
-        vid.generateAudio,
-        (v) => emit(vid.copyWith(generateAudio: v)),
-      ),
-      _moreDisclosure([
+    return _buildVisualControls(
+      primary: [
+        _clampedIntGroup(
+          L10nKey.chatMediaLength,
+          _orDefault(widget.info.durationsS, _kDefaultVideoDurations),
+          vid.durationS,
+          _Field.dur,
+          120,
+          (n) => emit(vid.copyWith(durationS: n)),
+          label: (c) => _l10n.t(L10nKey.chatMediaSeconds, {'seconds': '$c'}),
+          placeholder: L10nKey.chatMediaCustomLengthPlaceholder,
+        ),
+        _triBoolGroup(
+          L10nKey.chatMediaGenerateAudio,
+          vid.generateAudio,
+          (v) => emit(vid.copyWith(generateAudio: v)),
+        ),
+      ],
+      moreBeforeWatermark: [
         _triBoolGroup(
           L10nKey.chatMediaCameraFixed,
           vid.cameraFixed,
@@ -344,25 +343,15 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         ),
         _clampedIntGroup(
           L10nKey.chatMediaFps,
-          const <int>[24, 30],
+          const [24, 30],
           vid.fps,
-          (c) => _l10n.t(L10nKey.chatMediaFpsUnit, {'fps': '$c'}),
-          _MediaField.fps,
-          L10nKey.chatMediaFps,
+          _Field.fps,
           120,
           (n) => emit(vid.copyWith(fps: n)),
+          label: (c) => _l10n.t(L10nKey.chatMediaFpsUnit, {'fps': '$c'}),
         ),
-        _triBoolGroup(
-          L10nKey.chatMediaWatermark,
-          vid.watermark,
-          (v) => emit(vid.copyWith(watermark: v)),
-        ),
-        ..._buildSeedAndNegativeFields(
-          onSeed: (v) => emit(vid.copyWith(seed: v)),
-          onNegativePrompt: (v) => emit(vid.copyWith(negativePrompt: v)),
-        ),
-      ]),
-    ]);
+      ],
+    );
   }
 
   Widget _buildAudioControls() {
@@ -373,25 +362,25 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     return _col([
       _labeledCustomField(
         L10nKey.chatMediaVoice,
-        _MediaField.voice,
+        _Field.voice,
         L10nKey.chatMediaVoicePlaceholder,
-        (s) => emit(aud.copyWith(voice: s.isEmpty ? null : s)),
+        (s) => emit(aud.copyWith(voice: _nonEmpty(s))),
       ),
       _chipGroup<String>(
         L10nKey.chatMediaOutputFormat,
         _kAudioFormats,
         aud.outputFormat,
-        (c) => c.toUpperCase(),
         (c) => emit(aud.copyWith(outputFormat: c)),
+        label: (c) => c.toUpperCase(),
       ),
       _chipGroup<int>(
         L10nKey.chatMediaSpeed,
         _kSpeedPresetsMilli,
         aud.speedMilli,
-        formatSpeedMilli,
         (c) => emit(aud.copyWith(speedMilli: c)),
+        label: formatSpeedMilli,
         customRow: _customApplyRow(
-          _MediaField.speed,
+          _Field.speed,
           L10nKey.chatMediaSpeed,
           (s) => emit(aud.copyWith(speedMilli: parseAudioSpeedMilli(s))),
         ),
@@ -399,14 +388,14 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
       _moreDisclosure([
         _labeledCustomField(
           L10nKey.chatMediaInstructions,
-          _MediaField.instr,
+          _Field.instr,
           L10nKey.chatMediaInstructionsPlaceholder,
-          (s) => emit(aud.copyWith(instructions: s.isEmpty ? null : s)),
+          (s) => emit(aud.copyWith(instructions: _nonEmpty(s))),
           maxLines: 2,
         ),
         _labeledCustomField(
           L10nKey.chatMediaLength,
-          _MediaField.duration,
+          _Field.dur,
           L10nKey.chatMediaCustomLengthPlaceholder,
           (s) => emit(aud.copyWith(durationS: _parsePositiveClamped(s, 300))),
         ),
@@ -431,20 +420,20 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     L10nKey title,
     List<int> choices,
     int? chosen,
-    String Function(int) label,
-    _MediaField field,
-    L10nKey placeholder,
+    _Field field,
     int max,
-    ValueChanged<int?> onSelect,
-  ) => _chipGroup<int>(
+    ValueChanged<int?> onSelect, {
+    String Function(int)? label,
+    L10nKey? placeholder,
+  }) => _chipGroup<int>(
     title,
     choices,
     chosen,
-    label,
     onSelect,
+    label: label,
     customRow: _customApplyRow(
       field,
-      placeholder,
+      placeholder ?? title,
       (s) => onSelect(_parsePositiveClamped(s, max)),
     ),
   );
@@ -455,22 +444,24 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ValueChanged<bool?> onSelect,
   ) => _chipGroup<bool>(
     title,
-    const <bool>[true, false],
+    const [true, false],
     chosen,
-    (b) => _l10n.t(b ? L10nKey.chatMediaOptionOn : L10nKey.chatMediaOptionOff),
     onSelect,
+    label: (b) =>
+        _l10n.t(b ? L10nKey.chatMediaOptionOn : L10nKey.chatMediaOptionOff),
   );
 
   Widget _chipGroup<T>(
     L10nKey title,
     List<T> choices,
     T? chosen,
-    String Function(T) label,
     ValueChanged<T?> onSelect, {
+    String Function(T)? label,
     Widget? Function(T)? leading,
     Widget? customRow,
   }) {
     final optionLabel = _l10n.t(title);
+    String fmt(T c) => label != null ? label(c) : '$c';
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       _col([
         InkText.label(optionLabel),
@@ -488,10 +479,10 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
             ),
             for (final c in choices)
               InkChip(
-                label: label(c),
+                label: fmt(c),
                 tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
                   'option': optionLabel,
-                  'value': label(c),
+                  'value': fmt(c),
                 }),
                 leading: leading?.call(c),
                 selected: c == chosen,
@@ -506,29 +497,31 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }
 
   Widget _customApplyRow(
-    _MediaField field,
+    _Field field,
     L10nKey placeholderKey,
     ValueChanged<String> onApply, {
     int maxLines = 1,
   }) {
     final (ctrl, focus) = _fields[field]!;
+    final hint = _l10n.t(placeholderKey);
+    void submit() => onApply(ctrl.text.trim());
     return Row(
       spacing: BistreSpacing.s8,
       children: [
         QuillInput(
           controller: ctrl,
           focusNode: focus,
-          placeholder: _l10n.t(placeholderKey),
-          semanticsLabel: _l10n.t(placeholderKey),
+          placeholder: hint,
+          semanticsLabel: hint,
           maxLines: maxLines,
           compact: true,
           submitOnEnter: maxLines == 1,
-          onSubmitted: () => onApply(ctrl.text.trim()),
+          onSubmitted: submit,
         ).exp,
         EngravedButton(
           label: _l10n.t(L10nKey.chatThinkingCustomApply),
           compact: true,
-          onPressed: () => onApply(ctrl.text.trim()),
+          onPressed: submit,
         ),
       ],
     );
@@ -536,7 +529,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
 
   Widget _labeledCustomField(
     L10nKey title,
-    _MediaField field,
+    _Field field,
     L10nKey placeholderKey,
     ValueChanged<String> onApply, {
     int maxLines = 1,
