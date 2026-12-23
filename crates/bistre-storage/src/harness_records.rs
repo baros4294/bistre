@@ -1,5 +1,13 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
+use bistre_protocol::{BistreError, DiagnosticKey};
+use rusqlite::{params_from_iter, types::Value};
+
+use crate::migrations::scoped_search::{
+    MemoryAccessScope, MemoryScopeFilter, append_memory_access, append_memory_filter,
+};
+use crate::search::SqlQuery;
+
 use super::{
     BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
     WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row, now_unix_ms,
@@ -129,44 +137,119 @@ impl StorageHandle {
         pinned: bool,
     ) -> BistreResult<MemoryEntryRecord> {
         let entry = MemoryEntryRecord {
-            id: id
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| Uuid::now_v7().to_string()),
+            id: id.unwrap_or_default(),
             scope,
             scope_id,
             key,
             content,
             source_thread_id,
             pinned,
-            updated_at_ms: now_unix_ms(),
+            updated_at_ms: 0,
         };
-        let e = entry.clone();
-        self.write_node_change(move |c| {
-            upsert_memory_entry_on(c, &e, MemorySourceThreadConflict::OverwriteSourceThread)
+        self.upsert_memory_entry_checked(None, entry)
+    }
+
+    /// Upserts a memory entry only if both the target `(scope, scope_id)` and any existing row
+    /// matching `entry.id` belong to `access`.
+    pub fn upsert_memory_entry_scoped(
+        &self,
+        access: &MemoryAccessScope<'_>,
+        mut entry: MemoryEntryRecord,
+    ) -> BistreResult<MemoryEntryRecord> {
+        entry.source_thread_id = Some(access.thread_id.to_owned());
+        self.upsert_memory_entry_checked(Some(access), entry)
+    }
+
+    fn upsert_memory_entry_checked(
+        &self,
+        access: Option<&MemoryAccessScope<'_>>,
+        mut entry: MemoryEntryRecord,
+    ) -> BistreResult<MemoryEntryRecord> {
+        let denied =
+            || BistreError::with_detail(DiagnosticKey::ToolPathDenied, "memory_scope_denied");
+        if access.is_some_and(|g| !g.allows(&entry.scope, &entry.scope_id)) {
+            return Err(denied());
+        }
+        let caller_id = (!entry.id.trim().is_empty()).then(|| entry.id.trim().to_owned());
+        entry.id = caller_id
+            .clone()
+            .unwrap_or_else(|| Uuid::now_v7().to_string());
+        entry.updated_at_ms = now_unix_ms();
+        let to_write = entry.clone();
+        let owner = access.map(|a| (a.thread_id.to_owned(), a.project_id.map(str::to_owned)));
+        self.write_node_change(move |conn| {
+            if let (Some((tid, pid)), Some(existing_id)) = (&owner, &caller_id) {
+                let existing: Option<(String, String)> = crate::query_opt(
+                    conn,
+                    "SELECT scope, scope_id FROM memory_entries WHERE id = ?1",
+                    [existing_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                let guard = MemoryAccessScope::new(tid, pid.as_deref());
+                if existing.is_some_and(|(s, id)| !guard.allows(&s, &id)) {
+                    return Err(denied());
+                }
+            }
+            upsert_memory_entry_on(
+                conn,
+                &to_write,
+                MemorySourceThreadConflict::OverwriteSourceThread,
+            )
         })?;
         Ok(entry)
     }
 
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
-        let base = "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries";
-        let ord = "ORDER BY pinned DESC, updated_at_ms DESC";
-        let r = self.open_reader()?;
-        match scope {
-            Some(sc) => crate::query_all(
-                &r,
-                &format!("{base} WHERE scope = ?1 {ord}"),
-                [sc],
-                map_memory_row,
-            ),
-            None => crate::query_all(&r, &format!("{base} {ord}"), [], map_memory_row),
-        }
+        self.list_memory_entries_inner(MemoryScopeFilter::Unscoped(scope, None))
+    }
+
+    /// Lists persistent memory entries visible within `access` (optionally narrowed to `scope`).
+    pub fn list_memory_entries_scoped(
+        &self,
+        scope: Option<&str>,
+        access: &MemoryAccessScope<'_>,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
+        self.list_memory_entries_inner(MemoryScopeFilter::Scoped(scope, access))
+    }
+
+    fn list_memory_entries_inner(
+        &self,
+        filter: MemoryScopeFilter<'_>,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
+        let mut q = SqlQuery::new(
+            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
+        );
+        append_memory_filter(&mut q, "", filter);
+        q.sql.push_str(" ORDER BY pinned DESC, updated_at_ms DESC");
+        q.query(&*self.open_reader()?, map_memory_row)
     }
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
         self.write_node_change(move |c| {
             exec_cached(c, "DELETE FROM memory_entries WHERE id = ?1", [&entry_id]).map(|_| ())
+        })
+    }
+
+    /// Deletes a memory entry by ID only if it belongs to `access`; returns `StorageNotFound` when
+    /// no owned row matched.
+    pub fn delete_memory_entry_scoped(
+        &self,
+        entry_id: String,
+        access: &MemoryAccessScope<'_>,
+    ) -> BistreResult<()> {
+        let mut q = SqlQuery::new("DELETE FROM memory_entries WHERE id = ?1");
+        q.bind.push(Value::Text(entry_id));
+        append_memory_access(&mut q, "", None, access);
+        self.write_node_change(move |conn| {
+            if exec_cached(conn, &q.sql, params_from_iter(q.bind.iter()))? == 0 {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::StorageNotFound,
+                    "memory_entry_not_found",
+                ));
+            }
+            Ok(())
         })
     }
 
@@ -238,20 +321,19 @@ impl StorageHandle {
         storage_rel_path: &str,
         extracted_text: &str,
     ) -> BistreResult<()> {
-        let (id, tid, sha, rel, text, now) = (
+        let (id, tid, sha, rel, text) = (
             Uuid::now_v7().to_string(),
             thread_id.to_owned(),
             sha256.to_owned(),
             storage_rel_path.to_owned(),
             extracted_text.to_owned(),
-            now_unix_ms(),
         );
-        let byte_len = i64::try_from(text.len()).unwrap_or(i64::MAX);
         self.write(move |conn| {
+            let byte_len = i64::try_from(text.len()).unwrap_or(i64::MAX);
             exec_cached(
                 conn,
                 "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
-                params![id, tid, byte_len, sha, rel, text, now],
+                params![id, tid, byte_len, sha, rel, text, now_unix_ms()],
             )
             .map(|_| ())
         })
@@ -264,12 +346,12 @@ impl StorageHandle {
     ) -> BistreResult<(usize, usize)> {
         let rows = crate::query_all(
             &*self.open_reader()?,
-            "SELECT sha256, storage_rel_path, extracted_text FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
+            "SELECT id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
             |r| {
-                Ok(r.get::<_, String>(0)?.len()
-                    + r.get::<_, String>(1)?.len()
-                    + r.get::<_, String>(2)?.len())
+                Ok(r.get::<_, String>(7)?.len()
+                    + r.get::<_, String>(8)?.len()
+                    + r.get::<_, String>(9)?.len())
             },
         )?;
         Ok((rows.len(), rows.into_iter().sum()))

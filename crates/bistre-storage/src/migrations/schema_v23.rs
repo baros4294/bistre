@@ -1,7 +1,7 @@
 //! Idempotent `v22 -> v23` SQLite Expand migration and dual-lane steering queue operations.
 
 use bistre_protocol::{BistreResult, SteeringLane, SteeringMessage};
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 use crate::{
     StorageHandle, durability::map_sqlite_err, harness::map_steering_row, query_all, query_opt,
@@ -17,21 +17,32 @@ pub(crate) fn apply_v22_to_v23_tx(tx: &Transaction<'_>) -> BistreResult<()> {
         .map_err(map_sqlite_err)
 }
 
+pub(crate) fn pending_steering_on(
+    conn: &Connection,
+    tid: &str,
+    lane: Option<SteeringLane>,
+) -> BistreResult<Vec<SteeringMessage>> {
+    query_all(
+        conn,
+        &format!(
+            "SELECT {COLS} FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND (?2 IS NULL OR lane = ?2) ORDER BY created_at_ms ASC, rowid ASC"
+        ),
+        params![tid, lane.map(SteeringLane::as_str)],
+        map_steering_row,
+    )
+}
+
 pub(crate) fn drain_steering_on(
     tx: &Transaction<'_>,
     tid: &str,
     lane: Option<SteeringLane>,
 ) -> BistreResult<Vec<SteeringMessage>> {
-    let l = lane.map(SteeringLane::as_str);
-    let sel = format!(
-        "SELECT {COLS} FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' AND (?2 IS NULL OR lane = ?2) ORDER BY created_at_ms ASC, rowid ASC"
-    );
-    let mut items = query_all(tx, &sel, params![tid, l], map_steering_row)?;
+    let mut items = pending_steering_on(tx, tid, lane)?;
     if !items.is_empty() {
         exec_cached(
             tx,
             "UPDATE steering_queue SET status = 'injected' WHERE thread_id = ?1 AND status = 'pending' AND (?2 IS NULL OR lane = ?2)",
-            params![tid, l],
+            params![tid, lane.map(SteeringLane::as_str)],
         )?;
         for m in &mut items {
             "injected".clone_into(&mut m.status);

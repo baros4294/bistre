@@ -12,12 +12,12 @@ use std::sync::atomic::Ordering;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use crate::{StorageHandle, map_sqlite_err, now_unix_ms, thread_repo::exec_cached};
+use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs";
-const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
+pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs";
+pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
 /// small JSON preview so lists never load large tool results.
@@ -198,16 +198,17 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let active = if only_active {
-            ACTIVE_RUN_STATUS_SQL
-        } else {
-            "1=1"
-        };
-        let sql = format!(
-            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1) AND {active} ORDER BY updated_at_ms DESC LIMIT ?2"
+        let mut q = crate::search::SqlQuery::new(format!("{AGENT_RUN_SELECT} WHERE 1=1"));
+        q.opt(
+            " AND thread_id = ?",
+            thread_id.map(|t| rusqlite::types::Value::Text(t.into())),
         );
-        let mut runs =
-            crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
+        if only_active {
+            q.sql.push_str(" AND ");
+            q.sql.push_str(ACTIVE_RUN_STATUS_SQL);
+        }
+        q.int(" ORDER BY updated_at_ms DESC LIMIT ?", capped);
+        let mut runs = q.query(&conn, map_agent_run_row)?;
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -335,7 +336,7 @@ impl StorageHandle {
 
     /// Lists pending steering messages for a thread in FIFO order.
     pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
-        list_pending_steering_on(&*self.open_reader()?, thread_id)
+        crate::schema_v23::pending_steering_on(&*self.open_reader()?, thread_id, None)
     }
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
@@ -397,28 +398,23 @@ impl StorageHandle {
         let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
-        let mut stmt = conn
-            .prepare_cached("SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2")
-            .map_err(map_sqlite_err)?;
-
         let mut out = Vec::with_capacity(capped);
         while out.len() < capped {
-            let rows = stmt
-                .query_map(params![scan_after, batch_size], |r| {
+            let rows = crate::query_all(
+                &conn,
+                "SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2",
+                params![scan_after, batch_size],
+                |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
                         r.get::<_, Option<String>>(1)?,
                         r.get::<_, String>(2)?,
                         r.get::<_, i64>(3)?,
                     ))
-                })
-                .map_err(map_sqlite_err)?;
-
-            let mut scanned = 0_usize;
-            for item in rows {
-                let (cursor_raw, thread_id, event_json, created_at_ms) =
-                    item.map_err(map_sqlite_err)?;
-                scanned += 1;
+                },
+            )?;
+            let scanned = rows.len();
+            for (cursor_raw, thread_id, event_json, created_at_ms) in rows {
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
                     Ok(event) => {
@@ -467,7 +463,7 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
         last_heartbeat_ms: row.get(11)?,
         partial_text_buffer: row.get(12)?,
         partial_thinking_buffer: row.get(13)?,
-        cost_micros: MoneyMicros::from_micros(row.get(14)?),
+        cost_micros: MoneyMicros::from_micros(row.get::<_, i64>(14)?),
         error_key: row.get(15)?,
         created_at_ms: row.get(16)?,
         updated_at_ms: row.get(17)?,
@@ -495,18 +491,6 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
         created_at_ms: row.get(11)?,
         completed_at_ms: row.get(12)?,
     })
-}
-
-pub(crate) fn list_pending_steering_on(
-    conn: &Connection,
-    thread_id: &str,
-) -> BistreResult<Vec<SteeringMessage>> {
-    crate::query_all(
-        conn,
-        "SELECT id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC, rowid ASC",
-        [thread_id],
-        map_steering_row,
-    )
 }
 
 pub(crate) fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {

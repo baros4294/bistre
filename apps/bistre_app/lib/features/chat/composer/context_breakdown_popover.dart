@@ -17,15 +17,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'context_breakdown_skills_section.dart';
 import 'context_mcp_page.dart';
 
-/// Whole percent, the same on the ring and in this panel (40 for 39.8). A share that is
-/// not empty never reads 0, and one that is not full never reads 100.
-String contextPercent(int tokens, int limit) {
-  if (tokens <= 0 || limit <= 0) return '0';
-  if (tokens >= limit) return '${(tokens * 100 / limit).round()}';
-  final pct = (tokens * 100 / limit).round();
-  if (pct < 1) return '<1';
-  return '${pct > 99 ? 99 : pct}';
-}
+export '../../../design/layout/formatters.dart' show contextPercent;
 
 /// The context window breakdown (DESIGN §8): what fills the next request, row by row,
 /// with each share of the window, the reserve kept free for shortening, and free space; then
@@ -167,9 +159,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final noPct = l10n.t(L10nKey.chatContextNoPercent);
     String pct(int t) => limit == null || limit <= 0
         ? noPct
-        : l10n.t(L10nKey.chatContextPercent, {
-            'percent': contextPercent(t, limit),
-          });
+        : formatContextPercent(l10n, L10nKey.chatContextPercent, t, limit);
     _Row mk(
       String l,
       int t,
@@ -226,9 +216,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             minLabelWidth: 140,
             label: title,
             control: InkText.label(
-              l10n.t(L10nKey.chatContextPercentUsed, {
-                'percent': contextPercent(used, limit),
-              }),
+              formatContextPercent(
+                l10n,
+                L10nKey.chatContextPercentUsed,
+                used,
+                limit,
+              ),
               color: theme.accentBrass,
             ),
           )
