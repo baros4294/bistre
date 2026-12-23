@@ -109,9 +109,7 @@ fn load_and_remap_fork_attachments(
 ) -> BistreResult<RemappedAttachments> {
     let rows = crate::query_all(
         conn,
-        "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256,
-                storage_rel_path, extracted_text, created_at_ms
-         FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
+        "SELECT id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms FROM attachments WHERE thread_id = ?1 AND node_id IS NOT NULL",
         [source_thread_id],
         |row| {
             Ok(ForkAttachmentRow {
@@ -168,10 +166,7 @@ pub(crate) fn insert_fork_plan_rows(
 ) -> BistreResult<()> {
     if !plan.nodes.is_empty() {
         let mut ins_node = tx
-            .prepare_cached(
-                "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )
+            .prepare_cached("INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
             .map_err(map_sqlite_err)?;
         for node in &plan.nodes {
             ins_node
@@ -190,11 +185,7 @@ pub(crate) fn insert_fork_plan_rows(
     }
     if !plan.attachments.is_empty() {
         let mut ins_att = tx
-            .prepare_cached(
-                "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type,
-                     byte_len, sha256, storage_rel_path, extracted_text, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            )
+            .prepare_cached("INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
             .map_err(map_sqlite_err)?;
         for att in &plan.attachments {
             ins_att

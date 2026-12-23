@@ -52,6 +52,7 @@ class BistreQuickAskHost {
     if (T == bool && debugInvokeOverride != null) {
       return (await debugInvokeOverride!(method, args)) as T;
     }
+    if (!_isDesktop) return fallback;
     try {
       return await _channel.invokeMethod<T>(method, args) ?? fallback;
     } on PlatformException catch (e) {
@@ -63,19 +64,14 @@ class BistreQuickAskHost {
   }
 
   static Future<bool> _invokeDesktop(String m, [Map<String, Object?>? a]) =>
-      (debugInvokeOverride != null || _isDesktop)
-      ? _invoke<bool>(m, args: a, fallback: false)
-      : Future.value(false);
+      _invoke<bool>(m, args: a, fallback: false);
 
   static Map<String, Object?> _activationArgs(String? t) => {
     if (t != null && t.isNotEmpty) 'activationToken': t,
   };
 
-  static void _notify<T>(Set<T> listeners, void Function(T) invoke) {
-    for (final cb in List<T>.of(listeners)) {
-      invoke(cb);
-    }
-  }
+  static void _notify<T>(Set<T> listeners, void Function(T) invoke) =>
+      List<T>.of(listeners).forEach(invoke);
 
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
@@ -126,11 +122,10 @@ class BistreQuickAskHost {
 
   /// Captures a full-screen PNG screenshot on desktop hosts, briefly hiding the
   /// Quick Ask popup so it is excluded from the capture.
-  static Future<Uint8List?> captureQuickAskScreenshot() async => !_isDesktop
-      ? null
-      : decodeScreenshotPayload(
-          await _invoke<Object?>('captureQuickAskScreenshot', fallback: null),
-        );
+  static Future<Uint8List?> captureQuickAskScreenshot() async =>
+      decodeScreenshotPayload(
+        await _invoke<Object?>('captureQuickAskScreenshot', fallback: null),
+      );
 
   /// Decodes raw PNG bytes or a base64 PNG string returned by the desktop host,
   /// enforcing [kMaxPastedImageBytes].

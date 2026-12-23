@@ -147,12 +147,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
             BistreDesktopHost.clipboardAttachments)();
     final before = ctrl.attachments.length;
     media.files.forEach(ctrl.attachLocalFile);
-    var attached = ctrl.attachments.length > before;
-    if (!attached) attached = await _attachPng('clipboard', media.png);
+    var attached =
+        ctrl.attachments.length > before ||
+        await _attachPng('clipboard', media.png);
     if (!attached) {
-      final text = widget.onReadClipboardText != null
-          ? await widget.onReadClipboardText!()
-          : (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      final text =
+          await (widget.onReadClipboardText?.call() ??
+              Clipboard.getData(Clipboard.kTextPlain).then((d) => d?.text));
       final trimmed = text?.trim() ?? '';
       if (trimmed.isNotEmpty) {
         final existing = _textController.text;
@@ -191,9 +192,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     );
     _composerFocus.requestFocus();
   }
-
-  VoidCallback? _guard(Future<void> Function() fn) =>
-      _busyAttachment ? null : () => unawaited(fn());
 
   @override
   Widget build(BuildContext context) {
@@ -348,7 +346,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     builder: (_, _) => ctrl.toast.value == null
         ? const SizedBox.shrink()
         : Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: BistreSpacing.xy(12, 6),
             color: theme.bgSurface,
             child: InkText.caption(
               l10n.t(ctrl.toast.value!.key),
@@ -412,7 +410,11 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     final streaming = ctrl.isStreaming;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
     Widget guardedBtn(BistreUiIcon i, L10nKey k, Future<void> Function() fn) =>
-        _iconButton(i, l10n.t(k), _guard(fn));
+        _iconButton(
+          i,
+          l10n.t(k),
+          _busyAttachment ? null : () => unawaited(fn()),
+        );
     return Container(
       padding: BistreSpacing.xy(10, 6),
       decoration: BoxDecoration(

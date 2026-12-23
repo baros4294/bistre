@@ -74,28 +74,8 @@ class BistreDesktopHost {
     }
   }
 
-  static void _notify<T>(Set<void Function(T)> listeners, T value) {
-    for (final listener in List<void Function(T)>.of(listeners)) {
-      listener(value);
-    }
-  }
-
-  static DesktopWindowBounds? _parseWindowBounds(Object? raw) {
-    if (raw is! Map<Object?, Object?>) return null;
-    final x = (raw['x'] as num?)?.toInt();
-    final y = (raw['y'] as num?)?.toInt();
-    final w = (raw['width'] as num?)?.toInt();
-    final h = (raw['height'] as num?)?.toInt();
-    if (x == null || y == null || w == null || h == null) return null;
-    if (w < 720 || h < 520) return null;
-    return DesktopWindowBounds(
-      x: x,
-      y: y,
-      width: w,
-      height: h,
-      maximized: raw['maximized'] as bool? ?? false,
-    );
-  }
+  static void _notify<T>(Set<void Function(T)> listeners, T value) =>
+      List<void Function(T)>.of(listeners).forEach((l) => l(value));
 
   static Future<void> _handleHostCall(MethodCall call) async {
     switch (call.method) {
@@ -119,8 +99,9 @@ class BistreDesktopHost {
           _notify(_micPcmListeners, b64);
         }
       case 'onWindowBoundsChanged':
-        final bounds = _parseWindowBounds(call.arguments);
-        if (bounds != null) _notify(_windowBoundsListeners, bounds);
+        if (DesktopWindowBounds.tryParseMap(call.arguments) case final b?) {
+          _notify(_windowBoundsListeners, b);
+        }
       default:
         BistreQuickAskHost.handleHostCall(call);
     }
@@ -706,18 +687,12 @@ class BistreDesktopHost {
   static Future<DesktopWindowBounds?> readWindowBounds() async {
     if (!Platform.isWindows && !Platform.isLinux) return null;
     final raw = await _invoke<Object?>('getWindowBounds', fallback: null);
-    return _parseWindowBounds(raw);
+    return DesktopWindowBounds.tryParseMap(raw);
   }
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
     if (!Platform.isWindows && !Platform.isLinux) return;
-    await _invokeBool('setWindowBounds', {
-      'x': bounds.x,
-      'y': bounds.y,
-      'width': bounds.width,
-      'height': bounds.height,
-      'maximized': bounds.maximized,
-    });
+    await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
