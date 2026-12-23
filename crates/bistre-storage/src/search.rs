@@ -10,7 +10,7 @@ use bistre_protocol::{
     BistreResult, DiagnosticKey, NodeRole, SearchHit, SearchNodesFilter, build_search_snippet,
 };
 
-use crate::{StorageHandle, schema};
+use crate::StorageHandle;
 
 macro_rules! search_sql {
     ($fts:literal) => {
@@ -100,10 +100,11 @@ impl StorageHandle {
         )
     }
 
-    /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once so
-    /// `rebuild_stale_search_index` repairs all indexes on the next open.
+    /// Marks the FTS indexes stale in memory, persists `search.fts_stale = '1'` once, and wakes
+    /// the coalesced background repair worker so indexes self-heal without restart.
     pub(crate) fn mark_fts_stale(&self) {
         if self.fts_stale.swap(true, Ordering::AcqRel) {
+            self.schedule_fts_repair();
             return;
         }
         if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {
@@ -112,6 +113,7 @@ impl StorageHandle {
                 "search index corrupt: failed to persist search.fts_stale flag"
             );
         }
+        self.schedule_fts_repair();
     }
 
     /// Persists staleness and falls back to `scan` when an FTS read returns `StorageSearchIndexCorrupt`.
@@ -428,9 +430,10 @@ pub(crate) fn scan_snippet(content: &str, needle_lower: &str) -> String {
     build_search_snippet(content, needle_lower, false)
 }
 
-/// When the search index was marked stale, rebuild both full-text indexes from `nodes`
-/// and restore their triggers, once, at open (before any write; never live). Returns `true`
-/// if the index remains stale after the attempt (so `search_nodes` falls back to a plain scan).
+/// When the search index was marked stale, rebuild every manifest FTS5 index from its backing
+/// table and restore its triggers inside a `BEGIN IMMEDIATE` transaction, falling back per table
+/// to `DROP TABLE IF EXISTS` + `CREATE VIRTUAL TABLE` when `rebuild` fails or the virtual table
+/// is missing. Returns `true` if the index remains stale after the attempt.
 pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
     match crate::boot_snapshot::get_kv_meta_on(conn, "search.fts_stale") {
         Ok(Some(f)) if f == "1" => {}
@@ -440,29 +443,10 @@ pub(crate) fn rebuild_stale_search_index(conn: &mut Connection) -> bool {
             return true;
         }
     }
-    let res = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .and_then(|tx| {
-            tx.execute_batch(schema::SEARCH_TRIGGERS_SQL)?;
-            tx.execute_batch(
-                "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');\
-             INSERT INTO nodes_fts_tri(nodes_fts_tri) VALUES('rebuild');\
-             DELETE FROM kv_meta WHERE key = 'search.fts_stale';",
-            )?;
-            crate::schema_v22::rebuild_cjk_index_tx(&tx).map_err(|_| {
-                rusqlite::Error::SqliteFailure(
-                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT_VTAB),
-                    None,
-                )
-            })?;
-            if crate::durability::fts_table_exists(&tx, "memory_entries_fts").unwrap_or(false) {
-                tx.execute_batch(crate::schema_v19::MEMORY_FTS_TRIGGERS_SQL)?;
-                tx.execute_batch(
-                    "INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
-                )?;
-            }
-            tx.commit()
-        });
+    let res = crate::immediate_tx(conn).and_then(|mut tx| {
+        crate::maintenance::fts_repair::rebuild_fts5_manifest_tx(&mut tx)?;
+        tx.commit().map_err(crate::map_sqlite_err)
+    });
     if let Err(err) = res {
         tracing::error!(
             key = DiagnosticKey::StorageSearchIndexCorrupt.as_key(),
