@@ -146,14 +146,76 @@ pub(crate) fn read_thread_blob(
         out.push_str(&stop_line.to_string());
         out.push_str("]\n");
     }
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "read",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("read blob:{name} L{from}-{actual_to}"),
         out,
-        0,
     ))
+}
+
+impl ToolExecutionOutput {
+    pub(crate) fn simple(
+        tool_name: impl Into<String>,
+        risk_tier: ToolRiskTier,
+        ok: bool,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool_name: tool_name.into(),
+            risk_tier,
+            ok,
+            summary: summary.into(),
+            output_text: output_text.into(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        }
+    }
+
+    pub(crate) fn readonly(
+        tool_name: impl Into<String>,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self::simple(
+            tool_name,
+            ToolRiskTier::Tier0ReadOnly,
+            true,
+            summary,
+            output_text,
+        )
+    }
+
+    pub(crate) fn with_duration(mut self, started: std::time::Instant) -> Self {
+        self.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+}
+
+pub(crate) fn err_invalid(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
+pub(crate) fn err_tier(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
+}
+
+pub(crate) fn err_provider(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+}
+
+pub(crate) fn err_internal(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+}
+
+pub(crate) fn err_mcp(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+}
+
+pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
 }
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
@@ -319,13 +381,10 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "blob_grep",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("blob_grep {name}: {matched} match(es)"),
         out,
-        0,
     ))
 }
 

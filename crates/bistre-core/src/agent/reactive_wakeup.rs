@@ -74,10 +74,7 @@ pub async fn dispatch_task_control(
                 },
             ))
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_task_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_task_action")),
     }
 }
 
@@ -87,7 +84,7 @@ fn task_control_output(
     summary: String,
     output_text: impl Into<String>,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput::simple("task_control", risk_tier, ok, summary, output_text, 0)
+    ToolExecutionOutput::simple("task_control", risk_tier, ok, summary, output_text)
 }
 
 /// Resolves end-of-turn continuation: user steering first, then completed background task

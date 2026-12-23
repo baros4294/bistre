@@ -145,8 +145,8 @@ pub(crate) async fn tool_shell_with_progress(
             first_line_preview(command_str, 120)
         ),
         combined,
-        i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-    ))
+    )
+    .with_duration(started))
 }
 
 const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;

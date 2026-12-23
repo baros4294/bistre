@@ -99,30 +99,29 @@ List<MdBlock> _extractBlocks(List<MdSpanBlock> spans) => <MdBlock>[
     }
   }
   final callout = _stripCalloutHeader(quoteLines);
-  final start = lines[startIndex].startOffset;
-  final end = lines[i - 1].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (callout, depth);
-  final content = caches.internContent(MdSpanKind.blockquote, raw, meta, () {
-    final inner = parseNestedMdBlocks(
-      quoteLines.join('\n'),
-      depth: depth + 1,
-      refs: refs,
-      caches: caches,
-      work: work,
-    );
-    return MdBlockContent(
-      kind: MdSpanKind.blockquote,
-      raw: raw,
-      meta: meta,
-      block: inner.isNotEmpty || callout != null
+  return internMdRangeSpan(
+    source,
+    lines,
+    startIndex,
+    i - 1,
+    baseOffset,
+    caches,
+    kind: MdSpanKind.blockquote,
+    meta: (callout, depth),
+    nextIndex: i,
+    buildBlock: (_) {
+      final inner = parseNestedMdBlocks(
+        quoteLines.join('\n'),
+        depth: depth + 1,
+        refs: refs,
+        caches: caches,
+        work: work,
+      );
+      return inner.isNotEmpty || callout != null
           ? MdQuote(blocks: inner, calloutKind: callout)
-          : null,
-      inlineFlags: MdInlineFlags.plain,
-      closed: true,
-    );
-  });
-  return (caches.internSpanBlock(start, end, content), i);
+          : null;
+    },
+  );
 }
 
 bool _isQuoteLazyLine(
@@ -212,29 +211,18 @@ MdCalloutKind? _stripCalloutHeader(List<String> quoteLines) {
       ),
     );
   }
-  final start = lines[startIndex].startOffset;
-  final end = lines[lastConsumed].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (ordered, markerChar, startNum, tight, depth);
-  final content = caches.internContent(
-    MdSpanKind.list,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.list,
-      raw: raw,
-      meta: meta,
-      block: MdList(
-        ordered: ordered,
-        start: startNum,
-        tight: tight,
-        items: items,
-      ),
-      inlineFlags: MdInlineFlags.plain,
-      closed: true,
-    ),
+  return internMdRangeSpan(
+    source,
+    lines,
+    startIndex,
+    lastConsumed,
+    baseOffset,
+    caches,
+    kind: MdSpanKind.list,
+    meta: (ordered, markerChar, startNum, tight, depth),
+    buildBlock: (_) =>
+        MdList(ordered: ordered, start: startNum, tight: tight, items: items),
   );
-  return (caches.internSpanBlock(start, end, content), lastConsumed + 1);
 }
 
 MdListMarkerInfo? _matchingSiblingMarker(

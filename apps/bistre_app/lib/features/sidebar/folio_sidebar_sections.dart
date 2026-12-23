@@ -139,9 +139,9 @@ Widget _buildPinnedNodeTile(
       borderWidth: focused ? 1.5 : 1,
       child: BistreSpacing.steb(10, 7, 10, 7).pad(
         Row(
+          spacing: 7,
           children: [
             const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
-            const SizedBox(width: 7),
             InkText.caption(
               node.content.replaceAll('\n', ' ').trim(),
               color: theme.inkPrimary,

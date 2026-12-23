@@ -63,10 +63,7 @@ pub(super) fn wt_err(detail: &str) -> BistreError {
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "workspace_root_missing",
-        ));
+        return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
     }
     bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
@@ -153,18 +150,23 @@ async fn run_git_stdout(
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
     run_git_best_effort(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    let commit_args = [
-        "-c",
-        "user.name=bistre-subagent",
-        "-c",
-        "user.email=subagent@bistre.local",
-        "commit",
-        "--allow-empty",
-        "--no-verify",
-        "-m",
-        "bistre-overlay-base",
-    ];
-    run_git_best_effort(git_exe, worktree, &commit_args, "overlay_commit").await;
+    run_git_best_effort(
+        git_exe,
+        worktree,
+        &[
+            "-c",
+            "user.name=bistre-subagent",
+            "-c",
+            "user.email=subagent@bistre.local",
+            "commit",
+            "--allow-empty",
+            "--no-verify",
+            "-m",
+            "bistre-overlay-base",
+        ],
+        "overlay_commit",
+    )
+    .await;
     Ok(run_git_stdout(
         git_exe,
         worktree,
@@ -208,12 +210,7 @@ async fn stage_and_diff_worktree(
 }
 
 fn resolve_git_exe() -> BistreResult<PathBuf> {
-    resolve_trusted_system_exe("git")
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InternalError, "git_unavailable"))
-}
-
-fn path_exists_sync(target: &Path) -> bool {
-    std::fs::symlink_metadata(target).is_ok()
+    resolve_trusted_system_exe("git").ok_or_else(|| wt_err("git_unavailable"))
 }
 
 /// Computes worker-only unified diff and changed file paths without modifying `source_root`.
@@ -225,12 +222,15 @@ pub(crate) async fn preview_worktree_diff(
     }
     let git_exe = resolve_git_exe()?;
     let wt = Path::new(&state.worktree_path);
-    let wt_check = wt.to_path_buf();
-    if !crate::off_worker::blocking(move || Ok(path_exists_sync(&wt_check))).await? {
+    if tokio::fs::symlink_metadata(wt).await.is_err() {
         return Ok(WorktreePreview::default());
     }
-    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-    stage_and_diff_worktree(&git_exe, wt, base).await
+    stage_and_diff_worktree(
+        &git_exe,
+        wt,
+        state.base_commit_sha.as_deref().unwrap_or("HEAD"),
+    )
+    .await
 }
 
 async fn run_git_apply_step(
@@ -248,7 +248,7 @@ async fn run_git_apply_step(
     cmd.args(args).arg(patch_file);
     let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, detail))?;
+        .map_err(|_| wt_err(detail))?;
     Ok((!out.status.success()).then(|| String::from_utf8_lossy(&out.stderr).trim().to_owned()))
 }
 
@@ -264,15 +264,19 @@ async fn apply_or_check_worktree_diff(
         Path::new(&state.worktree_path),
         Path::new(&state.source_root),
     );
-    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-    let preview = stage_and_diff_worktree(&git_exe, wt, base).await?;
+    let preview = stage_and_diff_worktree(
+        &git_exe,
+        wt,
+        state.base_commit_sha.as_deref().unwrap_or("HEAD"),
+    )
+    .await?;
     if preview.unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
 
     let patch_file = wt.join(".bistre-worker.patch");
-    let patch_bytes = preview.unified_diff.as_bytes().to_vec();
-    let patch_path_c = patch_file.clone();
+    let (patch_bytes, patch_path_c) =
+        (preview.unified_diff.as_bytes().to_vec(), patch_file.clone());
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
             .map_err(|_| wt_err("patch_write"))
@@ -285,14 +289,14 @@ async fn apply_or_check_worktree_diff(
         None if apply_patch => run_git_apply_step(&git_exe, src, &patch_file, false).await?,
         None => None,
     };
-    if let Some(reason) = conflict {
-        return Ok(WorktreeApplyOutcome::ConflictPreserved {
+    Ok(match conflict {
+        Some(reason) => WorktreeApplyOutcome::ConflictPreserved {
             unified_diff: preview.unified_diff,
             reason,
-        });
-    }
-    Ok(WorktreeApplyOutcome::Clean {
-        unified_diff: preview.unified_diff,
+        },
+        None => WorktreeApplyOutcome::Clean {
+            unified_diff: preview.unified_diff,
+        },
     })
 }
 

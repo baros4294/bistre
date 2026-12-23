@@ -51,12 +51,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   final Map<String, String?> _loadedDiffs = <String, String?>{};
   final Set<String> _loadingDiffIds = <String>{};
 
-  ChatFileFilter get _filter => switch (widget.controller.studioFilesFilter) {
-    'sent' => ChatFileFilter.sent,
-    'made' => ChatFileFilter.made,
-    'edited' => ChatFileFilter.edited,
-    _ => ChatFileFilter.all,
-  };
+  ChatFileFilter get _filter =>
+      ChatFileFilter.values.asNameMap()[widget.controller.studioFilesFilter] ??
+      ChatFileFilter.all;
 
   @override
   void initState() {
@@ -132,27 +129,29 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final shown = ctrl.chatFiles
-        .where(
-          (f) => switch (_filter) {
-            ChatFileFilter.all => true,
-            ChatFileFilter.sent => f.fromUser,
-            ChatFileFilter.made => !f.fromUser,
-            ChatFileFilter.edited => false,
-          },
-        )
-        .toList();
+    final shown = switch (_filter) {
+      ChatFileFilter.all => ctrl.chatFiles,
+      ChatFileFilter.sent => [
+        for (final f in ctrl.chatFiles)
+          if (f.fromUser) f,
+      ],
+      ChatFileFilter.made => [
+        for (final f in ctrl.chatFiles)
+          if (!f.fromUser) f,
+      ],
+      ChatFileFilter.edited => const <EngineChatFile>[],
+    };
     final checkpoints = switch (_filter) {
       ChatFileFilter.all => ctrl.checkpoints,
       ChatFileFilter.sent => const <EngineCheckpoint>[],
-      ChatFileFilter.made =>
-        ctrl.checkpoints
-            .where((cp) => cp.preHashBlake3 == kAbsentFileDigest)
-            .toList(),
-      ChatFileFilter.edited =>
-        ctrl.checkpoints
-            .where((cp) => cp.preHashBlake3 != kAbsentFileDigest)
-            .toList(),
+      ChatFileFilter.made => [
+        for (final cp in ctrl.checkpoints)
+          if (cp.preHashBlake3 == kAbsentFileDigest) cp,
+      ],
+      ChatFileFilter.edited => [
+        for (final cp in ctrl.checkpoints)
+          if (cp.preHashBlake3 != kAbsentFileDigest) cp,
+      ],
     };
     final isLoading = ctrl.chatFilesLoading || ctrl.checkpointsLoading;
     final error = ctrl.chatFilesError ?? ctrl.checkpointsError;
@@ -180,6 +179,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
@@ -197,7 +197,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        const SizedBox(height: BistreSpacing.s12),
         FolioAsyncPanel<_FilesPayload>(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
@@ -242,18 +241,31 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final hasDiff = diff != null && diff.trim().isNotEmpty;
     final counts = hasDiff ? memoizedDiffLineCounts(cp.id, diff) : null;
     final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
+    Widget btn(
+      L10nKey k,
+      VoidCallback onPressed, {
+      Key? key,
+      BistreUiIcon? icon,
+    }) => EngravedButton(
+      key: key,
+      label: l10n.t(k),
+      compact: true,
+      leading: icon?.glyph(12, theme.inkSecondary),
+      onPressed: onPressed,
+    );
     return FolioSurface(
       tone: FolioTone.elevated,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
         children: [
           Row(
+            spacing: 7,
             children: [
               (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
                 13,
                 accent,
               ),
-              const SizedBox(width: 7),
               InkText.label(
                 cp.filePath,
                 singleLine: true,
@@ -261,7 +273,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               ).exp,
             ],
           ),
-          const SizedBox(height: 4),
           Wrap(
             spacing: 8,
             runSpacing: 2,
@@ -288,49 +299,40 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
-          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
               if (hasDiff)
-                EngravedButton(
-                  key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
-                  label: l10n.t(
-                    expanded
-                        ? L10nKey.studioFilesHideDiff
-                        : L10nKey.studioFilesShowDiff,
-                  ),
-                  compact: true,
-                  leading: BistreUiIcon.code.glyph(12, theme.inkSecondary),
-                  onPressed: () => setState(() {
+                btn(
+                  expanded
+                      ? L10nKey.studioFilesHideDiff
+                      : L10nKey.studioFilesShowDiff,
+                  () => setState(() {
                     if (!_expandedDiffIds.remove(cp.id)) {
                       _expandedDiffIds.add(cp.id);
                     }
                   }),
+                  key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
+                  icon: BistreUiIcon.code,
                 ),
-              EngravedButton(
-                label: l10n.t(L10nKey.studioCommentAdd),
-                compact: true,
-                onPressed: () => widget.controller.attachInlineFileComment(
+              btn(
+                L10nKey.studioCommentAdd,
+                () => widget.controller.attachInlineFileComment(
                   cp.filePath,
                   range,
                 ),
               ),
-              EngravedButton(
+              btn(
+                L10nKey.toolRewind,
+                () => widget.controller.openRewindMenu(checkpointId: cp.id),
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                label: l10n.t(L10nKey.toolRewind),
-                compact: true,
-                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
-                onPressed: () =>
-                    widget.controller.openRewindMenu(checkpointId: cp.id),
+                icon: BistreUiIcon.rewind,
               ),
             ],
           ),
-          if (expanded) ...[
-            const SizedBox(height: 8),
+          if (expanded)
             ToolDiffViewer(diffText: diff, callId: cp.id, maxHeight: 240),
-          ],
         ],
       ),
     );
@@ -431,7 +433,7 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     return null;
   }
 
-  final start = numField(const <String>[
+  final start = numField(const [
     'start_line',
     'line_start',
     'startLine',
@@ -439,13 +441,13 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     'line',
   ]);
   if (start == null || start < 1) return null;
-  final end = numField(const <String>['end_line', 'line_end', 'endLine']);
+  final end = numField(const ['end_line', 'line_end', 'endLine']);
   if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(const <String>['limit', 'lines', 'count']);
-  if (limit != null && limit > 0) {
-    return _formatLineSpan(start, start + limit - 1);
-  }
-  return _formatLineSpan(start, start);
+  final limit = numField(const ['limit', 'lines', 'count']);
+  return _formatLineSpan(
+    start,
+    limit != null && limit > 0 ? start + limit - 1 : start,
+  );
 }
 
 /// Derives actual read/edited line bounds for [cp] from live tool activities or committed

@@ -13,7 +13,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 import '../shell/controller/folio_controller_base.dart';
 import 'subagent_live_drawer_parts.dart';
-import 'subagent_models.dart';
+import 'subagent_overlay_coordinator.dart' show effectiveSubRunId;
 
 /// Interactive Live Subagent Drawer (`4A-3`):
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
@@ -59,7 +59,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   Object? _lastRunSnapshot;
   String? _controlErrorKey;
 
-  String get _subRunId => resolveSubRunId(widget.run);
+  String get _subRunId => effectiveSubRunId(widget.run);
 
   EngineAgentRun get _liveRun =>
       widget.controller.agentRuns
@@ -72,7 +72,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     run.heldBy,
     run.partialThinkingBuffer,
     run.partialTextBuffer,
-    run.isConflictPreserved,
+    run.hasPendingWorktreeReview,
   );
 
   @override
@@ -279,7 +279,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SubagentDrawerHeader(
+              buildSubagentDrawerHeader(
+                theme,
+                l10n,
                 run: run,
                 sendingControl: _sendingControl,
                 onControl: _sendControl,
@@ -363,18 +365,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (thinking.isNotEmpty)
-          BistreSpacing.steb(
-            14,
-            14,
-            14,
-            0,
+          BistreSpacing.only(
+            s: 14,
+            t: 14,
+            e: 14,
           ).pad(InkText.caption(thinking, color: theme.inkMuted)),
         if (text.isNotEmpty)
-          BistreSpacing.steb(
-            14,
-            8,
-            14,
-            0,
+          BistreSpacing.only(
+            s: 14,
+            t: 8,
+            e: 14,
           ).pad(InkText.compact(text, color: theme.inkPrimary)),
         panel.exp,
       ],

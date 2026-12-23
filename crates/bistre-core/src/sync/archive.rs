@@ -364,3 +364,7 @@ fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<Pa
     }
     Ok(dest)
 }
+
+#[cfg(test)]
+#[path = "archive_fuzz_tests.rs"]
+mod fuzz_tests;

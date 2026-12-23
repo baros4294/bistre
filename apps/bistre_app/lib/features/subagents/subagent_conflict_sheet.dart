@@ -167,35 +167,38 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     }),
   );
 
-  Widget _actionsBar(BistreLocalizationController l10n) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    alignment: WrapAlignment.end,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.subagentActionInspect),
-        compact: true,
-        onPressed: _busy ? null : widget.onInspect,
-      ),
-      EngravedButton(
-        label: l10n.t(L10nKey.subagentConflictContinueResolve),
-        compact: true,
-        onPressed: _busy ? null : () => _closeAfter(widget.onContinueToResolve),
-      ),
-      BistreTwoPressConfirmButton.labeled(
-        label: l10n.t(L10nKey.subagentConflictDiscard),
-        confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
-        enabled: !_busy,
-        onConfirmed: () => _closeAfter(widget.onDiscardAndGc),
-      ),
-      EngravedButton(
-        label: l10n.t(L10nKey.subagentConflictApply),
-        compact: true,
-        primary: true,
-        onPressed: _busy ? null : () => unawaited(_runAction(_applyOnce)),
-      ),
-    ],
-  );
+  Widget _actionsBar(BistreLocalizationController l10n) {
+    Widget btn(L10nKey k, VoidCallback fn, {bool primary = false}) =>
+        EngravedButton(
+          label: l10n.t(k),
+          compact: true,
+          primary: primary,
+          onPressed: _busy ? null : fn,
+        );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: WrapAlignment.end,
+      children: [
+        btn(L10nKey.subagentActionInspect, widget.onInspect),
+        btn(
+          L10nKey.subagentConflictContinueResolve,
+          () => _closeAfter(widget.onContinueToResolve),
+        ),
+        BistreTwoPressConfirmButton.labeled(
+          label: l10n.t(L10nKey.subagentConflictDiscard),
+          confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
+          enabled: !_busy,
+          onConfirmed: () => _closeAfter(widget.onDiscardAndGc),
+        ),
+        btn(
+          L10nKey.subagentConflictApply,
+          () => unawaited(_runAction(_applyOnce)),
+          primary: true,
+        ),
+      ],
+    );
+  }
 
   Widget _metaBlock(
     BistreThemeData theme,

@@ -370,21 +370,16 @@ Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
 Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
   final isAdd = line.startsWith('+') && !line.startsWith('+++');
   final isDel = line.startsWith('-') && !line.startsWith('---');
-  final isHunk = line.startsWith('@@');
-  final bg = isAdd
-      ? theme.statusOk.withValues(alpha: 0.12)
+  final (bg, fg) = isAdd
+      ? (theme.statusOk.withValues(alpha: 0.12), theme.statusOk)
       : isDel
-      ? theme.statusErr.withValues(alpha: 0.12)
-      : null;
-  final fg = isAdd
-      ? theme.statusOk
-      : isDel
-      ? theme.statusErr
-      : isHunk
-      ? theme.accentBrass
-      : theme.inkSecondary;
+      ? (theme.statusErr.withValues(alpha: 0.12), theme.statusErr)
+      : (
+          theme.bgCanvas.withValues(alpha: 0),
+          line.startsWith('@@') ? theme.accentBrass : theme.inkSecondary,
+        );
   return ColoredBox(
-    color: bg ?? theme.bgCanvas.withValues(alpha: 0),
+    color: bg,
     child: BistreSpacing.xy(6, 1).pad(
       InkText(
         line,

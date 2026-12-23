@@ -84,10 +84,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
         .map(|t| t.chars().take(MAX_TASK_CHARS).collect())
         .collect();
     if tasks.is_empty() || tasks.len() > MAX_HELPERS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tasks_count",
-        ));
+        return Err(crate::tool_spill::err_invalid("tasks_count"));
     }
     Ok(tasks)
 }
@@ -284,16 +281,29 @@ pub(crate) async fn run_helpers(
     services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
-    Ok(ToolExecutionOutput::simple(
-        "agent_delegate",
-        ToolRiskTier::Tier0ReadOnly,
+    Ok(delegate_tool_output(
         any_ok,
         format!("{} helpers reported", tasks.len()),
         text,
-        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        started,
     ))
 }
 
+fn delegate_tool_output(
+    ok: bool,
+    summary: String,
+    output_text: String,
+    started: Instant,
+) -> ToolExecutionOutput {
+    ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
+        ok,
+        summary,
+        output_text,
+    )
+    .with_duration(started)
+}
 #[expect(
     clippy::too_many_arguments,
     reason = "Clones immutable run context into detached background helper tasks."
@@ -377,16 +387,14 @@ fn launch_background_helpers(
             sub_run_id.unwrap_or_else(|| format!("helper_{}", index + 1))
         ));
     }
-    ToolExecutionOutput::simple(
-        "agent_delegate",
-        ToolRiskTier::Tier0ReadOnly,
+    delegate_tool_output(
         true,
         format!("{} background helpers started", lines.len()),
         format!(
             "Background subagents launched:\n{}\n\nEnd your turn now without polling; Bistre will wake you automatically with their summaries when they finish.",
             lines.join("\n")
         ),
-        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+        started,
     )
 }
 
@@ -838,10 +846,7 @@ impl Helper<'_> {
         if !in_catalog
             || crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly
         {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "helper_tool_not_allowed",
-            ));
+            return Err(crate::tool_spill::err_tier("helper_tool_not_allowed"));
         }
         let storage = Arc::clone(self.storage);
         let ledger = Arc::clone(&self.services.read_ledger);

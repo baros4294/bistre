@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RewindExecutionResult, RewindMode, RewindPreview,
@@ -80,7 +79,7 @@ macro_rules! rewind_rpc_dispatch {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
                     to_payload(&engine.$name($($arg),*).await?)
                 })*
-                _ => Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "unknown_rpc_method")),
+                _ => Err(crate::tool_spill::err_invalid("unknown_rpc_method")),
             }
         }
     };
@@ -117,10 +116,9 @@ impl EngineRewindClient for InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<RewindPreview>> {
         Box::pin(async move {
             let active = self.has_active_run_on_thread(&thread_id);
-            let storage = Arc::clone(&self.storage);
-            crate::off_worker::blocking(move || {
+            crate::off_worker::off_worker(&self.storage, move |s| {
                 tools::rewind::preview_workspace_rewind(
-                    &storage,
+                    s,
                     Path::new(&workspace_root),
                     &thread_id,
                     &target,
@@ -137,10 +135,9 @@ impl EngineRewindClient for InProcessEngine {
         checkpoint_id: String,
     ) -> BoxFuture<'_, BistreResult<Option<String>>> {
         Box::pin(async move {
-            let storage = Arc::clone(&self.storage);
-            crate::off_worker::blocking(move || {
+            crate::off_worker::off_worker(&self.storage, move |s| {
                 tools::rewind::checkpoint_forward_diff(
-                    &storage,
+                    s,
                     Path::new(&workspace_root),
                     &checkpoint_id,
                 )
@@ -163,14 +160,13 @@ impl EngineRewindClient for InProcessEngine {
             let mut result = if mode == RewindMode::ConversationOnly {
                 RewindExecutionResult::default()
             } else {
-                let storage = Arc::clone(&self.storage);
-                let (tid, ws, tgt) = (thread_id.clone(), workspace_root, target.clone());
+                let (tid, tgt) = (thread_id.clone(), target.clone());
                 let ov: HashSet<String> = overwrite_conflict_paths.into_iter().collect();
                 let sk: HashSet<String> = skip_paths.into_iter().collect();
-                crate::off_worker::blocking(move || {
+                crate::off_worker::off_worker(&self.storage, move |s| {
                     tools::rewind::execute_workspace_rewind(
-                        &storage,
-                        Path::new(&ws),
+                        s,
+                        Path::new(&workspace_root),
                         &tid,
                         &tgt,
                         &ov,
@@ -199,12 +195,10 @@ impl InProcessEngine {
     }
 
     fn ensure_no_active_run(&self, thread_id: &str) -> BistreResult<()> {
-        if self.has_active_run_on_thread(thread_id) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::RuntimeAlreadyRunning,
-                "rewind_active_run",
-            ));
-        }
-        Ok(())
+        (!self.has_active_run_on_thread(thread_id))
+            .then_some(())
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::RuntimeAlreadyRunning, "rewind_active_run")
+            })
     }
 }

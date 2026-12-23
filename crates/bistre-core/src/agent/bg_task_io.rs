@@ -219,8 +219,8 @@ fn shell_output(
         ok,
         summary,
         output_text,
-        i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
     )
+    .with_duration(started)
 }
 
 pub(crate) fn format_background_handle_output(

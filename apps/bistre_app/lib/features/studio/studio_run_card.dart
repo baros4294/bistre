@@ -4,10 +4,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 
 /// Maps an agent run's mode string to its localized label key, or null for unknown modes.
@@ -43,92 +45,147 @@ L10nKey? runModeKey(String mode) => switch (mode) {
 
 /// Card representing one agent run inside the Studio `RunsDockPanel`, with resolve/retry
 /// actions when a run halted indeterminately.
-class StudioRunCard extends StatelessWidget {
-  const StudioRunCard({super.key, required this.run, required this.controller});
-
-  final EngineAgentRun run;
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final (statusKey, statusBadge) = runStatusPresentation(run.status);
-
-    final thread = controller.threads
-        .where((t) => t.id == run.threadId)
-        .firstOrNull;
-    final runTitle = thread == null || thread.title.trim().isEmpty
-        ? l10n.t(L10nKey.shellThreadDefaultTitle)
-        : thread.title;
-    final modeKey = runModeKey(run.mode);
-    final meta = l10n.joinMeta(<String>[
-      if (modeKey != null) l10n.t(modeKey),
-      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-      formatLocalizedUsd(l10n, run.costMicros),
-    ]);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              InkText.label(
-                runTitle,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-            ],
+Widget buildStudioRunCard(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  EngineAgentRun run,
+  FolioController controller,
+) {
+  final (statusKey, statusBadge) = runStatusPresentation(run.status);
+  final thread = controller.threads
+      .where((t) => t.id == run.threadId)
+      .firstOrNull;
+  final runTitle = thread == null || thread.title.trim().isEmpty
+      ? l10n.t(L10nKey.shellThreadDefaultTitle)
+      : thread.title;
+  final modeKey = runModeKey(run.mode);
+  final meta = l10n.joinMeta(<String>[
+    if (modeKey != null) l10n.t(modeKey),
+    l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+    formatLocalizedUsd(l10n, run.costMicros),
+  ]);
+  Widget btn(L10nKey k, bool confirm) => EngravedButton(
+    label: l10n.t(k),
+    primary: !confirm,
+    compact: true,
+    onPressed: () => unawaited(
+      controller.resolveIndeterminateRun(run.id, confirmCompleted: confirm),
+    ),
+  ).exp;
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Row(
+          children: [
+            InkText.label(
+              runTitle,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+            WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+          ],
+        ),
+        InkText.caption(meta, color: theme.inkMuted),
+        if (run.status == 'indeterminate_halt')
+          BistreSpacing.only(t: 4).pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                InkText.caption(
+                  l10n.t(L10nKey.diagRunIndeterminateHalt),
+                  color: theme.statusErr,
+                ),
+                Row(
+                  spacing: 6,
+                  children: [
+                    btn(L10nKey.studioConfirmCompleted, true),
+                    btn(L10nKey.studioRetryStep, false),
+                  ],
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          InkText.caption(meta, color: theme.inkMuted),
-          if (run.status == 'indeterminate_halt')
-            _buildIndeterminateActions(theme, l10n),
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
+}
 
-  Widget _buildIndeterminateActions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const SizedBox(height: 8),
-      InkText.caption(
-        l10n.t(L10nKey.diagRunIndeterminateHalt),
-        color: theme.statusErr,
-      ),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.studioConfirmCompleted),
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: true,
+/// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
+Widget buildGroundingSourceRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineGroundingSource source,
+  int? citationIndex,
+  required VoidCallback onOpenLink,
+  required VoidCallback onCopyLink,
+  int? turnNumber,
+}) {
+  final cited = source.citedText;
+  final title = source.title.isEmpty ? source.url : source.title;
+  Widget btn(BistreUiIcon icon, L10nKey k, VoidCallback fn) => BistreIconButton(
+    icon: icon,
+    size: 13,
+    dimension: 28,
+    semanticsLabel: l10n.t(k),
+    onPressed: fn,
+  );
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    borderRadius: 8,
+    padding: BistreSpacing.steb(10, 8, 4, 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        BistreSpacing.only(t: 2).pad(
+          citationIndex != null
+              ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
+              : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OwnDirection(
+              text: title,
+              child: InkText.label(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ).exp,
-          const SizedBox(width: 6),
-          EngravedButton(
-            label: l10n.t(L10nKey.studioRetryStep),
-            primary: true,
-            compact: true,
-            onPressed: () => unawaited(
-              controller.resolveIndeterminateRun(
-                run.id,
-                confirmCompleted: false,
-              ),
+            Row(
+              spacing: 6,
+              children: [
+                InkText.caption(
+                  source.host,
+                  singleLine: true,
+                  textDirection: TextDirection.ltr,
+                ).flexible,
+                if (turnNumber != null)
+                  InkText.caption(
+                    l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
+                  ),
+              ],
             ),
-          ).exp,
-        ],
-      ),
-    ],
+            if (cited != null && cited.isNotEmpty)
+              BistreSpacing.only(t: 4).pad(
+                InkText.compact(
+                  cited,
+                  color: theme.inkSecondary,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        ).exp,
+        btn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
+        btn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
+      ],
+    ),
   );
 }

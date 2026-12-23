@@ -18,9 +18,9 @@ use crate::guard::fs_util::{
 use crate::guard::gates::rust_perf_gates::check_rust_static_perf_slop_file;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
 use crate::guard::policy_lock::{
-    MAX_FILE_SLOC, MAX_FILES_PER_DIR, MAX_TEST_FILE_SLOC, MIN_SPLINTER_SLOC, POLICY_LOCK_REL_PATH,
-    PolicyLockData, RATCHETED_SUBSYSTEMS, ROOT_MD_ALLOWLIST, compiled_numeric_ratchets,
-    is_policy_covered_file, load_policy_lock,
+    MAX_FILE_SLOC, MAX_FILES_PER_DIR, MIN_SPLINTER_SLOC, POLICY_LOCK_REL_PATH, PolicyLockData,
+    RATCHETED_SUBSYSTEMS, ROOT_MD_ALLOWLIST, compiled_numeric_ratchets, is_policy_covered_file,
+    load_policy_lock,
 };
 use crate::guard::ratchets::{compute_file_sloc_fields, is_source_code_dir};
 use crate::guard::sloc::is_test_source_path;
@@ -162,7 +162,7 @@ pub(crate) fn build_policy_lock_payload(
             Some((d, _)) => d,
             None => ".",
         };
-        if is_source_code_dir(dir) {
+        if !is_test_source_path(rel) && is_source_code_dir(dir) {
             *dir_counts.entry(dir.to_owned()).or_insert(0) += 1;
         }
         accumulate_file_sloc(
@@ -235,13 +235,15 @@ fn accumulate_file_sloc(
         return;
     };
     let (sloc, prod_sloc, _) = compute_file_sloc_fields(rel, &text);
-    let limit = if is_test_source_path(rel) {
-        MAX_TEST_FILE_SLOC
-    } else {
-        MAX_FILE_SLOC
-    };
-    if sloc > limit {
-        file_lines_allowlist.insert(rel.to_owned(), sloc);
+    if !is_test_source_path(rel) {
+        let effective_sloc = if is_rs {
+            prod_sloc.unwrap_or(sloc)
+        } else {
+            sloc
+        };
+        if effective_sloc > MAX_FILE_SLOC {
+            file_lines_allowlist.insert(rel.to_owned(), effective_sloc);
+        }
     }
     for &sub in RATCHETED_SUBSYSTEMS {
         if rel.starts_with(sub)

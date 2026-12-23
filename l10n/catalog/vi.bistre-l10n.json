@@ -11931,6 +11931,53 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "subagent.other_chats.title": {
+      "message": "Trợ lý ở đoạn chat khác",
+      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "subagent.strip.header": {
+      "message": "Trợ lý trong đoạn chat này · {count} đang chạy",
+      "context": "Header of the collapsible inline helper strip docked above the chat composer",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "subagent.studio.badge_label": {
+      "message": "{label} · {count} đang chạy",
+      "context": "Accessible label for the Studio header button when active or pending helpers exist",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Studio"
+        },
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "subagent.wakeup.finished": {
+      "message": "Trợ lý đã xong · {name}",
+      "context": "Quiet feed note when a delegated helper completes and wakes the main chat",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Explore (read-only)"
+        }
+      }
+    },
     "thread.cancel": {
       "message": "Hủy",
       "context": "Cancel action",

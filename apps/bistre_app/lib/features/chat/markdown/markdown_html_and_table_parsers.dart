@@ -99,7 +99,7 @@ bool startsHtmlBlockLine(MdScannedLine line) {
   );
 }
 
-MdSpanBlock _internHtmlSpan(
+(MdSpanBlock, int) _internHtmlSpan(
   String source,
   List<MdScannedLine> lines,
   int startIndex,
@@ -109,28 +109,21 @@ MdSpanBlock _internHtmlSpan(
   required String tag,
   required bool closed,
   required bool asParagraph,
-}) {
-  final start = lines[startIndex].startOffset;
-  final end = lines[endIndex].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (tag, closed);
-  final content = caches.internContent(
-    MdSpanKind.htmlBlock,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: asParagraph ? MdParagraph(text: raw.trim()) : null,
-      inlineFlags: asParagraph
-          ? caches.inlineFlagsFor(raw)
-          : MdInlineFlags.plain,
-      closed: closed,
-    ),
-  );
-  return caches.internSpanBlock(start, end, content);
-}
+  int? nextIndex,
+}) => internMdRangeSpan(
+  source,
+  lines,
+  startIndex,
+  endIndex,
+  baseOffset,
+  caches,
+  kind: MdSpanKind.htmlBlock,
+  meta: (tag, closed),
+  closed: closed,
+  nextIndex: nextIndex,
+  buildBlock: (raw) => asParagraph ? MdParagraph(text: raw.trim()) : null,
+  inlineFlags: asParagraph ? caches.inlineFlagsFor : null,
+);
 
 (MdSpanBlock, int) _parseGenericHtmlTag(
   String source,
@@ -145,8 +138,7 @@ MdSpanBlock _internHtmlSpan(
   final selfClosed =
       _kVoidHtmlTags.contains(tag) ||
       lines[startIndex].text.trimRight().endsWith('/>');
-  var i = startIndex;
-  var nesting = 0;
+  var i = startIndex, nesting = 0;
   if (selfClosed) {
     i = startIndex + 1;
   } else if (htmlState.unclosedGenericTags.contains(tag)) {
@@ -156,14 +148,13 @@ MdSpanBlock _internHtmlSpan(
     while (i < lines.length) {
       final text = lines[i].text;
       work?.steps += text.length + 1;
-      nesting += _countHtmlOpenTag(text, tag);
-      nesting -= _countHtmlCloseTag(text, tag);
+      nesting += _countHtmlOpenTag(text, tag) - _countHtmlCloseTag(text, tag);
       i++;
       if (nesting <= 0) break;
     }
     if (nesting > 0) htmlState.unclosedGenericTags.add(tag);
   }
-  final span = _internHtmlSpan(
+  return _internHtmlSpan(
     source,
     lines,
     startIndex,
@@ -173,8 +164,8 @@ MdSpanBlock _internHtmlSpan(
     tag: tag,
     closed: selfClosed || nesting <= 0,
     asParagraph: true,
+    nextIndex: i,
   );
-  return (span, i);
 }
 
 (MdSpanBlock, int) _parseHtmlComment(
@@ -197,7 +188,7 @@ MdSpanBlock _internHtmlSpan(
     if (i >= lines.length) htmlState.noHtmlCommentClose = true;
   }
   final closed = i < lines.length;
-  final span = _internHtmlSpan(
+  return _internHtmlSpan(
     source,
     lines,
     startIndex,
@@ -207,8 +198,8 @@ MdSpanBlock _internHtmlSpan(
     tag: '!--',
     closed: closed,
     asParagraph: false,
+    nextIndex: closed ? i + 1 : lines.length,
   );
-  return (span, closed ? i + 1 : lines.length);
 }
 
 (MdSpanBlock, int) _parseDetailsSpan(
@@ -243,65 +234,34 @@ MdSpanBlock _internHtmlSpan(
     if (nesting > 0) htmlState.noDetailsClose = true;
   }
   final closed = nesting <= 0;
-  final start = lines[startIndex].startOffset;
-  final end = lines[i - 1].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = ('details', closed);
-  final content = caches.internContent(
-    MdSpanKind.htmlBlock,
-    raw,
-    meta,
-    () => _buildDetailsContent(
-      raw: raw,
-      meta: meta,
-      closed: closed,
-      collected: collected,
-      depth: depth,
-      refs: refs,
-      caches: caches,
-      work: work,
-    ),
-  );
-  return (caches.internSpanBlock(start, end, content), i);
-}
-
-MdBlockContent _buildDetailsContent({
-  required String raw,
-  required Object meta,
-  required bool closed,
-  required List<String> collected,
-  required int depth,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
-  MdBlockWorkCounter? work,
-}) {
-  if (!closed) {
-    return MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: MdParagraph(text: collected.join(' ').trim()),
-      inlineFlags: caches.inlineFlagsFor(raw),
-      closed: false,
-    );
-  }
-  final (summary, strippedBody) = _extractDetailsSummary(
-    _stripOuterDetailsTags(collected.join('\n')),
-  );
-  final inner = parseNestedMdBlocks(
-    strippedBody.trim(),
-    depth: depth + 1,
-    refs: refs,
-    caches: caches,
-    work: work,
-  );
-  return MdBlockContent(
+  return internMdRangeSpan(
+    source,
+    lines,
+    startIndex,
+    i - 1,
+    baseOffset,
+    caches,
     kind: MdSpanKind.htmlBlock,
-    raw: raw,
-    meta: meta,
-    block: MdDetails(summary: summary, blocks: inner),
-    inlineFlags: MdInlineFlags.plain,
-    closed: true,
+    meta: ('details', closed),
+    closed: closed,
+    nextIndex: i,
+    inlineFlags: closed ? null : caches.inlineFlagsFor,
+    buildBlock: (_) {
+      if (!closed) return MdParagraph(text: collected.join(' ').trim());
+      final (summary, strippedBody) = _extractDetailsSummary(
+        _stripOuterDetailsTags(collected.join('\n')),
+      );
+      return MdDetails(
+        summary: summary,
+        blocks: parseNestedMdBlocks(
+          strippedBody.trim(),
+          depth: depth + 1,
+          refs: refs,
+          caches: caches,
+          work: work,
+        ),
+      );
+    },
   );
 }
 

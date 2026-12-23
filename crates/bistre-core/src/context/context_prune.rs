@@ -143,10 +143,7 @@ pub(crate) fn dispatch(
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
         "fold" => dispatch_fold(storage, thread_id, args),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_prune_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
     }
 }
 
@@ -239,14 +236,17 @@ fn dispatch_mask(
         "reversible": true,
     })
     .to_string();
-    Ok(ToolExecutionOutput::simple(
+    Ok(prune_output(ok, summary, output_text))
+}
+
+fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecutionOutput {
+    ToolExecutionOutput::simple(
         CONTEXT_PRUNE,
         ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        0,
-    ))
+    )
 }
 
 fn dispatch_fold(
@@ -279,16 +279,13 @@ fn dispatch_fold(
         keep_tokens,
         Some(&merged_summary),
     )?;
-    Ok(ToolExecutionOutput::simple(
-        CONTEXT_PRUNE,
-        ToolRiskTier::Tier0ReadOnly,
+    Ok(prune_output(
         true,
         format!("folded context ({})", node.id),
         format!(
             "Context folded into reversible summary {}. Earlier messages remain searchable via `history_search` and `history_open`.",
             node.id
         ),
-        0,
     ))
 }
 

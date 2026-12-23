@@ -534,7 +534,6 @@ pub(crate) async fn dispatch_with_progress(
             res.ok,
             res.message,
             out_text,
-            0,
         ));
     }
     if call.name == "task_control" {
@@ -639,34 +638,15 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        "skill_load" => {
-            let roots =
-                crate::skill_install::with_app_skills(storage, catalog.workspace_roots.clone());
-            let args = args.clone();
-            crate::off_worker::blocking(move || crate::agent_context::run_skill_load(&roots, &args))
-                .await
-        }
-        "skill_search" => {
-            let storage = Arc::clone(storage);
-            let data_dir = services.data_dir.clone();
-            let roots = catalog.workspace_roots.clone();
-            let tid = thread_id.to_owned();
-            let args = args.clone();
-            crate::off_worker::blocking(move || {
-                crate::context::skills::dispatch_skill_search(
-                    &storage, &data_dir, &roots, &tid, &args,
-                )
-            })
-            .await
-        }
-        "skill_unload" => crate::context::skills::dispatch_skill_unload(storage, thread_id, args),
-        "skill_resource" => {
-            let data_dir = services.data_dir.clone();
-            let roots = catalog.workspace_roots.clone();
-            let args = args.clone();
-            crate::off_worker::blocking(move || {
-                crate::context::skills::dispatch_skill_resource(&data_dir, &roots, &args)
-            })
+        "skill_load" | "skill_search" | "skill_unload" | "skill_resource" => {
+            crate::context::skills::dispatch_skill_tool(
+                storage,
+                &services.data_dir,
+                &catalog.workspace_roots,
+                thread_id,
+                tool_name,
+                args,
+            )
             .await
         }
         "blob_grep" => {
@@ -758,10 +738,7 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 
