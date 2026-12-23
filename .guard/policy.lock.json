@@ -149,6 +149,6 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "3f0747efc8d714ef422540f2edcb478a86311bb531c22ba0e2a2b4aed7288109"
+    "justfile": "684d1af00fe60a6c779a7c7d972f3bee52ee5bd3b325608e9697db5424516d3f"
   }
 }

@@ -23,10 +23,9 @@ const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
 /// Normalizes legacy `'default'`, `'auto'`, and empty strings to `'adaptive'`.
 String normalizeThinkingValue(String raw) {
   final clean = raw.trim();
-  return switch (clean.toLowerCase()) {
-    '' || 'default' || 'auto' || 'adaptive' => 'adaptive',
-    _ => clean,
-  };
+  return const {'', 'default', 'auto', 'adaptive'}.contains(clean.toLowerCase())
+      ? 'adaptive'
+      : clean;
 }
 
 /// Human-readable label for a thinking setting: localized for Adaptive and built-in stops,
@@ -111,9 +110,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     if (isImeComposing(_customCtrl.value)) return;
     final norm = normalizeThinkingValue(raw);
     final nextText = _isKnownPreset(norm) ? '' : norm;
-    if (_customCtrl.text != nextText) {
-      _customCtrl.text = nextText;
-    }
+    if (_customCtrl.text != nextText) _customCtrl.text = nextText;
   }
 
   void _applyCustom() {
@@ -289,21 +286,18 @@ class _ThinkingControlState extends State<ThinkingControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: BistreSpacing.s8,
         children: [
-          Row(
-            spacing: 8,
-            children: [
-              InkText.label(
-                l10n.t(L10nKey.chatReasoningEffort),
-                singleLine: true,
-              ).exp,
-              if (explicit)
-                InkText.caption(
-                  label,
-                  color: theme.accentBrass,
-                  textAlign: TextAlign.end,
-                  singleLine: true,
-                ).flexible,
-            ],
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatReasoningEffort),
+            singleLine: true,
+            badgeGap: 8,
+            badge: explicit
+                ? InkText.caption(
+                    label,
+                    color: theme.accentBrass,
+                    textAlign: TextAlign.end,
+                    singleLine: true,
+                  ).flexible
+                : null,
           ),
           ThinkingEffortPicker(
             value: widget.value,

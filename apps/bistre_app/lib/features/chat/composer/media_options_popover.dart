@@ -464,7 +464,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     String fmt(T c) => label != null ? label(c) : '$c';
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       _col([
-        InkText.label(optionLabel),
+        InkText.label(optionLabel, isHeader: true),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -535,7 +535,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     int maxLines = 1,
   }) => BistreSpacing.only(b: BistreSpacing.s12).pad(
     _col([
-      InkText.label(_l10n.t(title)),
+      InkText.label(_l10n.t(title), isHeader: true),
       _customApplyRow(field, placeholderKey, onApply, maxLines: maxLines),
     ], spacing: BistreSpacing.s4),
   );

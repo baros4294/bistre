@@ -171,35 +171,31 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       brd: brd,
       tap: tap,
     );
+    final tr = l10n.t;
     final primary = [
       for (final c in sent)
         mk(
-          l10n.t(_labelFor(c.kind), {'count': c.count ?? 0}),
+          tr(_labelFor(c.kind), {'count': c.count ?? 0}),
           c.tokens,
           _colorFor(theme, c.kind),
           tap: c.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
         ),
       if (reserve > 0)
-        mk(l10n.t(L10nKey.chatContextCatReserve), reserve, theme.inkMuted),
+        mk(tr(L10nKey.chatContextCatReserve), reserve, theme.inkMuted),
       if (limit != null)
-        mk(
-          l10n.t(L10nKey.chatContextCatFree),
-          free,
-          theme.bgSurface,
-          brd: true,
-        ),
+        mk(tr(L10nKey.chatContextCatFree), free, theme.bgSurface, brd: true),
     ];
     final deferred = [
       for (final c in notSent)
         mk(
-          l10n.t(_labelFor(c.kind), {'count': c.count ?? 0}),
+          tr(_labelFor(c.kind), {'count': c.count ?? 0}),
           c.tokens,
           theme.inkMuted,
           p: noPct,
           tap: hasDrill ? () => _setPage(true) : null,
         ),
     ];
-    final title = InkText.label(l10n.t(L10nKey.chatContextTitle));
+    final title = BistrePanelHeader(title: tr(L10nKey.chatContextTitle));
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -251,12 +247,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           l10n.joinMeta([
             limit == null
                 ? _tokensLabel(l10n, used)
-                : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+                : tr(L10nKey.chatContextGaugeOfLimit, {
                     'used': l10n.compactCount(used),
                     'limit': l10n.compactCount(limit),
                   }),
             if (b.promptCacheHitPct case final hitPct?)
-              l10n.t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
+              tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
           ]),
         ),
         const SizedBox(height: BistreSpacing.s8),
@@ -279,7 +275,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
                   const SizedBox(height: 6),
                   const FolioDivider(),
                   const SizedBox(height: 6),
-                  InkText.caption(l10n.t(L10nKey.chatContextNotSent)),
+                  InkText.caption(
+                    tr(L10nKey.chatContextNotSent),
+                    isHeader: true,
+                  ),
                   for (final r in deferred)
                     _buildRow(theme, l10n, r, lo, hasDrill),
                 ],
@@ -292,7 +291,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         if (widget.uploadedFilesCount > 0)
           BistreSpacing.symV(3).pad(
             InkText.caption(
-              l10n.t(L10nKey.chatContextFiles, {
+              tr(L10nKey.chatContextFiles, {
                 'count': widget.uploadedFilesCount,
               }),
             ),
