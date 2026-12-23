@@ -391,19 +391,47 @@ def parse_flutter_ndjson(path_str: str) -> Tuple[List[TestCaseResult], dict[str,
 def parse_perf_log(path_str: str) -> List[PerfMetricRow]:
     text = read_text_safe(path_str)
     rows: List[PerfMetricRow] = []
+    ansi_re = re.compile(r"\x1b\[[0-9;]*m")
     metric_re = re.compile(
         r"^(OK|OVER|FAIL)\s+(.+?):\s+([0-9.]+)\s*([A-Za-z ]+?)(?:\s+\(budget\s+([0-9.]+)\s*([A-Za-z ]+?)\))?\s*$"
     )
+    row_re = re.compile(
+        r"^(?:\[(ok|warn|fail)\]|([\u2713\u25b2\u2717]))\s+"
+        r"(.+?)\s{2,}"
+        r"(?:[#\-\u2588\u2591]{4,}\s+)?"
+        r"([0-9.]+)\s*([A-Za-z ]+?)"
+        r"(?:\s*/\s*budget\s+([0-9.]+)\s*([A-Za-z ]+?))?\s*$",
+        re.IGNORECASE,
+    )
+    status_map = {
+        "ok": "OK",
+        "warn": "OVER",
+        "fail": "FAIL",
+        ICON_PASS: "OK",
+        ICON_WARN: "OVER",
+        ICON_FAIL: "FAIL",
+    }
     for raw in text.splitlines():
-        m = metric_re.match(raw.strip())
-        if not m:
-            continue
-        status = m.group(1).strip()
-        name = m.group(2).strip()
-        val_str = m.group(3).strip()
-        unit = m.group(4).strip()
-        b_val_str = m.group(5)
-        b_unit = (m.group(6) or unit).strip() if b_val_str else ""
+        cleaned = ansi_re.sub("", raw).strip()
+        m = metric_re.match(cleaned)
+        if m:
+            status = m.group(1).strip()
+            name = m.group(2).strip()
+            val_str = m.group(3).strip()
+            unit = m.group(4).strip()
+            b_val_str = m.group(5)
+            b_unit = (m.group(6) or unit).strip() if b_val_str else ""
+        else:
+            rm = row_re.match(cleaned)
+            if not rm:
+                continue
+            token = (rm.group(1) or rm.group(2) or "").lower()
+            status = status_map.get(token, "OK")
+            name = rm.group(3).strip()
+            val_str = rm.group(4).strip()
+            unit = rm.group(5).strip()
+            b_val_str = rm.group(6)
+            b_unit = (rm.group(7) or unit).strip() if b_val_str else ""
         try:
             val_f: Optional[float] = float(val_str)
         except ValueError:
@@ -416,6 +444,35 @@ def parse_perf_log(path_str: str) -> List[PerfMetricRow]:
         budget = f"{b_val_str} {b_unit}".strip() if b_val_str else EM_DASH
         rows.append(PerfMetricRow(status, name, measured, budget, val_f, b_val_f))
     return rows
+
+
+def parse_android_perf_summary(path_str: str) -> dict[str, Any]:
+    text = read_text_safe(path_str)
+    out: dict[str, Any] = {}
+    if not text:
+        return out
+    env_m = re.search(
+        r"Android emulator perf environment:\s+api=(\S+)\s+tag=(\S+)\s+arch=(\S+)\s+kvm=(\S+)",
+        text,
+    )
+    if env_m:
+        out["api"] = env_m.group(1)
+        out["tag"] = env_m.group(2)
+        out["arch"] = env_m.group(3)
+        out["kvm"] = env_m.group(4)
+    perf_m = re.search(
+        r"android_perf:\s+runs_ms=\[([0-9,]+)\]\s+"
+        r"median_total_time_ms=(\d+)\s+"
+        r"total_pss_kb=(\d+)\s+"
+        r"total_pss_mib=([0-9.]+)",
+        text,
+    )
+    if perf_m:
+        out["runs_ms"] = [int(x) for x in perf_m.group(1).split(",") if x]
+        out["median_total_time_ms"] = int(perf_m.group(2))
+        out["total_pss_kb"] = int(perf_m.group(3))
+        out["total_pss_mib"] = float(perf_m.group(4))
+    return out
 
 
 def infer_overall_status(explicit: str, gates: Sequence[GateRow], cases: Sequence[TestCaseResult]) -> str:
@@ -835,8 +892,13 @@ def _render_desktop(args: argparse.Namespace) -> Tuple[str, List[str]]:
 def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
     gates = read_gates_tsv(args.gates)
     verify_text = read_text_safe(args.verify_log)
+    perf_log_path = getattr(args, "perf_log", "")
+    perf_metrics = parse_perf_log(perf_log_path)
+    android_perf = parse_android_perf_summary(perf_log_path)
     log_tail = read_log_tail(args.log_tail)
     overall = infer_overall_status(args.status, gates, [])
+    if any(m.status == "FAIL" for m in perf_metrics):
+        overall = "fail"
 
     apk_bytes: Optional[int] = None
     so_bytes: Optional[int] = None
@@ -889,6 +951,50 @@ def _render_android(args: argparse.Namespace) -> Tuple[str, List[str]]:
         ]
     )
     lines.extend(render_gate_table(gates))
+    if android_perf.get("median_total_time_ms") is not None or perf_metrics:
+        lines.extend(["", "### Android Emulator Cold Start & Memory (`TOTAL PSS`)", ""])
+        if android_perf.get("api"):
+            lines.append(
+                f"_Environment: API `{md_cell(android_perf['api'])}` "
+                f"(`{md_cell(android_perf.get('tag', 'default'))}` / `{md_cell(android_perf.get('arch', 'x86_64'))}`, "
+                f"KVM `{md_cell(android_perf.get('kvm', 'unknown'))}`, report-only timing thresholds)_"
+            )
+            lines.append("")
+        if android_perf.get("median_total_time_ms") is not None:
+            med_ms = int(android_perf["median_total_time_ms"])
+            pss_kb = int(android_perf["total_pss_kb"])
+            pss_mib = float(android_perf["total_pss_mib"])
+            runs = android_perf.get("runs_ms") or []
+            runs_note = f" (runs: {', '.join(f'{r} ms' for r in runs)})" if runs else ""
+            cold_status = "warn" if med_ms > 650 else "pass"
+            pss_status = "warn" if pss_mib > 110.0 else "pass"
+            lines.extend(
+                [
+                    "| Metric | Status | Measured | Spec 11 Target | Usage |",
+                    "| :--- | :--- | ---: | ---: | :--- |",
+                    f"| Cold Start `TotalTime` (median){runs_note} | {status_badge(cold_status)} | "
+                    f"`{med_ms} ms` | `650 ms` | {budget_bar(med_ms, 650.0)} |",
+                    f"| Idle Memory (`TOTAL PSS` after 10s) | {status_badge(pss_status)} | "
+                    f"`{pss_mib:.2f} MiB` (`{pss_kb:,} KB`) | `110 MiB` | {budget_bar(pss_mib, 110.0)} |",
+                ]
+            )
+        elif perf_metrics:
+            lines.extend(
+                [
+                    "| Metric | Status | Measured | Budget | Usage |",
+                    "| :--- | :--- | ---: | ---: | :--- |",
+                ]
+            )
+            for m in perf_metrics:
+                gauge = (
+                    budget_bar(m.value, m.budget_value)
+                    if (m.value is not None and m.budget_value is not None)
+                    else EM_DASH
+                )
+                lines.append(
+                    f"| {md_cell(m.name)} | {status_badge(m.status)} | `{md_cell(m.measured)}` | "
+                    f"`{md_cell(m.budget)}` | {gauge} |"
+                )
     return "\n".join(lines).rstrip() + "\n", []
 
 
@@ -1246,6 +1352,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p_android)
     p_android.add_argument("--apk", default="")
     p_android.add_argument("--verify-log", default="")
+    p_android.add_argument("--perf-log", default="")
 
     p_pkg = subs.add_parser("packaging")
     _add_common(p_pkg)

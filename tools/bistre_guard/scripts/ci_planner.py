@@ -134,6 +134,11 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
+    ".github/scripts/run-android-emulator-perf.sh": {
+        "android-arm64-16kb",
+        "guard-and-lint",
+        "workflow-security",
+    },
     ".github/scripts/ensure-windows-unzip.sh": {
         "rust-windows",
         "flutter-desktop-windows",
@@ -476,6 +481,8 @@ def plan_single_pr(
         ) or f.startswith("apps/bistre_app/test_driver/"):
             has_desktop_linux = True
             has_desktop_windows = True
+            if f == "tools/bistre_guard/lib/perf_runner.dart":
+                has_android = True
 
     if flags["touches_public_api"] and (
         impacted_crates & {"bistre-core", "bistre-ffi", "bistre-storage", "bistre-daemon"}

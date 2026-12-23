@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
+# and run `bistre_guard perf --android --android-report-only` to measure cold start TotalTime
+# and 10s idle TOTAL PSS.
+# Usage: run-android-emulator-perf.sh <apk-path>
+set -euo pipefail
+
+apk="${1:?APK path required}"
+test -f "$apk"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+sdkmanager_bin="${sdk_root}/cmdline-tools/latest/bin/sdkmanager"
+avdmanager_bin="${sdk_root}/cmdline-tools/latest/bin/avdmanager"
+emulator_bin="${sdk_root}/emulator/emulator"
+adb_bin="${sdk_root}/platform-tools/adb"
+
+api_level="${ANDROID_EMU_API_LEVEL:-35}"
+img_tag="${ANDROID_EMU_TAG:-default}"
+emu_arch="${ANDROID_EMU_ARCH:-x86_64}"
+boot_timeout_s="${ANDROID_EMU_BOOT_TIMEOUT_S:-240}"
+sys_image="system-images;android-${api_level};${img_tag};${emu_arch}"
+avd_name="bistre_ci_perf"
+
+packages=()
+if [ ! -x "$adb_bin" ]; then
+  packages+=("platform-tools")
+fi
+if [ ! -x "$emulator_bin" ]; then
+  packages+=("emulator")
+fi
+if [ ! -d "${sdk_root}/system-images/android-${api_level}/${img_tag}/${emu_arch}" ]; then
+  packages+=("$sys_image")
+fi
+
+if [ "${#packages[@]}" -gt 0 ]; then
+  sudo mkdir -p "${sdk_root}/system-images" "${sdk_root}/emulator" "${sdk_root}/platform-tools" "${sdk_root}/licenses"
+  sudo chown -R "$(id -u):$(id -g)" "$sdk_root"
+  set +o pipefail
+  yes | "$sdkmanager_bin" --sdk_root="$sdk_root" --licenses >/dev/null
+  set -o pipefail
+  bash "${script_dir}/with-download-retry.sh" "$sdkmanager_bin" --sdk_root="$sdk_root" --install "${packages[@]}"
+fi
+
+test -x "$adb_bin"
+test -x "$emulator_bin"
+test -x "$avdmanager_bin"
+
+kvm_status="unavailable"
+accel_args=(-accel off)
+if [ -e /dev/kvm ]; then
+  sudo chmod a+rw /dev/kvm || true
+  if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+    kvm_status="enabled"
+    accel_args=(-accel on)
+  fi
+fi
+
+export PATH="${sdk_root}/platform-tools:${sdk_root}/emulator:${PATH}"
+
+echo "Android emulator perf environment: api=${api_level} tag=${img_tag} arch=${emu_arch} kvm=${kvm_status}"
+
+set +o pipefail
+if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" --device "pixel_6" >/dev/null 2>&1; then
+  echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" >/dev/null
+fi
+set -o pipefail
+
+emu_log="$(mktemp)"
+emu_pid=""
+cleanup() {
+  "$adb_bin" emu kill >/dev/null 2>&1 || true
+  if [ -n "$emu_pid" ] && kill -0 "$emu_pid" 2>/dev/null; then
+    kill "$emu_pid" 2>/dev/null || true
+    wait "$emu_pid" 2>/dev/null || true
+  fi
+  rm -f "$emu_log"
+}
+trap cleanup EXIT
+
+"$adb_bin" start-server >/dev/null
+"$emulator_bin" \
+  -avd "$avd_name" \
+  -no-window \
+  -no-audio \
+  -no-boot-anim \
+  -no-snapshot \
+  -gpu swiftshader_indirect \
+  "${accel_args[@]}" \
+  -memory 2048 \
+  -cores 2 \
+  -camera-back none \
+  -camera-front none \
+  -no-metrics >"$emu_log" 2>&1 &
+emu_pid=$!
+
+elapsed=0
+booted=false
+while [ "$elapsed" -lt "$boot_timeout_s" ]; do
+  if ! kill -0 "$emu_pid" 2>/dev/null; then
+    echo "ERROR: Android emulator exited unexpectedly before completing boot." >&2
+    tail -n 60 "$emu_log" >&2 || true
+    exit 1
+  fi
+  sys_boot="$("$adb_bin" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+  dev_boot="$("$adb_bin" shell getprop dev.bootcomplete 2>/dev/null | tr -d '\r\n' || true)"
+  if [ "$sys_boot" = "1" ] && [ "$dev_boot" = "1" ]; then
+    booted=true
+    break
+  fi
+  sleep 2
+  elapsed=$((elapsed + 2))
+done
+
+if [ "$booted" != true ]; then
+  echo "ERROR: Android emulator did not finish booting within ${boot_timeout_s}s." >&2
+  tail -n 60 "$emu_log" >&2 || true
+  exit 1
+fi
+
+"$adb_bin" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+"$adb_bin" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+"$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+"$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+
+"$adb_bin" install -r -g "$apk"
+
+set +e
+dart run tools/bistre_guard/bin/bistre_guard.dart perf \
+  --strict \
+  --skip-streaming \
+  --skip-desktop \
+  --android \
+  --android-report-only
+rc=$?
+set -e
+
+if [ "$rc" -ne 0 ]; then
+  echo "ERROR: Android perf probe failed (exit ${rc}); recent logcat tail:" >&2
+  "$adb_bin" logcat -d -t 80 >&2 || true
+  exit "$rc"
+fi

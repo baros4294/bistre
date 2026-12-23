@@ -2,6 +2,16 @@ import 'dart:io';
 
 import 'runner/perf_process_metrics.dart';
 
+export 'runner/android_perf_probe.dart'
+    show
+        androidApplicationId,
+        androidColdStartBudgetMs,
+        androidColdStartHardFailMs,
+        buildAndroidPerfMetrics,
+        formatAndroidPerfSummary,
+        parseAmStartTotalTime,
+        parseDumpsysTotalPssKb,
+        runAndroidProbe;
 export 'runner/perf_process_metrics.dart'
     show
         DesktopArtifactSizes,
@@ -21,8 +31,6 @@ export 'runner/perf_process_metrics.dart'
 /// Spec 11 budgets checked by `just perf` (`budget`, `hard fail`).
 const int desktopFirstFrameBudgetMs = 400;
 const int desktopFirstFrameHardFailMs = 600;
-const int androidColdStartBudgetMs = 650;
-const int androidColdStartHardFailMs = 900;
 const int idleRssBudgetBytes = 120 * 1024 * 1024;
 const int idleRssHardFailBytes = 160 * 1024 * 1024;
 const int daemonIdleRssBudgetBytes = 24 * 1024 * 1024;
@@ -35,9 +43,6 @@ const double streamFrameP95Budget60HzMs = 12;
 
 /// Synthetic chats seeded into the scratch data directory.
 const int perfSyntheticChats = 300;
-
-/// Android application id launched by `--android`.
-const String androidApplicationId = 'dev.bistre.app';
 
 /// One measured metric with its build-mode tag and budget verdict.
 class PerfMetric {
@@ -88,11 +93,6 @@ num median(List<num> values) {
   return sorted[sorted.length ~/ 2];
 }
 
-/// Parses `TotalTime` from `am start -W` output.
-int? parseAmStartTotalTime(String output) => int.tryParse(
-  RegExp(r'TotalTime:\s*(\d+)').firstMatch(output)?.group(1) ?? '',
-);
-
 /// Parses `VmRSS: <kb> kB` from Linux `/proc/<pid>/status` into bytes.
 int? parseProcVmRssBytes(String statusText) =>
     parseLinuxProcStatus(statusText)?.workingSetBytes;
@@ -109,14 +109,6 @@ int? parseWindowsWorkingSetBytes(String output) {
 /// Captures resident memory (bytes) of the live `bistre-daemon` serving [dataDirPath].
 int? captureDaemonRssBytes(String dataDirPath) =>
     captureDaemonMemory(dataDirPath)?.workingSetBytes;
-
-/// Parses `TOTAL PSS` (KB) from `dumpsys meminfo` output.
-int? parseDumpsysTotalPssKb(String output) {
-  final m =
-      RegExp(r'TOTAL PSS:\s*(\d+)').firstMatch(output) ??
-      RegExp(r'^\s*TOTAL\s+(\d+)', multiLine: true).firstMatch(output);
-  return int.tryParse(m?.group(1) ?? '');
-}
 
 /// Runs the Layer 1 Dart VM streaming frame probe test and returns its tagged metrics.
 Future<List<PerfMetric>> runStreamingProbe(Directory repoRoot) async {
@@ -432,50 +424,5 @@ List<PerfMetric> _buildReleaseMetrics({
         mode: PerfBuildMode.releaseAot,
       ),
     ],
-  ];
-}
-
-/// Android cold start (`am start -W`) and PSS (`dumpsys meminfo`) on an installed APK.
-Future<List<PerfMetric>> runAndroidProbe({
-  String packageName = androidApplicationId,
-}) async {
-  final start = await Process.run('adb', <String>[
-    'shell',
-    'am',
-    'start',
-    '-W',
-    '-S',
-    '-n',
-    '$packageName/dev.bistre.bistre_app.MainActivity',
-  ]);
-  final total = parseAmStartTotalTime('${start.stdout}');
-  if (start.exitCode != 0 || total == null) {
-    throw StateError('adb am start failed: ${start.stdout}${start.stderr}');
-  }
-  await Future<void>.delayed(const Duration(seconds: 10));
-  final mem = await Process.run('adb', <String>[
-    'shell',
-    'dumpsys',
-    'meminfo',
-    packageName,
-  ]);
-  final pssKb = parseDumpsysTotalPssKb('${mem.stdout}');
-  return <PerfMetric>[
-    PerfMetric(
-      'android_cold_start_total_time',
-      total,
-      'ms',
-      budget: androidColdStartBudgetMs,
-      hardFail: androidColdStartHardFailMs,
-      mode: PerfBuildMode.releaseAot,
-    ),
-    if (pssKb != null)
-      PerfMetric(
-        'android_total_pss_after_10s',
-        pssKb ~/ 1024,
-        'MB',
-        budget: 110,
-        mode: PerfBuildMode.releaseAot,
-      ),
   ];
 }

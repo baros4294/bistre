@@ -274,6 +274,7 @@ Future<int> runPerfCli(Directory repoRoot, List<String> args) async {
       : androidApplicationId;
   final strict = args.contains('--strict');
   final rssHardFail = !args.contains('--rss-report-only');
+  final androidHardFail = !args.contains('--android-report-only');
   final compareSkia = args.contains('--compare-skia');
   final skipLiveStreamProbe = args.contains('--skip-stream-probe');
 
@@ -308,7 +309,9 @@ Future<int> runPerfCli(Directory repoRoot, List<String> args) async {
     );
   }
   if (args.contains('--android')) {
-    await section(() => runAndroidProbe(packageName: androidPkg));
+    await section(
+      () => runAndroidProbe(packageName: androidPkg, hardFail: androidHardFail),
+    );
   }
   sw.stop();
 
