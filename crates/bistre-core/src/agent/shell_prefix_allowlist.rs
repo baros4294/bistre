@@ -351,3 +351,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/proptests/shell_prefix_allowlist_proptest.rs"]
+mod proptests;

@@ -8,6 +8,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, SubagentRowActions, buildSubagentInspectButtons;
 import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
@@ -39,6 +41,7 @@ class ToolTimelineRow extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.onOpenLink,
+    this.subagentActions,
   });
 
   final ToolActivityEntry entry;
@@ -49,6 +52,7 @@ class ToolTimelineRow extends StatefulWidget {
       onDeny,
       onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
+  final SubagentRowActions? subagentActions;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
@@ -168,22 +172,18 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                             ),
                         ],
                       ).exp,
-                      if (matchCount != null)
+                      if (matchCount != null ||
+                          (isWebSearch && searchHits.isNotEmpty))
                         _pill(
                           theme,
                           l10n.t(
-                            lower == 'grep'
+                            matchCount == null
+                                ? L10nKey.chatActivityResultsCount
+                                : lower == 'grep'
                                 ? L10nKey.chatActivityMatchesCount
                                 : L10nKey.chatActivityFilesCount,
-                            {'count': matchCount},
+                            {'count': matchCount ?? searchHits.length},
                           ),
-                        ),
-                      if (isWebSearch && searchHits.isNotEmpty)
-                        _pill(
-                          theme,
-                          l10n.t(L10nKey.chatActivityResultsCount, {
-                            'count': searchHits.length,
-                          }),
                         ),
                       if (diffCounts != null &&
                           (diffCounts.added > 0 || diffCounts.removed > 0))
@@ -191,22 +191,24 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                           mainAxisSize: MainAxisSize.min,
                           spacing: 4,
                           children: [
-                            if (diffCounts.added > 0)
-                              InkText.caption(
-                                l10n.t(L10nKey.toolDiffAdded, {
-                                  'count': diffCounts.added,
-                                }),
-                                color: theme.statusOk,
-                                singleLine: true,
+                            for (final (n, k, c) in [
+                              (
+                                diffCounts.added,
+                                L10nKey.toolDiffAdded,
+                                theme.statusOk,
                               ),
-                            if (diffCounts.removed > 0)
-                              InkText.caption(
-                                l10n.t(L10nKey.toolDiffRemoved, {
-                                  'count': diffCounts.removed,
-                                }),
-                                color: theme.statusErr,
-                                singleLine: true,
+                              (
+                                diffCounts.removed,
+                                L10nKey.toolDiffRemoved,
+                                theme.statusErr,
                               ),
+                            ])
+                              if (n > 0)
+                                InkText.caption(
+                                  l10n.t(k, {'count': n}),
+                                  color: c,
+                                  singleLine: true,
+                                ),
                           ],
                         ),
                       if (e.durationMs > 0)
@@ -225,6 +227,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ],
                   ),
                 ).exp,
+                if (widget.subagentActions ??
+                        SubagentActionsScope.actionsFor(context, e)
+                    case final actions?)
+                  ...buildSubagentInspectButtons(
+                    l10n,
+                    actions.onInspect,
+                    onReviewConflict: actions.onReviewConflict,
+                  ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null)
                   EngravedButton(

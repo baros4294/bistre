@@ -135,7 +135,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     } else if (k == LogicalKeyboardKey.tab && !sh) {
       _toggleComment();
     } else if (k == LogicalKeyboardKey.escape && _can('deny')) {
-      _deny();
+      unawaited(_send('deny', _fbCtrl.text));
     } else {
       return false;
     }
@@ -172,8 +172,6 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     }
   }
 
-  void _deny() => unawaited(_send('deny', _fbCtrl.text));
-
   Widget _actionBtn(
     BistreThemeData t,
     String lbl,
@@ -207,8 +205,10 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
-    Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
-        _actionBtn(t, l.t(key), tap, h, s);
+    List<Widget> decisionBtns(List<(String, L10nKey, String?, int)> items) => [
+      for (final (d, key, hint, st) in items)
+        if (_can(d)) _actionBtn(t, l.t(key), () => go(d), hint, st),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -217,21 +217,17 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
           spacing: 6,
           runSpacing: 6,
           children: [
-            if (_can('approve_once'))
-              k(
+            ...decisionBtns([
+              (
+                'approve_once',
                 _hasNote
                     ? L10nKey.toolApproveWithNote
                     : L10nKey.toolApproveOnce,
-                () => go('approve_once'),
                 'Enter',
                 1,
               ),
-            if (_can('approve_for_thread'))
-              k(
-                L10nKey.toolApproveChat,
-                () => go('approve_for_thread'),
-                'Shift+Tab',
-              ),
+              ('approve_for_thread', L10nKey.toolApproveChat, 'Shift+Tab', 0),
+            ]),
             if (px.isNotEmpty && _can('approve_once'))
               _actionBtn(
                 t,
@@ -246,19 +242,20 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
               0,
               _commentOpen,
             ),
-            if (_can('deny'))
-              k(
+            ...decisionBtns([
+              (
+                'deny',
                 _hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny,
-                _deny,
                 'Esc',
+                0,
               ),
-            if (_can('stop'))
-              k(
+              (
+                'stop',
                 _hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop,
-                () => go('stop'),
                 null,
                 2,
               ),
+            ]),
           ],
         ),
         if (_commentOpen) ...[
@@ -379,35 +376,6 @@ Widget toolMonoScrollBox(
   );
 }
 
-void _writeDiffLines(
-  StringBuffer buf,
-  String prefix,
-  String text,
-  BistreLocalizationController l10n,
-) {
-  final lines = text.split('\n');
-  for (final line in lines.take(80)) buf.writeln('$prefix$line');
-  if (lines.length > 80) {
-    buf.writeln(
-      l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
-    );
-  }
-}
-
-bool _writeDiffPair(
-  StringBuffer buf,
-  Map<String, Object?> m,
-  BistreLocalizationController l10n, {
-  bool includeContent = false,
-}) {
-  final oldStr = '${m['old_string'] ?? m['old_text'] ?? m['old'] ?? ''}';
-  final newStr =
-      '${m['new_string'] ?? m['new_text'] ?? m['new'] ?? (includeContent ? m['content'] : null) ?? ''}';
-  if (oldStr.isNotEmpty) _writeDiffLines(buf, '-', oldStr, l10n);
-  if (newStr.isNotEmpty) _writeDiffLines(buf, '+', newStr, l10n);
-  return oldStr.isNotEmpty || newStr.isNotEmpty;
-}
-
 /// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
 /// tool call when core has not emitted `diffText` yet (prevents raw JSON dumps on approval).
 String? synthesizePendingEditDiff(
@@ -415,24 +383,40 @@ String? synthesizePendingEditDiff(
   Map<String, Object?> args,
   BistreLocalizationController l10n,
 ) {
-  final lower = toolName.toLowerCase();
-  if (!isEditTool(lower)) return null;
+  if (!isEditTool(toolName.toLowerCase())) return null;
   final path = (args['path'] as String? ?? '').trim();
   final buf = StringBuffer();
   if (path.isNotEmpty)
     buf
       ..writeln('--- $path')
       ..writeln('+++ $path');
+  void emit(String p, String s) {
+    final lines = s.split('\n');
+    for (final line in lines.take(80)) buf.writeln('$p$line');
+    if (lines.length > 80) {
+      buf.writeln(
+        l10n.t(L10nKey.chatActivityDiffMoreLines, {'count': lines.length - 80}),
+      );
+    }
+  }
+
+  bool writePair(Map<String, Object?> m, {bool content = false}) {
+    final oldStr = '${m['old_string'] ?? m['old_text'] ?? m['old'] ?? ''}';
+    final newStr =
+        '${m['new_string'] ?? m['new_text'] ?? m['new'] ?? (content ? m['content'] : null) ?? ''}';
+    if (oldStr.isNotEmpty) emit('-', oldStr);
+    if (newStr.isNotEmpty) emit('+', newStr);
+    return oldStr.isNotEmpty || newStr.isNotEmpty;
+  }
+
   if (args['edits'] case final List<Object?> edits when edits.isNotEmpty) {
     for (var i = 0; i < edits.length; i++) {
       if (edits[i] case final Map<String, Object?> item) {
         buf.writeln('@@ edit ${i + 1} @@');
-        _writeDiffPair(buf, item, l10n);
+        writePair(item);
       }
     }
     return buf.toString().trimRight();
   }
-  return _writeDiffPair(buf, args, l10n, includeContent: true)
-      ? buf.toString().trimRight()
-      : null;
+  return writePair(args, content: true) ? buf.toString().trimRight() : null;
 }
