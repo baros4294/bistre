@@ -36,7 +36,6 @@ use crate::provider_prefs::{
 use crate::providers::{StreamRequestOptions, stream_completion_with_options};
 use crate::replay_policy::{ReplayContext, StoredToolCall, StoredToolResult};
 use crate::subagents::{cap_subagent_summary, format_helper_results};
-use crate::tool_spill::{err_internal, err_invalid, err_stream};
 use crate::tools::ToolExecutionOutput;
 
 /// Most helpers one call starts.
@@ -77,7 +76,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
     let tasks: Vec<String> = args
         .get("tasks")
         .and_then(Value::as_array)
-        .ok_or_else(|| err_invalid("tasks_missing"))?
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "tasks_missing"))?
         .iter()
         .filter_map(Value::as_str)
         .map(str::trim)
@@ -85,7 +84,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
         .map(|t| t.chars().take(MAX_TASK_CHARS).collect())
         .collect();
     if tasks.is_empty() || tasks.len() > MAX_HELPERS {
-        return Err(err_invalid("tasks_count"));
+        return Err(crate::tool_spill::err_invalid("tasks_count"));
     }
     Ok(tasks)
 }
@@ -499,7 +498,7 @@ pub(crate) fn finish_helper_run_record(
 }
 
 fn cancelled() -> BistreError {
-    err_stream("cancelled")
+    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
 }
 
 async fn acquire_writer_permit(
@@ -509,10 +508,9 @@ async fn acquire_writer_permit(
     let Some(sem) = semaphore else {
         return Ok(None);
     };
-    let permit = sem
-        .acquire_owned()
-        .await
-        .map_err(|_| err_internal("writer_semaphore_closed"))?;
+    let permit = sem.acquire_owned().await.map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
+    })?;
     if cancel_flag.load(Ordering::SeqCst) {
         return Err(cancelled());
     }
@@ -826,10 +824,9 @@ impl Helper<'_> {
     }
 
     async fn call_tool(&self, name: &str, raw_args: &str) -> BistreResult<ToolExecutionOutput> {
-        let raw = Some(raw_args.trim())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("{}");
-        let args: Value = serde_json::from_str(raw).map_err(|_| err_invalid("args_json"))?;
+        let trimmed = raw_args.trim();
+        let args: Value = serde_json::from_str(if trimmed.is_empty() { "{}" } else { trimmed })
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
         let in_catalog = self
             .tools
             .canonical_schemas

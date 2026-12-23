@@ -427,14 +427,16 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                                     child: ListView.builder(
                                       controller: _listScroll,
                                       itemCount: matches.length,
-                                      itemBuilder: (_, i) => SettingsOptionTile(
-                                        label: matches[i].id,
-                                        selected: current == matches[i].id,
-                                        highlighted: i == _highlight,
-                                        compact: true,
-                                        minHeight: 28,
-                                        onTap: () => _commit(matches[i].id),
-                                      ),
+                                      itemBuilder: (ctx, i) =>
+                                          buildSettingsOptionTile(
+                                            ctx,
+                                            label: matches[i].id,
+                                            selected: current == matches[i].id,
+                                            highlighted: i == _highlight,
+                                            compact: true,
+                                            minHeight: 28,
+                                            onTap: () => _commit(matches[i].id),
+                                          ),
                                     ),
                                   ),
                                 ),

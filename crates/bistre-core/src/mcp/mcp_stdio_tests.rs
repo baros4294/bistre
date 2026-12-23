@@ -112,6 +112,7 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
             Some("tools/call") => match msg.pointer("/params/name").and_then(Value::as_str) {
                 Some("hold") => {
                     held_id = Some(id);
+                    note("held")?;
                 }
                 Some(name) if instant_result(name, &msg).is_some() => {
                     let result = instant_result(name, &msg).unwrap_or(Value::Null);
@@ -153,6 +154,7 @@ fn mock_stdio_server_entry() -> std::io::Result<()> {
                 Some("huge") => run_mock_huge(&mut out, &note)?,
                 Some("slow") => {
                     // Never answers; records the cancel notice it gets instead.
+                    note("slow_started")?;
                     for next in lines.by_ref() {
                         let next: Value = serde_json::from_str(&next?).unwrap_or(Value::Null);
                         if next.get("method").and_then(Value::as_str)
@@ -409,12 +411,15 @@ async fn a_broken_session_is_killed_and_replaced() -> TestResult {
     let err = res.err().ok_or("an endless line must fail")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_line_too_long"));
     assert!(started.elapsed() < Duration::from_secs(20));
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let len_a = std::fs::metadata(&beat).map_or(0, |m| m.len());
-    assert!(len_a > 0, "the mock server must have written its heartbeat");
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let len_b = std::fs::metadata(&beat).map_or(0, |m| m.len());
-    assert_eq!(len_a, len_b, "the broken child is gone");
+    assert!(
+        wait_for_note(&beat, "beat").await.is_some(),
+        "the mock server must have written its heartbeat"
+    );
+    let broken_pid: u32 = before.trim().parse()?;
+    assert!(
+        crate::tests::test_support::wait_for_process_exit(broken_pid, Duration::from_secs(5)).await,
+        "the broken child must exit after line-too-long teardown"
+    );
     let after = pid_of(&server).await?;
     assert_ne!(before, after, "a new process replaced the broken one");
     Ok(())
@@ -551,7 +556,10 @@ async fn concurrent_calls_demux_without_blocking_and_cancel_preserves_framing() 
     let empty_args = json!({});
     let hold_fut = call_stdio_mcp_tool(&server, "hold", &empty_args, None);
     let pid_fut = async {
-        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(
+            wait_for_note(&notes, "held").await.is_some(),
+            "hold call must reach the mock server before concurrent pid call"
+        );
         call_stdio_mcp_tool(&server, "pid", &json!({}), None).await
     };
     let (held, concurrent_pid) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -583,7 +591,10 @@ async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
     let srv_bg = server.clone();
     let inflight =
         tokio::spawn(async move { call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await });
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(
+        wait_for_note(&notes, "slow_started").await.is_some(),
+        "slow call must reach the mock server before closing sessions"
+    );
     super::unprotect_test_stdio_session(&server.id);
     assert!(crate::mcp_stdio::close_all_stdio_sessions().await);
     let res = tokio::time::timeout(Duration::from_secs(5), inflight).await??;

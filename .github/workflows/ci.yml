@@ -396,6 +396,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold valgrind
           echo "::endgroup::"
+      - name: Enable Windows symlink privilege (Developer Mode)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
       - name: Ensure unzip shim (Windows)
         if: runner.os == 'Windows'
         shell: bash
