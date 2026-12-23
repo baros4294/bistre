@@ -5,6 +5,7 @@ use super::{
     WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row, now_unix_ms,
     params,
 };
+use crate::thread_repo::exec_cached;
 
 /// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,11 +21,8 @@ pub(crate) fn upsert_memory_entry_on(
     entry: &MemoryEntryRecord,
     conflict: MemorySourceThreadConflict,
 ) -> BistreResult<()> {
-    let overwrite = i64::from(matches!(
-        conflict,
-        MemorySourceThreadConflict::OverwriteSourceThread
-    ));
-    crate::thread_repo::exec_cached(
+    let overwrite = i64::from(conflict == MemorySourceThreadConflict::OverwriteSourceThread);
+    exec_cached(
         conn,
         "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms",
         params![entry.id, entry.scope, entry.scope_id, entry.key, entry.content, entry.source_thread_id, i64::from(entry.pinned), entry.updated_at_ms, overwrite],
@@ -33,7 +31,7 @@ pub(crate) fn upsert_memory_entry_on(
 }
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
-    crate::thread_repo::exec_cached(
+    exec_cached(
         conn,
         "INSERT INTO cron_jobs (id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET name = excluded.name, workspace_id = excluded.workspace_id, assistant_id = excluded.assistant_id, schedule_expr = excluded.schedule_expr, prompt = excluded.prompt, mode = excluded.mode, unattended_policy = excluded.unattended_policy, use_worktree = excluded.use_worktree, enabled = excluded.enabled, next_run_ms = excluded.next_run_ms, last_run_id = excluded.last_run_id, last_status = excluded.last_status",
         params![job.id, job.name, job.workspace_id, job.assistant_id, job.schedule_expr, job.prompt, job.mode.as_str(), job.unattended_policy.as_str(), i64::from(job.use_worktree), i64::from(job.enabled), job.next_run_ms, job.last_run_id, job.last_status],
@@ -67,7 +65,7 @@ impl StorageHandle {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
         self.write(move |conn| {
-            crate::thread_repo::exec_cached(
+            exec_cached(
                 conn,
                 "INSERT INTO workspace_checkpoints (id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, now],
@@ -91,9 +89,8 @@ impl StorageHandle {
         &self,
         checkpoint_id: &str,
     ) -> BistreResult<Option<WorkspaceCheckpointRecord>> {
-        let conn = self.open_reader()?;
         crate::query_opt(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, thread_id, run_id, node_id, file_path, before_blake3, after_blake3, pre_image_blob, created_at_ms FROM workspace_checkpoints WHERE id = ?1",
             [checkpoint_id],
             map_checkpoint_row,
@@ -103,15 +100,14 @@ impl StorageHandle {
     /// Lists only `sha256` and `storage_rel_path` for attachments in `thread_id`, skipping
     /// `extracted_text`.
     pub fn list_attachment_refs(&self, thread_id: &str) -> BistreResult<Vec<AttachmentRef>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT sha256, storage_rel_path FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
-            |row| {
+            |r| {
                 Ok(AttachmentRef {
-                    sha256: row.get(0)?,
-                    storage_rel_path: row.get(1)?,
+                    sha256: r.get(0)?,
+                    storage_rel_path: r.get(1)?,
                 })
             },
         )
@@ -144,37 +140,33 @@ impl StorageHandle {
             pinned,
             updated_at_ms: now_unix_ms(),
         };
-        let entry_to_write = entry.clone();
-        self.write_node_change(move |conn| {
-            upsert_memory_entry_on(
-                conn,
-                &entry_to_write,
-                MemorySourceThreadConflict::OverwriteSourceThread,
-            )
+        let e = entry.clone();
+        self.write_node_change(move |c| {
+            upsert_memory_entry_on(c, &e, MemorySourceThreadConflict::OverwriteSourceThread)
         })?;
         Ok(entry)
     }
 
     /// Lists persistent memory entries (optionally filtered by scope).
     pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
-        let conn = self.open_reader()?;
-        crate::query_all(
-            &conn,
-            "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE (?1 IS NULL OR scope = ?1) ORDER BY pinned DESC, updated_at_ms DESC",
-            params![scope],
-            map_memory_row,
-        )
+        let base = "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries";
+        let ord = "ORDER BY pinned DESC, updated_at_ms DESC";
+        let r = self.open_reader()?;
+        match scope {
+            Some(sc) => crate::query_all(
+                &r,
+                &format!("{base} WHERE scope = ?1 {ord}"),
+                [sc],
+                map_memory_row,
+            ),
+            None => crate::query_all(&r, &format!("{base} {ord}"), [], map_memory_row),
+        }
     }
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
-        self.write_node_change(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "DELETE FROM memory_entries WHERE id = ?1",
-                [&entry_id],
-            )
-            .map(|_| ())
+        self.write_node_change(move |c| {
+            exec_cached(c, "DELETE FROM memory_entries WHERE id = ?1", [&entry_id]).map(|_| ())
         })
     }
 
@@ -198,7 +190,7 @@ impl StorageHandle {
         last_status: String,
     ) -> BistreResult<()> {
         self.write(move |conn| {
-            crate::thread_repo::exec_cached(
+            exec_cached(
                 conn,
                 "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1",
                 params![job_id, last_run_id, last_status],
@@ -209,9 +201,8 @@ impl StorageHandle {
 
     /// Lists all configured scheduled cron jobs.
     pub fn list_cron_jobs(&self) -> BistreResult<Vec<CronJobRecord>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status FROM cron_jobs ORDER BY enabled DESC, next_run_ms ASC",
             [],
             map_cron_job_row,
@@ -221,20 +212,14 @@ impl StorageHandle {
     /// Deletes a scheduled cron job by ID.
     pub fn delete_cron_job(&self, job_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "DELETE FROM cron_jobs WHERE id = ?1",
-                [&job_id],
-            )?;
-            Ok(())
+            exec_cached(conn, "DELETE FROM cron_jobs WHERE id = ?1", [&job_id]).map(|_| ())
         })
     }
 
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
-        let conn = self.open_reader()?;
         let count: i64 = crate::query_one(
-            &conn,
+            &*self.open_reader()?,
             "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0",
             [],
             |row| row.get(0),
@@ -263,12 +248,12 @@ impl StorageHandle {
         );
         let byte_len = i64::try_from(text.len()).unwrap_or(i64::MAX);
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "INSERT INTO attachments (id, thread_id, node_id, kind, filename, mime_type, byte_len, sha256, storage_rel_path, extracted_text, created_at_ms) VALUES (?1, ?2, NULL, 'file', 'attachment.bin', 'application/octet-stream', ?3, ?4, ?5, ?6, ?7)",
                 params![id, tid, byte_len, sha, rel, text, now],
             )
-            .map_err(crate::map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -277,19 +262,16 @@ impl StorageHandle {
         &self,
         thread_id: &str,
     ) -> BistreResult<(usize, usize)> {
-        let conn = self.open_reader()?;
         let rows = crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT sha256, storage_rel_path, extracted_text FROM attachments WHERE thread_id = ?1 ORDER BY created_at_ms ASC",
             [thread_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?.len(),
-                    row.get::<_, String>(1)?.len(),
-                    row.get::<_, String>(2)?.len(),
-                ))
+            |r| {
+                Ok(r.get::<_, String>(0)?.len()
+                    + r.get::<_, String>(1)?.len()
+                    + r.get::<_, String>(2)?.len())
             },
         )?;
-        Ok((rows.len(), rows.iter().map(|(a, b, c)| a + b + c).sum()))
+        Ok((rows.len(), rows.into_iter().sum()))
     }
 }

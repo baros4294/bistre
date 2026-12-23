@@ -30,8 +30,7 @@ class ComposerAsides extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = controller;
-    final goal = ctrl.threadGoal;
+    final ctrl = controller, goal = ctrl.threadGoal;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -134,24 +133,23 @@ Widget buildComposerSteeringBanner(
   FolioController controller,
   void Function(String steeringId) onEdit,
 ) {
-  final theme = BistreTheme.of(context),
-      l10n = BistreLocalizations.of(context),
-      items = controller.pendingSteering;
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  final items = controller.pendingSteering;
   Widget btn(String k, L10nKey lbl, VoidCallback fn) => EngravedButton(
     key: ValueKey<String>(k),
-    label: l10n.t(lbl),
+    label: l.t(lbl),
     compact: true,
     onPressed: fn,
   );
   return _composerBanner(
-    theme.bgSurface.withValues(alpha: 0.65),
+    t.bgSurface.withValues(alpha: 0.65),
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       spacing: 5,
       children: [
         WaxSealBadge(
-          label: l10n.t(L10nKey.composerSteerQueued, {'count': items.length}),
+          label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
           status: WaxSealStatus.warn,
         ).align(AlignmentDirectional.centerStart),
         for (final item in items)
@@ -160,7 +158,7 @@ Widget buildComposerSteeringBanner(
             children: [
               WaxSealBadge(
                 key: ValueKey('steering_lane_${item.id}'),
-                label: l10n.t(
+                label: l.t(
                   item.isSteerLane
                       ? L10nKey.composerSteerLaneSteer
                       : L10nKey.composerSteerLaneFollowUp,
@@ -171,7 +169,7 @@ Widget buildComposerSteeringBanner(
               ),
               InkText.caption(
                 item.content,
-                color: theme.inkPrimary,
+                color: t.inkPrimary,
                 singleLine: true,
               ).exp,
               btn(
@@ -186,7 +184,7 @@ Widget buildComposerSteeringBanner(
                   () => unawaited(controller.promoteQueuedSteering(item)),
                 ),
               bistreCloseButton(
-                l10n.t(L10nKey.shellRemove),
+                l.t(L10nKey.shellRemove),
                 () => unawaited(controller.removeSteeringMessage(item.id)),
                 size: 12,
                 dimension: 22,
@@ -203,24 +201,19 @@ Widget buildComposerQuoteBanner(
   required String quote,
   required VoidCallback onClear,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   return _composerBanner(
-    theme.bgSurface.withValues(alpha: 0.55),
+    t.bgSurface.withValues(alpha: 0.55),
     Row(
       spacing: BistreSpacing.s8,
       children: [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(
-          l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
-          color: theme.inkSecondary,
+          l.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+          color: t.inkSecondary,
           singleLine: true,
         ).exp,
-        bistreCloseButton(
-          l10n.t(L10nKey.chatReplyClear),
-          onClear,
-          dimension: 24,
-        ),
+        bistreCloseButton(l.t(L10nKey.chatReplyClear), onClear, dimension: 24),
       ],
     ),
   );
