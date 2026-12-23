@@ -668,6 +668,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final activeProv = ctrl.activeProvider;
     final assistantName =
         ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
+    final saveTitle = l10n.t(L10nKey.chatCodeSave);
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -772,16 +773,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             }
             final idle = !ctrl.isStreaming;
             final isAst = node.role == 'assistant';
+            final astIdle = isAst && idle;
             final hasBody = node.content.trim().isNotEmpty;
-            VoidCallback asyncTap(Future<void> Function() fn) =>
-                () => unawaited(fn());
+            VoidCallback? when(bool cond, Future<void> Function() fn) =>
+                cond ? () => unawaited(fn()) : null;
             VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? asyncTap(fn) : null;
+                when(idle, fn);
             final branchInfo = ctrl.branchInfoFor(node);
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
-            final nodeSources = isAst
-                ? ctrl.groundingFor(node.id)
-                : const <EngineGroundingSource>[];
             return ReadingColumn(
               key: revealKey,
               child: KeyedSubtree(
@@ -815,70 +814,74 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.
                             isTouchPlatform && index + 2 >= itemCount,
-                        onCopy: asyncTap(() => ctrl.copyText(node.content)),
-                        onCopyPlain: hasBody
-                            ? asyncTap(
-                                () => ctrl.copyText(
-                                  markdownToPlainText(node.content),
-                                ),
-                              )
-                            : null,
+                        onCopy: () => unawaited(ctrl.copyText(node.content)),
+                        onCopyPlain: when(
+                          hasBody,
+                          () =>
+                              ctrl.copyText(markdownToPlainText(node.content)),
+                        ),
                         onBranchNewChat: whenIdle(
                           () => ctrl.branchIntoNewChat(node.id),
                         ),
-                        onSaveAsSkill: isAst && hasBody
-                            ? asyncTap(() => ctrl.saveReplyAsSkill(node))
-                            : null,
-                        onCopyCode: ctrl.copyCode,
-                        onSaveCode: (c, l) => ctrl.saveCodeBlock(
-                          c,
-                          l,
-                          saveTitle: l10n.t(L10nKey.chatCodeSave),
+                        onSaveAsSkill: when(
+                          isAst && hasBody,
+                          () => ctrl.saveReplyAsSkill(node),
                         ),
+                        onCopyCode: ctrl.copyCode,
+                        onSaveCode: (c, l) =>
+                            ctrl.saveCodeBlock(c, l, saveTitle: saveTitle),
                         onReply: () => widget.onReplyToPassage(node.content),
                         onQuoteThinking: widget.onReplyToPassage,
                         onToggleContextPin: whenIdle(
                           () => ctrl.toggleContextStartPin(node.id),
                         ),
                         isPinnedReply: ctrl.isNodePinned(node.id),
-                        onTogglePinReply: asyncTap(
-                          () => ctrl.togglePinNode(node.id),
-                        ),
+                        onTogglePinReply: () =>
+                            unawaited(ctrl.togglePinNode(node.id)),
                         onInspectTurnDetails: () => ctrl.openTurnDetails(node),
-                        onTranslate: hasBody
-                            ? whenIdle(() => ctrl.translateMessage(node))
-                            : null,
-                        sources: nodeSources,
+                        onTranslate: when(
+                          hasBody && idle,
+                          () => ctrl.translateMessage(node),
+                        ),
+                        sources: isAst
+                            ? ctrl.groundingFor(node.id)
+                            : const <EngineGroundingSource>[],
                         onOpenLink: ctrl.openLink,
                         turnGroup: turnGroup,
                         onRewindCheckpoint: rewindCheckpoint,
                         speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
-                        onSpeak: isAst
-                            ? asyncTap(
-                                () => ctrl.speakAssistantMessage(
-                                  node.id,
-                                  node.content,
-                                ),
-                              )
-                            : null,
+                        onSpeak: when(
+                          isAst,
+                          () =>
+                              ctrl.speakAssistantMessage(node.id, node.content),
+                        ),
                         onEditResend: node.role == 'user' && idle
                             ? (e) => ctrl.editUserMessageAndResend(node.id, e)
                             : null,
-                        onEditReply: isAst && idle
+                        onEditReply: astIdle
                             ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
                             : null,
                         isExcluded: ctrl.isExcluded(node.id),
                         onToggleExcluded: whenIdle(
                           () => ctrl.toggleNodeExcluded(node.id),
                         ),
+                        controller: ctrl,
                         onRegenerate: whenIdle(
                           () => isAst
                               ? ctrl.regenerateFromAssistantNode(node)
                               : ctrl.regenerateFromUserNode(node),
                         ),
-                        onContinue: isAst && node.isIncomplete
-                            ? whenIdle(() => ctrl.continueTurn(node))
+                        onRegenerateWithModel: astIdle
+                            ? (p, m) => ctrl.regenerateFromAssistantNode(
+                                node,
+                                providerId: p,
+                                modelId: m,
+                              )
                             : null,
+                        onContinue: when(
+                          astIdle && node.isIncomplete,
+                          () => ctrl.continueTurn(node),
+                        ),
                         onDelete: whenIdle(
                           () => ctrl.deleteMessageNode(node.id),
                         ),
@@ -912,12 +915,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     ctrl.selectSiblingBranch(parentKey, delta);
     // Smooth programmatic glide when switching sibling branch (DESIGN §6).
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _scrollController.hasClients &&
-          _scrollController.position.pixels >
-              _scrollController.position.maxScrollExtent) {
-        _jumpToLatest();
-      }
+      if (!mounted || !_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      if (pos.pixels > pos.maxScrollExtent) _jumpToLatest();
     });
   }
 }

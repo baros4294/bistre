@@ -149,6 +149,8 @@ abstract interface class EngineThreadGateway {
     required String threadId,
     required String userNodeId,
     required String guidance,
+    String? providerId,
+    String? modelId,
   });
   Future<EngineNode> editUserNodeAndStream({
     required String threadId,

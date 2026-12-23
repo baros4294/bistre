@@ -389,10 +389,9 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       );
     }
 
-    final showDetailOnly =
-        ctrl.assistants.isEmpty || _creating || _mobileShowingDetail;
     return SettingsMasterDetailPane(
-      showingDetail: showDetailOnly,
+      showingDetail:
+          ctrl.assistants.isEmpty || _creating || _mobileShowingDetail,
       onWideChanged: (wide) => _lastWide = wide,
       mobileBackLabel: ctrl.assistants.isNotEmpty
           ? l10n.t(L10nKey.settingsTabAssistants)

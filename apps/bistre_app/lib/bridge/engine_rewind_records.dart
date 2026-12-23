@@ -111,9 +111,7 @@ mixin FrbRewindRpcMixin {
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
     required String checkpointId,
-  }) async =>
-      (await frbRpcRaw('rewind_checkpoint', [workspaceRoot, checkpointId]))!
-          as String;
+  }) => frbRpcStr('rewind_checkpoint', [workspaceRoot, checkpointId]);
 
   Future<EngineRewindPreview> previewRewind({
     required String threadId,
@@ -128,7 +126,7 @@ mixin FrbRewindRpcMixin {
     required String workspaceRoot,
     required String checkpointId,
   }) async =>
-      (await frbRpcRaw('get_checkpoint_diff', [workspaceRoot, checkpointId]))
+      (await frbRpcJson('get_checkpoint_diff', [workspaceRoot, checkpointId]))
           as String?;
 
   Future<EngineRewindResult> executeRewind({

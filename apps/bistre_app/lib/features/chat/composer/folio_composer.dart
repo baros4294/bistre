@@ -254,10 +254,8 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _clearTriggerMenu() {
     if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    setState(() => _triggerPrefix = _triggerQuery = '');
+    _triggerSelectedIndex = 0;
   }
 
   bool _applyHighlightedTrigger(BistreLocalizationController l10n) {

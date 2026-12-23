@@ -143,8 +143,17 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent fn raw_exchange(request_id: String) -> Option<RawExchange>;
             Reply Idempotent fn diagnostic_log() -> String;
             Reply Mutating fn clear_diagnostic_log() -> ();
-            Work Mutating fn regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String;
-            Work Mutating fn continue_turn(thread_id: String, assistant_node_id: String) -> String;
+            Work Mutating fn regenerate_reply_guided(
+                thread_id: String,
+                user_node_id: String,
+                guidance: String,
+                provider_id: Option<String>,
+                model_id: Option<String>,
+            ) -> String;
+            Work Mutating fn continue_turn(
+                thread_id: String,
+                assistant_node_id: String,
+            ) -> String;
             Work Mutating fn draft_next_message(thread_id: String, note: String) -> String;
             Reply Idempotent fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
             Reply Idempotent fn list_app_skills() -> Vec<skills::SkillIndexEntry>;

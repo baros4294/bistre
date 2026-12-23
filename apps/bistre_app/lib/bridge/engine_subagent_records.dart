@@ -50,18 +50,16 @@ mixin FrbSubagentRpcMixin {
     required String decision,
     String? feedback,
     bool saveAllowlist = false,
-  }) async =>
-      (await frbRpcRaw('respond_tool_approval_scoped', [
-            threadId,
-            runId,
-            callId,
-            <String, Object?>{
-              'decision': normalizeApprovalDecision(decision),
-              'feedback': ?feedback,
-              'save_allowlist': saveAllowlist,
-            },
-          ]))!
-          as bool;
+  }) => frbRpcBool('respond_tool_approval_scoped', [
+    threadId,
+    runId,
+    callId,
+    <String, Object?>{
+      'decision': normalizeApprovalDecision(decision),
+      'feedback': ?feedback,
+      'save_allowlist': saveAllowlist,
+    },
+  ]);
 
   Future<EngineSubagentTranscriptSlice> listSubagentTranscript({
     required String subRunId,
@@ -100,10 +98,10 @@ mixin FrbSubagentRpcMixin {
     String lane = 'steer',
   }) => frbRpcObj('enqueue_steering', _steer, [threadId, content, lane]);
 
-  Future<List<EngineSteeringMessage>> listPendingSteering(String id) async =>
-      jsonMapList(await frbRpcRaw('list_pending_steering', [id]), _steer);
+  Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
+      frbRpcList('list_pending_steering', _steer, [id]);
 
-  Future<void> deleteSteering(String id) => frbRpcRaw('delete_steering', [id]);
+  Future<void> deleteSteering(String id) => frbRpcJson('delete_steering', [id]);
 
   Future<EngineSteeringMessage?> promoteSteering(String id) =>
       frbRpcOpt('promote_steering', _steer, [id]);
@@ -119,15 +117,12 @@ mixin FrbSubagentRpcMixin {
   Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
       frbRpcObj('discard_subagent_worktree', _worktree, [id]);
 
-  Future<int> gcSubagentWorktrees() async =>
-      ((await frbRpcRaw('gc_subagent_worktrees'))! as num).toInt();
+  Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 
-  Future<List<EngineSkillStateEntry>> listSkillsState({
-    String? threadId,
-  }) async => jsonMapList(
-    await frbRpcRaw('list_skills_state', [threadId]),
-    EngineSkillStateEntry.fromJson,
-  );
+  Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
+      frbRpcList('list_skills_state', EngineSkillStateEntry.fromJson, [
+        threadId,
+      ]);
 
   Future<EngineSkillStateEntry> setSkillEnabled({
     required String slug,
