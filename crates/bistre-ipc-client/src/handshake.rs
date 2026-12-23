@@ -1,4 +1,4 @@
-//! Protocol-agnostic daemon version handshake and ordered semver comparison (`A-082`).
+//! Protocol-agnostic daemon version handshake and ordered semver comparison.
 
 use std::cmp::Ordering;
 
@@ -14,7 +14,7 @@ use crate::client::{
     read_ipc_frame_within, send_daemon_rpc_probe, write_ipc_frame,
 };
 
-/// Result of a versioned IPC handshake against a running daemon (`A-082`).
+/// Result of a versioned IPC handshake against a running daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonHandshake {
     pub protocol_version: u32,
@@ -58,7 +58,7 @@ pub(crate) fn compare_daemon_version(
 }
 
 /// Probes the daemon's wire protocol version and core semver using the protocol-agnostic
-/// `daemon_version_probe` RPC, falling back to legacy `health` for older daemons (`A-082`).
+/// `daemon_version_probe` RPC, falling back to legacy `health` for older daemons.
 pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
     let mut stream = open_daemon_stream_probe(endpoint).await?;
     let request = DaemonRpcRequest {

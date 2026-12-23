@@ -7,8 +7,6 @@ import 'package:bistre_app/platform/vault_key_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../search/inline_find_and_global_search_cases.dart';
-
 frb.EventFrame _jsonFrame(Map<String, Object?> payload, {int kind = 2}) =>
     frb.EventFrame(
       kind: kind,
@@ -519,6 +517,4 @@ void main() {
     expect(health.vaultState, 'locked');
     expect(health.vaultDetail, 'Secret Service keyring locked');
   });
-
-  registerInlineFindAndGlobalSearchTests();
 }

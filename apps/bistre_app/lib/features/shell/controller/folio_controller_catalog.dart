@@ -602,7 +602,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
           );
   }
 
-  /// Copies an exported thread payload to the clipboard after scrubbing private metadata (`A-070`).
+  /// Copies an exported thread payload to the clipboard after scrubbing private metadata.
   Future<void> copyExportedThreadToClipboard(
     String content,
     String format,

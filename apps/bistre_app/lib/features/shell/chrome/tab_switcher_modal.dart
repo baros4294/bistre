@@ -77,7 +77,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
         compact = !widget.isWide;
     final sheetRadius = compact
         ? const BorderRadiusDirectional.vertical(top: Radius.circular(18))
-        : BorderRadiusDirectional.circular(12);
+        : BistreRadius.surface;
     final modalMaxW = compact
         ? media.width
         : (media.width * 0.92).clamp(280.0, 860.0);

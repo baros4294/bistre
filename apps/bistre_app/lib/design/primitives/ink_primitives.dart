@@ -70,7 +70,7 @@ class FolioSurface extends StatelessWidget {
     required this.child,
     this.tone = FolioTone.surface,
     this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = 10,
+    this.borderRadius = BistreRadius.r10,
     this.customBorderRadius,
     this.bordered = true,
     this.boxShadow,
@@ -94,7 +94,7 @@ class FolioSurface extends StatelessWidget {
           FolioTone.surface => theme.bgSurface,
           FolioTone.elevated => theme.bgElevated,
         },
-        borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
+        borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
       ),
@@ -326,7 +326,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               child: EaseDecoration(
                 decoration: bistreBox(
                   color: bg,
-                  radius: BorderRadius.circular(9),
+                  radius: BistreRadius.control,
                   borderColor: secondaryFocus ? theme.accentBrass : outline,
                   borderWidth: secondaryFocus ? 2 : 1,
                   boxShadow: !enabled || !widget.primary
@@ -403,7 +403,7 @@ class WaxSealBadge extends StatelessWidget {
       label: label,
       child: bistrePanel(
         theme.bgSurface,
-        radius: BorderRadius.circular(999),
+        radius: BistreRadius.full,
         border: accent,
         child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
@@ -660,7 +660,7 @@ class _QuillInputState extends State<QuillInput>
     if (!widget.frameless) {
       surface = bistrePanel(
         theme.bgElevated,
-        radius: BorderRadius.circular(10),
+        radius: BistreRadius.card,
         border: hasError
             ? theme.statusErr
             : (_focused ? theme.accentBrass : theme.borderControl),
@@ -751,7 +751,7 @@ class InkChip extends StatelessWidget {
             decoration: bistreBox(
               color: selected ? theme.bgElevated : theme.bgSurface,
               borderColor: selected ? theme.accentBrass : theme.borderControl,
-              radius: BorderRadius.circular(6),
+              radius: BistreRadius.chip,
             ),
             child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
               Center(
