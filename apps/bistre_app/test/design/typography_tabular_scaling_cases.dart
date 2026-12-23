@@ -27,7 +27,7 @@ void _expectTabularText(WidgetTester tester, Finder finder) {
   expect(_hasTabular(text.style), isTrue);
 }
 
-void registerTypographyScalingTests() {
+void registerTypographyTabularScalingTests() {
   testWidgets(
     'BistreTypography, resolveInkTextStyle, and InkText apply tabularFigures only when enabled',
     (tester) async {

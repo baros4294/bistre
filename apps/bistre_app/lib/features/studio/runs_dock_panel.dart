@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../bridge/bistre_engine.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -11,7 +10,6 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/power_guard_host.dart';
-import '../chat/feed/content_direction.dart';
 import '../settings/shell/settings_helpers.dart'
     show SettingsControllerListenerMixin;
 import '../shell/controller/folio_controller.dart';
@@ -21,6 +19,8 @@ import 'chat_files_tab.dart';
 import 'studio_overview_sections.dart';
 import 'studio_run_card.dart';
 import 'studio_section_header.dart';
+
+export 'studio_run_card.dart' show buildGroundingSourceRow;
 
 /// Single-column collapsible Studio workbench (`328 px` wide, docked at >= 960 dp or overlay
 /// below; ADR-0022). Surfaces Goal, Subagents, Background tasks, Queued messages, Files,
@@ -39,15 +39,28 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
+  int _lastFilesRevealVersion = 0;
 
   @override
   Listenable get listenedController => widget.controller;
   @override
-  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
+  void onListenedControllerChanged() {
+    _syncNextRequestForActiveThread();
+    _syncFilesReveal();
+  }
+
+  void _syncFilesReveal() {
+    final ver = widget.controller.studioFilesRevealVersion;
+    if (ver != _lastFilesRevealVersion) {
+      _lastFilesRevealVersion = ver;
+      _sectionOverrides['files'] = true;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _syncFilesReveal();
     unawaited(widget.controller.ensureAgentRunsLoaded());
     unawaited(widget.controller.refreshThreadSummary());
   }
@@ -100,10 +113,14 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final ctrl = widget.controller;
     final power = ctrl.powerStatus;
     final allRuns = ctrl.agentRuns;
-    final subagents = allRuns
-        .where((r) => r.isSubagent)
-        .toList(growable: false);
-    final runs = allRuns.where((r) => !r.isSubagent).toList(growable: false);
+    final subagents = [
+      for (final r in allRuns)
+        if (r.isSubagent) r,
+    ];
+    final runs = [
+      for (final r in allRuns)
+        if (!r.isSubagent) r,
+    ];
     final steering = ctrl.pendingSteering;
     final goal = ctrl.threadGoal;
     final bgTasks = ctrl.backgroundTasks;
@@ -308,6 +325,15 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   }
 }
 
+Widget _dockIconBtn(BistreUiIcon icon, String label, VoidCallback onPressed) =>
+    BistreIconButton(
+      icon: icon,
+      size: 13,
+      dimension: 28,
+      semanticsLabel: label,
+      onPressed: onPressed,
+    );
+
 Widget _nextRequestSectionBody(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -336,19 +362,15 @@ Widget _nextRequestSectionBody(
             color: theme.inkSecondary,
             singleLine: true,
           ).exp,
-          BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            onPressed: () => unawaited(controller.copyText(req.bodyJson)),
+          _dockIconBtn(
+            BistreUiIcon.copy,
+            l10n.t(L10nKey.chatActionCopy),
+            () => unawaited(controller.copyText(req.bodyJson)),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.refresh,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.studioTabPrompt),
-            onPressed: () => unawaited(controller.refreshPromptInspector()),
+          _dockIconBtn(
+            BistreUiIcon.refresh,
+            l10n.t(L10nKey.studioTabPrompt),
+            () => unawaited(controller.refreshPromptInspector()),
           ),
         ],
       ),
@@ -400,85 +422,3 @@ Widget _keepAwakeFooter(
     ],
   ),
 );
-
-/// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
-Widget buildGroundingSourceRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required EngineGroundingSource source,
-  int? citationIndex,
-  required VoidCallback onOpenLink,
-  required VoidCallback onCopyLink,
-  int? turnNumber,
-}) {
-  final cited = source.citedText;
-  return FolioSurface(
-    tone: FolioTone.elevated,
-    borderRadius: BistreRadius.r8,
-    padding: BistreSpacing.steb(10, 8, 4, 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        BistreSpacing.only(t: 2).pad(
-          citationIndex != null
-              ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
-              : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
-        ),
-        const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            OwnDirection(
-              text: source.title.isEmpty ? source.url : source.title,
-              child: InkText.label(
-                source.title.isEmpty ? source.url : source.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            Row(
-              spacing: 6,
-              children: [
-                InkText.caption(
-                  source.host,
-                  singleLine: true,
-                  textDirection: TextDirection.ltr,
-                ).flexible,
-                if (turnNumber != null)
-                  InkText.caption(
-                    l10n.t(L10nKey.chatSourcesTurnLabel, <String, Object?>{
-                      'turn': turnNumber,
-                    }),
-                  ),
-              ],
-            ),
-            if (cited != null && cited.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              InkText.compact(
-                cited,
-                color: theme.inkSecondary,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ],
-        ).exp,
-        BistreIconButton(
-          icon: BistreUiIcon.globe,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
-          onPressed: onOpenLink,
-        ),
-        BistreIconButton(
-          icon: BistreUiIcon.copy,
-          size: 13,
-          dimension: 28,
-          semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
-          onPressed: onCopyLink,
-        ),
-      ],
-    ),
-  );
-}

@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
@@ -420,6 +421,69 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'ReviewPending opens worktree review sheet via previewSubagentWorktree and ToolDiffViewer without transcript scraping',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Review', updatedAtMs: 2000);
+      final run = _subRun(
+        id: 'sub-review-1',
+        threadId: thread.id,
+        status: 'review_pending',
+        worktreePath: '/tmp/wt-review-1',
+      );
+      gw.on<EngineWorktreePreviewResult>(
+        'previewSubagentWorktree',
+        (_) => const EngineWorktreePreviewResult(
+          subRunId: 'sub-review-1',
+          status: 'review_pending',
+          unifiedDiff: '--- a/lib/service.dart\n+++ b/lib/service.dart\n@@ -1 +1 @@\n-old\n+new\n',
+          filesChanged: <String>['lib/service.dart'],
+          worktreePath: '/tmp/wt-review-1',
+        ),
+      );
+      final ctrl = await _bootController(gw, runs: [run]);
+      addTearDown(ctrl.dispose);
+
+      final l10n = await pumpThemed(
+        t,
+        Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => SingleChildScrollView(
+                child: SubagentInspectorSection(
+                  controller: ctrl,
+                  subagents: [run],
+                ),
+              ),
+            ),
+          ],
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
+
+      expect(
+        find.text(l10n.t(L10nKey.subagentStatusReviewPending)),
+        findsOneWidget,
+      );
+      await t.tap(find.text(l10n.t(L10nKey.subagentReviewOpen)));
+      await pumpFrames(t, 6);
+
+      expect(gw.callsTo('previewSubagentWorktree').length, 1);
+      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
+      expect(find.text(l10n.t(L10nKey.subagentReviewTitle)), findsOneWidget);
+      expect(find.byType(ToolDiffViewer), findsOneWidget);
+      expect(find.textContaining('lib/service.dart'), findsWidgets);
+
+      await t.tap(find.text(l10n.t(L10nKey.subagentConflictApply)));
+      await pumpFrames(t, 6);
+      expect(gw.callsTo('applySubagentWorktree').length, 1);
+      expect(find.byType(SubagentConflictSheet), findsNothing);
+    },
+  );
+
   registerSubagentLiveDrawerTests();
   registerSubagentOverlayTests();
 }

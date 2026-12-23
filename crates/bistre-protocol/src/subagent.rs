@@ -134,6 +134,16 @@ pub struct WorktreeConflictResult {
     pub message: String,
 }
 
+/// Structured read-only diff preview of a preserved subagent worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreePreviewResult {
+    pub sub_run_id: String,
+    pub status: RunStatus,
+    pub unified_diff: String,
+    pub files_changed: Vec<String>,
+    pub worktree_path: Option<String>,
+}
+
 /// Unified skill state entry surfaced across global + per-thread toggle APIs (`agentskills.io`).
 #[expect(
     clippy::struct_excessive_bools,

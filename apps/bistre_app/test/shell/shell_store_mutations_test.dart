@@ -624,7 +624,6 @@ void main() {
       (null, false),
     );
   });
-
   registerOnboardingVerifyAndPickerTests();
   registerShellNoticeActionTests();
 }

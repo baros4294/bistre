@@ -261,17 +261,7 @@ fn ok_tool_output(
     summary: String,
     output_text: String,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier,
-        ok: true,
-        summary,
-        output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    ToolExecutionOutput::simple(tool_name, risk_tier, true, summary, output_text)
 }
 
 fn opt_trimmed<'a>(args: &'a Value, key: &str) -> Option<&'a str> {

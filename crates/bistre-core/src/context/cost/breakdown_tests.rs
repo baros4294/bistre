@@ -54,7 +54,7 @@ fn seed_mcp_tools(
 
 /// The tool rows add up to exactly what a run counts for the same catalog.
 #[test]
-fn tool_rows_match_run_tokens() -> Result<(), Box<dyn std::error::Error>> {
+fn tool_rows_match_run_schema_tokens() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("b.sqlite"))?;
     let ws = dir.path().join("ws");
@@ -206,7 +206,7 @@ fn seed_test_thread(
 /// `save_draft` keeps `non_draft_revision` unchanged (cache hit), while settings, MCP,
 /// branch node, and pricing updates invalidate the cache.
 #[tokio::test]
-async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::error::Error>> {
+async fn cache_invalidates_on_non_draft_mutations() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -291,7 +291,7 @@ async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::err
 
 /// Repeated draft breakdown calls hit the cache and run substantially faster than full rebuilds.
 #[tokio::test]
-async fn repeated_draft_breakdowns_beat_full_rebuild() -> Result<(), Box<dyn std::error::Error>> {
+async fn cached_draft_breakdowns_beat_full_rebuilds() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -375,7 +375,7 @@ async fn repeated_draft_breakdowns_beat_full_rebuild() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn mcp_usage_sink_indexes_bounded_servers() {
+fn mcp_usage_sink_enforces_server_bounds() {
     let mut servers = Vec::new();
     let mut truncated = false;
     let srv_a = make_mcp_server("srv-a", "Server A");
