@@ -231,12 +231,10 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                 onPointerUp: (_) => _setPressed(false),
                 onPointerCancel: (_) => _setPressed(false),
                 child: EaseDecoration(
-                  decoration: BoxDecoration(
+                  decoration: bistreBox(
                     color: bg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: focused
-                        ? Border.all(color: theme.accentBrass, width: 1.6)
-                        : null,
+                    borderColor: focused ? theme.accentBrass : null,
+                    borderWidth: 1.6,
                   ),
                   child:
                       (widget.iconBuilder?.call(fg) ??
@@ -502,7 +500,7 @@ class LabIcon extends StatelessWidget {
 
     if (customPath.isNotEmpty && _customIconExists(customPath)) {
       mark = ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BistreRadius.tiny,
         // Decoded at the size it is drawn, never the file's full size.
         child: Image.file(
           File(customPath),
@@ -538,7 +536,7 @@ class LabIcon extends StatelessWidget {
       dimension: size + 12,
       child: bistrePanel(
         theme.bgElevated,
-        radius: BorderRadius.circular(8),
+        radius: BistreRadius.control,
         border: theme.borderHairline,
         child: mark.centered,
       ),
