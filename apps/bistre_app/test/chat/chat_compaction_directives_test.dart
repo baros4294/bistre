@@ -20,7 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'slash_dispatch_and_fork_test_cases.dart';
+import 'slash_dispatch_fork_cases.dart';
 
 Finder _composerEditable() => find.descendant(
   of: find.byKey(const Key('composer_input')),

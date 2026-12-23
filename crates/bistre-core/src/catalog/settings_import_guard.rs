@@ -366,5 +366,5 @@ fn is_sensitive_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "settings_import_guard_proptest_tests.rs"]
+#[path = "settings_import_proptest_tests.rs"]
 mod proptests;
