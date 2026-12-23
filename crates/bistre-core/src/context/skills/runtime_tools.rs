@@ -15,7 +15,7 @@ use crate::tools::ToolExecutionOutput;
 use crate::tools::secret_paths::is_forbidden_secret_path;
 
 use super::{
-    KV_THREAD_UNLOADED_PREFIX, MAX_SKILL_RESOURCE_BYTES, list_skills_state, load_string_set,
+    KV_THREAD_UNLOADED_PREFIX, MAX_SKILL_RESOURCE_BYTES, list_skills_state, load_kv_json,
     opaque_skill_slug,
 };
 
@@ -38,7 +38,10 @@ pub(crate) async fn dispatch_skill_tool(
     let name = tool_name.to_owned();
     let args = args.clone();
     crate::off_worker::blocking(move || match name.as_str() {
-        "skill_load" => dispatch_skill_load(&storage, &data_dir, &roots, &tid, &args),
+        "skill_load" => {
+            let home = crate::rules::resolve_user_home_dir();
+            dispatch_skill_load_with_home(&storage, &data_dir, &roots, &tid, &args, home.as_deref())
+        }
         "skill_search" => dispatch_skill_search(&storage, &data_dir, &roots, &tid, &args),
         "skill_resource" => dispatch_skill_resource(&storage, &data_dir, &roots, &tid, &args),
         _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
@@ -63,7 +66,7 @@ pub(crate) fn dispatch_skill_unload(
 ) -> BistreResult<ToolExecutionOutput> {
     let slug = req_arg(args, "slug", "skill_slug_empty")?;
     let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
-    let mut set = load_string_set(storage, &key)?;
+    let mut set: std::collections::HashSet<String> = load_kv_json(storage, &key)?;
     set.insert(slug.to_owned());
     let mut vec: Vec<String> = set.into_iter().collect();
     vec.sort();
@@ -232,25 +235,6 @@ pub(crate) fn build_skills_index_section(
 
 /// Executes `skill_load` by opaque slug or confined path across workspace, app, and opt-in
 /// user-global skill roots (fail closed on path escape, disabled, or manual-only skills).
-pub(crate) fn dispatch_skill_load(
-    storage: &StorageHandle,
-    data_dir: &Path,
-    workspace_roots: &[PathBuf],
-    thread_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let home = crate::rules::resolve_user_home_dir();
-    dispatch_skill_load_with_home(
-        storage,
-        data_dir,
-        workspace_roots,
-        thread_id,
-        args,
-        home.as_deref(),
-    )
-}
-
-/// Same as [`dispatch_skill_load`] with an explicit `home_dir` for deterministic testing.
 pub(crate) fn dispatch_skill_load_with_home(
     storage: &StorageHandle,
     data_dir: &Path,
