@@ -140,8 +140,8 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     let mut totals = (0_u64, 0_u32);
     for node in history {
         for att in crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref()) {
-            let est = data_dir.map_or(512, |dir| {
-                crate::attachments::estimate_attachment_tokens(dir, &att)
+            let est = data_dir.map_or(512, |d| {
+                crate::attachments::estimate_attachment_tokens(d, &att)
             });
             totals = (totals.0.saturating_add(est), totals.1.saturating_add(1));
         }
@@ -190,55 +190,47 @@ pub(crate) fn build_invariant_breakdown(
     leaf_id: &str,
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<InvariantBreakdown> {
-    let (thread, assistant) =
-        crate::engine::engine_queries::get_thread_and_assistant(storage, thread_id)?;
-    let settings = storage.load_settings()?;
-    let asst = assistant.as_ref();
+    use crate::{context::cost, engine::engine_queries, engine_runs, provider_prefs};
+    let (thread, assistant) = engine_queries::get_thread_and_assistant(storage, thread_id)?;
+    let (settings, asst) = (storage.load_settings()?, assistant.as_ref());
     let base_prompt = thread
         .system_prompt_override
         .clone()
         .unwrap_or_else(|| asst.map_or_else(String::new, |a| a.system_prompt.clone()));
-    let defaults = crate::provider_prefs::load_default_models(storage);
+    let def = provider_prefs::load_default_models(storage);
     let provider_id = first_non_empty(&[
         thread.provider_id_override.as_deref(),
         asst.map(|a| a.default_provider_id.as_str()),
-        Some(&defaults.global_provider_id),
+        Some(&def.global_provider_id),
         Some(&settings.active_provider_id),
     ]);
     let model = first_non_empty(&[
         thread.model_id_override.as_deref(),
         asst.map(|a| a.default_model_id.as_str()),
-        Some(&defaults.global_model_id),
+        Some(&def.global_model_id),
         Some(&settings.active_model_id),
     ]);
     let (m_ref, pid) = (model.as_deref(), provider_id.as_deref());
-    let prov_adv = pid.map(|id| crate::provider_prefs::load_provider_advanced(storage, id));
+    let prov_adv = pid.map(|id| provider_prefs::load_provider_advanced(storage, id));
     let rates = m_ref.and_then(rates_for);
-    let limit_tokens = m_ref
-        .and_then(|m| crate::context::cost::context_limit(prov_adv.as_ref(), m, rates.as_ref()));
+    let limit_tokens =
+        m_ref.and_then(|m| cost::context_limit(prov_adv.as_ref(), m, rates.as_ref()));
     let base_prompt =
-        crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
-    let (history, _mode, effective_prompt) =
-        crate::engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
-    let sys_t = compaction::estimate_tokens_for_model(&base_prompt, m_ref);
-    let proj_t = crate::projects::project_instructions(storage, thread_id)?
-        .map_or(0, |b| compaction::estimate_tokens_for_model(&b, m_ref));
-    let ws_t = compaction::estimate_tokens_for_model(&effective_prompt, m_ref)
-        .saturating_sub(sys_t)
-        .saturating_sub(proj_t);
+        engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
+    let (history, _mode, effective) =
+        engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
+    let est = |s: &str| compaction::estimate_tokens_for_model(s, m_ref);
+    let sys_t = est(&base_prompt);
+    let proj_t = crate::projects::project_instructions(storage, thread_id)?.map_or(0, |b| est(&b));
+    let ws_t = est(&effective).saturating_sub(sys_t).saturating_sub(proj_t);
     let tools = tool_rows(storage, &thread, &history, m_ref)?;
-    let base_categories = assemble_base_categories(
-        &history,
-        m_ref,
-        (sys_t, proj_t, ws_t),
-        &tools,
-        attachment_totals(&history, data_dir),
-    );
+    let att = attachment_totals(&history, data_dir);
+    let categories = assemble_base_categories(&history, m_ref, (sys_t, proj_t, ws_t), &tools, att);
     let res = u64::from(compaction::auto_compact_reserve_percent(
         settings.auto_compact_at_percent,
     ));
     let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
-    let cost_ctx = crate::context::cost::resolve_request_cost_context(
+    let cost_ctx = cost::resolve_request_cost_context(
         storage,
         thread_id,
         pid,
@@ -246,17 +238,18 @@ pub(crate) fn build_invariant_breakdown(
         rates,
         tools.tools_enabled,
     )?;
+    let base = ContextBreakdown {
+        categories,
+        limit_tokens,
+        reserve_tokens,
+        mcp: tools.servers,
+        mcp_truncated: tools.truncated,
+        estimated_request_cost_micros: None,
+        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
+    };
     Ok(InvariantBreakdown {
         model,
-        base: ContextBreakdown {
-            categories: base_categories,
-            limit_tokens,
-            reserve_tokens,
-            mcp: tools.servers,
-            mcp_truncated: tools.truncated,
-            estimated_request_cost_micros: None,
-            prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
-        },
+        base,
         cost_ctx,
     })
 }
@@ -279,23 +272,19 @@ pub(crate) fn branch_context_breakdown(
 }
 
 fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
-    let last_asst = history
+    let last = history
         .iter()
         .rev()
         .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
     let meta = crate::ok_opt(serde_json::from_str::<Value>(
-        last_asst.provider_meta_json.as_deref()?,
+        last.provider_meta_json.as_deref()?,
     ))?;
     let usage = meta.get("usage")?;
     let field = |k| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
     let (input, cached) = (field("input_tokens"), field("cached_input_tokens"));
-    let total_in = input.saturating_add(cached);
-    (total_in > 0)
-        .then(|| {
-            crate::ok_opt(u8::try_from(
-                (cached.saturating_mul(100) / total_in).min(100),
-            ))
-        })
+    let total = input.saturating_add(cached);
+    (total > 0)
+        .then(|| crate::ok_opt(u8::try_from((cached.saturating_mul(100) / total).min(100))))
         .flatten()
 }
 
@@ -327,11 +316,9 @@ fn tool_rows(
         &mut rows.truncated,
         (MAX_SERVERS, MAX_TOOLS),
     );
-    let bump =
-        |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
+    let bump = |a: (u64, u32), t: u64| (a.0.saturating_add(t), a.1.saturating_add(1));
     for schema in &catalog.canonical_schemas {
-        let name = schema_name(schema);
-        let tokens = tool_schema_tokens(schema, model);
+        let (name, tokens) = (schema_name(schema), tool_schema_tokens(schema, model));
         if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
             if let Some((srv, remote)) = catalog.mcp_dispatch.get(name) {
@@ -377,16 +364,15 @@ fn prepare_inspected_turn(
     String,
     crate::agent_tools::ActiveToolCatalog,
 )> {
-    let base_prompt = first_non_empty(&[
+    let base = first_non_empty(&[
         thread.system_prompt_override.as_deref(),
         assistant.map(|a| a.system_prompt.as_str()),
     ])
     .unwrap_or_default();
-    let base_prompt =
-        crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
+    let base = crate::engine_runs::with_user_name(base, &settings.user_display_name, thread.mode);
     let leaf = thread.active_head_node_id.as_deref().unwrap_or("");
-    let (mut history, thread_mode, effective_system_prompt) =
-        crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base_prompt)?;
+    let (mut history, mode, prompt) =
+        crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base)?;
     crate::media_wire::carry_generated_media(&mut history, reads);
     if !draft.trim().is_empty() {
         history.push(NodeRecord {
@@ -399,8 +385,8 @@ fn prepare_inspected_turn(
             created_at_ms: crate::engine_runs::utc_now_unix_ms(),
         });
     }
-    let tool_catalog = load_turn_catalog(storage, &thread.id, thread_mode, &history)?;
-    Ok((history, effective_system_prompt, tool_catalog))
+    let catalog = load_turn_catalog(storage, &thread.id, mode, &history)?;
+    Ok((history, prompt, catalog))
 }
 
 impl crate::InProcessEngine {
@@ -411,20 +397,22 @@ impl crate::InProcessEngine {
         thread_id: &str,
         draft: &str,
     ) -> BistreResult<InspectedRequest> {
+        use crate::{
+            media_gen, paid_tools, provider_prefs, providers, replay_policy, turn_context,
+        };
         let settings = self.storage.load_settings()?;
         let (thread, assistant) =
             crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
-        let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);
-        let spoken = prov_adv.speaking(&provider);
+        let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);
+        let spoken = adv.speaking(&provider);
         let prices = self.pricing.snapshot();
         let rates = prices.lookup(&crate::registry::CatalogScope::of(&spoken), &model);
-        let wired = crate::media_gen::chat_wire_for(spoken, rates.as_ref());
-        let overrides =
-            crate::provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
+        let wired = media_gen::chat_wire_for(spoken, rates.as_ref());
+        let overrides = provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
         let reads = rates.as_ref().and_then(|r| r.input_modalities);
-        let (history, effective_system_prompt, tool_catalog) = prepare_inspected_turn(
+        let (history, prompt, catalog) = prepare_inspected_turn(
             &self.storage,
             &settings,
             &thread,
@@ -432,45 +420,44 @@ impl crate::InProcessEngine {
             reads,
             draft,
         )?;
-        let tools_wire = tool_catalog.wire_tools_for_dialect(wired.dialect);
-        let tools_canonical = tool_catalog.canonical_json();
-        let replay_ctx = crate::replay_policy::ReplayContext::new(
+        let tools_wire = catalog.wire_tools_for_dialect(wired.dialect);
+        let tools_json = catalog.canonical_json();
+        let replay = replay_policy::ReplayContext::new(
             wired.dialect,
             &wired.id,
             &model,
-            &effective_system_prompt,
-            &tools_canonical,
+            &prompt,
+            &tools_json,
             Some(thread_id),
         );
-        let store_enabled = crate::provider_prefs::stores_on_server(
+        let store = provider_prefs::stores_on_server(
             settings.provider_stateless_default,
             wired.use_server_state_cache,
         );
-        let chain = prov_adv
+        let chain = adv
             .use_stateful_chaining
-            .then(|| crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled))
+            .then(|| replay_policy::chain_plan(&history, &replay, store))
             .flatten();
-        let reply_prefill =
-            crate::provider_prefs::load_thread_reply_prefill(&self.storage, thread_id);
-        let tools_enabled = tool_catalog.trust_preset != bistre_protocol::TrustPreset::Off;
-        let media_pick = crate::media_gen::load_media_pick(&self.storage);
-        let opts = crate::providers::StreamRequestOptions {
-            replay_ctx: Some(&replay_ctx),
+        let tools_on = catalog.trust_preset != bistre_protocol::TrustPreset::Off;
+        let media_pick = media_gen::load_media_pick(&self.storage);
+        let capped = turn_context::spending_capped(&self.storage, thread_id);
+        let opts = providers::StreamRequestOptions {
+            replay_ctx: Some(&replay),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
             previous_server_id: chain.as_ref().map(|c| c.previous_id.as_str()),
             chain_first_new_index: chain.as_ref().map_or(0, |c| c.first_new_index),
-            store: store_enabled,
+            store,
             private_requests: settings.provider_stateless_default,
-            allow_insecure_http: prov_adv.allow_insecure_http,
-            anthropic_cache_1h: prov_adv.anthropic_cache_1h,
-            anthropic_server_compaction: prov_adv.enable_server_compaction,
-            endpoint_path: prov_adv.endpoint_path.as_deref(),
-            auth_mode: prov_adv.auth_mode,
-            disable_legacy_fallback: !prov_adv.use_legacy_fallback,
-            reply_prefill,
+            allow_insecure_http: adv.allow_insecure_http,
+            anthropic_cache_1h: adv.anthropic_cache_1h,
+            anthropic_server_compaction: adv.enable_server_compaction,
+            endpoint_path: adv.endpoint_path.as_deref(),
+            auth_mode: adv.auth_mode,
+            disable_legacy_fallback: !adv.use_legacy_fallback,
+            reply_prefill: provider_prefs::load_thread_reply_prefill(&self.storage, thread_id),
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
-            media_out: prov_adv
+            media_out: adv
                 .output_modalities(&model, rates.clone())
                 .unwrap_or_default(),
             reads,
@@ -480,32 +467,33 @@ impl crate::InProcessEngine {
                 .as_deref()
                 .or_else(|| prices.voice(&model)),
             media_pick: media_pick.clone(),
-            provider_tools: crate::turn_context::provider_tools_on(
+            provider_tools: turn_context::provider_tools_on(
                 &self.storage,
                 thread_id,
-                &prov_adv,
-                tools_enabled,
+                &adv,
+                tools_on,
             ),
-            paid_tools: crate::paid_tools::paid_tools(
-                &prov_adv,
+            paid_tools: paid_tools::paid_tools(
+                &adv,
                 wired.dialect,
                 rates.as_ref(),
-                tools_enabled,
-                crate::turn_context::spending_capped(&self.storage, thread_id),
+                tools_on,
+                capped,
             ),
-            ..crate::providers::StreamRequestOptions::default()
+            ..providers::StreamRequestOptions::default()
         };
-        let empty_uploads = std::collections::HashMap::new();
-        let wire = crate::providers::build_stream_request_full(
+        let empty = std::collections::HashMap::new();
+        let base_url = wired.base_url.trim_end_matches('/');
+        let wire = providers::build_stream_request_full(
             wired.dialect,
-            wired.base_url.trim_end_matches('/'),
+            base_url,
             &model,
-            &effective_system_prompt,
+            &prompt,
             &history,
             gen_params,
-            store_enabled,
+            store,
             Some(&self.data_dir),
-            &empty_uploads,
+            &empty,
             &opts,
         );
         let body_json = wire.body.map_or_else(
@@ -529,8 +517,7 @@ fn redacted_headers(headers: &reqwest::header::HeaderMap) -> Vec<(String, String
         .iter()
         .filter(|(n, _)| !SECRET.contains(&n.as_str()))
         .filter_map(|(n, v)| {
-            v.to_str()
-                .map_or(None, |s| Some((n.as_str().to_owned(), s.to_owned())))
+            crate::ok_opt(v.to_str()).map(|s| (n.as_str().to_owned(), s.to_owned()))
         })
         .collect()
 }

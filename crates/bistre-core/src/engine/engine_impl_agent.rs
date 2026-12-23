@@ -84,12 +84,10 @@ impl InProcessEngine {
                 &content,
                 "[]".to_owned(),
             )?;
-            let pending_count =
-                u32::try_from(self.storage.list_pending_steering(&thread_id)?.len())
-                    .unwrap_or(u32::MAX);
+            let pending = self.storage.list_pending_steering(&thread_id)?.len();
             let ev = EngineEvent::SteeringQueueChanged {
                 thread_id: thread_id.clone(),
-                pending_count,
+                pending_count: u32::try_from(pending).unwrap_or(u32::MAX),
             };
             emit_logged(&self.storage, &self.events_tx, Some(thread_id), ev);
             Ok(msg)
@@ -106,12 +104,8 @@ impl InProcessEngine {
             .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
         let actions =
             agent::handle_power_event(&self.storage, &settings, &self.events_tx, event, spent)?;
-        emit(
-            &self.events_tx,
-            EngineEvent::PowerStatusChanged {
-                status: self.power.status(),
-            },
-        );
+        let status = self.power.status();
+        emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
         Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
     }
 
@@ -122,28 +116,24 @@ impl InProcessEngine {
         draft: String,
     ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
         let prices = self.pricing.snapshot();
-        let key = (
-            thread_id.clone(),
-            leaf_node_id.clone(),
-            self.storage.non_draft_revision(),
-        );
+        let rev = self.storage.non_draft_revision();
+        let key = (thread_id.clone(), leaf_node_id.clone(), rev);
         if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
             return Box::pin(async move { Ok(cached.with_draft(&draft)) });
         }
-        let dir = self.data_dir.clone();
-        let cache = self.breakdown_cache.clone();
+        let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone());
         Box::pin(off_worker(&self.storage, move |s| {
-            let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
-            let invariant =
-                std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(
-                    s,
-                    Some(&dir),
-                    &thread_id,
-                    &leaf_node_id,
-                    &rates_for,
-                )?);
-            let breakdown = invariant.with_draft(&draft);
-            cache.insert(key, prices, invariant);
+            let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
+            let inv = crate::context_breakdown::build_invariant_breakdown(
+                s,
+                Some(&dir),
+                &thread_id,
+                &leaf_node_id,
+                &rates,
+            )?;
+            let inv = std::sync::Arc::new(inv);
+            let breakdown = inv.with_draft(&draft);
+            cache.insert(key, prices, inv);
             Ok(breakdown)
         }))
     }
@@ -160,10 +150,7 @@ impl InProcessEngine {
                 return None;
             }
         };
-        let bytes = raw?;
-        let Ok(s) = String::from_utf8(bytes.to_vec()) else {
-            return None;
-        };
+        let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
         (!s.trim().is_empty()).then_some(s)
     }
     pub fn discover_mcp_server(
@@ -174,17 +161,18 @@ impl InProcessEngine {
             let report =
                 mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?;
             let static_bearer = self.load_mcp_bearer(&server.id);
-            let effective = crate::mcp_refresh::effective_bearer_token(
+            let eff = crate::mcp_refresh::effective_bearer_token(
                 &self.vault,
                 &server.id,
                 static_bearer.as_deref(),
             );
+            let auth = crate::mcp_refresh::auth_context(eff.as_deref());
             crate::mcp_refresh::store_tools(
                 &self.storage,
                 &server.id,
                 &report.tools,
                 utc_now_unix_ms(),
-                &crate::mcp_refresh::auth_context(effective.as_deref()),
+                &auth,
             );
             Ok(report)
         })

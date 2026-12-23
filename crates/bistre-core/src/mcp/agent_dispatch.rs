@@ -85,7 +85,7 @@ pub(crate) fn dispatch_mcp_schema(
     let wanted = trimmed_arg(args, "tool_name")
         .or_else(|| trimmed_arg(args, "tool"))
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let resolved_name = match trimmed_arg(args, "server_id") {
+    let name = match trimmed_arg(args, "server_id") {
         Some(sid) => {
             find_exposed_by_server_and_tool(catalog, sid, wanted).ok_or_else(unknown_mcp_tool)?
         }
@@ -93,18 +93,19 @@ pub(crate) fn dispatch_mcp_schema(
     };
     let schema = catalog
         .deferred_mcp_schemas
-        .get(resolved_name)
+        .get(name)
         .or_else(|| {
             catalog
                 .canonical_schemas
                 .iter()
-                .find(|s| s.get("name").and_then(Value::as_str) == Some(resolved_name))
+                .find(|s| crate::context_breakdown::schema_name(s) == name)
         })
         .ok_or_else(unknown_mcp_tool)?;
+    let pretty = serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string());
     Ok(ToolExecutionOutput::readonly(
         "mcp_schema",
-        format!("Loaded schema for {resolved_name}"),
-        serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
+        format!("Loaded schema for {name}"),
+        pretty,
     ))
 }
 
@@ -116,8 +117,8 @@ pub(crate) fn resolve_call_permission(
     tool_name: &str,
     parsed_args: &Value,
 ) -> Option<ToolPermission> {
-    if let Some((srv, remote_name)) = catalog.mcp_dispatch.get(tool_name) {
-        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, tool_name);
+    if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, tool_name);
     }
     if tool_name != "mcp_call" {
         return catalog
@@ -125,8 +126,8 @@ pub(crate) fn resolve_call_permission(
             .get(crate::agent_tools::permission_key(tool_name))
             .copied();
     }
-    if let Ok((exposed, srv, remote_name)) = resolve_mcp_call_target(catalog, parsed_args) {
-        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed);
+    if let Ok((exposed, srv, remote)) = resolve_mcp_call_target(catalog, parsed_args) {
+        return resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, exposed);
     }
     if let (Some(sid), Some(tname)) = (
         trimmed_arg(parsed_args, "server_id"),
@@ -149,21 +150,20 @@ pub(crate) fn effective_policy_tool<'a>(
     args: &Value,
 ) -> (&'a str, Option<ToolPermission>) {
     let tool_name = if raw_name == "mcp_call" {
-        match resolve_mcp_call_target(catalog, args) {
-            Ok((exposed, _, _)) => exposed,
-            Err(err) => {
+        resolve_mcp_call_target(catalog, args).map_or_else(
+            |err| {
                 tracing::debug!(
                     key = err.key.as_key(),
                     "failed to resolve mcp_call target for policy check"
                 );
                 raw_name
-            }
-        }
+            },
+            |(exposed, _, _)| exposed,
+        )
     } else {
         raw_name
     };
-    let perm = resolve_call_permission(catalog, raw_name, args);
-    (tool_name, perm)
+    (tool_name, resolve_call_permission(catalog, raw_name, args))
 }
 
 /// Dispatches `mcp_call` against any enabled direct or deferred MCP tool without altering
@@ -173,8 +173,8 @@ pub(crate) async fn dispatch_mcp_call(
     catalog: &ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let (exposed, srv, remote_name) = resolve_mcp_call_target(catalog, args)?;
-    if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed)
+    let (exposed, srv, remote) = resolve_mcp_call_target(catalog, args)?;
+    if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote, exposed)
         == Some(ToolPermission::Off)
     {
         return Err(crate::tool_spill::err_tier("mcp_tool_disabled"));
@@ -188,7 +188,7 @@ pub(crate) async fn dispatch_mcp_call(
             ));
         }
     };
-    invoke_mcp_tool(services, exposed, srv, remote_name, &inner_args).await
+    invoke_mcp_tool(services, exposed, srv, remote, &inner_args).await
 }
 
 /// Executes one resolved MCP tool call using vault-backed stdio env overlays and OAuth 2.1 /
@@ -264,27 +264,25 @@ pub(crate) struct McpUsageSink<'a> {
     server_index: HashMap<String, usize>,
     truncated: &'a mut bool,
     listed: usize,
-    max_servers: usize,
-    max_tools: usize,
+    limits: (usize, usize),
 }
 
 impl<'a> McpUsageSink<'a> {
     pub(crate) fn new(
         servers: &'a mut Vec<McpServerUsage>,
         truncated: &'a mut bool,
-        (max_servers, max_tools): (usize, usize),
+        limits: (usize, usize),
     ) -> Self {
         Self {
             servers,
             server_index: HashMap::new(),
             truncated,
             listed: 0,
-            max_servers,
-            max_tools,
+            limits,
         }
     }
 
-    /// Inserts one MCP tool row into `servers` (respecting `max_servers` / `max_tools`).
+    /// Inserts one MCP tool row into `servers` (respecting `limits`).
     pub(crate) fn push(
         &mut self,
         srv: &McpServerConfig,
@@ -293,25 +291,27 @@ impl<'a> McpUsageSink<'a> {
         deferred: bool,
         disabled: bool,
     ) -> bool {
-        if self.listed >= self.max_tools {
+        if self.listed >= self.limits.1 {
             *self.truncated = true;
             return false;
         }
-        let idx = if let Some(&idx) = self.server_index.get(&srv.id) {
-            idx
-        } else {
-            if self.servers.len() >= self.max_servers {
+        let idx = match self.server_index.get(&srv.id).copied() {
+            Some(idx) => idx,
+            None if self.servers.len() >= self.limits.0 => {
                 *self.truncated = true;
                 return false;
             }
-            let idx = self.servers.len();
-            self.servers.push(McpServerUsage {
-                server_id: srv.id.clone(),
-                label: srv.name.clone(),
-                tools: Vec::new(),
-            });
-            self.server_index.insert(srv.id.clone(), idx);
-            idx
+            None => {
+                let idx = self.servers.len();
+                let usage = McpServerUsage {
+                    server_id: srv.id.clone(),
+                    label: srv.name.clone(),
+                    tools: Vec::new(),
+                };
+                self.servers.push(usage);
+                self.server_index.insert(srv.id.clone(), idx);
+                idx
+            }
         };
         let Some(entry) = self.servers.get_mut(idx) else {
             return false;
@@ -342,16 +342,14 @@ pub(crate) fn collect_mcp_catalog_entries(
     permissions: &HashMap<String, ToolPermission>,
     schemas: &mut Vec<Value>,
 ) -> McpCatalogParts {
-    let mut enabled = Vec::new();
-    let mut disabled = Vec::new();
+    let (mut enabled, mut disabled) = (Vec::new(), Vec::new());
     for srv in crate::agent_tools::load_enabled_mcp_servers(storage) {
         let mut tools = crate::agent_tools::load_cached_mcp_tools(storage, &srv.id);
         tools.sort_by(|a, b| a.name.cmp(&b.name));
         for def in tools {
             let exposed = crate::mcp::sanitize::exposed_mcp_tool_name(&srv.id, &def.name);
-            if resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed)
-                == Some(ToolPermission::Off)
-            {
+            let perm = resolve_mcp_tool_permission(permissions, &srv.id, &def.name, &exposed);
+            if perm == Some(ToolPermission::Off) {
                 disabled.push((srv.clone(), def.name));
             } else {
                 enabled.push((exposed, srv.clone(), def));
@@ -359,18 +357,15 @@ pub(crate) fn collect_mcp_catalog_entries(
         }
     }
     enabled.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut dispatch = HashMap::new();
-    let mut deferred = HashMap::new();
-    let defer_excess = enabled.len() > crate::agent_tools::MAX_DIRECT_MCP_TOOLS;
+    let (mut dispatch, mut deferred) = (HashMap::new(), HashMap::new());
+    let limit = crate::agent_tools::MAX_DIRECT_MCP_TOOLS;
+    let defer_excess = enabled.len() > limit;
     for (idx, (exposed, srv, def)) in enabled.into_iter().enumerate() {
         dispatch.insert(exposed.clone(), (srv, def.name.clone()));
         let parameters = crate::mcp::sanitize::sanitize_mcp_input_schema(Some(def.input_schema));
-        let schema = json!({
-            "name": exposed,
-            "description": def.description,
-            "parameters": parameters,
-        });
-        if defer_excess && idx >= crate::agent_tools::MAX_DIRECT_MCP_TOOLS {
+        let schema =
+            json!({"name": exposed, "description": def.description, "parameters": parameters});
+        if defer_excess && idx >= limit {
             deferred.insert(exposed, schema);
         } else {
             schemas.push(schema);

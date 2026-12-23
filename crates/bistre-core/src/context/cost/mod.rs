@@ -48,20 +48,17 @@ impl InvariantBreakdown {
                 .iter()
                 .position(|c| c.kind == ContextCategoryKind::DeferredMcpTools)
                 .unwrap_or(out.categories.len());
-            out.categories.insert(
-                pos,
-                ContextCategory {
-                    kind: ContextCategoryKind::Draft,
-                    tokens: draft_tokens,
-                    count: None,
-                    sent: true,
-                },
-            );
+            let row = ContextCategory {
+                kind: ContextCategoryKind::Draft,
+                tokens: draft_tokens,
+                count: None,
+                sent: true,
+            };
+            out.categories.insert(pos, row);
         }
-        out.estimated_request_cost_micros = estimate_request_cost_from_context(
-            &self.cost_ctx,
-            self.base.total_sent().saturating_add(draft_tokens),
-        );
+        let sent = self.base.total_sent().saturating_add(draft_tokens);
+        out.estimated_request_cost_micros =
+            estimate_request_cost_from_context(&self.cost_ctx, sent);
         out
     }
 }
@@ -79,8 +76,8 @@ impl InvariantBreakdownCache {
         rate_table: &Arc<RateTable>,
     ) -> Option<Arc<InvariantBreakdown>> {
         let mut map = lock_or_recover(&self.entries, "breakdown_cache");
-        let (snap, table, inserted_at) = map.get(key)?;
-        if inserted_at.elapsed() < BREAKDOWN_CACHE_TTL && Arc::ptr_eq(table, rate_table) {
+        let (snap, table, ts) = map.get(key)?;
+        if ts.elapsed() < BREAKDOWN_CACHE_TTL && Arc::ptr_eq(table, rate_table) {
             return Some(Arc::clone(snap));
         }
         map.remove(key);
@@ -98,12 +95,9 @@ impl InvariantBreakdownCache {
         map.retain(|_, (_, _, t)| now.duration_since(*t) < BREAKDOWN_CACHE_TTL);
         if !map.contains_key(&key)
             && map.len() >= BREAKDOWN_CACHE_MAX_ENTRIES
-            && let Some(oldest) = map
-                .iter()
-                .min_by_key(|(_, (_, _, t))| *t)
-                .map(|(k, _)| k.clone())
+            && let Some(old) = map.iter().min_by_key(|(_, e)| e.2).map(|(k, _)| k.clone())
         {
-            map.remove(&oldest);
+            map.remove(&old);
         }
         map.insert(key, (snapshot, rate_table, now));
     }
@@ -131,25 +125,20 @@ pub(crate) fn resolve_request_cost_context(
     rates: Option<ModelRates>,
     tools_enabled: bool,
 ) -> BistreResult<RequestCostContext> {
-    let mut ctx = RequestCostContext {
-        rates,
-        paid_tools: PaidTools::default(),
-        service_tier: ServiceTier::Auto,
-    };
-    if let (Some(rates_ref), Some(pid), Some(adv)) = (ctx.rates.as_ref(), provider_id, prov_adv) {
+    let (mut paid_tools, mut service_tier) = (PaidTools::default(), ServiceTier::Auto);
+    if let (Some(r), Some(pid), Some(adv)) = (rates.as_ref(), provider_id, prov_adv) {
         if let Some(p) = storage.get_provider(pid)? {
             let capped = crate::turn_context::spending_capped(storage, thread_id);
-            ctx.paid_tools = paid_tools::paid_tools(
-                adv,
-                adv.speaking(&p).dialect,
-                Some(rates_ref),
-                tools_enabled,
-                capped,
-            );
+            let dialect = adv.speaking(&p).dialect;
+            paid_tools = paid_tools::paid_tools(adv, dialect, Some(r), tools_enabled, capped);
         }
-        ctx.service_tier = adv.service_tier;
+        service_tier = adv.service_tier;
     }
-    Ok(ctx)
+    Ok(RequestCostContext {
+        rates,
+        paid_tools,
+        service_tier,
+    })
 }
 
 /// Estimates the pre-send cost for `total_sent` input tokens from pre-resolved rates,
@@ -159,26 +148,31 @@ pub(crate) fn estimate_request_cost_from_context(
     ctx: &RequestCostContext,
     total_sent: u64,
 ) -> Option<MoneyMicros> {
-    let rates = ctx.rates.as_ref()?;
-    let raw = (i128::from(total_sent) * i128::from(rates.input_per_mtok.max(0))) / 1_000_000;
-    let base_cost = i64::try_from(raw).unwrap_or(i64::MAX);
+    let r = ctx.rates.as_ref()?;
+    let raw = (i128::from(total_sent) * i128::from(r.input_per_mtok.max(0))) / 1_000_000;
+    let base = i64::try_from(raw).unwrap_or(i64::MAX).max(0);
     // `total_sent` already includes active tool schema tokens, so pass `schema_tokens = 0`.
-    let surcharge = crate::wallet::estimate_preflight_tool_and_tier_surcharge(
-        rates,
+    let extra = crate::wallet::estimate_preflight_tool_and_tier_surcharge(
+        r,
         total_sent,
         0,
         ctx.paid_tools,
         ctx.service_tier,
     );
-    Some(MoneyMicros::from_micros(base_cost.max(0)).saturating_add(surcharge))
+    Some(MoneyMicros::from_micros(base).saturating_add(extra))
 }
 
 #[cfg(test)]
 mod tests {
-    use bistre_protocol::{MoneyMicros, NodeRole, ProviderDialect, ThreadMode, ThreadPatch};
+    use bistre_protocol::{
+        MoneyMicros, NodeRole, ProviderDialect, ServiceTier, ThreadMode, ThreadPatch,
+    };
     use bistre_storage::StorageHandle;
 
+    use super::{RequestCostContext, context_limit, estimate_request_cost_from_context};
     use crate::context_breakdown::branch_context_breakdown;
+    use crate::paid_tools::PaidTools;
+    use crate::provider_prefs::{ModelOverride, ProviderAdvancedPrefs};
     use crate::registry::{ModelRates, TierRates};
 
     fn seed_cost_thread(
@@ -272,11 +266,6 @@ mod tests {
 
     #[test]
     fn pure_cost_helper_scales_with_tokens_and_context_limit_prefers_override() {
-        use super::{RequestCostContext, context_limit, estimate_request_cost_from_context};
-        use crate::paid_tools::PaidTools;
-        use crate::provider_prefs::{ModelOverride, ProviderAdvancedPrefs};
-        use bistre_protocol::ServiceTier;
-
         let rates = ModelRates {
             input_per_mtok: 2_000_000,
             context_tokens: Some(128_000),
@@ -305,7 +294,7 @@ mod tests {
         );
 
         let ctx = RequestCostContext {
-            rates: Some(rates.clone()),
+            rates: Some(rates),
             paid_tools: PaidTools {
                 search: true,
                 code: false,
