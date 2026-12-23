@@ -392,23 +392,18 @@ class InlineRichTextState extends State<InlineRichText> {
     void addChildren(List<MdInline> kids, TextStyle s) => spans.addAll(
       _renderInlineNodes(kids, s, theme, rendersMath, isRtl, inLink: inLink),
     );
-    void addHighlightedText(String text, TextStyle style) =>
-        appendHighlightedTextSpans(spans, text, style, theme, _activeCursor);
+    void addText(String t, TextStyle s) =>
+        appendHighlightedTextSpans(spans, t, s, theme, _activeCursor);
 
     for (final node in nodes) {
       switch (node) {
         case MdText(:final text):
-          addHighlightedText(text, currentStyle);
+          addText(text, currentStyle);
         case MdLineBreak():
           spans.add(TextSpan(text: '\n', style: currentStyle));
         case MdCodeSpan(:final code):
-          // Wrap inline code in LRI/PDI Unicode isolates inside RTL paragraphs so
-          // punctuation in identifiers or flags never visually reorders.
-          final isolated = isRtl ? bidiIsolateLtr(code) : code;
-          addHighlightedText(
-            isolated,
-            inlineCodeTextStyle(theme, currentStyle),
-          );
+          final c = _activeCursor;
+          spans.add(buildInlineCodeSpan(code, currentStyle, theme, c, isRtl));
         case MdStrong(:final children):
           addChildren(
             children,
@@ -543,6 +538,7 @@ class InlineRichTextState extends State<InlineRichText> {
       _cachedSpan!,
       key: ValueKey<String?>(_l10n?.activeLocale),
       textAlign: widget.textAlign,
+      strutStyle: StrutStyle.fromTextStyle(widget.baseStyle),
     );
   }
 }

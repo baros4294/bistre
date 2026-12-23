@@ -218,11 +218,12 @@ class FolioController extends FolioControllerBase
     notify(StoreMask.session | StoreMask.appearance);
   }
 
-  bool codeWrapFor(double width) => switch (prefs.settings.codeWrapMode) {
-    'on' => true,
-    'off' => false,
-    _ => width < BistreBreakpoints.compactPane,
-  };
+  bool codeWrapFor(double width, {double textScale = 1.0}) =>
+      switch (prefs.settings.codeWrapMode) {
+        'on' => true,
+        'off' => false,
+        _ => width / textScale.clamp(0.1, 10.0) < BistreBreakpoints.compactPane,
+      };
 
   Future<void> setCodeWrapMode(String mode) =>
       updateSettings(prefs.settings.copyWith(codeWrapMode: mode));
