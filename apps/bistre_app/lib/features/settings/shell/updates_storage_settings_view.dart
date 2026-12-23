@@ -376,11 +376,11 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      InkText.label(
-                        tr(L10nKey.settingsOtaUpdateAvailable, {
+                      BistrePanelHeader(
+                        title: tr(L10nKey.settingsOtaUpdateAvailable, {
                           'version': check.latestVersion,
                         }),
-                        color: theme.inkPrimary,
+                        titleColor: theme.inkPrimary,
                       ),
                       if (check.downloadSizeBytes > 0)
                         InkText.caption(
@@ -432,9 +432,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 6,
                 children: [
-                  InkText.label(
-                    tr(L10nKey.settingsOtaCheckErrorTitle),
-                    color: theme.statusErr,
+                  BistrePanelHeader(
+                    title: tr(L10nKey.settingsOtaCheckErrorTitle),
+                    titleColor: theme.statusErr,
                   ),
                   InkText.compact(
                     l10n.tRawKey(otaDiag),
@@ -527,7 +527,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.export_chats',
             label: tr(L10nKey.settingsStorageChatsDataLabel),
             bottom: BistreActionBar(
-              breakpoint: 520,
               secondary: [
                 for (final fmt in ChatExportFormat.values)
                   _exportButton(
@@ -565,7 +564,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             anchorKey: 'updates.export_settings',
             label: tr(L10nKey.settingsStorageSettingsDataLabel),
             bottom: BistreActionBar(
-              breakpoint: 520,
               secondary: [
                 _exportButton(
                   L10nKey.settingsStorageExportSettings,

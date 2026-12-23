@@ -15,8 +15,7 @@ Widget buildContextNotSentSkillsSection(
       .where((s) => s.notSent || !s.effectiveEnabled)
       .toList();
   if (skipped.isEmpty) return const SizedBox.shrink();
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 6,
@@ -25,6 +24,7 @@ Widget buildContextNotSentSkillsSection(
       const FolioDivider(),
       InkText.caption(
         l10n.t(L10nKey.chatContextNotSentSkills, {'count': skipped.length}),
+        isHeader: true,
       ),
       for (final sk in skipped)
         Row(
