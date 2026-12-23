@@ -432,7 +432,8 @@ class _ProjectsSettingsViewState extends State<ProjectsSettingsView>
         ),
         if (_hooks case final hooks? when !creating) ...[
           const SizedBox(height: BistreSpacing.s16),
-          WorkspaceHooksCard(
+          buildWorkspaceHooksCard(
+            l10n,
             hooks: hooks,
             onAllow: () => unawaited(() async {
               final saved = _selectedProject(ctrl);

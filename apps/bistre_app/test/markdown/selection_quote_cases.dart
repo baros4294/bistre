@@ -158,13 +158,16 @@ void registerSelectionQuoteCases() {
     );
 
     testWidgets(
-      'ComposerQuoteBanner collapses multi-line quotes into a single-line preview',
+      'buildComposerQuoteBanner collapses multi-line quotes into a single-line preview',
       (tester) async {
         await pumpThemed(
           tester,
-          ComposerQuoteBanner(
-            quote: 'First line\n\nSecond line\r\nThird line',
-            onClear: () {},
+          Builder(
+            builder: (context) => buildComposerQuoteBanner(
+              context,
+              quote: 'First line\n\nSecond line\r\nThird line',
+              onClear: () {},
+            ),
           ),
           size: const Size(600, 120),
           settle: true,

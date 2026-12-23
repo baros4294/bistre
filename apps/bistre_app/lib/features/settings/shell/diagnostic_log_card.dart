@@ -84,9 +84,9 @@ class MobileSettingsCard extends StatelessWidget {
                         const SizedBox(width: BistreSpacing.s12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
                           children: [
                             InkText.label(label),
-                            const SizedBox(height: 2),
                             InkText.caption(
                               summary,
                               color: theme.inkSecondary,
@@ -296,6 +296,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
                     FolioSurface(
                       borderRadius: 8,
@@ -310,7 +311,6 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                         ),
                       ).constrain(maxHeight: 240),
                     ),
-                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,

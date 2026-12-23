@@ -209,6 +209,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         borderRadius: 10,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
           children: [
             InkText.caption(
               isUser
@@ -216,7 +217,6 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                   : l10n.t(L10nKey.shellRoleAssistant),
               color: isUser ? theme.accentBrass : theme.inkMuted,
             ),
-            const SizedBox(height: 4),
             body,
           ],
         ),
