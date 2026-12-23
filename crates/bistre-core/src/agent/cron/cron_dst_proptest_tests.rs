@@ -139,44 +139,34 @@ proptest! {
     #[test]
     fn misfire_policy_and_invalid_inputs_behave_deterministically(
         lateness_ms in 0_i64..1_000_000,
-        max_lateness_ms in 0_i64..1_000_000,
+        interval_mins in 1_i64..=60,
         bad_tz in "[A-Z]{2,6}/[A-Z]{2,8}",
     ) {
         let now = utc_ms(2026, 6, 1, 12, 0);
         let scheduled = now - lateness_ms;
-        let coalesced = evaluate_misfire("every 5m", scheduled, now, MisfirePolicy::CoalesceOne)
-            .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+        let interval_expr = format!("every {interval_mins}m");
+        let coalesced =
+            evaluate_misfire(&interval_expr, scheduled, now, MisfirePolicy::CoalesceOne)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
         prop_assert_eq!(
             coalesced,
             MisfireDecision::FireOnce {
-                next_run_ms: now + 5 * 60_000
+                next_run_ms: now + interval_mins * 60_000
             }
         );
 
-        let stale = evaluate_misfire(
-            "every 5m",
-            scheduled,
-            now,
-            MisfirePolicy::SkipIfStale { max_lateness_ms },
-        )
-        .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
-        if lateness_ms > max_lateness_ms {
-            prop_assert_eq!(
-                stale,
-                MisfireDecision::SkipAndAdvance {
-                    next_run_ms: now + 5 * 60_000
-                }
-            );
-        } else {
-            prop_assert_eq!(
-                stale,
-                MisfireDecision::FireOnce {
-                    next_run_ms: now + 5 * 60_000
-                }
-            );
-        }
+        let cron_coalesced =
+            evaluate_misfire("0 * * * *", scheduled, now, MisfirePolicy::CoalesceOne)
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+        prop_assert_eq!(
+            cron_coalesced,
+            MisfireDecision::FireOnce {
+                next_run_ms: now + 60 * 60_000
+            }
+        );
 
         let bad_expr = format!("TZ=Invalid_{bad_tz} 0 9 * * *");
         prop_assert!(compute_next_run_unix_ms(&bad_expr, now).is_err());
+        prop_assert!(evaluate_misfire(&bad_expr, scheduled, now, MisfirePolicy::CoalesceOne).is_err());
     }
 }

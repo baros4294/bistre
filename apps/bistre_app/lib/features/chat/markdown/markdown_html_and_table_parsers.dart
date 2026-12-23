@@ -20,22 +20,17 @@ final class MdHtmlScanState {
 }
 
 final RegExp _kHtmlOpenTag = RegExp(r'<([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)');
-const Set<String> _kVoidHtmlTags = <String>{
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-};
+const String _kVoidHtmlTags =
+    '|area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|';
+
+typedef _HtmlCtx = ({
+  String source,
+  List<MdScannedLine> lines,
+  int baseOffset,
+  MdParserCaches caches,
+  MdHtmlScanState state,
+  MdBlockWorkCounter? work,
+});
 
 /// Returns true when [line] starts an HTML comment or block tag at `cols <= 3`.
 bool startsHtmlBlockLine(MdScannedLine line) {
@@ -57,195 +52,136 @@ bool startsHtmlBlockLine(MdScannedLine line) {
   MdHtmlScanState? htmlState,
   MdBlockWorkCounter? work,
 }) {
-  final state = htmlState ?? MdHtmlScanState();
+  final ctx = (
+    source: source,
+    lines: lines,
+    baseOffset: baseOffset,
+    caches: caches,
+    state: htmlState ?? MdHtmlScanState(),
+    work: work,
+  );
   final line = lines[startIndex];
   final idx = line.firstNonSpaceIdx;
   if (line.text.startsWith('<!--', idx)) {
-    return _parseHtmlComment(
-      source,
-      lines,
-      startIndex,
-      baseOffset: baseOffset,
-      caches: caches,
-      htmlState: state,
-      work: work,
-    );
+    return _parseHtmlComment(ctx, startIndex);
   }
   final m = _kHtmlOpenTag.matchAsPrefix(line.text, idx);
   if (m == null) return null;
   final tag = m.group(1)!.toLowerCase();
   if (tag == 'details' && depth < kMaxMarkdownBlockDepth) {
-    return _parseDetailsSpan(
-      source,
-      lines,
-      startIndex,
-      depth: depth,
-      baseOffset: baseOffset,
-      refs: refs,
-      caches: caches,
-      htmlState: state,
-      work: work,
-    );
+    return _parseDetailsSpan(ctx, startIndex, depth, refs);
   }
-  return _parseGenericHtmlTag(
-    source,
-    lines,
-    startIndex,
-    tag: tag,
-    baseOffset: baseOffset,
-    caches: caches,
-    htmlState: state,
-    work: work,
-  );
+  return _parseGenericHtmlTag(ctx, startIndex, tag);
 }
 
 (MdSpanBlock, int) _internHtmlSpan(
-  String source,
-  List<MdScannedLine> lines,
+  _HtmlCtx c,
   int startIndex,
-  int endIndex, {
-  required int baseOffset,
-  required MdParserCaches caches,
-  required String tag,
+  int endIndex,
+  String tag, {
   required bool closed,
   required bool asParagraph,
   int? nextIndex,
 }) => internMdRangeSpan(
-  source,
-  lines,
+  c.source,
+  c.lines,
   startIndex,
   endIndex,
-  baseOffset,
-  caches,
+  c.baseOffset,
+  c.caches,
   kind: MdSpanKind.htmlBlock,
   meta: (tag, closed),
   closed: closed,
   nextIndex: nextIndex,
   buildBlock: (raw) => asParagraph ? MdParagraph(text: raw.trim()) : null,
-  inlineFlags: asParagraph ? caches.inlineFlagsFor : null,
+  inlineFlags: asParagraph ? c.caches.inlineFlagsFor : null,
 );
 
-(MdSpanBlock, int) _parseGenericHtmlTag(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex, {
-  required String tag,
-  required int baseOffset,
-  required MdParserCaches caches,
-  required MdHtmlScanState htmlState,
-  MdBlockWorkCounter? work,
-}) {
-  final selfClosed =
-      _kVoidHtmlTags.contains(tag) ||
-      lines[startIndex].text.trimRight().endsWith('/>');
+(int, int) _scanBalancedHtmlTag(_HtmlCtx c, int startIndex, String tag) {
   var i = startIndex, nesting = 0;
-  if (selfClosed) {
-    i = startIndex + 1;
-  } else if (htmlState.unclosedGenericTags.contains(tag)) {
-    i = lines.length;
-    nesting = 1;
-  } else {
-    while (i < lines.length) {
-      final text = lines[i].text;
-      work?.steps += text.length + 1;
-      nesting += _countHtmlOpenTag(text, tag) - _countHtmlCloseTag(text, tag);
-      i++;
-      if (nesting <= 0) break;
-    }
-    if (nesting > 0) htmlState.unclosedGenericTags.add(tag);
+  while (i < c.lines.length) {
+    final text = c.lines[i].text;
+    c.work?.steps += text.length + 1;
+    nesting += _countHtmlTag(text, tag, closing: false);
+    nesting -= _countHtmlTag(text, tag, closing: true);
+    i++;
+    if (nesting <= 0) break;
   }
+  return (i, nesting);
+}
+
+(MdSpanBlock, int) _parseGenericHtmlTag(
+  _HtmlCtx c,
+  int startIndex,
+  String tag,
+) {
+  final selfClosed =
+      _kVoidHtmlTags.contains('|$tag|') ||
+      c.lines[startIndex].text.trimRight().endsWith('/>');
+  final (i, nesting) = selfClosed
+      ? (startIndex + 1, 0)
+      : c.state.unclosedGenericTags.contains(tag)
+      ? (c.lines.length, 1)
+      : _scanBalancedHtmlTag(c, startIndex, tag);
+  if (!selfClosed && nesting > 0) c.state.unclosedGenericTags.add(tag);
   return _internHtmlSpan(
-    source,
-    lines,
+    c,
     startIndex,
     i - 1,
-    baseOffset: baseOffset,
-    caches: caches,
-    tag: tag,
+    tag,
     closed: selfClosed || nesting <= 0,
     asParagraph: true,
     nextIndex: i,
   );
 }
 
-(MdSpanBlock, int) _parseHtmlComment(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex, {
-  required int baseOffset,
-  required MdParserCaches caches,
-  required MdHtmlScanState htmlState,
-  MdBlockWorkCounter? work,
-}) {
+(MdSpanBlock, int) _parseHtmlComment(_HtmlCtx c, int startIndex) {
   var i = startIndex;
-  if (htmlState.noHtmlCommentClose) {
-    i = lines.length;
+  if (c.state.noHtmlCommentClose) {
+    i = c.lines.length;
   } else {
-    while (i < lines.length && !lines[i].text.contains('-->')) {
-      work?.steps += lines[i].text.length + 1;
+    while (i < c.lines.length && !c.lines[i].text.contains('-->')) {
+      c.work?.steps += c.lines[i].text.length + 1;
       i++;
     }
-    if (i >= lines.length) htmlState.noHtmlCommentClose = true;
+    if (i >= c.lines.length) c.state.noHtmlCommentClose = true;
   }
-  final closed = i < lines.length;
+  final closed = i < c.lines.length;
   return _internHtmlSpan(
-    source,
-    lines,
+    c,
     startIndex,
-    closed ? i : lines.length - 1,
-    baseOffset: baseOffset,
-    caches: caches,
-    tag: '!--',
+    closed ? i : c.lines.length - 1,
+    '!--',
     closed: closed,
     asParagraph: false,
-    nextIndex: closed ? i + 1 : lines.length,
+    nextIndex: closed ? i + 1 : c.lines.length,
   );
 }
 
 (MdSpanBlock, int) _parseDetailsSpan(
-  String source,
-  List<MdScannedLine> lines,
-  int startIndex, {
-  required int depth,
-  required int baseOffset,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
-  required MdHtmlScanState htmlState,
-  MdBlockWorkCounter? work,
-}) {
-  var i = startIndex;
-  var nesting = 0;
-  final collected = <String>[];
-  if (htmlState.noDetailsClose) {
-    for (; i < lines.length; i++) {
-      collected.add(lines[i].text);
-    }
-    nesting = 1;
-  } else {
-    while (i < lines.length) {
-      final text = lines[i].text;
-      work?.steps += text.length + 1;
-      nesting += _countHtmlOpenTag(text, 'details');
-      collected.add(text);
-      nesting -= _countHtmlCloseTag(text, 'details');
-      i++;
-      if (nesting <= 0) break;
-    }
-    if (nesting > 0) htmlState.noDetailsClose = true;
-  }
+  _HtmlCtx c,
+  int startIndex,
+  int depth,
+  Map<String, MdLinkDef> refs,
+) {
+  final (i, nesting) = c.state.noDetailsClose
+      ? (c.lines.length, 1)
+      : _scanBalancedHtmlTag(c, startIndex, 'details');
+  if (nesting > 0) c.state.noDetailsClose = true;
+  final collected = [for (var k = startIndex; k < i; k++) c.lines[k].text];
   final closed = nesting <= 0;
   return internMdRangeSpan(
-    source,
-    lines,
+    c.source,
+    c.lines,
     startIndex,
     i - 1,
-    baseOffset,
-    caches,
+    c.baseOffset,
+    c.caches,
     kind: MdSpanKind.htmlBlock,
     meta: ('details', closed),
     closed: closed,
     nextIndex: i,
-    inlineFlags: closed ? null : caches.inlineFlagsFor,
+    inlineFlags: closed ? null : c.caches.inlineFlagsFor,
     buildBlock: (_) {
       if (!closed) return MdParagraph(text: collected.join(' ').trim());
       final (summary, strippedBody) = _extractDetailsSummary(
@@ -257,8 +193,8 @@ bool startsHtmlBlockLine(MdScannedLine line) {
           strippedBody.trim(),
           depth: depth + 1,
           refs: refs,
-          caches: caches,
-          work: work,
+          caches: c.caches,
+          work: c.work,
         ),
       );
     },
@@ -276,11 +212,16 @@ String _stripOuterDetailsTags(String joined) {
 }
 
 (String, String) _extractDetailsSummary(String body) {
-  final openStart = _indexOfOpenTag(body, 'summary', 0);
+  final openStart = _indexOfHtmlTag(body, 'summary', 0, closing: false);
   if (openStart < 0) return ('', body);
   final openEnd = body.indexOf('>', openStart + 8);
   if (openEnd < 0) return ('', body);
-  final closeStart = _indexOfCloseTag(body, 'summary', openEnd + 1);
+  final closeStart = _indexOfHtmlTag(
+    body,
+    'summary',
+    openEnd + 1,
+    closing: true,
+  );
   if (closeStart < 0) return ('', body);
   final closeEnd = body.indexOf('>', closeStart + 9);
   if (closeEnd < 0) return ('', body);
@@ -291,48 +232,31 @@ String _stripOuterDetailsTags(String joined) {
   return (summary, rest);
 }
 
-int _countHtmlOpenTag(String text, String lowerTag) {
-  var count = 0;
-  var pos = 0;
+int _countHtmlTag(String text, String lowerTag, {required bool closing}) {
+  var count = 0, pos = 0;
+  final advance = lowerTag.length + (closing ? 2 : 1);
   while (pos < text.length) {
-    final idx = _indexOfOpenTag(text, lowerTag, pos);
+    final idx = _indexOfHtmlTag(text, lowerTag, pos, closing: closing);
     if (idx < 0) break;
     count++;
-    pos = idx + lowerTag.length + 1;
+    pos = idx + advance;
   }
   return count;
 }
 
-int _countHtmlCloseTag(String text, String lowerTag) {
-  var count = 0;
-  var pos = 0;
-  while (pos < text.length) {
-    final idx = _indexOfCloseTag(text, lowerTag, pos);
-    if (idx < 0) break;
-    count++;
-    pos = idx + lowerTag.length + 2;
-  }
-  return count;
-}
-
-int _indexOfOpenTag(String text, String lowerTag, int from) {
+int _indexOfHtmlTag(
+  String text,
+  String lowerTag,
+  int from, {
+  required bool closing,
+}) {
+  final needle = closing ? '</' : '<';
   var pos = from;
   while (pos < text.length) {
-    final idx = text.indexOf('<', pos);
+    final idx = text.indexOf(needle, pos);
     if (idx < 0) return -1;
-    if (_matchesTagAt(text, idx, lowerTag, closing: false)) return idx;
-    pos = idx + 1;
-  }
-  return -1;
-}
-
-int _indexOfCloseTag(String text, String lowerTag, int from) {
-  var pos = from;
-  while (pos < text.length) {
-    final idx = text.indexOf('</', pos);
-    if (idx < 0) return -1;
-    if (_matchesTagAt(text, idx, lowerTag, closing: true)) return idx;
-    pos = idx + 2;
+    if (_matchesTagAt(text, idx, lowerTag, closing: closing)) return idx;
+    pos = idx + needle.length;
   }
   return -1;
 }
