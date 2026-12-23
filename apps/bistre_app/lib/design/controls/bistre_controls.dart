@@ -765,32 +765,27 @@ Widget _buildSegmentTile<T>(
   semanticsLabel: option.label,
   pressScale: 1.0,
   focusBorderRadius: BistreRadius.r6,
-  builder: (context, hovered, _) => DecoratedBox(
-    decoration: bistreBox(
-      color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      radius: BistreRadius.chip,
-      borderColor: selected && theme.cardShadow.isEmpty
-          ? theme.borderControl
-          : theme.borderControl.withValues(alpha: 0),
-      boxShadow: selected ? theme.cardShadow : null,
+  builder: (context, hovered, _) => bistrePanel(
+    selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+    radius: BistreRadius.chip,
+    border: selected && theme.cardShadow.isEmpty
+        ? theme.borderControl
+        : theme.borderControl.withValues(alpha: 0),
+    boxShadow: selected ? theme.cardShadow : null,
+    padding: BistreSpacing.xy(9, 6),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 5,
+      children: [
+        if (option.leading != null) option.leading!,
+        InkText.caption(
+          option.label,
+          color: selected ? theme.inkPrimary : theme.inkSecondary,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          singleLine: true,
+        ).flexible,
+      ],
     ),
-    child: BistreSpacing.xy(9, 6)
-        .pad(
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 5,
-            children: [
-              if (option.leading != null) option.leading!,
-              InkText.caption(
-                option.label,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                singleLine: true,
-              ).flexible,
-            ],
-          ),
-        )
-        .constrain(minHeight: 32),
-  ),
+  ).constrain(minHeight: 32),
 );

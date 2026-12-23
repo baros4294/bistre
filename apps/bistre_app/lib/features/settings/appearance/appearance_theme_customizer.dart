@@ -197,7 +197,7 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
               children: [
                 PressableArea(
                   key: ValueKey<String>('surface_token_$tokenKey'),
-                  label: l10n.t(labelKey),
+                  label: '${l10n.t(labelKey)}, $hexLabel',
                   expanded: isOpen,
                   onPressed: toggle,
                   child: Row(

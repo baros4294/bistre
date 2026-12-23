@@ -12,6 +12,7 @@ import 'ink_primitive_painters.dart';
 import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
+export '../controls/bistre_interactive.dart' show joinSemanticsLabel;
 export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'ink_primitive_painters.dart'
     show

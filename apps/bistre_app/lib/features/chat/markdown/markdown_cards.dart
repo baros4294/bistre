@@ -371,7 +371,6 @@ class InlineRichTextState extends State<InlineRichText> {
         baseline: TextBaseline.alphabetic,
         child: PressableArea(
           link: true,
-          excludeSemantics: true,
           borderRadius: BistreRadius.tiny,
           label: label,
           onPressed: () => _openLink(url),

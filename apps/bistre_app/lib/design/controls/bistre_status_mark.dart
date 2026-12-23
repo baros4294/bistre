@@ -41,55 +41,52 @@ Widget buildDiagnosticBannerSurface(
     key: key,
     beginOffset: beginOffset,
     reduceMotionOverride: reduceMotionOverride,
-    child: DecoratedBox(
-      decoration: bistreBox(
-        color: theme.bgElevated,
-        radius: BistreRadius.surface,
-        borderColor: theme.borderHairline,
-        boxShadow: theme.cardShadow,
-      ),
-      child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: BistreSpacing.s8,
-          children: [
-            Builder(
-              builder: (context) => BistreSpacing.only(
-                t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
-              ).pad(bistreDot(dotColor, 6)),
+    child: bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.surface,
+      border: theme.borderHairline,
+      boxShadow: theme.cardShadow,
+      padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: BistreSpacing.s8,
+        children: [
+          Builder(
+            builder: (context) => BistreSpacing.only(
+              t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
+            ).pad(bistreDot(dotColor, 6)),
+          ),
+          LabelControlLayout(
+            gap: BistreSpacing.s8,
+            label: Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkText.compact(message),
+                  if (reason case final r? when r.isNotEmpty)
+                    InkText.caption(r, color: theme.inkSecondary),
+                ],
+              ),
             ),
-            LabelControlLayout(
-              gap: BistreSpacing.s8,
-              label: Semantics(
-                liveRegion: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkText.compact(message),
-                    if (reason case final r? when r.isNotEmpty)
-                      InkText.caption(r, color: theme.inkSecondary),
-                  ],
-                ),
-              ),
-              control: allActions.isEmpty
-                  ? const SizedBox.shrink()
-                  : Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: allActions,
-                    ),
-            ).exp,
-            if (onDismiss case final dismiss?)
-              bistreCloseButton(
-                l10n.t(L10nKey.shellDismiss),
-                dismiss,
-                key: dismissKey,
-                dimension: 26,
-              ),
-          ],
-        ),
+            control: allActions.isEmpty
+                ? const SizedBox.shrink()
+                : Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: allActions,
+                  ),
+          ).exp,
+          if (onDismiss case final dismiss?)
+            bistreCloseButton(
+              l10n.t(L10nKey.shellDismiss),
+              dismiss,
+              key: dismissKey,
+              dimension: 26,
+            ),
+        ],
       ),
     ),
   );

@@ -155,11 +155,10 @@ Widget buildModelPickerOptionRow(
   bool isFavorite = false,
   VoidCallback? onToggleFavorite,
 }) {
-  final metaParts = <String>[
+  final metaText = <String>[
     ?formatModelContextWindow(catalog?.contextWindow),
     ?formatModelTokenPricing(catalog, isLocal: provider.isLocal),
-  ];
-  final metaText = metaParts.isEmpty ? null : metaParts.join(' · ');
+  ].join(' · ');
   final badges = _optionBadges(
     theme,
     l10n,
@@ -168,7 +167,7 @@ Widget buildModelPickerOptionRow(
     storesReplies: storesReplies,
     catalog: catalog,
   );
-  final hasSecondLine = metaText != null || badges.isNotEmpty;
+  final hasSecondLine = metaText.isNotEmpty || badges.isNotEmpty;
   final label = showProviderBadge
       ? l10n.t(L10nKey.shellModelOnProvider, {
           'model': l10n.isolate(modelId),
@@ -197,7 +196,7 @@ Widget buildModelPickerOptionRow(
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            if (metaText != null)
+            if (metaText.isNotEmpty)
               BistreSpacing.only(t: 2).pad(
                 InkText.caption(
                   metaText,

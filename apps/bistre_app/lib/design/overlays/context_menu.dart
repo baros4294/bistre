@@ -300,7 +300,6 @@ class ContextMenuRow extends StatelessWidget {
       onTap: onSelected,
       enabled: enabled,
       autofocus: autofocus,
-      excludeSemantics: true,
       semanticsLabel: label,
       shortcuts: _shortcuts,
       focusBorderRadius: 6,
