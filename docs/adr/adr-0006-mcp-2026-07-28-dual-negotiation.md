@@ -3,7 +3,7 @@
 - Status: Accepted; §Decision 1 (`rmcp`) superseded by `ADR-0018`
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - MCP specification revision `2026-07-28` (`modelcontextprotocol.io/specification/2026-07-28/changelog`) fundamentally redesigned MCP into a stateless protocol: removed `initialize`/`notifications/initialized` handshake, `Mcp-Session-Id`, `ping`, and SSE `Last-Event-ID`; added `server/discover`, `subscriptions/listen`, MRTR `resultType: "input_required"`, `Mcp-Method`/`Mcp-Name` headers, `ttlMs`/`cacheScope`, and `io.modelcontextprotocol/tasks`; deprecated Roots, Sampling, Logging, HTTP+SSE, and OAuth DCR.
 - Official Rust SDK `rmcp 3.11.0` (`modelcontextprotocol/rust-sdk`) implements `2026-07-28` natively, including non-blocking `stdio_pipes` and abandoned call cancellation.
 - Many existing community MCP servers still speak `2025-11-25` or `2025-03-26`, and poorly behaved stdio servers print log lines to `stdout`.

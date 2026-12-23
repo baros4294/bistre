@@ -1,4 +1,4 @@
-# ADR-0021: Reactive Background Tasks, First-Class Goals, and Hardware-Ceiling Performance
+# ADR-0021: Reactive Background Tasks, First-Class Goals, Hardware-Ceiling Performance
 
 - Status: Accepted
 
