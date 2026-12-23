@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use bistre_protocol::{BistreError, NodeRecord, ThreadMode, lock_or_recover};
+use bistre_protocol::{BistreError, NodeRecord, lock_or_recover};
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
@@ -116,7 +116,7 @@ pub(super) struct DurableRun<'a> {
     pub(super) disable_chain_next_step: bool,
     pub(super) resume_paused: bool,
     pub(super) last_workspace_root: Option<PathBuf>,
-    pub(super) frozen_system_prompt: Option<(ThreadMode, String, u64)>,
+    pub(super) frozen_prefix: super::prefix::FrozenPrefixState,
     pub(super) tool_batch_history: VecDeque<String>,
     pub(super) wal_ck: Mutex<StreamingWalCheckpointer>,
     pub(super) last_wal_backpressure_warn: Mutex<Option<Instant>>,
@@ -510,7 +510,7 @@ pub(crate) async fn execute_durable_stream_loop(
         disable_chain_next_step: false,
         resume_paused: false,
         last_workspace_root: None,
-        frozen_system_prompt: None,
+        frozen_prefix: super::prefix::FrozenPrefixState::default(),
         tool_batch_history: VecDeque::new(),
         wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
         last_wal_backpressure_warn: Mutex::new(None),

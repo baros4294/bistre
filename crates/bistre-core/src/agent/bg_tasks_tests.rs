@@ -110,7 +110,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
         .await?;
     assert!(out.ok);
 
-    assert!(mgr.kill_all_and_drain(Duration::from_secs(5)).await);
+    assert!(mgr.terminate_all_tasks(Duration::from_secs(5)).await);
 
     let listed = storage.list_background_tasks(Some(&thread.id), 10)?;
     let [item] = listed.as_slice() else {
@@ -130,7 +130,7 @@ async fn kill_all_and_drain_returns_false_when_supervisor_times_out() -> TestRes
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
     lock_or_recover(&mgr.supervisors, "bg_task_supervisors").spawn(std::future::pending());
 
-    let drained = mgr.kill_all_and_drain(Duration::from_millis(40)).await;
+    let drained = mgr.terminate_all_tasks(Duration::from_millis(40)).await;
     assert!(!drained);
     storage.shutdown()?;
     Ok(())

@@ -481,7 +481,7 @@ impl StorageHandle {
     /// readers and the single-writer actor, persists or clears `storage.clean_shutdown` according
     /// to `clean`, then truncates the WAL file.
     pub fn shutdown_with_clean(&self, clean: bool) -> BistreResult<CheckpointStats> {
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         if let Err(err) = self.flush_forensic_scrub() {
             tracing::warn!(
                 key = err.key.as_key(),
@@ -511,7 +511,7 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         self.event_ring.clear();
         self.read_pool.drain_idle();
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {

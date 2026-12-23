@@ -19,7 +19,7 @@ use super::wire_stream_gemini::dedup_dialect_delta;
 use crate::finish::FinishKind;
 use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 use crate::sse::StreamingTextBuffer;
-use crate::tool_call_ids::heal_and_dedup_tool_calls_filtered;
+use crate::tool_call_ids::sanitize_tool_calls_filtered;
 use crate::tools::sanitize_tool_call_id;
 
 /// Completed SSE stream payload paired with thinking trace, cryptographic reasoning blocks,
@@ -494,7 +494,7 @@ impl StreamState {
             && (self.out.full_text.contains("<tool_call>")
                 || self.out.full_text.contains("<function_call>"))
         {
-            let (healed, cleaned_text) = heal_and_dedup_tool_calls_filtered(
+            let (healed, cleaned_text) = sanitize_tool_calls_filtered(
                 Vec::new(),
                 &self.out.full_text,
                 self.allowed_tool_names.as_ref(),
@@ -631,7 +631,7 @@ impl StreamState {
                 for (_, acc) in pending {
                     if acc.name.trim().is_empty() {
                         self.out.dropped_incomplete_tool_calls = true;
-                    } else if let Some(valid) = validate_and_normalize_tool_args(&acc.arguments) {
+                    } else if let Some(valid) = normalize_tool_args(&acc.arguments) {
                         self.push_tool_call_ex(&acc.call_id, acc.name, valid, None, false);
                     } else if serde_json::from_str::<Value>(acc.arguments.trim()).is_ok() {
                         self.out.dropped_incomplete_tool_calls = true;
@@ -859,7 +859,7 @@ impl StreamState {
     }
 }
 
-pub(crate) fn validate_and_normalize_tool_args(raw: &str) -> Option<String> {
+pub(crate) fn normalize_tool_args(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Some("{}".to_owned());

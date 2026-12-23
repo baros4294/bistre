@@ -1,4 +1,4 @@
-# ADR-0001: Pure `package:flutter/widgets.dart` UI, First-Party Dart Analyzer Plugin
+# ADR-0001: Pure `package:flutter/widgets.dart` UI with First-Party Dart Analyzer Plugin
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

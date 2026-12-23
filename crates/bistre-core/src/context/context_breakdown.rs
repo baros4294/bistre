@@ -191,7 +191,7 @@ pub(crate) fn build_invariant_breakdown(
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<InvariantBreakdown> {
     use crate::{context::cost, engine::engine_queries, engine_runs, provider_prefs};
-    let (thread, assistant) = engine_queries::get_thread_and_assistant(storage, thread_id)?;
+    let (thread, assistant) = engine_queries::load_thread_context(storage, thread_id)?;
     let (settings, asst) = (storage.load_settings()?, assistant.as_ref());
     let base_prompt = thread
         .system_prompt_override
@@ -245,7 +245,8 @@ pub(crate) fn build_invariant_breakdown(
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
         estimated_request_cost_micros: None,
-        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
+        prompt_cache_hit_pct:
+            crate::context::turn_context::cache_metrics::latest_prompt_cache_hit_pct(&history),
     };
     Ok(InvariantBreakdown {
         model,
@@ -270,24 +271,6 @@ pub(crate) fn branch_context_breakdown(
             .with_draft(draft),
     )
 }
-
-fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
-    let last = history
-        .iter()
-        .rev()
-        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
-    let meta = crate::ok_opt(serde_json::from_str::<Value>(
-        last.provider_meta_json.as_deref()?,
-    ))?;
-    let usage = meta.get("usage")?;
-    let field = |k| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let (input, cached) = (field("input_tokens"), field("cached_input_tokens"));
-    let total = input.saturating_add(cached);
-    (total > 0)
-        .then(|| crate::ok_opt(u8::try_from((cached.saturating_mul(100) / total).min(100))))
-        .flatten()
-}
-
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.
 #[derive(Default)]
 struct ToolRows {
@@ -402,7 +385,7 @@ impl crate::InProcessEngine {
         };
         let settings = self.storage.load_settings()?;
         let (thread, assistant) =
-            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
+            crate::engine::engine_queries::load_thread_context(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);
