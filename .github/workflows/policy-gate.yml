@@ -3,8 +3,9 @@ name: Policy Gate (Lane 2)
 # Main-anchored protected verification surface gate (A-063).
 # Zero-checkout: NEVER checks out or executes untrusted PR code. Inspects changed paths,
 # repository identity (same-repo vs fork), and (base_sha, head_sha) strictly via the GitHub API
-# against refs/heads/main. Same-repo PRs are allowed to modify protected surfaces without a
-# manual label; fork PRs modifying protected surfaces fail closed.
+# against refs/heads/main. On workflow_run, executes only for fork PRs after green CI completion
+# so fork PRs modifying protected surfaces fail closed; workflow_dispatch supports manual audits
+# of any open PR targeting main.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
     workflows: ["CI"]
@@ -19,7 +20,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: policy-gate-${{ github.event.workflow_run.head_sha || inputs.pr_number || github.run_id }}
+  group: policy-gate-${{ inputs.pr_number || github.event.workflow_run.pull_requests[0].number || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +28,12 @@ jobs:
     name: Protected Surfaces Policy Gate
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name != github.repository
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+
+import '../../../design/layout/label_control_layout.dart';
 
 /// Single-pass O(N) fraction layout (numerator over horizontal bar over denominator),
 /// replacing nested `IntrinsicWidth` (`O(2^d)`) and clamping every geometry output finite.
@@ -26,21 +27,11 @@ class MathFractionBox extends MultiChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     RenderMathFractionBox renderObject,
-  ) {
-    renderObject
-      ..barColor = barColor
-      ..barHeight = barHeight
-      ..gap = gap;
-  }
+  ) => renderObject.update(barColor: barColor, barHeight: barHeight, gap: gap);
 }
 
-class _MathFractionParentData extends ContainerBoxParentData<RenderBox> {}
-
 /// Single-pass `RenderBox` for stacked math fractions with finite, non-NaN geometry bounds.
-class RenderMathFractionBox extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _MathFractionParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _MathFractionParentData> {
+class RenderMathFractionBox extends BistreMultiChildRenderBox {
   RenderMathFractionBox({
     required Color barColor,
     required double barHeight,
@@ -52,28 +43,20 @@ class RenderMathFractionBox extends RenderBox
   Color _barColor;
   double _barHeight, _gap, _barY = 0;
 
-  set barColor(Color value) {
-    if (_barColor == value) return;
-    _barColor = value;
-    markNeedsPaint();
-  }
-
-  set barHeight(double value) {
-    if (_barHeight == value) return;
-    _barHeight = value;
-    markNeedsLayout();
-  }
-
-  set gap(double value) {
-    if (_gap == value) return;
-    _gap = value;
-    markNeedsLayout();
-  }
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _MathFractionParentData) {
-      child.parentData = _MathFractionParentData();
+  void update({
+    required Color barColor,
+    required double barHeight,
+    required double gap,
+  }) {
+    final layoutChanged = _barHeight != barHeight || _gap != gap;
+    final paintChanged = _barColor != barColor;
+    _barColor = barColor;
+    _barHeight = barHeight;
+    _gap = gap;
+    if (layoutChanged) {
+      markNeedsLayout();
+    } else if (paintChanged) {
+      markNeedsPaint();
     }
   }
 
@@ -101,16 +84,16 @@ class RenderMathFractionBox extends RenderBox
     final denH = _finite(denChild.size.height);
     final g = _finite(_gap);
     final bh = _finite(_barHeight);
-    final w = math.max(numW, denW);
-    final h = numH + g + bh + g + denH;
-    size = constraints.constrain(Size(w, h));
+    size = constraints.constrain(
+      Size(math.max(numW, denW), numH + g + bh + g + denH),
+    );
     final finalW = _finite(size.width);
-    (numChild.parentData! as _MathFractionParentData).offset = Offset(
+    (numChild.parentData! as MultiChildBoxParentData).offset = Offset(
       math.max(0.0, (finalW - numW) / 2.0),
       0.0,
     );
     _barY = numH + g;
-    (denChild.parentData! as _MathFractionParentData).offset = Offset(
+    (denChild.parentData! as MultiChildBoxParentData).offset = Offset(
       math.max(0.0, (finalW - denW) / 2.0),
       _barY + bh + g,
     );
@@ -122,8 +105,8 @@ class RenderMathFractionBox extends RenderBox
     final numChild = firstChild;
     final denChild = numChild == null ? null : childAfter(numChild);
     if (numChild == null || denChild == null) return;
-    final numOffset = (numChild.parentData! as _MathFractionParentData).offset;
-    final denOffset = (denChild.parentData! as _MathFractionParentData).offset;
+    final numOffset = (numChild.parentData! as MultiChildBoxParentData).offset;
+    final denOffset = (denChild.parentData! as MultiChildBoxParentData).offset;
     context.paintChild(numChild, offset + numOffset);
     final bh = _finite(_barHeight);
     if (bh > 0 && size.width > 0) {
@@ -135,35 +118,31 @@ class RenderMathFractionBox extends RenderBox
     context.paintChild(denChild, offset + denOffset);
   }
 
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
+  (double, double) _childMetrics(double Function(RenderBox) measure) {
+    final a = firstChild;
+    final b = a == null ? null : childAfter(a);
+    return (
+      _finite(a == null ? 0.0 : measure(a)),
+      _finite(b == null ? 0.0 : measure(b)),
+    );
+  }
 
   @override
   double computeMinIntrinsicWidth(double height) {
-    final a = firstChild?.getMinIntrinsicWidth(height) ?? 0.0;
-    final b = firstChild == null
-        ? 0.0
-        : (childAfter(firstChild!)?.getMinIntrinsicWidth(height) ?? 0.0);
-    return math.max(_finite(a), _finite(b));
+    final (a, b) = _childMetrics((c) => c.getMinIntrinsicWidth(height));
+    return math.max(a, b);
   }
 
   @override
   double computeMaxIntrinsicWidth(double height) {
-    final a = firstChild?.getMaxIntrinsicWidth(height) ?? 0.0;
-    final b = firstChild == null
-        ? 0.0
-        : (childAfter(firstChild!)?.getMaxIntrinsicWidth(height) ?? 0.0);
-    return math.max(_finite(a), _finite(b));
+    final (a, b) = _childMetrics((c) => c.getMaxIntrinsicWidth(height));
+    return math.max(a, b);
   }
 
   @override
   double computeMinIntrinsicHeight(double width) {
-    final a = firstChild?.getMinIntrinsicHeight(width) ?? 0.0;
-    final b = firstChild == null
-        ? 0.0
-        : (childAfter(firstChild!)?.getMinIntrinsicHeight(width) ?? 0.0);
-    return _finite(a) + _finite(b) + _finite(_barHeight) + 2 * _finite(_gap);
+    final (a, b) = _childMetrics((c) => c.getMinIntrinsicHeight(width));
+    return a + b + _finite(_barHeight) + 2 * _finite(_gap);
   }
 
   @override

@@ -69,7 +69,7 @@ pub(crate) fn write_agent_run_update(
 ) -> BistreResult<()> {
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
+        "UPDATE agent_runs SET status = ?1, step_index = ?2, retry_after_ms = ?3, last_heartbeat_ms = ?4, partial_text_buffer = CASE WHEN ?16 != 0 THEN ?5 ELSE partial_text_buffer END, partial_thinking_buffer = CASE WHEN ?16 != 0 THEN ?6 ELSE partial_thinking_buffer END, cost_micros = ?7, error_key = ?8, worktree_path = ?9, updated_at_ms = ?4, spawn_depth = ?10, sub_run_id = ?11, worktree_owner = ?12, held_by = ?13, stop_reason = ?14 WHERE id = ?15",
         params![
             updated.status.as_str(),
             i64::from(updated.step_index),
@@ -86,7 +86,7 @@ pub(crate) fn write_agent_run_update(
             &updated.held_by,
             &updated.stop_reason,
             &updated.id,
-            i64::from(touch_buffers),
+            i64::from(touch_buffers)
         ],
     )?;
     if clear_chunks {
@@ -120,13 +120,12 @@ impl EventReplayRing {
     }
 
     pub(crate) fn purge_thread(&self, thread_id: &str) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
+        lock_or_recover(&self.entries, "event_replay_ring")
+            .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
     }
 
     pub(crate) fn clear(&self) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.clear();
+        lock_or_recover(&self.entries, "event_replay_ring").clear();
     }
 
     pub(crate) fn read_after(
@@ -201,15 +200,13 @@ impl StorageHandle {
         self.write(move |conn| {
             let (batch, logged_events) = crate::run_tx(conn, |tx| {
                 let mut runs = load_active_runs(tx)?;
-                let mut non_idempotent_steps: u32 = 0;
-                let mut replay_safe_steps: u32 = 0;
+                let (mut non_idempotent_steps, mut replay_safe_steps) = (0_u32, 0_u32);
                 let mut logged_events: Vec<CursorEventRecord> = Vec::new();
 
                 if !runs.is_empty() {
                     hydrate_runs_chunks_batch(tx, &mut runs)?;
-                    let (non_idem, replay_safe) = interrupt_running_tool_steps(tx, &safe_set)?;
-                    non_idempotent_steps = non_idem;
-                    replay_safe_steps = replay_safe;
+                    (non_idempotent_steps, replay_safe_steps) =
+                        interrupt_running_tool_steps(tx, &safe_set)?;
                     fail_active_runs(tx, now)?;
                     let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
                     for run in &mut runs {
@@ -314,11 +311,10 @@ impl StorageHandle {
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
-        self.try_replay_live_events_from_ring(after_cursor, limit)
-            .map_or_else(
-                || self.replay_persisted_events_after(after_cursor, limit),
-                Ok,
-            )
+        if let Some(full) = self.try_replay_live_events_from_ring(after_cursor, limit) {
+            return Ok(full);
+        }
+        self.replay_persisted_events_after(after_cursor, limit)
     }
 }
 
@@ -379,12 +375,7 @@ fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()
     // stay parked with their durable mailbox intact.
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = 'interrupted', stop_reason = 'daemon_restart', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE worktree_owner = 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
-        params![DiagnosticKey::RunInterrupted.as_key(), now],
-    )?;
-    exec_cached(
-        tx,
-        "UPDATE agent_runs SET status = 'failed', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE COALESCE(worktree_owner, '') != 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
+        "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
     .map(|_| ())
