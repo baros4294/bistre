@@ -423,7 +423,6 @@ void main() {
       );
     },
   );
-
   registerSubagentLiveDrawerTests();
   registerSubagentOverlayTests();
 }

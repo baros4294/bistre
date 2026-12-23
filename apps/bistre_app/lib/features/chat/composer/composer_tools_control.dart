@@ -89,23 +89,21 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool) ...[
-              const SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentBrass,
-                    shape: BoxShape.circle,
-                  ),
+            if (hasActiveTool)
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: theme.accentBrass,
+                  shape: BoxShape.circle,
                 ),
               ),
-            ],
           ],
         ),
         onPressed: () {
@@ -189,12 +187,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 2,
                 children: [
                   InkText.caption(
                     l10n.t(L10nKey.chatPersistentMode),
                     color: theme.inkPrimary,
                   ),
-                  const SizedBox(height: 2),
                   InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                 ],
               ),
@@ -243,7 +241,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ...div,
           // 3. Workspace folder with native OS folder picker
           row(
-            _StatusRow(
+            _statusRow(
+              theme,
               icon: BistreUiIcon.folder,
               label: l10n.t(L10nKey.chatToolsWorkspace),
               // No "Off" caption; the empty detail and the button say it.
@@ -266,7 +265,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           const SizedBox(height: BistreSpacing.s8),
           // 4. Web search toggle (keyless Free default or configured endpoint)
           row(
-            _StatusRow(
+            _statusRow(
+              theme,
               icon: BistreUiIcon.globe,
               label: l10n.t(L10nKey.chatToolsWebSearch),
               muted: toolsOff,
@@ -314,40 +314,30 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 }
 
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({
-    required this.icon,
-    required this.label,
-    required this.detail,
-    required this.active,
-    this.muted = false,
-  });
-
-  final BistreUiIcon icon;
-  final String label;
-  final String? detail;
-  final bool active, muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final accent = active ? theme.statusOk : theme.inkMuted;
-    Widget line(String s, Color c) =>
-        InkText.caption(s, color: c, singleLine: true);
-    return Row(
-      children: [
-        BistreIcon(icon, size: 13, color: accent),
-        const SizedBox(width: BistreSpacing.s8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            line(label, muted ? theme.inkMuted : theme.inkPrimary),
-            // A folder path keeps its own order in RTL.
-            if (detail case final text?)
-              OwnDirection(text: text, child: line(text, accent)),
-          ],
-        ).exp,
-      ],
-    );
-  }
+Widget _statusRow(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required String label,
+  String? detail,
+  bool active = false,
+  bool muted = false,
+}) {
+  final accent = active ? theme.statusOk : theme.inkMuted;
+  Widget line(String s, Color c) =>
+      InkText.caption(s, color: c, singleLine: true);
+  return Row(
+    spacing: BistreSpacing.s8,
+    children: [
+      BistreIcon(icon, size: 13, color: accent),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(label, muted ? theme.inkMuted : theme.inkPrimary),
+          // A folder path keeps its own order in RTL.
+          if (detail case final text?)
+            OwnDirection(text: text, child: line(text, accent)),
+        ],
+      ).exp,
+    ],
+  );
 }
