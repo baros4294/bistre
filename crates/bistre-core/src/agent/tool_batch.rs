@@ -166,9 +166,7 @@ pub(crate) async fn execute_tool_batch(
         calls,
     )
     .await;
-    if let Some(meter) = meter_footer
-        && !meter.is_empty()
-    {
+    if let Some(meter) = meter_footer.filter(|m| !m.is_empty()) {
         crate::diag_log::record("debug", "turn_meter", meter);
     }
 
@@ -519,8 +517,7 @@ pub(crate) async fn execute_tool_batch(
                 i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
             )
         };
-        let step_id = pre_dispatch.step_id;
-        let replay_safe = pre_dispatch.replay_safe;
+        let (step_id, replay_safe) = (pre_dispatch.step_id, pre_dispatch.replay_safe);
 
         let settle_step = |status: &str, output_json: Value| {
             step_id.map_or(ToolStepSettlement::Skip, |id| {
