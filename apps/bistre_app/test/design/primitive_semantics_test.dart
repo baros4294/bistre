@@ -86,6 +86,7 @@ void main() {
                 inMutuallyExclusiveGroup: true,
                 onPressed: () {},
               ),
+              const BistrePanelHeader(title: 'Panel Title'),
             ],
           ),
         );
@@ -105,6 +106,10 @@ void main() {
         expect(btnData.flagsCollection.isExpanded, Tristate.isTrue);
         expect(btnData.flagsCollection.isSelected, Tristate.isTrue);
         expect(btnData.flagsCollection.isInMutuallyExclusiveGroup, isTrue);
+        expect(
+          _dataOf(tester, find.text('Panel Title')).flagsCollection.isHeader,
+          isTrue,
+        );
       });
     },
   );
