@@ -73,9 +73,6 @@ async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
             crate::desktop_helpers::stop_speaking();
             Ok(Value::Null)
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_linux_action",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_linux_action")),
     }
 }

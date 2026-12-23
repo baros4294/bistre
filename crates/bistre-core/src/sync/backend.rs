@@ -63,17 +63,13 @@ pub(crate) trait SyncBackend: Send + Sync {
 pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "sync_endpoint_empty",
-        ));
+        return Err(crate::tool_spill::err_invalid("sync_endpoint_empty"));
     }
     let parsed = reqwest::Url::parse(trimmed).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
     })?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
+        return Err(crate::tool_spill::err_invalid(
             "sync_endpoint_embedded_creds",
         ));
     }
@@ -88,10 +84,7 @@ pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
         }
     }
     if parsed.host_str().is_none() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "sync_endpoint_invalid",
-        ));
+        return Err(crate::tool_spill::err_invalid("sync_endpoint_invalid"));
     }
     Ok(parsed)
 }
@@ -106,10 +99,7 @@ pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
             continue;
         }
         if seg == ".." || seg.chars().any(char::is_control) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "sync_prefix_invalid",
-            ));
+            return Err(crate::tool_spill::err_invalid("sync_prefix_invalid"));
         }
         parts.push(seg);
     }
@@ -120,10 +110,7 @@ pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
 pub(crate) fn join_remote_key(prefix: &str, rel_key: &str) -> BistreResult<String> {
     let clean_rel = normalize_remote_prefix(rel_key)?;
     if clean_rel.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "sync_key_empty",
-        ));
+        return Err(crate::tool_spill::err_invalid("sync_key_empty"));
     }
     if prefix.is_empty() {
         Ok(clean_rel)
