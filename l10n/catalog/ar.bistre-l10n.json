@@ -5684,6 +5684,20 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "quick_ask.screenshot_failed": {
+      "message": "تعذر التقاط لقطة الشاشة.",
+      "context": "Floating Quick Ask mini-window notice when taking a screen capture fails or is cancelled",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.take_screenshot": {
+      "message": "التقاط لقطة شاشة",
+      "context": "Floating Quick Ask mini-window composer button that captures the current screen as an image attachment",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "quick_ask.title": {
       "message": "سؤال سريع",
       "context": "Title of the floating Quick Ask mini-window",
