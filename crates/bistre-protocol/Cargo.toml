@@ -9,6 +9,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+failpoints = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

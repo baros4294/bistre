@@ -39,6 +39,19 @@ pub(crate) fn emit_event(
     }
 }
 
+/// Non-blocking broadcast emission for sequenced event envelopes (zero-subscriber drops are silent).
+pub(crate) fn emit_sequenced_event(
+    tx: Option<&tokio::sync::broadcast::Sender<bistre_protocol::SequencedEngineEvent>>,
+    event: bistre_protocol::SequencedEngineEvent,
+) {
+    if let Some(tx) = tx
+        && tx.receiver_count() > 0
+        && tx.send(event).is_err()
+    {
+        tracing::debug!("IPC sequenced event subscriber closed before delivery");
+    }
+}
+
 /// How long a just-started daemon (or an outdated one finishing up) gets to answer.
 pub const DAEMON_START_WAIT: Duration = Duration::from_secs(10);
 
