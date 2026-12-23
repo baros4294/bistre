@@ -20,9 +20,14 @@ import '../controller/folio_controller.dart';
 /// Side-by-side Split View secondary reference pane on wide desktop screens:
 /// lets the user compare another chat thread beside the active workspace.
 class SplitSecondaryPane extends StatefulWidget {
-  const SplitSecondaryPane({super.key, required this.controller});
+  const SplitSecondaryPane({
+    super.key,
+    required this.controller,
+    this.onQuoteSelection,
+  });
 
   final FolioController controller;
+  final ValueChanged<String>? onQuoteSelection;
 
   @override
   State<SplitSecondaryPane> createState() => _SplitSecondaryPaneState();
@@ -30,7 +35,6 @@ class SplitSecondaryPane extends StatefulWidget {
 
 class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
-  final BistreSelectionControls _selectionControls = BistreSelectionControls();
   String? _loadedThreadId;
   List<EngineNode> _nodes = const [];
   int _loadGen = 0;
@@ -248,9 +252,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                           textScale: textScaleOf(context),
                         ),
                         overrides: _codeWrapOverrides,
-                        child: SelectableRegion(
-                          selectionControls: _selectionControls,
-                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                        child: BistreSelectableRegion(
+                          onQuoteSelection: widget.onQuoteSelection,
                           child: ScrollEdgeFade(
                             fadeColor: theme.bgCanvas,
                             child: ListView.builder(

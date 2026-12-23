@@ -271,8 +271,7 @@ pub(super) fn handle_http_error(
                 .is_some()
         })
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
+        return Err(crate::tool_spill::err_mcp(
             "mcp_http_401;oauth_metadata_advertised",
         ));
     }
@@ -292,25 +291,16 @@ pub(super) async fn read_http_body_bounded(
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                "mcp_timeout",
-            ));
+            return Err(crate::tool_spill::err_mcp("mcp_timeout"));
         }
         let chunk = match tokio::time::timeout(remaining, resp.chunk()).await {
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => return Ok(body),
             Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_read",
-                ));
+                return Err(crate::tool_spill::err_mcp("mcp_read"));
             }
             Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_timeout",
-                ));
+                return Err(crate::tool_spill::err_mcp("mcp_timeout"));
             }
         };
         if body.len().saturating_add(chunk.len()) > max_bytes {
@@ -335,16 +325,10 @@ pub(super) async fn stream_mcp_sse_response(
             Ok(Ok(Some(c))) => c,
             Ok(Ok(None)) => break,
             Ok(Err(_)) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_read",
-                ));
+                return Err(crate::tool_spill::err_mcp("mcp_sse_read"));
             }
             Err(_) => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_sse_timeout",
-                ));
+                return Err(crate::tool_spill::err_mcp("mcp_sse_timeout"));
             }
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
