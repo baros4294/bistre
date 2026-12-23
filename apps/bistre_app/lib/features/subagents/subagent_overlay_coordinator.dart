@@ -340,28 +340,18 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     var filesChanged = const <String>[];
     var worktreePath = run.worktreePath;
     try {
-      if (run.isReviewPending) {
+      if (!run.isReviewPending)
+        unifiedDiff = await ctrl.gateway.getSubagentConflictDiff(id);
+      if (unifiedDiff.isEmpty) {
         final preview = await ctrl.gateway.previewSubagentWorktree(id);
         unifiedDiff = preview.unifiedDiff;
         filesChanged = preview.filesChanged;
         worktreePath = preview.worktreePath ?? worktreePath;
-      } else {
-        final fetched = await ctrl.gateway.getSubagentConflictDiff(id);
-        if (fetched.isNotEmpty) {
-          unifiedDiff = fetched;
-        } else {
-          final preview = await ctrl.gateway.previewSubagentWorktree(id);
-          unifiedDiff = preview.unifiedDiff;
-          filesChanged = preview.filesChanged;
-          worktreePath = preview.worktreePath ?? worktreePath;
-        }
       }
     } catch (e) {
       ctrl.noteNonFatal('subagent_worktree_preview', e);
     }
     if (!mounted) return;
-    final prompt = BistreLocalizations.of(context)
-        .t(L10nKey.subagentConflictResolvePrompt);
     setState(
       () => _conflictState = (
         run: run,
@@ -375,7 +365,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
           worktreePath: worktreePath,
           isReviewPending: run.isReviewPending,
         ),
-        resolvePrompt: prompt,
+        resolvePrompt: BistreLocalizations.of(context)
+            .t(L10nKey.subagentConflictResolvePrompt),
       ),
     );
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();
