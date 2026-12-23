@@ -121,12 +121,12 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
 
   void _deny() => unawaited(_send('deny', _fbCtrl.text));
 
-  Map<ShortcutActivator, VoidCallback> _scopedBindings() {
-    if (!widget.isActiveApproval ||
-        widget.entry.status != 'awaiting_approval') {
-      return const {};
-    }
-    return {
+  Map<ShortcutActivator, VoidCallback> _scopedBindings() => {
+    // Preserve reverse focus traversal across approval buttons when the shell
+    // binds Shift+Tab (e.g. toggle_plan_mode).
+    const SingleActivator(LogicalKeyboardKey.tab, shift: true): () =>
+        FocusManager.instance.primaryFocus?.previousFocus(),
+    if (widget.isActiveApproval && widget.entry.status == 'awaiting_approval')
       for (final (d, sh) in const [
         ('approve_once', false),
         ('approve_for_thread', true),
@@ -139,8 +139,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             for (final meta in const [false, true])
               SingleActivator(k, control: !meta, meta: meta, shift: sh): () =>
                   unawaited(_send(d)),
-    };
-  }
+  };
 
   Widget _actionButton(
     BistreThemeData t,
