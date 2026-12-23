@@ -294,6 +294,7 @@ impl LocalIpcEngine {
                 endpoint,
                 data_dir,
                 tx: events_tx,
+                sequenced_tx: None,
                 relaunch,
                 coordinator,
                 on_failover,

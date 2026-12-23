@@ -436,6 +436,9 @@ impl StorageHandle {
                 scanned += 1;
                 scan_after = cursor_raw;
                 match serde_json::from_str::<EngineEvent>(&event_json) {
+                    Ok(EngineEvent::Unknown) => {
+                        tracing::debug!(cursor = cursor_raw, "skip unknown engine_events_log row");
+                    }
                     Ok(event) => {
                         out.push(CursorEventRecord {
                             cursor: u64::try_from(cursor_raw).unwrap_or(0),
@@ -448,11 +451,7 @@ impl StorageHandle {
                         }
                     }
                     Err(err) => {
-                        tracing::warn!(
-                            cursor = cursor_raw,
-                            error = %err,
-                            "skipping corrupt engine_events_log row"
-                        );
+                        tracing::warn!(cursor = cursor_raw, error = %err, "skip corrupt log row");
                     }
                 }
             }
