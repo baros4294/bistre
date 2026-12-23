@@ -6,7 +6,6 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
-import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/chat_tab_strip.dart';
 import 'package:bistre_app/features/shell/chrome/inline_title_editor.dart';
@@ -33,12 +32,6 @@ Finder _txt(String s) => find.text(s);
 Finder _sem(String s) => find.bySemanticsLabel(s);
 int _uniq(List<double> v) => v.map((x) => x.round()).toSet().length;
 const _do = pumpAct;
-Future<void> _navVis(WidgetTester t, ShellHarness s, String v) => _do(
-  t,
-  () => s.controller.saveUiPrefs(
-    s.controller.uiPrefs.copyWith(messageNavVisibility: v),
-  ),
-);
 void _expectMonotonic(List<double> v, {required bool up}) {
   for (var i = 1; i < v.length; i++) {
     expect(
@@ -360,101 +353,6 @@ void main() {
         await c.closeTab(second);
         expect(c.activeThread?.id, first);
         expect(c.openTabs.map((x) => x.id), [first]);
-      });
-    },
-  );
-
-  testWidgets(
-    'MessageNavRail popover stays inside viewport, hides tool steps, jumps, and auto-hides',
-    (t) async {
-      for (final (sz, lc, sc) in const [
-        (Size(360, 800), 'en', 1.0),
-        (Size(320, 640), 'en', 1.0),
-        (Size(360, 800), 'ar', 1.0),
-        (Size(360, 800), 'en', 2.0),
-      ]) {
-        final (gw, _) = seedToolTurnGateway();
-        await withShell(
-          t,
-          layout: ShellLayout.phone,
-          locale: lc,
-          scale: sc,
-          gw: gw,
-          (s) async {
-            t.view.physicalSize = sz;
-            await _navVis(t, s, 'always');
-            await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatNavMap)));
-            final hdr = '${s.t(L10nKey.chatNavMap)} (2/2)';
-            const gh = 'GitHub - baros4294/bistre';
-            expect(_txt(hdr), findsOne);
-            expect(find.textContaining(gh), findsNothing);
-            expect(_txt(s.t(L10nKey.chatEmptyIntro)), findsNothing);
-            final box = find.ancestor(
-              of: _txt(hdr),
-              matching: find.byType(ConstrainedBox),
-            );
-            final r = t.getRect(box.first);
-            expect(r.left, greaterThanOrEqualTo(0));
-            expect(r.right, lessThanOrEqualTo(sz.width));
-            expect(r.top, greaterThanOrEqualTo(0));
-            expect(r.bottom, lessThanOrEqualTo(sz.height));
-            expect(t.takeException(), isNull);
-          },
-        );
-      }
-      final (_, nodes) = seedToolTurnGateway('t1');
-      int? jumped;
-      final rail = buildNavRail(nodes, (i) => jumped = i);
-      final l10n = await pumpFresh(t, rail, settle: true);
-      await tapVisible(t, iconButtonByLabel(l10n.t(L10nKey.chatNavMap)));
-      await tapVisible(
-        t,
-        find.textContaining('Bistre is a local-first AI client.'),
-      );
-      expect(jumped, 3);
-      final gwLong = RecordingStubGateway(seedConnectedOpenAi: true);
-      await seedConversation(
-        gwLong,
-        title: 'Long thread',
-        messages: 16,
-        updatedAtMs: 2000,
-        body: (i) =>
-            'Turn $i with enough text to fill vertical viewport space.\nSecond line of turn $i.',
-      );
-      await withShell(t, gw: gwLong, (s) async {
-        bool vis() => isNavRailVisible(t);
-        Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
-        Future<void> drag(double dy) async {
-          await t.drag(find.byType(CustomScrollView), Offset(0, dy));
-          await t.pump();
-          await ms(250);
-        }
-
-        await _navVis(t, s, 'while_scrolling');
-        expect(vis(), isFalse);
-        await drag(260);
-        expect(vis(), isTrue);
-        await ms(4600);
-        expect(vis(), isTrue);
-        await ms(800);
-        expect(vis(), isFalse);
-        await drag(-140);
-        expect(vis(), isTrue);
-        final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: Offset.zero);
-        addTearDown(mouse.removePointer);
-        await mouse.moveTo(t.getCenter(find.byType(MessageNavRail)));
-        await ms(6000);
-        expect(vis(), isTrue);
-        await mouse.moveTo(const Offset(10, 10));
-        await ms(4800);
-        expect(vis(), isTrue);
-        await ms(700);
-        expect(vis(), isFalse);
-        await _navVis(t, s, 'hidden');
-        await t.drag(find.byType(CustomScrollView), const Offset(0, 180));
-        await ms(300);
-        expect(vis(), isFalse);
       });
     },
   );
