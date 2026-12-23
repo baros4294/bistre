@@ -6574,11 +6574,16 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_remove": {
-      "message": "Remove allowed prefix",
+      "message": "Remove allowed prefix {prefix}",
       "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
       "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "git status"
+        }
+      }
     },
     "settings.agent.shell_allowlist_title": {
       "message": "Allowed shell prefixes",
