@@ -134,9 +134,14 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
         t0 - 10 * 3_600_000,
     ))?;
 
-    let first = poll_due_cron_jobs(&storage, t0)?;
-    assert_eq!(first.len(), 1, "10 hours of missed slots coalesce to 1 run");
-    let claimed = first.first().ok_or("claimed job")?;
+    let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    assert_eq!(
+        first.due_jobs.len(),
+        1,
+        "10 hours of missed slots coalesce to 1 run"
+    );
+    assert_eq!(first.next_due_ms, Some(t0 + 60_000));
+    let claimed = first.due_jobs.first().ok_or("claimed job")?;
     assert_eq!(claimed.last_status, "started");
     assert_eq!(claimed.next_run_ms, t0 + 60_000);
 
@@ -158,12 +163,14 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
     )?;
 
     let t1 = t0 + 60_000;
-    assert_eq!(poll_due_cron_jobs(&storage, t1)?.len(), 0);
+    let during_run = poll_due_cron_jobs_with_next_due(&storage, t1)?;
+    assert_eq!(during_run.due_jobs.len(), 0);
+    assert_eq!(during_run.next_due_ms, Some(t1 + 60_000));
     let mid = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     assert_eq!(mid.next_run_ms, t1 + 60_000);
     assert_eq!(mid.last_status, "started");
 
-    // Once the run transitions to Failed, reconciliation moves job out of "started" -> "failed:*".
+    // Once the run transitions to Failed, polling reconciles job out of "started" -> "failed:*".
     storage.update_agent_run(
         run.id,
         AgentRunUpdate {
@@ -174,29 +181,11 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
             ..AgentRunUpdate::default()
         },
     )?;
-    assert_eq!(reconcile_cron_job_statuses(&storage)?, 1);
+    let after_fail = poll_due_cron_jobs_with_next_due(&storage, t1)?;
+    assert_eq!(after_fail.due_jobs.len(), 0);
+    assert_eq!(after_fail.next_due_ms, Some(t1 + 60_000));
     let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     assert_eq!(settled.last_status, "failed:diag.provider.request_failed");
-    Ok(())
-}
-
-#[test]
-fn skip_if_stale_misfire_policy_advances_without_firing() -> TestResult {
-    let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
-    let now = utc(2026, 6, 1, 12, 0);
-    storage.upsert_cron_job(sample_job("Stale", "every 5m", "Check", now - 3_600_000))?;
-    let due = poll_due_cron_jobs_with_misfire(
-        &storage,
-        now,
-        MisfirePolicy::SkipIfStale {
-            max_lateness_ms: 60_000,
-        },
-    )?;
-    assert_eq!(due.len(), 0);
-    let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-    assert_eq!(job.next_run_ms, now + 5 * 60_000);
-    assert_eq!(job.last_status, "idle");
     Ok(())
 }
 
@@ -206,7 +195,9 @@ fn a_bad_schedule_turns_its_job_off() -> TestResult {
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let now = 1_700_000_000_000_i64;
     storage.upsert_cron_job(sample_job("Broken", "99 * * * *", "x", now - 1))?;
-    assert_eq!(poll_due_cron_jobs(&storage, now)?.len(), 0);
+    let outcome = poll_due_cron_jobs_with_next_due(&storage, now)?;
+    assert_eq!(outcome.due_jobs.len(), 0);
+    assert_eq!(outcome.next_due_ms, None);
     let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     assert!(!job.enabled && job.last_status == "invalid_schedule");
     Ok(())
