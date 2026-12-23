@@ -393,19 +393,24 @@ pub(crate) fn record_subagent_worktree(
     );
 }
 
-/// Applies a subagent worktree diff on success (returning `true` when conflicts are preserved)
-/// or cleans up the worktree on clean apply / failure.
+/// Evaluates a finished subagent worktree: retains it as `ReviewPending` or `ConflictPreserved`
+/// when changes exist, or cleans it up automatically on failure or empty diff.
 pub(crate) async fn finish_subagent_worktree(
     state: &super::worktree::SubagentWorktreeState,
     succeeded: bool,
-) -> bool {
+) -> Option<RunStatus> {
     if succeeded {
-        match super::worktree::apply_worktree_diff(state).await {
-            Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => return true,
-            Ok(_) => {}
+        match super::worktree::check_worktree_diff(state).await {
+            Ok(super::worktree::WorktreeApplyOutcome::ConflictPreserved { .. }) => {
+                return Some(RunStatus::ConflictPreserved);
+            }
+            Ok(super::worktree::WorktreeApplyOutcome::Clean { .. }) => {
+                return Some(RunStatus::ReviewPending);
+            }
+            Ok(super::worktree::WorktreeApplyOutcome::NoChanges) => {}
             Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "worktree apply failed");
-                return false;
+                tracing::warn!(key = err.key.as_key(), "worktree diff check failed");
+                return None;
             }
         }
     }
@@ -417,5 +422,5 @@ pub(crate) async fn finish_subagent_worktree(
     {
         tracing::warn!(key = err.key.as_key(), succeeded, "worktree cleanup failed");
     }
-    false
+    None
 }

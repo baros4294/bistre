@@ -4,10 +4,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 
 /// Maps an agent run's mode string to its localized label key, or null for unknown modes.
@@ -103,6 +105,82 @@ Widget buildStudioRunCard(
               ],
             ),
           ),
+      ],
+    ),
+  );
+}
+
+/// One source: `[index]`, title, site, optional `Turn X` badge, cited passage, Open, and Copy link.
+Widget buildGroundingSourceRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required EngineGroundingSource source,
+  int? citationIndex,
+  required VoidCallback onOpenLink,
+  required VoidCallback onCopyLink,
+  int? turnNumber,
+}) {
+  final cited = source.citedText;
+  final title = source.title.isEmpty ? source.url : source.title;
+  Widget btn(BistreUiIcon icon, L10nKey k, VoidCallback fn) => BistreIconButton(
+    icon: icon,
+    size: 13,
+    dimension: 28,
+    semanticsLabel: l10n.t(k),
+    onPressed: fn,
+  );
+  return FolioSurface(
+    tone: FolioTone.elevated,
+    borderRadius: BistreRadius.r8,
+    padding: BistreSpacing.steb(10, 8, 4, 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        BistreSpacing.only(t: 2).pad(
+          citationIndex != null
+              ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
+              : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OwnDirection(
+              text: title,
+              child: InkText.label(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Row(
+              spacing: 6,
+              children: [
+                InkText.caption(
+                  source.host,
+                  singleLine: true,
+                  textDirection: TextDirection.ltr,
+                ).flexible,
+                if (turnNumber != null)
+                  InkText.caption(
+                    l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
+                  ),
+              ],
+            ),
+            if (cited != null && cited.isNotEmpty)
+              BistreSpacing.only(t: 4).pad(
+                InkText.compact(
+                  cited,
+                  color: theme.inkSecondary,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        ).exp,
+        btn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
+        btn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
       ],
     ),
   );

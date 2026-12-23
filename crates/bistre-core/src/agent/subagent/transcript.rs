@@ -37,45 +37,35 @@ pub(crate) fn list_subagent_transcript(
         .take(MAX_SLICE_PAGE_ITEMS)
         .collect();
 
-    let next_cursor = if start.saturating_add(filtered.len()) < all.len() {
-        match u32::try_from(start.saturating_add(filtered.len())) {
-            Ok(cursor) => Some(cursor),
-            Err(_) => None,
-        }
-    } else {
-        None
+    let next_idx = start.saturating_add(filtered.len());
+    let next_cursor = match u32::try_from(next_idx) {
+        Ok(cursor) if next_idx < all.len() => Some(cursor),
+        _ => None,
     };
-
-    match mode {
-        SubagentInspectMode::Index => {
-            let index_rows = filtered
+    let (index_rows, entries) = match mode {
+        SubagentInspectMode::Index => (
+            filtered
                 .into_iter()
                 .map(|(step, node)| build_index_row(step, node))
-                .collect();
-            Ok(SubagentTranscriptSlice {
-                sub_run_id: sub_run_id.to_owned(),
-                mode,
-                total_entries: total,
-                next_cursor,
-                index_rows,
-                entries: Vec::new(),
-            })
-        }
-        SubagentInspectMode::Slice => {
-            let entries = filtered
+                .collect(),
+            Vec::new(),
+        ),
+        SubagentInspectMode::Slice => (
+            Vec::new(),
+            filtered
                 .into_iter()
                 .map(|(step, node)| build_slice_entry(step, node, char_cap))
-                .collect();
-            Ok(SubagentTranscriptSlice {
-                sub_run_id: sub_run_id.to_owned(),
-                mode,
-                total_entries: total,
-                next_cursor,
-                index_rows: Vec::new(),
-                entries,
-            })
-        }
-    }
+                .collect(),
+        ),
+    };
+    Ok(SubagentTranscriptSlice {
+        sub_run_id: sub_run_id.to_owned(),
+        mode,
+        total_entries: total,
+        next_cursor,
+        index_rows,
+        entries,
+    })
 }
 
 fn extract_meta_fields(meta_json: Option<&str>) -> (Option<String>, String, bool) {
@@ -88,12 +78,9 @@ fn extract_meta_fields(meta_json: Option<&str>) -> (Option<String>, String, bool
     if let Some(tr) = val.get("tool_result") {
         let name = tr.get("name").and_then(Value::as_str).map(str::to_owned);
         let err = tr.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-        let status = tr
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or(if err { "error" } else { "ok" })
-            .to_owned();
-        return (name, status, err);
+        let fallback = if err { "error" } else { "ok" };
+        let status = tr.get("status").and_then(Value::as_str).unwrap_or(fallback);
+        return (name, status.to_owned(), err);
     }
     if let Some(calls) = val.get("tool_calls").and_then(Value::as_array) {
         let first = calls
