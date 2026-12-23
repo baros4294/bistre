@@ -20,9 +20,9 @@ Bistre enforces strict one-way hexagonal dependencies (`ADR-0001`, `ADR-0003`):
 - Graceful shutdown (desktop window close through `didRequestAppExit`, Android `detached`; `FolioController.shutdownEngine` runs once) flushes pending chat deletes, window bounds, and quiet settings, then calls `shutdown_runtime`: runs are cancelled and every run's `wake` is notified, so runs in a backoff or approval wait record their final state instead of being aborted at the 5 s drain deadline. It then runs `reclaim_storage()` (`PRAGMA wal_checkpoint(TRUNCATE)` + `PRAGMA optimize`), and releases the data folder's writer lock (`daemon.lock`). With the daemon, `shutdown_runtime` only ends the app's event subscription: the daemon finishes live work and exits once idle.
 
 ## 4. Phased Rollout Waves (Day-1 Abstractions)
-All AIO, performance, i18n, and two-track OTA abstractions are locked from Day 1 while features ship vertically in three waves:
-- Phase 1 (Core Desktop & Android Client, self-updatable from Day 1): Core workspace (`bistre_app`, `bistre-core`, `bistre-storage`, `bistre-crypto`, `bistre-daemon`), Big 3 + OpenAI-compatible wire dialects, 5-class self-healing, synthesized AIO registry + Default models, in-process Rust tools + MCP (`2026-07-28` + legacy fallback), worktree sub-agents, `SKILL.md` loader, and Dual Trust + Wallet Shield.
-- Wave 2 (Voice & Image AIO): Speech-to-Text, streaming Text-to-Speech, and schema-driven OpenAPI async image generation/editing with WAL-before-POST idempotency.
+All AIO, performance, i18n, and two-track OTA abstractions were locked from Day 1 and all three rollout waves are shipped on `main` (see §6):
+- Phase 1 (Core Desktop, Android Client, self-updatable): Core workspace (`bistre_app`, `bistre-core`, `bistre-storage`, `bistre-crypto`, `bistre-daemon`), Big 3 + OpenAI-compatible wire dialects, 5-class self-healing, synthesized AIO registry + Default models, in-process Rust tools + MCP (`2026-07-28` + legacy fallback), worktree sub-agents, `SKILL.md` loader, and Dual Trust + Wallet Shield.
+- Wave 2 (Voice, Image AIO): Speech-to-Text, streaming Text-to-Speech, and schema-driven OpenAPI async image generation/editing with WAL-before-POST idempotency.
 - Wave 3 (Video): Async video generation and editing.
 
 ## 5. Source Module Layout & Structural Guards

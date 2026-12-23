@@ -14,12 +14,12 @@ Single source of truth for Bistre's visual tokens, typography, spacing, 10 Ink P
 
 ### 1.1 Craft Principles
 - Bubbles hold only the message: model icon, name, timestamp, and collapsible `Thinking` summary sit outside the bubble; code cards carry only language + line count and trailing icon buttons.
-- One bold mark: a single `rubricMark` start-edge accent bar (`apps/bistre_app/lib/design/theme/bistre_decorations.dart`) marks only the selected sidebar chat, active settings category, empty-chat intro, and user prompts in `Document` layout—never competing accent borders.
+- One bold mark: a single `rubricMark` start-edge accent bar (`apps/bistre_app/lib/design/theme/bistre_decorations.dart`) marks only the selected sidebar chat, active settings category, empty-chat intro, and user prompts in `Document` layout, never competing accent borders.
 - Controls appear when needed: desktop row/message actions reveal on hover or keyboard focus (plus right-click menu); on touch, the newest turns show actions, tapping an older message toggles its actions, and the open chat's sidebar row shows Pin, Rename, and Delete; Android long-press stays reserved for native text selection. Hidden actions never take taps.
 - Explain on hover or long press: every icon button and chip shows a short hint on pointer hover (500 ms) or touch long press (500 ms above the finger without firing tap; message text keeps native selection).
 - Undo instead of asking: deleting a chat shows a 20 s `Undo` toast (pausing on hover, focus, or accessible navigation, with an extendable `+20s` control) instead of a confirmation dialog (an opt-in Appearance setting turns delete into a second click on the same button); bulk destructive actions (`Clear all`) live in Settings → Storage, never next to routine headers. Erasing all device data takes a second press and waits for the next start, with Keep my data until then.
 - Empty states teach the next step: empty chat shows a `rubricMark` intro ("Start with a question, a draft, or a file."), the active model, and one `Set up <provider>` button when no key exists; an empty model list explains why and offers `Fetch models`.
-- Single top header bar: at most one ~60 dp header (sidebar toggle, chat title, interactive model subtitle; workspace + settings trailing)—never stacked double bars. Native window caption reads `<chat title> - Bistre` (or `Settings - Bistre`) with live run progress; off-screen window bounds recenter on launch.
+- Single top header bar: at most one ~60 dp header (sidebar toggle, chat title, interactive model subtitle; workspace + settings trailing), never stacked double bars. Native window caption reads `<chat title> - Bistre` (or `Settings - Bistre`) with live run progress; off-screen window bounds recenter on launch.
 - Typed icons only: pass `BistreUiIcon` enums directly; never encode icons as emoji strings or parse labels back into icons.
 
 ### 1.2 UX Craft Principles (universal)
