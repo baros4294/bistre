@@ -219,7 +219,6 @@ impl StorageHandle {
                 map_assistant_row,
             )?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-
             let updated = apply_assistant_patch(existing, patch)?;
             upsert_assistant_on(tx, &updated, updated.created_at_ms)
         })
@@ -426,82 +425,75 @@ fn trim_non_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
 }
 
 fn apply_provider_patch(
-    existing: ProviderProfile,
+    mut p: ProviderProfile,
     patch: ProviderPatch,
     now: i64,
 ) -> BistreResult<ProviderProfile> {
-    let name = patch.name.as_deref().map_or(Ok(existing.name), |r| {
-        trim_non_empty(r, "empty_provider_name")
-    })?;
-    let base_url = patch
-        .base_url
-        .as_deref()
-        .map_or(Ok(existing.base_url), normalize_base_url)?;
-    Ok(ProviderProfile {
-        name,
-        base_url,
-        default_model: patch
-            .default_model
-            .map_or(existing.default_model, |m| m.trim().to_owned()),
-        key_hint: patch.key_hint.unwrap_or(existing.key_hint),
-        is_enabled: patch.is_enabled.unwrap_or(existing.is_enabled),
-        use_server_state_cache: patch
-            .use_server_state_cache
-            .unwrap_or(existing.use_server_state_cache),
-        icon_slug: patch
-            .icon_slug
-            .map_or(existing.icon_slug, |s| s.trim().to_lowercase()),
-        custom_icon_path: patch
-            .custom_icon_path
-            .map_or(existing.custom_icon_path, |s| s.trim().to_owned()),
-        updated_at_ms: now,
-        ..existing
-    })
+    if let Some(raw) = patch.name.as_deref() {
+        p.name = trim_non_empty(raw, "empty_provider_name")?;
+    }
+    if let Some(raw) = patch.base_url.as_deref() {
+        p.base_url = normalize_base_url(raw)?;
+    }
+    if let Some(m) = patch.default_model {
+        m.trim().clone_into(&mut p.default_model);
+    }
+    if let Some(k) = patch.key_hint {
+        p.key_hint = k;
+    }
+    if let Some(v) = patch.is_enabled {
+        p.is_enabled = v;
+    }
+    if let Some(v) = patch.use_server_state_cache {
+        p.use_server_state_cache = v;
+    }
+    if let Some(s) = patch.icon_slug {
+        p.icon_slug = s.trim().to_lowercase();
+    }
+    if let Some(s) = patch.custom_icon_path {
+        s.trim().clone_into(&mut p.custom_icon_path);
+    }
+    p.updated_at_ms = now;
+    Ok(p)
 }
 
 fn apply_assistant_patch(
-    existing: AssistantRecord,
+    mut a: AssistantRecord,
     patch: AssistantPatch,
 ) -> BistreResult<AssistantRecord> {
-    let name = patch.name.as_deref().map_or(Ok(existing.name), |r| {
-        trim_non_empty(r, "empty_assistant_name")
-    })?;
-    let badge_code = patch
-        .badge_code
-        .map_or(existing.badge_code, |r| normalize_badge(&r, &name));
-    let icon_slug = patch
-        .icon_slug
-        .as_deref()
-        .map_or(Ok(existing.icon_slug), normalize_assistant_icon)?;
-    Ok(AssistantRecord {
-        name,
-        role_subtitle: patch
-            .role_subtitle
-            .map_or(existing.role_subtitle, |s| s.trim().to_owned()),
-        system_prompt: patch
-            .system_prompt
-            .map_or(existing.system_prompt, |p| p.trim().to_owned()),
-        default_mode: patch.default_mode.unwrap_or(existing.default_mode),
-        badge_code,
-        icon_slug,
-        default_provider_id: patch
-            .default_provider_id
-            .map_or(existing.default_provider_id, |s| s.trim().to_owned()),
-        default_model_id: patch
-            .default_model_id
-            .map_or(existing.default_model_id, |s| s.trim().to_owned()),
-        temperature_milli: patch
-            .temperature_milli
-            .unwrap_or(existing.temperature_milli)
-            .map(|v| v.clamp(0, 2000)),
-        max_output_tokens: patch
-            .max_output_tokens
-            .unwrap_or(existing.max_output_tokens)
-            .map(|v| v.clamp(1, 1_000_000)),
-        top_p_milli: patch
-            .top_p_milli
-            .unwrap_or(existing.top_p_milli)
-            .map(|v| v.clamp(0, 1000)),
-        ..existing
-    })
+    if let Some(raw) = patch.name.as_deref() {
+        a.name = trim_non_empty(raw, "empty_assistant_name")?;
+    }
+    if let Some(raw) = patch.badge_code.as_deref() {
+        a.badge_code = normalize_badge(raw, &a.name);
+    }
+    if let Some(raw) = patch.icon_slug.as_deref() {
+        a.icon_slug = normalize_assistant_icon(raw)?;
+    }
+    if let Some(v) = patch.default_mode {
+        a.default_mode = v;
+    }
+    for (dst, src) in [
+        (&mut a.role_subtitle, patch.role_subtitle),
+        (&mut a.system_prompt, patch.system_prompt),
+        (&mut a.default_provider_id, patch.default_provider_id),
+        (&mut a.default_model_id, patch.default_model_id),
+    ] {
+        if let Some(s) = src {
+            s.trim().clone_into(dst);
+        }
+    }
+    a.temperature_milli = patch
+        .temperature_milli
+        .unwrap_or(a.temperature_milli)
+        .map(|v| v.clamp(0, 2000));
+    a.max_output_tokens = patch
+        .max_output_tokens
+        .unwrap_or(a.max_output_tokens)
+        .map(|v| v.clamp(1, 1_000_000));
+    a.top_p_milli = patch
+        .top_p_milli
+        .unwrap_or(a.top_p_milli)
+        .map(|v| v.clamp(0, 1000));
+    Ok(a)
 }

@@ -1,11 +1,11 @@
 //! Event stream coalescing and generation-cancelled pump for `bistre-ffi`.
 
-use bistre_protocol::{EngineEvent, StreamChunk};
-use tokio::sync::broadcast::Receiver;
+use bistre_protocol::{EngineEvent, SequencedEngineEvent, StreamChunk};
+use serde_json::json;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use super::{EventFrame, project_agent_run_json, project_node_json};
-use crate::state::{EventStreamHandle, wait_shutdown, wait_subscriber_cancelled};
+use crate::state::{EventReceiver, EventStreamHandle, wait_shutdown, wait_subscriber_cancelled};
 
 pub(crate) async fn pump_event_stream(
     mut stream: EventStreamHandle,
@@ -26,13 +26,16 @@ pub(crate) async fn pump_event_stream(
 }
 
 fn dispatch_stream_item(
-    next: Result<EngineEvent, RecvError>,
-    rx: &mut Receiver<EngineEvent>,
+    next: Result<SequencedEngineEvent, RecvError>,
+    rx: &mut EventReceiver,
     pending: &mut Option<(String, String, String)>,
     emit: &mut impl FnMut(EventFrame) -> bool,
 ) -> bool {
     match next {
-        Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+        Ok(SequencedEngineEvent {
+            event: EngineEvent::DeltaBatch { thread_id, chunks },
+            ..
+        }) => {
             if !buffer_deltas_with(pending, &thread_id, chunks, emit) {
                 return false;
             }
@@ -40,7 +43,10 @@ fn dispatch_stream_item(
             let mut lagged = false;
             loop {
                 match rx.try_recv() {
-                    Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
+                    Ok(SequencedEngineEvent {
+                        event: EngineEvent::DeltaBatch { thread_id, chunks },
+                        ..
+                    }) => {
                         if !buffer_deltas_with(pending, &thread_id, chunks, emit) {
                             return false;
                         }
@@ -111,13 +117,18 @@ pub(crate) fn buffer_deltas_with(
     true
 }
 
-fn send_event_with(event: EngineEvent, emit: &mut impl FnMut(EventFrame) -> bool) -> bool {
-    let frame = match event {
+pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<EventFrame> {
+    let SequencedEngineEvent {
+        daemon_epoch,
+        event_seq,
+        event,
+    } = sequenced;
+    match event {
         EngineEvent::ThinkingDelta {
             thread_id,
             node_id,
             delta,
-        } => EventFrame::thinking(thread_id, node_id, delta),
+        } => Some(EventFrame::thinking(thread_id, node_id, delta)),
         other => match serde_json::to_value(&other) {
             Ok(mut val) => {
                 if let Some(node) = val.get_mut("node") {
@@ -126,13 +137,27 @@ fn send_event_with(event: EngineEvent, emit: &mut impl FnMut(EventFrame) -> bool
                 if let Some(run) = val.get_mut("run") {
                     project_agent_run_json(run);
                 }
-                EventFrame::json(val.to_string())
+                if let Some(obj) = val.as_object_mut() {
+                    if let Some(seq) = event_seq {
+                        obj.insert("event_seq".to_owned(), json!(seq));
+                    }
+                    if let Some(epoch) = daemon_epoch {
+                        obj.insert("daemon_epoch".to_owned(), json!(epoch));
+                    }
+                }
+                Some(EventFrame::json(val.to_string()))
             }
             Err(err) => {
                 tracing::warn!(%err, "engine event serialization failed");
-                return true;
+                None
             }
         },
-    };
-    emit(frame)
+    }
+}
+
+fn send_event_with(
+    sequenced: SequencedEngineEvent,
+    emit: &mut impl FnMut(EventFrame) -> bool,
+) -> bool {
+    encode_event_frame(sequenced).is_none_or(emit)
 }

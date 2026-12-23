@@ -91,6 +91,10 @@ pub(crate) fn run_boot_housekeeping(
         Arc::clone(vault),
         preseeded_http.cloned(),
     );
+    crate::agent::subagent::worktree::spawn_startup_worktree_gc(
+        Arc::clone(storage),
+        dir.to_path_buf(),
+    );
     let pricing = Arc::new(registry::PricingRegistry::with_cache(
         dir.join("pricing_cache.json"),
     ));
