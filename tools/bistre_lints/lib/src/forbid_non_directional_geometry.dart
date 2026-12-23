@@ -72,11 +72,10 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
       });
     }
     if (typeName != 'EdgeInsets') return false;
-    if (constructorName == 'fromLTRB') return true;
-    if (constructorName == 'only') {
-      return hasNamed(const <String>{'left', 'right'});
-    }
-    return false;
+    return constructorName == 'fromLTRB' ||
+        constructorName == 'only' ||
+        constructorName == 'all' ||
+        constructorName == 'symmetric';
   }
 
   /// Pure helper for checking `Alignment.<constant>` / `TextAlign.<left|right>`.

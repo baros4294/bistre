@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'turn_rewind_test_cases.dart';
 
 const EngineSkillStateEntry _enabledSkill = EngineSkillStateEntry(
   slug: 'code-review',
@@ -427,4 +428,6 @@ void main() {
       expect(find.byType(FadeTransition), findsNothing);
     },
   );
+
+  registerTurnRewindTests();
 }

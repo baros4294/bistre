@@ -207,7 +207,6 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     return (const EdgeInsetsDirectional.only(bottom: 10)).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
-        borderRadius: 10,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 4,
