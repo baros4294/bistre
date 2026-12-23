@@ -9,8 +9,7 @@ use tokio::sync::broadcast;
 
 use crate::engine::run_machine::{
     AgentRunMachine, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
-    ToolBatchResult,
-    transitions::{apply_run_metadata_update, transition_agent_run},
+    ToolBatchResult, transitions::transition_agent_run,
 };
 use crate::events::emit;
 use crate::replay_policy::StoredToolCall;
@@ -33,7 +32,11 @@ pub(crate) fn finish_helper_run_record(
     let (bg_status, run_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
-            RunStatus::Completed,
+            if meta.conflict_preserved {
+                RunStatus::ConflictPreserved
+            } else {
+                RunStatus::Completed
+            },
             cap_subagent_summary(s),
             None,
         ),
@@ -52,18 +55,13 @@ pub(crate) fn finish_helper_run_record(
     };
     if let Some(id) = sub_run_id {
         let patch = AgentRunUpdate {
-            status: (!meta.conflict_preserved).then_some(run_status),
+            status: Some(run_status),
             partial_text_buffer: Some(summary_text.clone()),
             cost_micros: Some(meta.cost_micros),
             error_key: Some(err_key),
             ..AgentRunUpdate::default()
         };
-        let update_res = if meta.conflict_preserved {
-            apply_run_metadata_update(storage, id, patch)
-        } else {
-            transition_agent_run(storage, id, patch)
-        };
-        match update_res {
+        match transition_agent_run(storage, id, patch) {
             Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
             Err(err) => tracing::warn!(
                 key = err.key.as_key(),
