@@ -2,13 +2,14 @@
 //! cancellation, wall-clock deadline enforcement, mailbox draining, stop reconciliation,
 //! approval-broker routing, and scheduler build environment propagation.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
-    NodeRecord, NodeRole,
+    BistreError, BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, NodeRole,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::{Value, json};
@@ -19,13 +20,15 @@ use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
 use crate::agent::subagent::tool_exec::{
     execute_subagent_tool_call, settle_helper_reservation, stream_with_combined_cancel,
 };
-use crate::agent_tools::ActiveToolCatalog;
-use crate::compaction::{compact_subagent_history_summary, format_subagent_task_prompt};
-use crate::engine_runs::StreamServices;
-use crate::events::{emit, note_write};
-use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
-use crate::providers::StreamRequestOptions;
-use crate::replay_policy::{ReplayContext, StoredToolCall, StoredToolResult};
+use crate::{
+    agent_tools::ActiveToolCatalog,
+    compaction::{compact_subagent_history_summary, format_subagent_task_prompt},
+    engine_runs::StreamServices,
+    events::{emit, note_write},
+    provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides},
+    providers::StreamRequestOptions,
+    replay_policy::{ReplayContext, StoredToolCall, StoredToolResult},
+};
 
 const HELPER_WALL_CLOCK_DEADLINE: Duration = Duration::from_mins(10);
 const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
@@ -38,7 +41,7 @@ pub(crate) struct ChildStopScope<'a> {
 }
 
 pub(crate) fn cancelled() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+    crate::tool_spill::err_stream("cancelled")
 }
 
 /// Immutable execution context for one subagent step loop.
@@ -102,15 +105,13 @@ impl Helper<'_> {
     }
 
     fn node(&self, role: NodeRole, content: String, meta: Option<Value>) -> NodeRecord {
-        NodeRecord {
-            id: Uuid::now_v7().to_string(),
-            thread_id: self.thread_id.to_owned(),
-            parent_id: None,
+        crate::events::make_node(
+            (Uuid::now_v7().to_string(), self.thread_id, None),
             role,
             content,
-            provider_meta_json: meta.map(|m| m.to_string()),
-            created_at_ms: crate::engine_runs::utc_now_unix_ms(),
-        }
+            meta.map(|m| m.to_string()),
+            crate::engine_runs::utc_now_unix_ms(),
+        )
     }
 
     fn persist_transcript_node(&self, node: &NodeRecord, step_index: u32) {
@@ -331,10 +332,7 @@ impl Helper<'_> {
             }
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
                 self.reconcile_and_persist_stop(history, None, step);
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RunStepLimitReached,
-                    "helper_deadline",
-                ));
+                return Err(crate::tool_spill::err_step_limit("helper_deadline"));
             };
             let res = self
                 .stream_one_step(
@@ -372,10 +370,7 @@ impl Helper<'_> {
                 return Err(cancelled());
             }
         }
-        Err(BistreError::with_detail(
-            DiagnosticKey::RunStepLimitReached,
-            "helper",
-        ))
+        Err(crate::tool_spill::err_step_limit("helper"))
     }
 
     async fn append_tool_results(

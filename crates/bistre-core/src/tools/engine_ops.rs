@@ -1,8 +1,6 @@
 //! Engine-level workspace rewind preview, execution, and active-run guards.
 
-use std::collections::HashSet;
-use std::path::Path;
-use std::sync::Arc;
+use std::{collections::HashSet, path::Path, sync::Arc};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, RewindExecutionResult, RewindMode, RewindPreview,
@@ -78,10 +76,7 @@ pub(crate) async fn dispatch_rewind_rpc(
             let (tid, ws, tgt, mode, ov, sk) = parse_params(params)?;
             to_payload(&engine.execute_rewind(tid, ws, tgt, mode, ov, sk).await?)
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_rpc_method",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_rpc_method")),
     }
 }
 
@@ -97,10 +92,7 @@ impl EngineRewindClient for InProcessEngine {
                 .get_workspace_checkpoint(&checkpoint_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             if self.has_active_run_on_thread(&cp.thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
+                return Err(crate::tool_spill::err_running("rewind_active_run"));
             }
             let rel_path = tools::tool_rewind_checkpoint(
                 &self.storage,
@@ -145,10 +137,7 @@ impl EngineRewindClient for InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<RewindExecutionResult>> {
         Box::pin(async move {
             if self.has_active_run_on_thread(&thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
+                return Err(crate::tool_spill::err_running("rewind_active_run"));
             }
             let mut result = if mode == RewindMode::ConversationOnly {
                 RewindExecutionResult::default()

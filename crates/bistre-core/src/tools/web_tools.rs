@@ -72,7 +72,7 @@ pub(crate) async fn tool_web_fetch(
         format!("fetch {url_out} ({})", fetched.status),
         format!("<untrusted_web_content url=\"{url_out}\">\n{rendered}\n</untrusted_web_content>"),
     )
-    .with_elapsed(started))
+    .with_duration(started))
 }
 
 fn format_fetched_body(mime: &str, final_url: &str, bytes: &[u8], net_truncated: bool) -> String {

@@ -139,50 +139,50 @@ fn append_tier1d_carryover_turns(
             "replay_reasoning_content": true,
         })
         .to_string();
-        history.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: thread_id.to_owned(),
-            parent_id,
-            role: NodeRole::Assistant,
-            content: String::new(),
-            provider_meta_json: Some(meta),
-            created_at_ms: now_ms,
-        });
-        history.push(NodeRecord {
-            id: format!("continuation-tier1d-user-{hop_index}"),
-            thread_id: thread_id.to_owned(),
-            parent_id: Some(asst_id),
-            role: NodeRole::User,
-            content: RESUME_PROMPT_THINKING_SIGNED.to_owned(),
-            provider_meta_json: None,
-            created_at_ms: now_ms,
-        });
+        history.push(crate::events::make_node(
+            (asst_id.clone(), thread_id, parent_id),
+            NodeRole::Assistant,
+            String::new(),
+            Some(meta),
+            now_ms,
+        ));
+        history.push(crate::events::make_node(
+            (
+                format!("continuation-tier1d-user-{hop_index}"),
+                thread_id,
+                Some(asst_id),
+            ),
+            NodeRole::User,
+            RESUME_PROMPT_THINKING_SIGNED.to_owned(),
+            None,
+            now_ms,
+        ));
         return;
     }
     // Emit placeholder Assistant + separate User turn so role alternation NEVER merges into
     // the original user message (preserving the byte-identical user prefix).
     let meta = json!({ "origin": origin }).to_string();
-    history.push(NodeRecord {
-        id: asst_id.clone(),
-        thread_id: thread_id.to_owned(),
-        parent_id,
-        role: NodeRole::Assistant,
-        content: PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
-        provider_meta_json: Some(meta),
-        created_at_ms: now_ms,
-    });
+    history.push(crate::events::make_node(
+        (asst_id.clone(), thread_id, parent_id),
+        NodeRole::Assistant,
+        PLACEHOLDER_ASSISTANT_TEXT.to_owned(),
+        Some(meta),
+        now_ms,
+    ));
     let user_prompt = format!(
         "Your previous stream stopped after planning and before emitting the visible answer. Do not re-analyze from scratch; use your prior notes below and write the complete final response now.\n\n[Prior planning notes]\n{thought_notes}"
     );
-    history.push(NodeRecord {
-        id: format!("continuation-tier1d-user-{hop_index}"),
-        thread_id: thread_id.to_owned(),
-        parent_id: Some(asst_id),
-        role: NodeRole::User,
-        content: user_prompt,
-        provider_meta_json: None,
-        created_at_ms: now_ms,
-    });
+    history.push(crate::events::make_node(
+        (
+            format!("continuation-tier1d-user-{hop_index}"),
+            thread_id,
+            Some(asst_id),
+        ),
+        NodeRole::User,
+        user_prompt,
+        None,
+        now_ms,
+    ));
 }
 
 fn append_segments_to_history(
@@ -227,15 +227,13 @@ fn append_segments_to_history(
         } else {
             now_ms
         };
-        history.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: thread_id.to_owned(),
-            parent_id,
-            role: NodeRole::Assistant,
+        history.push(crate::events::make_node(
+            (asst_id.clone(), thread_id, parent_id),
+            NodeRole::Assistant,
             content,
-            provider_meta_json: segment_node_meta(seg, Some(fallback_origin), None),
-            created_at_ms: ts,
-        });
+            segment_node_meta(seg, Some(fallback_origin), None),
+            ts,
+        ));
         let resume = if seg_i == last_idx {
             final_resume_prompt.to_owned()
         } else {
@@ -243,15 +241,17 @@ fn append_segments_to_history(
                 .clone()
                 .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned())
         };
-        history.push(NodeRecord {
-            id: format!("continuation-seg-{seg_i}-user"),
-            thread_id: thread_id.to_owned(),
-            parent_id: Some(asst_id),
-            role: NodeRole::User,
-            content: resume,
-            provider_meta_json: None,
-            created_at_ms: ts,
-        });
+        history.push(crate::events::make_node(
+            (
+                format!("continuation-seg-{seg_i}-user"),
+                thread_id,
+                Some(asst_id),
+            ),
+            NodeRole::User,
+            resume,
+            None,
+            ts,
+        ));
     }
 }
 
@@ -405,28 +405,31 @@ fn expand_single_assistant_segments(
             meta.origin.as_ref(),
             is_last.then_some(raw_extra.as_ref()).flatten(),
         );
-        expanded.push(NodeRecord {
-            id: asst_id.clone(),
-            thread_id: node.thread_id.clone(),
-            parent_id: expanded.last().map(|p| p.id.clone()),
-            role: NodeRole::Assistant,
+        expanded.push(crate::events::make_node(
+            (
+                asst_id.clone(),
+                &node.thread_id,
+                expanded.last().map(|p| p.id.clone()),
+            ),
+            NodeRole::Assistant,
             content,
-            provider_meta_json: seg_meta,
-            created_at_ms: ts,
-        });
+            seg_meta,
+            ts,
+        ));
         if !is_last {
-            expanded.push(NodeRecord {
-                id: format!("{}:resume:{seg_i}", node.id),
-                thread_id: node.thread_id.clone(),
-                parent_id: Some(asst_id),
-                role: NodeRole::User,
-                content: seg
-                    .resume_prompt
+            expanded.push(crate::events::make_node(
+                (
+                    format!("{}:resume:{seg_i}", node.id),
+                    &node.thread_id,
+                    Some(asst_id),
+                ),
+                NodeRole::User,
+                seg.resume_prompt
                     .clone()
                     .unwrap_or_else(|| RESUME_PROMPT_INTERRUPTED.to_owned()),
-                provider_meta_json: None,
-                created_at_ms: ts,
-            });
+                None,
+                ts,
+            ));
         }
     }
 }

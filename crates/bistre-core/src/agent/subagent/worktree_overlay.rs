@@ -6,26 +6,15 @@ use std::path::{Component, Path, PathBuf};
 use bistre_protocol::BistreResult;
 
 use super::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd, wt_err};
-use crate::process_util::run_bounded;
-use crate::tools::secret_paths::is_forbidden_secret_path;
+use crate::{process_util::run_bounded, tools::secret_paths::is_forbidden_secret_path};
 
 /// Maximum bytes copied during dirty overlay (`64 MiB`).
 pub(super) const MAX_OVERLAY_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum directory depth walked during dirty overlay.
 const MAX_OVERLAY_DEPTH: u8 = 12;
 /// Directories pruned BEFORE descending during overlay copy (`A-028`, `A-078`).
-const PRUNED_OVERLAY_DIRS: &[&str] = &[
-    ".git",
-    ".ssh",
-    ".aws",
-    ".kube",
-    ".docker",
-    "target",
-    "build",
-    "node_modules",
-    ".dart_tool",
-    ".bistre-dev",
-];
+const PRUNED_OVERLAY_DIRS: &str =
+    ".git .ssh .aws .kube .docker target build node_modules .dart_tool .bistre-dev";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct GitDirtyPaths {
@@ -87,7 +76,10 @@ fn is_allowed_overlay_path(src_root: Option<&Path>, rel: &Path) -> bool {
         match comp {
             Component::Normal(part) => {
                 normal_count = normal_count.saturating_add(1);
-                if PRUNED_OVERLAY_DIRS.contains(&part.to_string_lossy().as_ref()) {
+                if PRUNED_OVERLAY_DIRS
+                    .split_ascii_whitespace()
+                    .any(|d| d == part.to_string_lossy().as_ref())
+                {
                     return false;
                 }
                 if let Some(path) = cur.as_mut() {
@@ -183,7 +175,10 @@ pub(crate) fn overlay_dirty_tree(
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if PRUNED_OVERLAY_DIRS.contains(&name.to_string_lossy().as_ref()) {
+        if PRUNED_OVERLAY_DIRS
+            .split_ascii_whitespace()
+            .any(|d| d == name.to_string_lossy().as_ref())
+        {
             continue;
         }
         let from = entry.path();

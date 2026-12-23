@@ -1,32 +1,33 @@
 //! Subagent tool execution: approval broker routing for Tier-1/Tier-2 worker tools,
 //! scheduler build-env propagation (`CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR`), and workspace tool dispatch.
 
-use std::ffi::OsStr;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::{ffi::OsStr, sync::Arc, sync::atomic::Ordering, time::Duration};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
-    NodeRecord, RunStatus, ToolApprovalDecision, ToolRiskTier, lock_or_recover,
+    BistreError, BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, RunStatus,
+    ToolApprovalDecision, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::AgentRunUpdate;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::agent::agent_approvals::{PendingApproval, wait_for_decision};
-use crate::agent::agent_tools::{ApprovalKey, ToolPermission, always_asks};
 use crate::agent::shell_prefix_allowlist::{
     record_approval_grants, resolve_shell_approval_context,
 };
-use crate::agent::subagent::runner::{ChildStopScope, Helper, cancelled};
-use crate::agent::subagent::runtime::update_and_emit_run;
-use crate::events::emit_logged;
-use crate::replay_policy::StoredToolCall;
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    agent::agent_approvals::{PendingApproval, wait_for_decision},
+    agent::agent_tools::{ApprovalKey, ToolPermission, always_asks},
+};
+use crate::{
+    agent::subagent::runner::{ChildStopScope, Helper, cancelled},
+    agent::subagent::runtime::update_and_emit_run,
+    events::emit_logged,
+    replay_policy::StoredToolCall,
+    tools::ToolExecutionOutput,
+};
 
 fn blocked(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, detail)
+    crate::tool_spill::err_tier(detail)
 }
 
 /// Books one helper request's real cost in place of its reservation, including `thinking_text`
@@ -114,7 +115,7 @@ pub(crate) async fn stream_with_combined_cancel(
         () = poll => Err(cancelled()),
         () = tokio::time::sleep(remaining) => {
             stop_scope.combined.store(true, Ordering::SeqCst);
-            Err(BistreError::with_detail(DiagnosticKey::RunStepLimitReached, "helper_deadline"))
+            Err(crate::tool_spill::err_step_limit("helper_deadline"))
         }
     }
 }
@@ -135,8 +136,8 @@ pub(crate) async fn execute_subagent_tool_call(
     let raw = Some(call.arguments_json.trim())
         .filter(|s| !s.is_empty())
         .unwrap_or("{}");
-    let args: Value = serde_json::from_str(raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "args_json"))?;
+    let args: Value =
+        serde_json::from_str(raw).map_err(|_| crate::tool_spill::err_invalid("args_json"))?;
     let risk = crate::tools::classify_tool_risk(name, &args);
     if !allowed
         || risk == ToolRiskTier::Tier3Blocked
@@ -180,14 +181,15 @@ async fn execute_subagent_shell(
     helper: &Helper<'_>,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let ws =
-        helper.tools.workspace_root.as_deref().ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-        })?;
+    let ws = helper
+        .tools
+        .workspace_root
+        .as_deref()
+        .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
     let cmd = args
         .get("command")
         .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_command"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_command"))?;
     let timeout = args
         .get("timeout_secs")
         .and_then(Value::as_u64)

@@ -1,16 +1,5 @@
 //! `EngineClient` implementation for `InProcessEngine` (FFI-facing operations).
 
-use crate::chat_files::ChatFile;
-use crate::context_breakdown::{ContextBreakdown, InspectedRequest};
-use crate::engine_grounding::NodeGrounding;
-use crate::engine_runs::utc_day_start_unix_ms;
-use crate::events::emit;
-use crate::goal::ThreadGoal;
-use crate::mcp_registry::McpRegistryPage;
-use crate::off_worker::off_worker;
-use crate::providers::fetch_models_with_auth;
-use crate::raw_exchange::RawExchange;
-use crate::storage_files;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
@@ -21,6 +10,19 @@ use crate::{
     SteeringMessage, StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode,
     ThreadNodeSummary, ThreadPatch, ThreadSummary, TreeOutlineNode, UnreadDoneEntry,
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
+};
+use crate::{
+    chat_files::ChatFile,
+    context_breakdown::{ContextBreakdown, InspectedRequest},
+    engine_grounding::NodeGrounding,
+    engine_runs::utc_day_start_unix_ms,
+    events::emit,
+    goal::ThreadGoal,
+    mcp_registry::McpRegistryPage,
+    off_worker::off_worker,
+    providers::fetch_models_with_auth,
+    raw_exchange::RawExchange,
+    storage_files,
 };
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
@@ -159,34 +161,24 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
             Ok(saved)
         };
-    }
-    pub fn update_provider(
-        &self,
-        provider_id: String,
-        patch: ProviderPatch,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
+        self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => {
             let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
-            // Saved custom headers belong to one server: a new origin clears them.
-            if crate::provider_prefs::drop_headers_if_origin_changed(
-                &self.storage,
-                &updated.id,
-                &updated.base_url,
-            )? {
-                emit(
-                    &self.events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderHeadersCleared,
-                        detail_code: None,
-                    },
-                );
+            if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? {
+                crate::events::emit_diag(&self.events_tx, DiagnosticKey::ProviderHeadersCleared, None);
             }
             if sets_default {
                 self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
             }
             Ok(self.hydrate_provider(updated))
-        })
+        };
+        self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
+            self.require_hydrated_provider(&provider_id)?;
+            let updated = self.store_provider_keys(&provider_id, &api_key, true)?
+                .ok_or_else(|| crate::tool_spill::err_invalid("empty_api_key"))?;
+            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
+            Ok(self.hydrate_provider(updated))
+        };
     }
 
     fn store_provider_keys(
@@ -207,29 +199,6 @@ impl InProcessEngine {
             ..ProviderPatch::default()
         };
         self.storage.update_provider(id.to_owned(), patch).map(Some)
-    }
-
-    pub fn set_provider_api_key(
-        &self,
-        provider_id: String,
-        api_key: String,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
-            // Several keys may be pasted at once (one per line); each is sanitized of
-            // control/zero-width characters and they rotate round-robin per request.
-            self.require_hydrated_provider(&provider_id)?;
-            let updated = self
-                .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
-                })?;
-
-            // Auto-select this provider if none is currently active, and trigger pricing
-            // refresh now that a real provider is configured.
-            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
-
-            Ok(self.hydrate_provider(updated))
-        })
     }
 
     #[expect(
@@ -294,7 +263,7 @@ impl InProcessEngine {
         self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String => {
             let guidance = guidance.trim();
             if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(BistreError::with_detail(DiagnosticKey::InvalidInput, "guidance_length"));
+                return Err(crate::tool_spill::err_invalid("guidance_length"));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
             if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
@@ -329,34 +298,18 @@ impl InProcessEngine {
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
             )
         };
-    }
-
-    pub fn check_for_updates(
-        &self,
-        feed_url_override: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<UpdateCheckResult>> {
-        Box::pin(async move {
+        self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => {
             let settings = self.storage.load_settings()?;
-            let feed_url = feed_url_override
-                .map(|u| u.trim().to_owned())
-                .filter(|u| !u.is_empty())
-                .unwrap_or(settings.ota_feed_url);
+            let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url);
             let ota_http = self.ota_http_client()?;
             let (summary, verified) = ota::check_for_updates_on_channel(
-                &ota_http,
-                &feed_url,
-                CORE_VERSION,
-                &settings.ota_channel,
-                self.active_runs.load(Ordering::Relaxed),
-                self.ota_release_key.get().map(String::as_str),
-                *self
-                    .ota_target
-                    .get_or_init(crate::ota_manifest::OtaTarget::current),
-            )
-            .await?;
+                &ota_http, &feed_url, CORE_VERSION, &settings.ota_channel,
+                self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str),
+                *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current),
+            ).await?;
             *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
             Ok(summary)
-        })
+        };
     }
 
     pub fn update_handed_over(&self) -> bool {

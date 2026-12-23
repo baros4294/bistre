@@ -6,22 +6,22 @@
 //! - `attachments/<rel_path>`: live referenced attachment blobs under `<data_dir>/attachments/`.
 //! - `providers.json` (optional, opt-in only): provider IDs + vault API keys.
 
-use std::collections::BTreeSet;
-use std::io::{Cursor, Read as _, Write as _};
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    io::{Cursor, Read as _, Write as _},
+    path::{Component, Path, PathBuf},
+};
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, TempFileGuard,
-    atomic_write_bytes_private, ensure_private_dir, restrict_file_permissions, unique_sibling_tmp,
+    BistreError, BistreResult, RestoreDatabaseResult, TempFileGuard, atomic_write_bytes_private,
+    ensure_private_dir, restrict_file_permissions, unique_sibling_tmp,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::InProcessEngine;
-use crate::attachments::parse_node_attachments;
-use crate::sync::SYNC_FORMAT_VERSION;
+use crate::{InProcessEngine, attachments::parse_node_attachments, sync::SYNC_FORMAT_VERSION};
 
 const ARCHIVE_META_NAME: &str = "archive_meta.json";
 const ARCHIVE_DB_NAME: &str = "database.sqlite3";
@@ -52,11 +52,11 @@ struct SyncProviderBundle {
 }
 
 fn sync_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
+    crate::tool_spill::err_sync(detail)
 }
 
 fn io_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
+    crate::tool_spill::err_io(detail)
 }
 
 /// Packages the live SQLite snapshot, live referenced attachment blobs, and optional encrypted
@@ -357,10 +357,7 @@ pub(crate) fn sanitize_attachment_rel_path(raw: &str) -> Option<String> {
 fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<PathBuf> {
     let dest = data_dir.join(clean_rel);
     if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&dest).unwrap_or(false) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "sync_att_symlink",
-        ));
+        return Err(crate::tool_spill::err_path_denied("sync_att_symlink"));
     }
     Ok(dest)
 }

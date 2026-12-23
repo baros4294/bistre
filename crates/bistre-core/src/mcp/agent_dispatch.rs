@@ -1,16 +1,17 @@
 //! Static-prefix MCP tool dispatch (`mcp_schema` + `mcp_call`) so deferred MCP tools remain
 //! callable without mutating `ActiveToolCatalog::canonical_schemas` mid-thread (`3B-P0-1`, `D2-2`).
 
-use std::collections::HashMap;
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use serde_json::{Value, json};
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::engine_runs::StreamServices;
-use crate::mcp::{McpCallRequest, McpServerConfig};
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    agent_tools::{ActiveToolCatalog, ToolPermission},
+    engine_runs::StreamServices,
+    mcp::{McpCallRequest, McpServerConfig},
+    tools::ToolExecutionOutput,
+};
 
 /// Permission key for a whole MCP server in `agent.tool_permissions`.
 pub(crate) fn mcp_server_permission_key(server_id: &str) -> String {
@@ -42,13 +43,6 @@ pub(crate) fn resolve_mcp_tool_permission(
 
 /// Builds the static `mcp_schema` and `mcp_call` schemas emitted whenever any MCP tools are
 /// deferred past `MAX_DIRECT_MCP_TOOLS` (`3B-P0-1`).
-fn with_desc(mut v: Value, desc: String) -> Value {
-    if let Some(o) = v.as_object_mut() {
-        o.insert("description".to_owned(), Value::String(desc));
-    }
-    v
-}
-
 pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Vec<Value> {
     if deferred.is_empty() {
         return Vec::new();
@@ -56,23 +50,19 @@ pub(crate) fn deferred_mcp_meta_schemas(deferred: &HashMap<String, Value>) -> Ve
     let mut names: Vec<&str> = deferred.keys().map(String::as_str).collect();
     names.sort_unstable();
     let listed = names.join(", ");
-    let schema = with_desc(
-        crate::tools::parse_schema(
-            r#"{"name":"mcp_schema","parameters":{"type":"object","properties":{"tool_name":{"type":"string","description":"Deferred MCP wire name (e.g. mcp__server__tool) or remote tool name when paired with server_id."},"server_id":{"type":"string","description":"Optional MCP server ID when inspecting by (server_id, tool_name)."}},"required":["tool_name"]}}"#,
-        ),
-        format!(
-            "Inspect the full parameter schema for deferred MCP tools before calling them. Available deferred tools: {listed}"
-        ),
-    );
-    let call = with_desc(
-        crate::tools::parse_schema(
-            r#"{"name":"mcp_call","parameters":{"type":"object","properties":{"tool":{"type":"string","description":"Exposed MCP wire tool name (e.g. mcp__server__tool)."},"server_id":{"type":"string","description":"MCP server ID when calling by (server_id, tool_name)."},"tool_name":{"type":"string","description":"Remote MCP tool name when paired with server_id."},"arguments":{"type":"object","description":"JSON object of arguments for the target MCP tool."}}}}"#,
-        ),
-        format!(
-            "Call any enabled MCP tool (including deferred tools) without changing the active tool schema prefix. Pass either {{\"tool\": \"mcp__...\", \"arguments\": {{...}}}} or {{\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {{...}}}}. Deferred tools: {listed}"
-        ),
-    );
-    vec![crate::context::mcp_defer::mcp_search_schema(), schema, call]
+    vec![
+        crate::context::mcp_defer::mcp_search_schema(),
+        json!({
+            "name": "mcp_schema",
+            "description": format!("Inspect the full parameter schema for deferred MCP tools before calling them. Available deferred tools: {listed}"),
+            "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"tool_name":{"type":"string","description":"Deferred MCP wire name (e.g. mcp__server__tool) or remote tool name when paired with server_id."},"server_id":{"type":"string","description":"Optional MCP server ID when inspecting by (server_id, tool_name)."}},"required":["tool_name"]}"#)
+        }),
+        json!({
+            "name": "mcp_call",
+            "description": format!("Call any enabled MCP tool (including deferred tools) without changing the active tool schema prefix. Pass either {{\"tool\": \"mcp__...\", \"arguments\": {{...}}}} or {{\"server_id\": \"...\", \"tool_name\": \"...\", \"arguments\": {{...}}}}. Deferred tools: {listed}"),
+            "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"tool":{"type":"string","description":"Exposed MCP wire tool name (e.g. mcp__server__tool)."},"server_id":{"type":"string","description":"MCP server ID when calling by (server_id, tool_name)."},"tool_name":{"type":"string","description":"Remote MCP tool name when paired with server_id."},"arguments":{"type":"object","description":"JSON object of arguments for the target MCP tool."}}}"#)
+        }),
+    ]
 }
 
 fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -83,7 +73,7 @@ fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn unknown_mcp_tool() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
+    crate::tool_spill::err_not_found("unknown_mcp_tool")
 }
 
 /// Inspects a deferred (or direct) MCP tool's sanitized schema by exposed wire name or
@@ -111,10 +101,8 @@ pub(crate) fn dispatch_mcp_schema(
                 .find(|s| s.get("name").and_then(Value::as_str) == Some(resolved_name))
         })
         .ok_or_else(unknown_mcp_tool)?;
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "mcp_schema",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("Loaded schema for {resolved_name}"),
         serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string()),
     ))
@@ -189,17 +177,13 @@ pub(crate) async fn dispatch_mcp_call(
     if resolve_mcp_tool_permission(&catalog.permissions, &srv.id, remote_name, exposed)
         == Some(ToolPermission::Off)
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "mcp_tool_disabled",
-        ));
+        return Err(crate::tool_spill::err_tier("mcp_tool_disabled"));
     }
     let inner_args = match args.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(v @ Value::Object(_)) => v.clone(),
         Some(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
+            return Err(crate::tool_spill::err_invalid(
                 "mcp_call_arguments_must_be_object",
             ));
         }
@@ -225,17 +209,16 @@ pub(crate) async fn invoke_mcp_tool(
     let out =
         crate::mcp::call_mcp_tool_rich_with_vault(&services.mcp_http, srv, &services.vault, &req)
             .await?;
-    Ok(ToolExecutionOutput {
-        tool_name: tool_label.to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok: !out.is_error,
-        summary: format!("{} ({})", remote_name, srv.name),
-        output_text: crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: out.media_attachments,
-    })
+    let mut res = ToolExecutionOutput::simple(
+        tool_label,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        !out.is_error,
+        format!("{} ({})", remote_name, srv.name),
+        crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
+    )
+    .with_duration(started);
+    res.media_attachments = out.media_attachments;
+    Ok(res)
 }
 
 fn find_exposed_by_server_and_tool<'a>(
@@ -265,10 +248,7 @@ pub(crate) fn resolve_mcp_call_target<'a>(
     ) {
         find_exposed_by_server_and_tool(catalog, sid, tname).ok_or_else(unknown_mcp_tool)?
     } else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "mcp_call_target_missing",
-        ));
+        return Err(crate::tool_spill::err_invalid("mcp_call_target_missing"));
     };
     let (key, (srv, remote)) = catalog
         .mcp_dispatch

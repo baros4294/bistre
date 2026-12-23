@@ -1,11 +1,13 @@
 //! Host-safe `subagent-worktrees/` isolation, zero-self-conflict dirty overlay (`A-028`, `A-078`),
 //! 3-way patch application with clean conflict abort, and bounded worktree GC.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -69,15 +71,12 @@ pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
 }
 
 pub(super) fn wt_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    crate::tool_spill::err_internal(detail)
 }
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "workspace_root_missing",
-        ));
+        return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
     }
     bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
@@ -153,24 +152,19 @@ async fn run_git_args(git_exe: &Path, repo: &Path, args: &[&str], label: &str) {
 }
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
+    const COMMIT_ARGS: &[&str] = &[
+        "-c",
+        "user.name=bistre-subagent",
+        "-c",
+        "user.email=subagent@bistre.local",
+        "commit",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        "bistre-overlay-base",
+    ];
     run_git_args(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_args(
-        git_exe,
-        worktree,
-        &[
-            "-c",
-            "user.name=bistre-subagent",
-            "-c",
-            "user.email=subagent@bistre.local",
-            "commit",
-            "--allow-empty",
-            "--no-verify",
-            "-m",
-            "bistre-overlay-base",
-        ],
-        "overlay_commit",
-    )
-    .await;
+    run_git_args(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
 
     let mut rev = git_cmd(git_exe, worktree);
     rev.args(["rev-parse", "HEAD"]);

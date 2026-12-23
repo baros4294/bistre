@@ -3,10 +3,12 @@
 //! `resultType` / Multi Round-Trip Requests (`MRTR`), bounded tool discovery, and the per-server
 //! HTTP era cache with init locks and auth epochs.
 
-use std::collections::{BTreeMap, HashMap};
-use std::ops::RangeInclusive;
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::RangeInclusive,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Map, Value, json};
@@ -218,7 +220,7 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
 }
 
 fn mcp_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 /// Classifies the answer to a `server/discover` probe (MCP `2026-07-28` versioning).

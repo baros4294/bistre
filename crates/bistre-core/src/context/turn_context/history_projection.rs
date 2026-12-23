@@ -293,15 +293,17 @@ pub(crate) fn append_ephemeral_goal_reminder(
         "ephemeral": true,
     })
     .to_string();
-    history.push(NodeRecord {
-        id: crate::goal::GOAL_REMINDER_NODE_ID.to_owned(),
-        thread_id: thread_id.to_owned(),
-        parent_id: history.last().map(|n| n.id.clone()),
-        role: NodeRole::User,
-        content: body,
-        provider_meta_json: Some(meta),
-        created_at_ms: 0,
-    });
+    history.push(crate::events::make_node(
+        (
+            crate::goal::GOAL_REMINDER_NODE_ID.to_owned(),
+            thread_id,
+            history.last().map(|n| n.id.clone()),
+        ),
+        NodeRole::User,
+        body,
+        Some(meta),
+        0,
+    ));
 }
 
 /// Returns `true` when the thread's goal state changed after `last_assistant_created_ms` (or is

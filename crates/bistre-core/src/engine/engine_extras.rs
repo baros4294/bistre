@@ -1,23 +1,26 @@
 //! Extended `InProcessEngine` use cases (multi-key reveal, catalog lookup, multimodal attachments,
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
-use std::path::Path;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     ModelCatalogInfo, NodeRecord, NodeRole, StorageFileEntry,
 };
 
-use crate::events::{emit, note_write};
-use crate::live_voice::LiveVoiceSessionConfig;
 use crate::media::stt_billing::{
     reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
 };
-use crate::media_fallback::transcribe_ephemeral_wav;
-use crate::off_worker::blocking;
-use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
-use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
+use crate::{
+    events::{emit, note_write},
+    live_voice::LiveVoiceSessionConfig,
+};
+use crate::{
+    media_fallback::transcribe_ephemeral_wav,
+    off_worker::blocking,
+    voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy},
+    {BoxFuture, InProcessEngine, attachments, providers, storage_files},
+};
 
 impl InProcessEngine {
     pub(crate) fn get_provider_api_keys_inner(
@@ -104,9 +107,7 @@ impl InProcessEngine {
             .iter()
             .find(|p| p.id == provider_id)
             .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
-            })
+            .ok_or_else(|| crate::tool_spill::err_not_found("provider_missing"))
     }
 
     pub(crate) fn send_with_attachments_inner(
@@ -118,10 +119,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = user_content.trim();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_prompt",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
         let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
         for input in attachment_inputs {
@@ -146,10 +144,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = trimmed_content.trim().to_owned();
         if trimmed.is_empty() && stored_attachments.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_prompt",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
         let turn = self.prepare_thread_turn(&thread_id)?;
 
@@ -203,10 +198,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let clean = content.trim();
         if clean.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_steer",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_steer"));
         }
         // Cancel and await the current in-flight run so it commits before we read active_head.
         self.stop_previous_run(&thread_id).await;
@@ -220,37 +212,25 @@ impl InProcessEngine {
         self.send_with_attachments_inner(thread_id, parent_id, clean, &[])
     }
 
-    pub fn reset_user_settings(&self) -> BoxFuture<'_, BistreResult<AppSettings>> {
-        Box::pin(async move {
-            let storage = Arc::clone(&self.storage);
-            let data_dir = self.data_dir.clone();
-            let reset =
-                blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
+    super::engine_impl::async_methods! {
+        self.reset_user_settings() -> AppSettings => {
+            let (storage, data_dir) = (Arc::clone(&self.storage), self.data_dir.clone());
+            let reset = blocking(move || storage_files::reset_user_settings(&storage, &data_dir)).await?;
             self.revoke_approvals();
             Ok(reset)
-        })
-    }
-
-    pub fn list_storage_files(&self) -> BoxFuture<'_, BistreResult<Vec<StorageFileEntry>>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(blocking(move || {
-            Ok(storage_files::list_storage_files(&data_dir))
-        }))
-    }
-
-    pub fn delete_storage_file(&self, rel_path: String) -> BoxFuture<'_, BistreResult<bool>> {
-        let data_dir = self.data_dir.clone();
-        Box::pin(blocking(move || {
-            storage_files::delete_storage_file(&data_dir, &rel_path)
-        }))
-    }
-
-    pub fn clean_unused_storage_files(&self) -> BoxFuture<'_, BistreResult<u64>> {
-        let data_dir = self.data_dir.clone();
-        let storage = Arc::clone(&self.storage);
-        Box::pin(blocking(move || {
-            storage_files::clean_unused_storage_files(&data_dir, &storage)
-        }))
+        };
+        self.list_storage_files() -> Vec<StorageFileEntry> => {
+            let data_dir = self.data_dir.clone();
+            blocking(move || Ok(storage_files::list_storage_files(&data_dir))).await
+        };
+        self.delete_storage_file(rel_path: String) -> bool => {
+            let data_dir = self.data_dir.clone();
+            blocking(move || storage_files::delete_storage_file(&data_dir, &rel_path)).await
+        };
+        self.clean_unused_storage_files() -> u64 => {
+            let (data_dir, storage) = (self.data_dir.clone(), Arc::clone(&self.storage));
+            blocking(move || storage_files::clean_unused_storage_files(&data_dir, &storage)).await
+        };
     }
 
     pub(crate) fn require_hydrated_provider(
@@ -368,10 +348,7 @@ impl InProcessEngine {
     ) -> BistreResult<()> {
         let current = crate::hooks::load_workspace_hooks(root)?.map(|f| f.digest);
         if current.as_deref() != Some(digest) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "hooks_changed",
-            ));
+            return Err(crate::tool_spill::err_invalid("hooks_changed"));
         }
         self.storage
             .set_kv_meta(crate::hooks::hooks_approval_key(root), digest.to_owned())
@@ -470,10 +447,7 @@ impl InProcessEngine {
         wav_bytes: Vec<u8>,
     ) -> BistreResult<String> {
         if wav_bytes.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "dictation_empty",
-            ));
+            return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
         let profiles: Vec<bistre_protocol::ProviderProfile> = self
             .storage

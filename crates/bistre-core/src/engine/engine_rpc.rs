@@ -143,29 +143,14 @@ macro_rules! rpc_dispatch {
                             .await?,
                     )
                 }
-                "apply_subagent_worktree" => {
+                "apply_subagent_worktree" | "discard_subagent_worktree" | "get_subagent_conflict_diff" => {
                     let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("apply".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
-                }
-                "discard_subagent_worktree" => {
-                    let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("discard".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
-                }
-                "get_subagent_conflict_diff" => {
-                    let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("diff".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
+                    let action = match method {
+                        "apply_subagent_worktree" => "apply",
+                        "discard_subagent_worktree" => "discard",
+                        _ => "diff",
+                    };
+                    to_payload(&engine.manage_subagent_worktree(action.to_owned(), Some(sub_run_id)).await?)
                 }
                 "gc_subagent_worktrees" => {
                     let res = engine
@@ -361,12 +346,8 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
-        serde_json::from_value(response.payload).map_err(|_| {
-            RpcCallError::Remote(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "rpc_decode",
-            ))
-        })
+        serde_json::from_value(response.payload)
+            .map_err(|_| RpcCallError::Remote(crate::tool_spill::err_internal("rpc_decode")))
     }
 
     async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned>(

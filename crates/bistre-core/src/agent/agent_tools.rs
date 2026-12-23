@@ -621,34 +621,15 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        "skill_load" => {
-            let roots =
-                crate::skill_install::with_app_skills(storage, catalog.workspace_roots.clone());
-            let args = args.clone();
-            crate::off_worker::blocking(move || crate::agent_context::run_skill_load(&roots, &args))
-                .await
-        }
-        "skill_search" => {
-            let storage = Arc::clone(storage);
-            let data_dir = services.data_dir.clone();
-            let roots = catalog.workspace_roots.clone();
-            let tid = thread_id.to_owned();
-            let args = args.clone();
-            crate::off_worker::blocking(move || {
-                crate::context::skills::dispatch_skill_search(
-                    &storage, &data_dir, &roots, &tid, &args,
-                )
-            })
-            .await
-        }
-        "skill_unload" => crate::context::skills::dispatch_skill_unload(storage, thread_id, args),
-        "skill_resource" => {
-            let data_dir = services.data_dir.clone();
-            let roots = catalog.workspace_roots.clone();
-            let args = args.clone();
-            crate::off_worker::blocking(move || {
-                crate::context::skills::dispatch_skill_resource(&data_dir, &roots, &args)
-            })
+        "skill_load" | "skill_search" | "skill_unload" | "skill_resource" => {
+            crate::context::skills::dispatch_skill_tool(
+                storage,
+                &services.data_dir,
+                &catalog.workspace_roots,
+                thread_id,
+                tool_name,
+                args,
+            )
             .await
         }
         "blob_grep" => {
@@ -681,17 +662,9 @@ pub(super) async fn dispatch_single_tool(
             let before = crate::agent_context::req_str(args, "before")?;
             let after = crate::agent_context::req_str(args, "after")?;
             let unified = compute_unified_diff(before, after);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let mut out = ToolExecutionOutput::readonly("diff", "computed diff", unified.clone());
+            out.diff_text = Some(unified);
+            Ok(out)
         }
         "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
@@ -740,10 +713,7 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 

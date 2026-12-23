@@ -3,7 +3,7 @@
 //! Guarantees zero lost state across forced sleep, lid-close, Wi-Fi->5G handoff, app crash,
 //! or Android OEM kills while strictly enforcing Wallet Shield precedence and idempotency.
 
-use crate::events::{emit, emit_logged};
+use crate::events::emit_logged;
 use bistre_protocol::{
     AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
     RunStepKind, RunStepRecord, SystemPowerEvent, ToolRiskTier, UnattendedPolicy,
@@ -283,12 +283,10 @@ fn reconcile_runs_filtered(
                 },
             )?;
             emit_run_event(storage, events_tx, updated);
-            emit(
+            crate::events::emit_diag(
                 events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::WalletCeilingExceeded,
-                    detail_code: Some(run.id.clone()),
-                },
+                DiagnosticKey::WalletCeilingExceeded,
+                Some(run.id.clone()),
             );
             actions.push(RecoveryAction::BlockedByWalletShield { run_id: run.id });
             continue;
@@ -318,12 +316,10 @@ fn reconcile_runs_filtered(
                 },
             )?;
             emit_run_event(storage, events_tx, updated);
-            emit(
+            crate::events::emit_diag(
                 events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunIndeterminateHalt,
-                    detail_code: Some(in_flight_tier2.tool_name.clone()),
-                },
+                DiagnosticKey::RunIndeterminateHalt,
+                Some(in_flight_tier2.tool_name.clone()),
             );
             actions.push(RecoveryAction::IndeterminateHalt {
                 run_id: run.id,
@@ -363,25 +359,14 @@ pub(crate) fn resolve_indeterminate_run(
         .get_agent_run(&run_id)?
         .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
     if run.status != RunStatus::IndeterminateHalt {
-        return Err(bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "run_not_indeterminate",
-        ));
+        return Err(crate::tool_spill::err_invalid("run_not_indeterminate"));
     }
-    let settings = storage.load_settings().map_err(|err| {
-        bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::WalletCheckUnavailable,
-            err.key.as_key(),
-        )
-    })?;
+    let settings = storage
+        .load_settings()
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
     let spent_today = storage
         .sum_wallet_spend_since_micros(crate::turn_context::utc_day_start_unix_ms())
-        .map_err(|err| {
-            bistre_protocol::BistreError::with_detail(
-                DiagnosticKey::WalletCheckUnavailable,
-                err.key.as_key(),
-            )
-        })?;
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))?;
     if settings
         .wallet_daily_ceiling_micros
         .is_some_and(|cap| spent_today >= cap)

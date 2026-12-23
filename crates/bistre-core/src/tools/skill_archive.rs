@@ -1,14 +1,18 @@
 //! Hardened skill archive parser, slug validator, and atomic staging/promotion helpers
 //! (`D2-08`, `A-126`, `A-132`).
 
-use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    io::Read as _,
+    path::{Component, Path, PathBuf},
+};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use uuid::Uuid;
 
-use crate::skills;
-use crate::tools::secret_paths::{is_forbidden_secret_path, is_windows_reserved_device_name};
+use crate::{
+    skills,
+    tools::secret_paths::{is_forbidden_secret_path, is_windows_reserved_device_name},
+};
 
 /// Maximum ZIP central-directory entries accepted in a skill archive (`D2-08`).
 pub const MAX_SKILL_ZIP_ENTRIES: usize = 256;
@@ -22,13 +26,13 @@ pub const MAX_SKILL_NAME_CHARS: usize = 64;
 pub const SKILL_FILE: &str = "SKILL.md";
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "skill staging operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        crate::tool_spill::err_internal(detail)
     }
 }
 

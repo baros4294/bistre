@@ -10,10 +10,12 @@
 //! instant `401`/`403`/`429` failover, the ordered HTTP 400 heal ladder, the Gemini downgrade,
 //! and typed failure classification with server retry hints (`error_policy`).
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{LazyLock, OnceLock},
+    time::{Duration, SystemTime},
+};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, GenerationParams, MoneyMicros, NodeRecord,
@@ -28,11 +30,9 @@ use crate::error_policy::{
     failure_error, parse_retry_hint,
 };
 pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireRequest};
-use crate::providers::idle_timeout::StreamIdleTracker;
-use crate::registry::ModelRates;
-use crate::sse::SseFramer;
 pub(crate) use crate::wire_stream::StreamOutcome;
 use crate::wire_stream::StreamState;
+use crate::{providers::idle_timeout::StreamIdleTracker, registry::ModelRates, sse::SseFramer};
 
 pub(crate) use crate::tps_metrics::insert_stream_usage_meta;
 
@@ -109,7 +109,7 @@ fn build_attempt_request(
         (AuthMode::Query, _) | (_, None) => {}
     }
     let mut url = reqwest::Url::parse(&wire.url)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("provider_url"))?;
     if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
         url.query_pairs_mut().append_pair("key", key);
     }
@@ -183,7 +183,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
                     crate::diag_log::sanitize_url(&wire.url)
                 ),
             );
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "connect")
+            crate::tool_spill::err_provider("connect")
         })?;
         let status = resp.status().as_u16();
         if resp.status().is_success() {
@@ -304,9 +304,10 @@ pub(crate) async fn fetch_models_with_auth(
     };
     let mut notices = Vec::new();
     let resp = dispatch(client, wire, keys, &mut notices).await?;
-    let body: Value = resp.json().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "json_decode")
-    })?;
+    let body: Value = resp
+        .json()
+        .await
+        .map_err(|_| crate::tool_spill::err_provider("json_decode"))?;
     Ok(parse_models_payload(provider.dialect, &body))
 }
 

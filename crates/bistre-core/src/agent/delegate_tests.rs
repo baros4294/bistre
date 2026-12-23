@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bistre_protocol::{
-    AgentRunRecord, EngineEvent, MoneyMicros, ProviderDialect, ProviderProfile, RunStatus,
-    SubagentControlAction, SubagentControlRequest, SubagentInspectMode, ThreadMode,
+    AgentRunRecord, DiagnosticKey, EngineEvent, MoneyMicros, ProviderDialect, ProviderProfile,
+    RunStatus, SubagentControlAction, SubagentControlRequest, SubagentInspectMode, ThreadMode,
     ToolApprovalDecision, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::{CreateAgentRunParams, StorageHandle};

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProjectRecord};
+use bistre_protocol::{BistreError, BistreResult, ProjectRecord};
 use bistre_storage::StorageHandle;
 
 use crate::{BoxFuture, InProcessEngine};
@@ -16,7 +16,7 @@ pub(crate) const MAX_PROJECT_NAME_CHARS: usize = 120;
 pub(crate) const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
 
 fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 /// The chat's project, or `None` outside one. An unreadable chat or project is an error, so

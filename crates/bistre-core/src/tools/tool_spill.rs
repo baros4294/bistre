@@ -3,44 +3,17 @@
 //! metadata-first 50/50 head + tail preview (`8 KiB` + `8 KiB`) plus a thread-scoped
 //! `blob:<filename>` handle readable via `read`.
 
-use std::io::{BufRead as _, BufReader, Read as _};
-use std::path::Path;
+use std::{
+    io::{BufRead as _, BufReader, Read as _},
+    path::Path,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use uuid::Uuid;
 
-use crate::agent_tools::TOOL_OUTPUT_SPILL_BYTES;
-use crate::tools::ToolExecutionOutput;
-
-impl ToolExecutionOutput {
-    /// Builds a standard tool output with no diff, checkpoint, duration, or media attachments.
-    pub(crate) fn simple(
-        tool_name: impl Into<String>,
-        risk_tier: ToolRiskTier,
-        ok: bool,
-        summary: impl Into<String>,
-        output_text: impl Into<String>,
-    ) -> Self {
-        Self {
-            tool_name: tool_name.into(),
-            risk_tier,
-            ok,
-            summary: summary.into(),
-            output_text: output_text.into(),
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        }
-    }
-
-    pub(crate) fn with_elapsed(mut self, started: std::time::Instant) -> Self {
-        self.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-        self
-    }
-}
+use crate::{agent_tools::TOOL_OUTPUT_SPILL_BYTES, tools::ToolExecutionOutput};
 
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
@@ -174,14 +147,78 @@ pub(crate) fn read_thread_blob(
         out.push_str(&stop_line.to_string());
         out.push_str("]\n");
     }
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "read",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("read blob:{name} L{from}-{actual_to}"),
         out,
     ))
 }
+
+impl ToolExecutionOutput {
+    pub(crate) fn simple(
+        tool_name: impl Into<String>,
+        risk_tier: ToolRiskTier,
+        ok: bool,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool_name: tool_name.into(),
+            risk_tier,
+            ok,
+            summary: summary.into(),
+            output_text: output_text.into(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 0,
+            media_attachments: Vec::new(),
+        }
+    }
+
+    pub(crate) fn readonly(
+        tool_name: impl Into<String>,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self::simple(
+            tool_name,
+            ToolRiskTier::Tier0ReadOnly,
+            true,
+            summary,
+            output_text,
+        )
+    }
+
+    pub(crate) fn with_duration(mut self, started: std::time::Instant) -> Self {
+        self.duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+}
+
+macro_rules! def_err {
+    ($($name:ident => $key:ident),+ $(,)?) => {
+        $(pub(crate) fn $name(detail: impl Into<String>) -> BistreError {
+            BistreError::with_detail(DiagnosticKey::$key, detail)
+        })+
+    };
+}
+def_err!(
+    err_invalid => InvalidInput,
+    err_tier => ToolTierBlocked,
+    err_provider => ProviderRequestFailed,
+    err_internal => InternalError,
+    err_mcp => McpRequestFailed,
+    err_not_found => StorageNotFound,
+    err_stream => ProviderStreamInterrupted,
+    err_running => RuntimeAlreadyRunning,
+    err_sync => SyncFailed,
+    err_path_denied => ToolPathDenied,
+    err_blocked => NetworkDestinationBlocked,
+    err_approval => ToolApprovalRequired,
+    err_wallet => WalletCheckUnavailable,
+    err_step_limit => RunStepLimitReached,
+    err_io => StorageIoError,
+);
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
 /// without buffering the entire file in RAM (`A-124`).
@@ -267,16 +304,13 @@ fn open_thread_blob(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if !valid_name {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "blob_access_denied",
-        ));
+        return Err(err_path_denied("blob_access_denied"));
     }
     let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| err_not_found("blob_not_found"))?;
     let file = dir
         .open(name)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| err_not_found("blob_not_found"))?;
     Ok((name.to_owned(), file))
 }
 
@@ -290,14 +324,9 @@ pub(crate) fn grep_thread_blob(
     max_matches: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
     if pattern.is_empty() || pattern.len() > 256 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_regex",
-        ));
+        return Err(err_invalid("invalid_regex"));
     }
-    let regex: regex::Regex = pattern
-        .parse()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
+    let regex: regex::Regex = pattern.parse().map_err(|_| err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
@@ -346,10 +375,8 @@ pub(crate) fn grep_thread_blob(
     } else if truncated {
         out.push_str("[truncated]\n");
     }
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "blob_grep",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("blob_grep {name}: {matched} match(es)"),
         out,
     ))

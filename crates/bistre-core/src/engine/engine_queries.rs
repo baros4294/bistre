@@ -60,9 +60,10 @@ pub(crate) fn run_boot_housekeeping(
     preseeded_http: Option<&reqwest::Client>,
 ) -> BistreResult<Arc<registry::PricingRegistry>> {
     storage.release_all_wallet_reservations()?;
-    if let Err(err) = media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()) {
-        tracing::warn!(key = err.key.as_key(), "cut-off video jobs not booked");
-    }
+    crate::events::note_write(
+        "cut_off_video_jobs",
+        media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
+    );
     let pricing_auto_refresh = match storage.load_settings() {
         Ok(settings) => {
             power.update_policy(PowerLeasePolicy {
@@ -79,13 +80,10 @@ pub(crate) fn run_boot_housekeeping(
             false
         }
     };
-    if let Err(err) = ota_install::clear_finished_updates(dir, CORE_VERSION) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or(""),
-            "finished update files not cleared"
-        );
-    }
+    crate::events::note_write(
+        "clear_finished_updates",
+        ota_install::clear_finished_updates(dir, CORE_VERSION),
+    );
     crate::remote_cleanup::spawn_startup_drain(
         Arc::clone(storage),
         Arc::clone(vault),
@@ -118,20 +116,12 @@ pub(crate) fn recover_interrupted_on_boot(
 ) {
     let fault_tx = events_tx.clone();
     storage.set_integrity_fault_listener(Arc::new(move |err| {
-        crate::engine::events::emit(
-            &fault_tx,
-            bistre_protocol::EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: err.detail_code.clone(),
-            },
-        );
+        crate::events::emit_diag(&fault_tx, err.key, err.detail_code.clone());
     }));
-    if let Err(err) = crate::durability::recover_interrupted_runs(storage, events_tx) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "boot recovery of interrupted agent runs failed"
-        );
-    }
+    crate::events::note_write(
+        "boot_recover_interrupted_runs",
+        crate::durability::recover_interrupted_runs(storage, events_tx),
+    );
 }
 
 /// Resolved execution parameters shared by send, regenerate, and continue turn entrypoints.
@@ -209,34 +199,19 @@ impl InProcessEngine {
         })
     }
 
-    /// Loads health, settings, catalog, thread list, active thread window, metadata, and
-    /// consistent event cursor in one SQLite read snapshot.
-    pub fn boot_snapshot(
-        &self,
-        node_window_limit: usize,
-    ) -> BoxFuture<'_, BistreResult<BootSnapshot>> {
-        Box::pin(async move {
+    crate::engine::engine_impl::async_methods! {
+        self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => {
             let started = Instant::now();
-            let mut snap = off_worker(&self.storage, move |s| {
-                s.load_boot_snapshot(node_window_limit)
-            })
-            .await?;
+            let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?;
             diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis());
             CORE_VERSION.clone_into(&mut snap.health.core_version);
             snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
             let (vault_state, vault_detail) = self.vault.state_detail();
             snap.health.vault_state = vault_state;
             snap.health.vault_detail = vault_detail;
-            snap.providers = snap
-                .providers
-                .into_iter()
-                .map(|p| self.hydrate_provider(p))
-                .collect();
+            snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect();
             Ok(snap)
-        })
-    }
-
-    crate::engine::engine_impl::async_methods! {
+        };
         self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;
         self.get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>> => off_worker(&self.storage, move |s| s.get_checkpoint_blob(&checkpoint_id)).await;
         self.list_unread_done_summary() -> Vec<UnreadDoneEntry> => off_worker(&self.storage, StorageHandle::list_unread_done_summary).await;

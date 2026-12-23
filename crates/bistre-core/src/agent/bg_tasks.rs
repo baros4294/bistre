@@ -5,20 +5,24 @@
 //! the agent can end its turn immediately (zero polling, 0.0% idle CPU); the OS child-exit
 //! future pushes a structured wakeup payload and wakes the thread's run loop reactively.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{
     BackgroundTaskRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey,
     EngineEvent, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use tokio::io::AsyncWriteExt as _;
-use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
+use tokio::{
+    io::AsyncWriteExt as _,
+    sync::{Notify, broadcast, mpsc, oneshot, watch},
+};
 use uuid::Uuid;
 
 use crate::agent::bg_task_io::{
@@ -26,11 +30,13 @@ use crate::agent::bg_task_io::{
     format_background_handle_output, format_sync_shell_output, pump_pipe, read_confined_task_log,
     spill_overflow_log, tail_utf8,
 };
-use crate::events::{emit, note_write};
-use crate::process_util::spawn_contained;
-use crate::providers::until_cancelled;
-use crate::tools::ToolExecutionOutput;
-use crate::turn_context::utc_now_unix_ms;
+use crate::{
+    events::{emit, note_write},
+    process_util::spawn_contained,
+    providers::until_cancelled,
+    tools::ToolExecutionOutput,
+    turn_context::utc_now_unix_ms,
+};
 
 /// Maximum concurrent running background tasks per chat thread.
 pub(crate) const MAX_ACTIVE_TASKS_PER_THREAD: usize = 8;
@@ -131,11 +137,11 @@ impl ManagerState {
 }
 
 fn thread_mismatch_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ToolTierBlocked, "task_thread_mismatch")
+    crate::tool_spill::err_tier("task_thread_mismatch")
 }
 
 fn task_not_running_err() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
+    crate::tool_spill::err_not_found("task_not_running")
 }
 
 /// RAII guard for one active async subagent on `thread_id` (`A-037`).
@@ -548,9 +554,9 @@ impl BackgroundTaskManager {
             entry.stdin_tx.clone()
         }
         .ok_or_else(task_not_running_err)?;
-        tx.send(input.as_bytes().to_vec()).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "task_stdin_closed")
-        })
+        tx.send(input.as_bytes().to_vec())
+            .await
+            .map_err(|_| crate::tool_spill::err_internal("task_stdin_closed"))
     }
 
     /// Terminates one running background task and its entire process tree.
@@ -688,10 +694,7 @@ impl BackgroundTaskManager {
             .filter(|t| t.thread_id == thread_id)
             .count();
         if active >= MAX_ACTIVE_TASKS_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached",
-            ));
+            return Err(crate::tool_spill::err_invalid("bg_task_limit_reached"));
         }
         Ok(())
     }
@@ -706,8 +709,7 @@ fn spawn_piped_shell_child(
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    spawn_contained(&mut cmd)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn"))
+    spawn_contained(&mut cmd).map_err(|_| crate::tool_spill::err_internal("bg_shell_spawn"))
 }
 
 struct SupervisedResult {

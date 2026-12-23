@@ -2,8 +2,10 @@
 //! external-edit conflict detection, reverse chronological restore, and pre-rewind safety
 //! snapshots).
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use bistre_crypto::fs_confinement::unlink_confined_file;
 use bistre_protocol::{
@@ -13,28 +15,16 @@ use bistre_protocol::{
 use bistre_storage::StorageHandle;
 use cap_std::{ambient_authority, fs::Dir};
 
-use crate::fs_tools::ABSENT_FILE_DIGEST;
-use crate::tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff};
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, is_forbidden_secret_path, read_workspace_file_confined,
     verify_no_reparse_ancestors,
 };
+use crate::{
+    fs_tools::ABSENT_FILE_DIGEST,
+    tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff},
+};
 
 const MAX_REWIND_CHECKPOINTS: u32 = 500;
-
-fn not_found() -> BistreError {
-    BistreError::new(DiagnosticKey::StorageNotFound)
-}
-
-fn ensure_not_secret(path: &str) -> BistreResult<()> {
-    if is_forbidden_secret_path(path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
-    }
-    Ok(())
-}
 
 struct FilePlan {
     file_path: String,
@@ -91,7 +81,7 @@ pub(crate) fn execute_workspace_rewind(
     }
     let (plans, _) = build_file_plans(storage, thread_id, target)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))?;
     let mut res = RewindExecutionResult::default();
     for plan in &plans {
         if skip_paths.contains(&plan.file_path) {
@@ -131,7 +121,7 @@ pub(crate) fn rewind_single_checkpoint(
 ) -> BistreResult<String> {
     let cp = storage
         .get_workspace_checkpoint(checkpoint_id)?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
     let empty = HashSet::new();
     let target = RewindTarget::Checkpoint {
         checkpoint_id: cp.id,
@@ -162,8 +152,12 @@ fn build_file_plans(
             let start = all
                 .iter()
                 .position(|cp| cp.id == *checkpoint_id)
-                .ok_or_else(not_found)?;
-            let path = all.get(start).ok_or_else(not_found)?.file_path.as_str();
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let path = all
+                .get(start)
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
+                .file_path
+                .as_str();
             all.iter()
                 .enumerate()
                 .skip(start)
@@ -182,7 +176,9 @@ fn build_file_plans(
     let mut by_path: HashMap<String, FilePlan> = HashMap::new();
     for idx in selected {
         let Some(cp) = all.get(idx) else { continue };
-        ensure_not_secret(&cp.file_path)?;
+        if is_forbidden_secret_path(&cp.file_path) {
+            return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
+        }
         let latest = latest_by_path
             .get(cp.file_path.as_str())
             .copied()
@@ -216,7 +212,7 @@ fn select_turn_checkpoint_indices(
     let target_ms = nodes
         .iter()
         .find(|n| n.id == target_node_id)
-        .ok_or_else(not_found)?
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
         .created_at_ms;
     let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
     for node in &nodes {
@@ -260,7 +256,9 @@ fn read_disk_state(
     workspace_root: &Path,
     rel_path: &str,
 ) -> BistreResult<(Option<Vec<u8>>, String)> {
-    ensure_not_secret(rel_path)?;
+    if is_forbidden_secret_path(rel_path) {
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
+    }
     match read_workspace_file_confined(
         workspace_root,
         rel_path,
@@ -293,7 +291,7 @@ fn load_target_bytes(
     }
     storage
         .get_checkpoint_blob(&earliest.id)?
-        .ok_or_else(not_found)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
 }
 
 fn build_file_preview(
@@ -360,9 +358,8 @@ fn apply_single_file_restore(
     )?;
     if target_absent {
         if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-            })?;
+            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
+                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
@@ -371,9 +368,8 @@ fn apply_single_file_restore(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
     {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
+        dir.create_dir_all(parent)
+            .map_err(|_| crate::tool_spill::err_internal("rewind_parent_create"))?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)

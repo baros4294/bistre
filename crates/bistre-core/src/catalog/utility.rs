@@ -6,8 +6,7 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
@@ -16,14 +15,12 @@ use bistre_protocol::{
 };
 use uuid::Uuid;
 
-use crate::credentials::KeyRing;
-use crate::engine_runs::utc_now_unix_ms;
-use crate::events::emit;
 use crate::provider_prefs::{
     DefaultModelsPrefs, ProviderAdvancedPrefs, load_default_models, load_provider_advanced,
     load_provider_overrides,
 };
 use crate::{InProcessEngine, compaction, net, providers, wallet};
+use crate::{credentials::KeyRing, engine_runs::utc_now_unix_ms, events::emit};
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
 pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
@@ -315,15 +312,17 @@ impl InProcessEngine {
         let overrides = load_provider_overrides(&self.storage, &provider.id)?;
         let is_local = net::is_loopback_url(&provider.base_url);
 
-        let user_node = NodeRecord {
-            id: Uuid::now_v7().to_string(),
-            thread_id: thread_id.unwrap_or("utility").to_owned(),
-            parent_id: None,
-            role: NodeRole::User,
-            content: user_prompt.to_owned(),
-            provider_meta_json: None,
-            created_at_ms: utc_now_unix_ms(),
-        };
+        let user_node = crate::events::make_node(
+            (
+                Uuid::now_v7().to_string(),
+                thread_id.unwrap_or("utility"),
+                None,
+            ),
+            NodeRole::User,
+            user_prompt.to_owned(),
+            None,
+            utc_now_unix_ms(),
+        );
         let history = [user_node];
         let est_input =
             compaction::estimate_branch_tokens_for_model(system_prompt, &history, Some(&model));
@@ -399,7 +398,7 @@ impl InProcessEngine {
                     self.settle_utility_timeout(
                         reservation, slot, thread_id, &provider, &model, rates.clone(), est_input, &partial, is_local,
                     );
-                    return Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "title_timeout"));
+                    return Err(crate::tool_spill::err_stream("title_timeout"));
                 }
             }
         } else {
@@ -465,9 +464,7 @@ impl InProcessEngine {
         let first_user = branch
             .iter()
             .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "no_user_message")
-            })?;
+            .ok_or_else(|| crate::tool_spill::err_invalid("no_user_message"))?;
         let first_assistant = branch
             .iter()
             .find(|n| n.role == NodeRole::Assistant && !n.content.trim().is_empty());
@@ -514,10 +511,7 @@ impl InProcessEngine {
                     out.usage.output_tokens,
                 ),
             );
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_title",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_title"));
         }
         crate::diag_log::record(
             "info",
@@ -636,10 +630,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let text = content.trim();
         if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "summary_length",
-            ));
+            return Err(crate::tool_spill::err_invalid("summary_length"));
         }
         self.storage
             .rewrite_compaction_summary(thread_id, node_id, text)
@@ -705,10 +696,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let text = source.content.trim();
         if text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_message",
-            ));
+            return Err(crate::tool_spill::err_invalid("empty_message"));
         }
         let defaults = load_default_models(&self.storage);
         let lang = target_language
@@ -728,10 +716,7 @@ impl InProcessEngine {
             )
             .await?;
         if out.text.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
-                "empty_translation",
-            ));
+            return Err(crate::tool_spill::err_provider("empty_translation"));
         }
         let meta = serde_json::json!({
             "provider_id": out.provider.id,

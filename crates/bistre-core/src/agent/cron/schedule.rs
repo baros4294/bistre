@@ -1,7 +1,7 @@
 //! Pure-Rust cron & interval schedule evaluator with `*/1` DOM/DOW semantics, misfire
 //! coalescing, fixed UTC offsets, and major IANA timezone + DST transitions (`D4-7`).
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 
 use super::tz::{CronTimezone, LocalResolution};
 use crate::platform::civil_date::civil_from_days;
@@ -58,10 +58,6 @@ pub fn compute_next_run_unix_ms(schedule_expr: &str, from_unix_ms: i64) -> Bistr
     compute_next_run_unix_ms_in_tz(schedule_expr, None, from_unix_ms)
 }
 
-fn invalid_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
-}
-
 /// Like [`compute_next_run_unix_ms`], applying `default_tz` when `schedule_expr` has no explicit
 /// `TZ=` / `CRON_TZ=` prefix.
 pub fn compute_next_run_unix_ms_in_tz(
@@ -71,12 +67,12 @@ pub fn compute_next_run_unix_ms_in_tz(
 ) -> BistreResult<i64> {
     let raw = schedule_expr.trim();
     if raw.is_empty() {
-        return Err(invalid_err("empty_schedule"));
+        return Err(crate::tool_spill::err_invalid("empty_schedule"));
     }
     let (explicit_tz, body) = split_tz_prefix(raw);
     let body_trimmed = body.trim();
     if body_trimmed.is_empty() {
-        return Err(invalid_err("empty_schedule"));
+        return Err(crate::tool_spill::err_invalid("empty_schedule"));
     }
     let tz = match explicit_tz.or(default_tz.map(str::trim).filter(|s| !s.is_empty())) {
         Some(name) => CronTimezone::parse(name)?,
@@ -89,7 +85,7 @@ pub fn compute_next_run_unix_ms_in_tz(
     }
     let spec = CronSpec::parse(&lower)?;
     spec.next_after(from_unix_ms, tz)
-        .ok_or_else(|| invalid_err("cron_never_matches"))
+        .ok_or_else(|| crate::tool_spill::err_invalid("cron_never_matches"))
 }
 
 fn split_tz_prefix(raw: &str) -> (Option<&str>, &str) {
@@ -115,21 +111,23 @@ fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
         .filter(|&split| split > 0)
         .and_then(|split| spec.split_at_checked(split))
     else {
-        return Err(invalid_err("invalid_interval"));
+        return Err(crate::tool_spill::err_invalid("invalid_interval"));
     };
     let count: i64 = num_part
         .trim()
         .parse()
-        .map_err(|_| invalid_err("invalid_interval_num"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_interval_num"))?;
     if count <= 0 {
-        return Err(invalid_err("interval_must_be_positive"));
+        return Err(crate::tool_spill::err_invalid("interval_must_be_positive"));
     }
     let unit_ms = match unit {
         "s" => 1_000_i64,
         "m" => 60_000_i64,
         "h" => 3_600_000_i64,
         "d" => 86_400_000_i64,
-        _ => return Err(invalid_err("invalid_interval_unit")),
+        _ => {
+            return Err(crate::tool_spill::err_invalid("invalid_interval_unit"));
+        }
     };
     Ok(count.saturating_mul(unit_ms))
 }
@@ -161,7 +159,7 @@ impl CronSpec {
     fn parse(expr: &str) -> BistreResult<Self> {
         let fields: Vec<&str> = expr.split_whitespace().collect();
         let [min_f, hour_f, day_f, month_f, dow_f] = fields.as_slice() else {
-            return Err(invalid_err("invalid_cron_expr"));
+            return Err(crate::tool_spill::err_invalid("invalid_cron_expr"));
         };
         let mut weekdays = parse_cron_field(dow_f, 0, 7)?;
         if weekdays & (1 << 7) != 0 {
@@ -245,7 +243,7 @@ impl CronSpec {
 }
 
 fn parse_cron_field(raw: &str, min: u32, max: u32) -> BistreResult<u64> {
-    let bad = |detail: &'static str| BistreError::with_detail(DiagnosticKey::InvalidInput, detail);
+    let bad = |detail: &'static str| crate::tool_spill::err_invalid(detail);
     let mut set = 0_u64;
     for part in raw.split(',') {
         let (range, step) = match part.split_once('/') {

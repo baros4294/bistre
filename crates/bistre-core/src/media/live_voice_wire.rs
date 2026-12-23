@@ -11,10 +11,9 @@ use tokio::sync::broadcast;
 use super::live_voice::LiveStreamState;
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, parse_pcm_sample_rate_hz};
 use super::stt_billing::LiveVoiceBilling;
-use crate::credentials::resolve_base_url;
-use crate::custom_headers::CustomHeader;
-use crate::events::emit;
-use crate::providers::AuthMode;
+use crate::{
+    credentials::resolve_base_url, custom_headers::CustomHeader, events::emit, providers::AuthMode,
+};
 
 /// Where and how a live-voice `WebSocket` connects (redacts query credentials and auth headers).
 #[derive(PartialEq, Eq)]
@@ -87,9 +86,8 @@ pub(crate) fn live_ws_target_with_auth(
     allow_insecure_http: bool,
 ) -> BistreResult<LiveTarget> {
     let base = resolve_base_url(dialect, base_url);
-    let parsed = reqwest::Url::parse(&base).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "live_invalid_base_url")
-    })?;
+    let parsed = reqwest::Url::parse(&base)
+        .map_err(|_| crate::tool_spill::err_invalid("live_invalid_base_url"))?;
     let is_local = crate::net::is_loopback_url(parsed.as_str());
     let clean_key = crate::credentials::sanitize_secret(api_key);
     if clean_key.is_empty() && !is_local {
@@ -97,14 +95,11 @@ pub(crate) fn live_ws_target_with_auth(
     }
     let host = parsed
         .host_str()
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_host"))?
+        .ok_or_else(|| crate::tool_spill::err_invalid("live_no_host"))?
         .to_owned();
     let is_tls = parsed.scheme().eq_ignore_ascii_case("https");
     if !is_tls && !is_local && !allow_insecure_http {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderRequestFailed,
-            "live_insecure_transport",
-        ));
+        return Err(crate::tool_spill::err_provider("live_insecure_transport"));
     }
     let port = parsed
         .port_or_known_default()
@@ -128,8 +123,7 @@ pub(crate) fn live_ws_target_with_auth(
             }
         }
         ProviderDialect::Anthropic => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderRequestFailed,
+            return Err(crate::tool_spill::err_provider(
                 "live_voice_unsupported_dialect",
             ));
         }

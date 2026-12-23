@@ -5,11 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::BistreResult;
 use serde_json::{Value, json};
 
-use crate::agent_tools::ActiveToolCatalog;
-use crate::tools::ToolExecutionOutput;
+use crate::{agent_tools::ActiveToolCatalog, tools::ToolExecutionOutput};
 
 /// Anthropic native BM25 tool search server tool version (`4B-3`).
 pub(crate) const ANTHROPIC_TOOL_SEARCH_BM25: &str = "tool_search_tool_bm25_20251119";
@@ -66,7 +65,7 @@ pub(crate) fn dispatch_mcp_search(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_search_query"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("mcp_search_query"))?;
     let server_filter = args
         .get("server")
         .and_then(Value::as_str)
@@ -93,10 +92,8 @@ pub(crate) fn dispatch_mcp_search(
         })
         .collect();
 
-    Ok(ToolExecutionOutput::simple(
+    Ok(ToolExecutionOutput::readonly(
         "mcp_search",
-        ToolRiskTier::Tier0ReadOnly,
-        true,
         format!("{} deferred MCP matches", payload.len()),
         serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "[]".to_owned()),
     ))

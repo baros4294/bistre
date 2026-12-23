@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bistre_crypto::sha256_hex;
 use bistre_crypto::snapshot_cipher::{hmac_sha256, hmac_sha256_hex};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use reqwest::header::{AUTHORIZATION, HOST, HeaderMap, HeaderName, HeaderValue};
 
 use crate::platform::civil_date::civil_from_days;
@@ -83,8 +83,7 @@ pub(crate) fn sign_s3_headers_at(
     );
 
     let mut headers = HeaderMap::new();
-    let header_err =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "s3_sigv4_header_invalid");
+    let header_err = || crate::tool_spill::err_invalid("s3_sigv4_header_invalid");
     headers.insert(
         HOST,
         HeaderValue::from_str(&host).map_err(|_| header_err())?,
@@ -105,9 +104,9 @@ pub(crate) fn sign_s3_headers_at(
 }
 
 fn format_host_header(url: &reqwest::Url) -> BistreResult<String> {
-    let host = url.host_str().ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-    })?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| crate::tool_spill::err_invalid("sync_endpoint_invalid"))?;
     Ok(match url.port() {
         Some(port) => format!("{host}:{port}"),
         None => host.to_owned(),

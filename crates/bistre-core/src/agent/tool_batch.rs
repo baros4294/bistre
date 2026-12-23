@@ -3,8 +3,6 @@
 use crate::agent::shell_prefix_allowlist::{
     format_rejection_with_feedback, record_approval_grants, resolve_shell_approval_context,
 };
-use crate::agent::tool_prefetch::prefetch_parallel_reads;
-use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
     ActiveToolCatalog, ApprovalKey, ToolPermission, always_asks, dispatch_with_progress,
     parse_tool_arguments, pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
@@ -12,20 +10,27 @@ use crate::agent_tools::{
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
 };
-use crate::engine_runs::StreamServices;
-use crate::events::{emit, emit_logged, note_write};
-use crate::replay_policy::StoredToolCall;
-use crate::tool_spill::spill_off_worker;
-use crate::tools::classify_tool_risk;
+use crate::{
+    agent::tool_prefetch::prefetch_parallel_reads,
+    agent::{RunApprovalPolicy, UnattendedApproval},
+};
+use crate::{
+    engine_runs::StreamServices,
+    events::{emit, emit_logged, note_write},
+    replay_policy::StoredToolCall,
+    tool_spill::spill_off_worker,
+    tools::classify_tool_risk,
+};
 use bistre_protocol::{
-    BistreError, DiagnosticKey, EngineEvent, RunStatus, ToolApprovalDecision, ToolRiskTier,
-    TrustPreset, lock_or_recover,
+    EngineEvent, RunStatus, ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState, ToolStepSettlement};
 use serde_json::{Value, json};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::{
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 use tokio::sync::{broadcast, oneshot};
 
 /// Outcome of executing all tool calls emitted in one assistant turn.
@@ -512,7 +517,7 @@ pub(crate) async fn execute_tool_batch(
                 biased;
                 () = crate::providers::until_cancelled(cancel_flag) => {
                     cancelled = true;
-                    Err(BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled"))
+                    Err(crate::tool_spill::err_stream("cancelled"))
                 }
                 r = dispatch_with_progress(
                     storage,

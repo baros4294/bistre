@@ -3,9 +3,11 @@
 use std::time::Duration;
 
 use base64::Engine as _;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
-use tokio::sync::mpsc;
+use bistre_protocol::{BistreError, BistreResult};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _},
+    sync::mpsc,
+};
 
 use crate::voice::MAX_WS_FRAME_BYTES;
 
@@ -17,11 +19,11 @@ const MAX_WS_HANDSHAKE_HEADER_BYTES: usize = 16_384;
 pub(crate) const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn ws_req_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, detail)
+    crate::tool_spill::err_provider(detail)
 }
 
 fn ws_stream_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, detail)
+    crate::tool_spill::err_stream(detail)
 }
 
 fn hex_nibble(b: u8) -> Option<u8> {
@@ -36,7 +38,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
 /// Reads `N` cryptographically random bytes from the OS CSPRNG via `bistre_crypto`.
 pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
     let hex_str = bistre_crypto::fs_confinement::random_hex(N)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ws_csprng_failed"))?;
+        .map_err(|_| crate::tool_spill::err_internal("ws_csprng_failed"))?;
     let bytes = hex_str.as_bytes();
     let mut out = [0_u8; N];
     for (i, slot) in out.iter_mut().enumerate() {
@@ -46,10 +48,7 @@ pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
             .copied()
             .and_then(hex_nibble);
         let (Some(h), Some(l)) = (hi, lo) else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "ws_csprng_decode",
-            ));
+            return Err(crate::tool_spill::err_internal("ws_csprng_decode"));
         };
         *slot = (h << 4) | l;
     }

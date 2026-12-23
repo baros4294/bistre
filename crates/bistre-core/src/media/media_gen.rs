@@ -30,7 +30,7 @@ use super::media_gen_http::{
 };
 use crate::credentials::{KeyRing, resolve_base_url};
 use crate::engine_runs::StreamServices;
-use crate::events::{emit, emit_logged, note_write};
+use crate::events::{emit_logged, note_write};
 use crate::media_wire::{
     GeneratedMedia, ImageApi, JobState, MediaPick, MediaRef, PickWire, VideoApi, extension_for,
 };
@@ -145,13 +145,7 @@ pub(crate) async fn run(
         Ok(Produced::Done(cost)) => ("completed", false, None, cost),
         Ok(Produced::Stopped(cost)) => ("cancelled", true, None, cost),
         Err((err, cost)) => {
-            emit(
-                turn.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code.clone(),
-                },
-            );
+            crate::events::emit_diag(turn.events_tx, err.key, err.detail_code.clone());
             ("failed", false, Some(err.key.as_key().to_owned()), cost)
         }
     };
@@ -192,9 +186,7 @@ fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>)
     } else {
         crate::media_jobs::mark_booked(turn.storage, turn.parent_id)
     };
-    if let Err(err) = noted {
-        tracing::warn!(key = err.key.as_key(), "video job record not updated");
-    }
+    note_write("video_job_record", noted);
 }
 
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {

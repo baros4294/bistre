@@ -21,12 +21,14 @@ use bistre_storage::{SettingsBundleTxInput, StorageHandle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
-use crate::catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety};
-use crate::chat_extras::GREETING_KEY_PREFIX;
-use crate::mcp::McpServerConfig;
-use crate::net::is_windows_unc_path;
-use crate::storage_files::MAX_IMPORT_JSON_BYTES;
+use crate::{
+    assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides},
+    catalog::settings_import_guard::{bundle_requires_confirmation, loosens_app_safety},
+    chat_extras::GREETING_KEY_PREFIX,
+    mcp::McpServerConfig,
+    net::is_windows_unc_path,
+    storage_files::MAX_IMPORT_JSON_BYTES,
+};
 
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
@@ -82,11 +84,11 @@ pub(crate) struct ExportedAppSkill {
 }
 
 fn invalid_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn internal_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    crate::tool_spill::err_internal(detail)
 }
 
 pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {

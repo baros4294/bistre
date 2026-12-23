@@ -1,10 +1,12 @@
 //! Stream capture, bounded ring-buffer accumulation, overflow-log spilling, and confined log
 //! reads for background shell tasks (`A-053`, `A-132`).
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, open_confined};
 use bistre_protocol::{
@@ -12,11 +14,15 @@ use bistre_protocol::{
     ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use tokio::io::AsyncReadExt as _;
-use tokio::sync::{broadcast, mpsc};
+use tokio::{
+    io::AsyncReadExt as _,
+    sync::{broadcast, mpsc},
+};
 
-use crate::events::{emit, note_write};
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    events::{emit, note_write},
+    tools::ToolExecutionOutput,
+};
 
 /// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
 pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
@@ -220,7 +226,7 @@ fn shell_output(
         summary,
         output_text,
     )
-    .with_elapsed(started)
+    .with_duration(started)
 }
 
 pub(crate) fn format_background_handle_output(

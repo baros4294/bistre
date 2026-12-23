@@ -49,10 +49,8 @@ class SubagentActionsScope extends StatelessWidget {
 
   static SubagentRowActions? actionsFor(BuildContext ctx, ToolActivityEntry e) {
     final ctrl = maybeOf(ctx);
-    return switch (ctrl == null ? null : resolveSubagentRunForTool(ctrl, e)) {
-      final run? => _runActions(ctx, run),
-      null => null,
-    };
+    final run = ctrl == null ? null : resolveSubagentRunForTool(ctrl, e);
+    return run == null ? null : _runActions(ctx, run);
   }
 
   @override

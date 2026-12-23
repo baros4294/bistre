@@ -2,18 +2,18 @@
 //! - RFC 8707 canonical Resource Indicator normalization
 //! - RFC 9728 `WWW-Authenticate: Bearer` challenge hint parsing
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use reqwest::Url;
 
 /// Maximum token JSON payload read during OAuth 2.1 token refreshes (`256 KiB`).
 pub(crate) const MAX_OAUTH_HTTP_BYTES: usize = 256 * 1024;
 
 pub(super) fn oauth_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 pub(super) fn oauth_invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 /// Parsed RFC 9728 `WWW-Authenticate: Bearer` challenge hints.

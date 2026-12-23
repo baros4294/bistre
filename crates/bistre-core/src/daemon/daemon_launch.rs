@@ -3,8 +3,10 @@
 //! Either way exactly one process writes the database: the daemon and the in-process engine
 //! both hold the folder's single-writer lock, and the app never opens a second writer.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub use bistre_ipc_client::locks::{
     DAEMON_START_WAIT, StartupLock, WriterLock, bundled_daemon_exe,
@@ -12,11 +14,13 @@ pub use bistre_ipc_client::locks::{
 use bistre_ipc_client::locks::{
     detached_daemon_relauncher, probe_and_settle_daemon, wait_until_daemon_ready,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
+use bistre_protocol::{BistreResult, ensure_private_dir};
 
-use crate::engine_rpc::LocalIpcEngine;
-use crate::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
-use crate::{EngineClient, InProcessEngine};
+use crate::{
+    engine_rpc::LocalIpcEngine,
+    ipc_client::{canonical_data_dir, daemon_ipc_endpoint},
+    {EngineClient, InProcessEngine},
+};
 
 /// The engine the desktop app runs on.
 pub enum DesktopEngine {
@@ -56,7 +60,7 @@ pub async fn open_desktop_engine(
     let create_dir = dir.clone();
     crate::off_worker::blocking(move || {
         ensure_private_dir(&create_dir)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create"))
+            .map_err(|_| crate::tool_spill::err_internal("data_dir_create"))
     })
     .await?;
     let endpoint = daemon_ipc_endpoint(&dir);
@@ -100,10 +104,7 @@ pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> 
     let dir = data_dir.to_path_buf();
     crate::off_worker::blocking(move || {
         let Some(lock) = WriterLock::try_acquire(&dir)? else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::RuntimeAlreadyRunning,
-                "data_folder_busy",
-            ));
+            return Err(crate::tool_spill::err_running("data_folder_busy"));
         };
         let wiped = crate::data_wipe::run_pending(&dir)?;
         drop(lock);
@@ -127,10 +128,7 @@ pub(crate) fn open_in_process(
     key: Option<crate::VaultKey>,
 ) -> BistreResult<DesktopEngine> {
     let Some(lock) = WriterLock::try_acquire(data_dir)? else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::RuntimeAlreadyRunning,
-            "data_folder_busy",
-        ));
+        return Err(crate::tool_spill::err_running("data_folder_busy"));
     };
     Ok(DesktopEngine::InProcess(
         InProcessEngine::open(data_dir, key)?,

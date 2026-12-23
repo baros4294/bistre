@@ -194,10 +194,11 @@ fn prepare_stt(
 }
 
 fn format_video_note(name: &str, frames: usize, audio_tr: Option<&str>) -> String {
-    let head = format!("[Video fallback for {name}: extracted {frames} keyframes]");
     match audio_tr {
-        Some(tr) => format!("{head}\n[Video audio transcript]\n{tr}"),
-        None => head,
+        Some(tr) => format!(
+            "[Video fallback for {name}: extracted {frames} keyframes]\n[Video audio transcript]\n{tr}"
+        ),
+        None => format!("[Video fallback for {name}: extracted {frames} keyframes]"),
     }
 }
 
@@ -287,7 +288,6 @@ async fn call_stt_trimmed(
     bytes: &[u8],
 ) -> BistreResult<(Option<u64>, UsageMetrics, String)> {
     let (provider, keys, model, cfg) = (&stt.provider, &stt.keys, &stt.model, &stt.cfg);
-    let stt_err = |d| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, d);
     let resp = match cfg.dialect {
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
             transcribe_openai_audio(client, provider, keys, model, att, bytes, cfg).await?
@@ -295,7 +295,9 @@ async fn call_stt_trimmed(
         ProviderDialect::GoogleGemini => {
             transcribe_gemini_audio(client, provider, keys, model, att, bytes, cfg).await?
         }
-        ProviderDialect::Anthropic => return Err(stt_err("stt_unsupported_dialect")),
+        ProviderDialect::Anthropic => {
+            return Err(crate::tool_spill::err_provider("stt_unsupported_dialect"));
+        }
     };
     let trimmed: String = resp
         .text
@@ -304,7 +306,7 @@ async fn call_stt_trimmed(
         .take(MAX_TRANSCRIPT_BYTES)
         .collect();
     if trimmed.is_empty() {
-        return Err(stt_err("stt_empty_text"));
+        return Err(crate::tool_spill::err_provider("stt_empty_text"));
     }
     Ok((resp.reported_seconds, resp.usage, trimmed))
 }
@@ -384,10 +386,7 @@ pub(crate) async fn transcribe_ephemeral_wav(
 ) -> BistreResult<String> {
     let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
     if wav_bytes.is_empty() || len > MAX_ATTACHMENT_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "dictation_invalid_wav",
-        ));
+        return Err(crate::tool_spill::err_invalid("dictation_invalid_wav"));
     }
     if keys.is_empty() && provider.requires_api_key() {
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));

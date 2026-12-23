@@ -68,12 +68,7 @@ pub(crate) fn resolved_gemini_api_revision() -> Option<&'static str> {
 pub(crate) fn validate_protocol_version_headers(
     headers: &HeaderMap,
 ) -> bistre_protocol::BistreResult<()> {
-    let invalid = |detail| {
-        bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::InvalidInput,
-            detail,
-        )
-    };
+    let invalid = |detail| crate::tool_spill::err_invalid(detail);
     for name in ["anthropic-version", "api-revision"] {
         if let Some(val) = headers.get(name) {
             let text = val

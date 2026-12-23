@@ -1,13 +1,15 @@
 //! `agent_delegate`: up to [`MAX_HELPERS`] helper agents that look into the workspace
 //! in parallel and report back a capped summary (Spec 04).
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros,
-    ProviderProfile, RunStatus, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    BackgroundTaskStatus, BistreError, BistreResult, EngineEvent, MoneyMicros, ProviderProfile,
+    RunStatus, ThreadMode, ToolRiskTier, UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
@@ -17,15 +19,16 @@ use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
     ResolvedSubagentSpec, resolve_subagent_spec, run_worktree_helper_task, update_and_emit_run,
 };
-use crate::agent::subagent::scheduler::BuildCommandEnv;
-use crate::agent_tools::ActiveToolCatalog;
-use crate::attachment_upload::join_all_ordered;
-use crate::bg_tasks::{CompletedWakeup, WakeupKind};
-use crate::compaction::StageHandoffLedgers;
-use crate::engine_runs::StreamServices;
-use crate::events::{emit, note_write};
-use crate::subagents::{cap_subagent_summary, format_helper_results};
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    agent::subagent::scheduler::BuildCommandEnv,
+    agent_tools::ActiveToolCatalog,
+    attachment_upload::join_all_ordered,
+    compaction::StageHandoffLedgers,
+    engine_runs::StreamServices,
+    events::{emit, note_write},
+    subagents::{cap_subagent_summary, format_helper_results},
+    tools::ToolExecutionOutput,
+};
 
 /// Most helpers one call starts.
 pub(crate) const MAX_HELPERS: usize = 3;
@@ -100,7 +103,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
     let tasks: Vec<String> = args
         .get("tasks")
         .and_then(Value::as_array)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "tasks_missing"))?
+        .ok_or_else(|| crate::tool_spill::err_invalid("tasks_missing"))?
         .iter()
         .filter_map(Value::as_str)
         .map(str::trim)
@@ -108,10 +111,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
         .map(|t| t.chars().take(MAX_TASK_CHARS).collect())
         .collect();
     if tasks.is_empty() || tasks.len() > MAX_HELPERS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tasks_count",
-        ));
+        return Err(crate::tool_spill::err_invalid("tasks_count"));
     }
     Ok(tasks)
 }
@@ -270,7 +270,7 @@ fn delegate_tool_output(
         summary,
         output_text,
     )
-    .with_elapsed(started)
+    .with_duration(started)
 }
 
 struct BgHelperJob {
@@ -327,18 +327,15 @@ async fn run_background_helper_task(job: BgHelperJob) {
         conflict,
         outcome.total_cost,
     );
-    job.subagent_guard.finish_with_wakeup(CompletedWakeup {
-        kind: WakeupKind::Subagent,
-        id: job
-            .sub_run_id
-            .unwrap_or_else(|| format!("helper_{}", job.index + 1)),
-        label: job.label,
-        status,
-        exit_code: None,
-        duration_ms: i64::try_from(h_started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        output_tail: summary_text,
-        overflow_path: None,
-    });
+    job.subagent_guard
+        .finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
+            job.sub_run_id
+                .unwrap_or_else(|| format!("helper_{}", job.index + 1)),
+            job.label,
+            status,
+            h_started,
+            summary_text,
+        ));
 }
 
 fn launch_background_helpers(
@@ -533,7 +530,7 @@ pub(crate) fn finish_helper_run_record(
 }
 
 fn cancelled() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "cancelled")
+    crate::tool_spill::err_stream("cancelled")
 }
 
 async fn acquire_writer_permit(
@@ -543,9 +540,10 @@ async fn acquire_writer_permit(
     let Some(sem) = semaphore else {
         return Ok(None);
     };
-    let permit = sem.acquire_owned().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
-    })?;
+    let permit = sem
+        .acquire_owned()
+        .await
+        .map_err(|_| crate::tool_spill::err_internal("writer_semaphore_closed"))?;
     if cancel_flag.load(Ordering::SeqCst) {
         return Err(cancelled());
     }

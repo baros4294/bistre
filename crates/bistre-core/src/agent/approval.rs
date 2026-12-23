@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde_json::Value;
 
 /// One-use permission for one exact tool call.
@@ -69,10 +69,7 @@ impl ToolApprovalBroker {
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
         {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolApprovalRequired,
-                "permit_invalid",
-            ));
+            return Err(crate::tool_spill::err_approval("permit_invalid"));
         }
         Ok(())
     }

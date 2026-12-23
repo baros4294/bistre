@@ -3,16 +3,20 @@
 //! builds fail-closed headers, streams incremental `text/event-stream` replies, and enforces
 //! bounded post-decompression reads (`D2-4`, `A-030`, `A-135`).
 
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode, Url};
 use serde_json::Value;
 
-use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
-use crate::ssrf::{PublicBody, PublicWebTransport};
+use crate::{
+    mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result},
+    ssrf::{PublicBody, PublicWebTransport},
+};
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
@@ -46,9 +50,7 @@ impl McpHttpTransport {
         self.local
             .get_or_init(|| {
                 crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
-                    .map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::InternalError, "mcp_client_init")
-                    })
+                    .map_err(|_| crate::tool_spill::err_internal("mcp_client_init"))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -163,7 +165,7 @@ async fn read_local_strict(
     let bytes = crate::http_clients::read_body_capped(
         resp,
         max_bytes,
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_read"),
+        crate::tool_spill::err_mcp("mcp_read"),
         mcp_too_large_err(),
     )
     .await?;
@@ -213,15 +215,13 @@ pub(super) fn mcp_headers(
                 || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
+            return Err(crate::tool_spill::err_blocked(
                 "mcp_bearer_requires_https_or_loopback",
             ));
         }
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
-        let val = HeaderValue::from_str(&format!("Bearer {clean}")).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_bearer_not_a_header_value")
-        })?;
+        let val = HeaderValue::from_str(&format!("Bearer {clean}"))
+            .map_err(|_| crate::tool_spill::err_invalid("mcp_bearer_not_a_header_value"))?;
         headers.insert(reqwest::header::AUTHORIZATION, val);
     }
     Ok(headers)
@@ -378,8 +378,7 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         if allow_loopback {
             return Ok(parsed);
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
+        return Err(crate::tool_spill::err_blocked(
             "mcp_loopback_requires_confirmation",
         ));
     }
@@ -387,7 +386,7 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
 }
 
 fn mcp_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 fn mcp_connect_err() -> BistreError {

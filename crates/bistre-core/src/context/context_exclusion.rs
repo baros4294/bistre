@@ -19,8 +19,7 @@ pub(crate) fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Vec
     let Some(raw) = storage.get_kv_meta(&format!("{KEY_PREFIX}{thread_id}"))? else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "excluded_decode"))
+    serde_json::from_str(&raw).map_err(|_| crate::tool_spill::err_invalid("excluded_decode"))
 }
 
 /// Leaves `node_id` out of the context (`excluded`) or brings it back, and returns the new
@@ -40,21 +39,15 @@ pub(crate) fn set(
             .filter(|n| n.id == node_id)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if !matches!(node.role, NodeRole::User | NodeRole::Assistant) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "exclude_role",
-            ));
+            return Err(crate::tool_spill::err_invalid("exclude_role"));
         }
         if ids.len() >= MAX_EXCLUDED_MESSAGES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "excluded_limit",
-            ));
+            return Err(crate::tool_spill::err_invalid("excluded_limit"));
         }
         ids.push(node_id.to_owned());
     }
     let encoded = serde_json::to_string(&ids)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "excluded_encode"))?;
+        .map_err(|_| crate::tool_spill::err_internal("excluded_encode"))?;
     storage.set_kv_meta(format!("{KEY_PREFIX}{thread_id}"), encoded)?;
     Ok(ids)
 }

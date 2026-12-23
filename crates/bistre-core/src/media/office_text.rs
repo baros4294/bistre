@@ -3,10 +3,9 @@
 //! Stream-caps ZIP reads, XLSX `sharedStrings.xml` totals, PDF `/FlateDecode` inflation,
 //! `ToUnicode` maps, and output bytes so expansion bombs never exhaust RAM (`D2-01`).
 
-use std::collections::HashMap;
-use std::io::Read as _;
+use std::{collections::HashMap, io::Read as _};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 
 use crate::attachments::{
     MAX_EXTRACTED_TEXT_BYTES, MAX_OFFICE_ZIP_BYTES, MAX_OFFICE_ZIP_ENTRIES, decode_utf16be,
@@ -101,7 +100,7 @@ pub fn extract_pdf_text(bytes: &[u8]) -> BistreResult<String> {
 }
 
 fn pdf_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 fn read_xml_part(

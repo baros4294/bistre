@@ -5,14 +5,16 @@
 //! handle-confined to the target directory, refuses symlinks/junctions/hardlinks, enforces
 //! `is_forbidden_secret_path`, and bounds bytes with `Read::take` (`3D-P0-1` / `D1-01`).
 
-use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::{
+    io::Read as _,
+    path::{Path, PathBuf},
+};
 
 use bistre_crypto::fs_confinement::{
     ConfinedOpen, file_link_count, is_path_reparse_or_symlink, normalize_windows_verbatim,
     open_confined,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
@@ -23,9 +25,24 @@ const MAX_SKILL_BODY_BYTES: usize = 128 * 1024;
 /// Maximum frontmatter discovery read per `SKILL.md` (`64 KiB`, `D1-01`).
 const MAX_SKILL_DISCOVERY_BYTES: u64 = 64 * 1024;
 /// Maximum workspace instruction file read (`64 KiB`, `D1-01`).
-const MAX_INSTRUCTION_READ_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_INSTRUCTION_READ_BYTES: u64 = 64 * 1024;
 /// Maximum indexed skills per workspace.
 const MAX_INDEXED_SKILLS: usize = 64;
+
+/// Workspace skill folders scanned in deterministic precedence order.
+pub(crate) const WORKSPACE_SKILL_DIRS: &[&str] = &[
+    ".agents/skills",
+    "skills",
+    ".claude/skills",
+    concat!(".open", "code/skills"),
+];
+
+/// Opt-in user-global skill folders under `$HOME`, scanned in deterministic order.
+pub(crate) const USER_GLOBAL_SKILL_DIRS: &[&str] = &[
+    ".agents/skills",
+    ".claude/skills",
+    concat!(".open", "code/skills"),
+];
 
 /// Compact metadata entry indexed from `SKILL.md` YAML frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,7 +52,11 @@ pub struct SkillIndexEntry {
     pub path: String,
 }
 
-fn read_confined_utf8_capped(root: &Path, rel: &Path, max_bytes: u64) -> Option<(String, bool)> {
+pub(crate) fn read_confined_utf8_capped(
+    root: &Path,
+    rel: &Path,
+    max_bytes: u64,
+) -> Option<(String, bool)> {
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&rel_str) {
         return None;
@@ -83,18 +104,16 @@ fn read_confined_utf8_capped(root: &Path, rel: &Path, max_bytes: u64) -> Option<
     }
 }
 
-/// Scans `.agents/skills/*/SKILL.md` and `skills/*/SKILL.md` inside `workspace_root`,
-/// returning sorted frontmatter entries without following symlinks or loading full bodies.
-pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
-    let Ok(canon_ws) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim) else {
+fn discover_skills_under(root: &Path, subdirs: &[&str]) -> Vec<SkillIndexEntry> {
+    let Ok(canon) = std::fs::canonicalize(root).map(normalize_windows_verbatim) else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    for rel_sub in [Path::new(".agents").join("skills"), PathBuf::from("skills")] {
-        if has_reparse_component(&canon_ws, &rel_sub) {
-            continue;
+    for rel_sub in subdirs {
+        let rel_path = Path::new(rel_sub);
+        if !has_reparse_component(&canon, rel_path) {
+            found.extend(discover_skills_in(&canon.join(rel_path)));
         }
-        found.extend(discover_skills_in(&canon_ws.join(&rel_sub)));
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     found.dedup_by(|a, b| a.name == b.name);
@@ -102,7 +121,56 @@ pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> 
     found
 }
 
-fn has_reparse_component(base: &Path, rel: &Path) -> bool {
+/// Scans all supported workspace skill folders inside `workspace_root`, returning
+/// deterministically deduplicated frontmatter entries without following symlinks or loading bodies.
+pub fn discover_workspace_skills(workspace_root: &Path) -> Vec<SkillIndexEntry> {
+    discover_skills_under(workspace_root, WORKSPACE_SKILL_DIRS)
+}
+
+/// Scans opt-in user-global skill directories under `home_dir` with deterministic deduplication
+/// and handle confinement.
+#[must_use]
+pub fn discover_user_global_skills(home_dir: &Path) -> Vec<SkillIndexEntry> {
+    discover_skills_under(home_dir, USER_GLOBAL_SKILL_DIRS)
+}
+
+/// Returns existing, non-reparse user-global skill root directories when external user dirs are
+/// explicitly enabled.
+pub(crate) fn user_global_skill_roots(
+    storage: &bistre_storage::StorageHandle,
+    home_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    if !crate::tools::rules::external_user_dirs_enabled(storage) {
+        return Vec::new();
+    }
+    let Some(home) = home_dir else {
+        return Vec::new();
+    };
+    let Ok(canon_home) = std::fs::canonicalize(home).map(normalize_windows_verbatim) else {
+        return Vec::new();
+    };
+    USER_GLOBAL_SKILL_DIRS
+        .iter()
+        .filter_map(|rel_sub| {
+            let rel_path = Path::new(rel_sub);
+            let abs = canon_home.join(rel_path);
+            (!has_reparse_component(&canon_home, rel_path)
+                && std::fs::symlink_metadata(&abs).is_ok_and(|m| m.is_dir()))
+            .then_some(abs)
+        })
+        .collect()
+}
+
+/// Whether opt-in user-global skill directories contain at least one indexed skill.
+pub(crate) fn user_global_has_any_skills(storage: &bistre_storage::StorageHandle) -> bool {
+    if !crate::tools::rules::external_user_dirs_enabled(storage) {
+        return false;
+    }
+    crate::tools::rules::resolve_user_home_dir()
+        .is_some_and(|home| !discover_user_global_skills(&home).is_empty())
+}
+
+pub(crate) fn has_reparse_component(base: &Path, rel: &Path) -> bool {
     let mut cur = base.to_path_buf();
     for comp in rel.components() {
         cur.push(comp.as_os_str());
@@ -147,7 +215,7 @@ pub fn discover_skills_in(dir: &Path) -> Vec<SkillIndexEntry> {
         found.push(SkillIndexEntry {
             name,
             description,
-            path: dir.join(&rel).display().to_string(),
+            path: canon_dir.join(&rel).display().to_string(),
         });
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
@@ -186,11 +254,10 @@ pub(crate) fn format_untrusted_instruction(file_name: &str, text: &str) -> Strin
 }
 
 pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult<String> {
-    let denied =
-        || BistreError::with_detail(DiagnosticKey::ToolPathDenied, "skill_outside_workspace");
+    let denied = || crate::tool_spill::err_path_denied("skill_outside_workspace");
     let canon_root = std::fs::canonicalize(workspace_root)
         .map(normalize_windows_verbatim)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_canon"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("workspace_canon"))?;
     let rel = relative_skill_path(workspace_root, &canon_root, skill_path).ok_or_else(denied)?;
     let rel_str = rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&rel_str) || rel.file_name().is_none_or(|n| n != "SKILL.md") {
@@ -199,7 +266,7 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     let (file, verified_rel) =
         open_confined(&canon_root, &rel, ConfinedOpen::Read).map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
+                crate::tool_spill::err_not_found("skill_not_found")
             } else {
                 denied()
             }
@@ -218,7 +285,7 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     let mut raw = Vec::new();
     file.take(cap.saturating_add(1))
         .read_to_end(&mut raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read"))?;
+        .map_err(|_| crate::tool_spill::err_not_found("skill_read"))?;
     let truncated = raw.len() > MAX_SKILL_BODY_BYTES;
     if truncated {
         raw.truncate(MAX_SKILL_BODY_BYTES);
@@ -228,18 +295,14 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
         Err(err) if truncated => {
             let valid = err.utf8_error().valid_up_to();
             let bytes = err.into_bytes();
-            let slice = bytes.get(..valid).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
-            })?;
-            String::from_utf8(slice.to_vec()).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_read")
-            })?
+            let slice = bytes
+                .get(..valid)
+                .ok_or_else(|| crate::tool_spill::err_not_found("skill_read"))?;
+            String::from_utf8(slice.to_vec())
+                .map_err(|_| crate::tool_spill::err_not_found("skill_read"))?
         }
         Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "skill_read",
-            ));
+            return Err(crate::tool_spill::err_not_found("skill_read"));
         }
     };
     if truncated {
@@ -248,26 +311,11 @@ pub fn load_skill_body(workspace_root: &Path, skill_path: &Path) -> BistreResult
     Ok(text)
 }
 
-/// Discovers workspace-level instruction files (`AGENTS.md` and `CLAUDE.md`) in order, refusing
-/// symlinks/junctions/hardlinks and capping reads at 64 KiB (`3D-P0-1`).
+/// Discovers static workspace-level instruction files (`AGENTS.md`, `CLAUDE.md`,
+/// `AGENTS.override.md`, `CLAUDE.local.md`, and unconditional `.claude/rules/*.md`) in
+/// deterministic order, refusing symlinks/junctions/hardlinks and capping reads at 64 KiB.
 pub fn discover_workspace_instructions(workspace_root: &Path) -> Vec<(PathBuf, String)> {
-    let Ok(canon_root) = std::fs::canonicalize(workspace_root).map(normalize_windows_verbatim)
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for name in ["AGENTS.md", "CLAUDE.md"] {
-        if let Some((mut text, truncated)) =
-            read_confined_utf8_capped(&canon_root, Path::new(name), MAX_INSTRUCTION_READ_BYTES)
-            && !text.trim().is_empty()
-        {
-            if truncated {
-                text.push_str("\n...[truncated]");
-            }
-            out.push((workspace_root.join(name), text));
-        }
-    }
-    out
+    crate::tools::rules::discover_workspace_static_instructions(workspace_root)
 }
 
 pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String, String) {
@@ -278,6 +326,7 @@ pub(crate) fn parse_skill_frontmatter(raw: &str, fallback_name: &str) -> (String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bistre_protocol::DiagnosticKey;
     use tempfile::tempdir;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;

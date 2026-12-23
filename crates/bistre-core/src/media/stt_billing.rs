@@ -15,9 +15,11 @@ use super::pcm_audio::{
     AUDIO_TOKENS_PER_SECOND, audio_duration_to_tokens, estimate_audio_duration_ms,
     pcm_bytes_to_duration_ms,
 };
-use crate::provider_prefs::{load_default_models, load_provider_advanced};
-use crate::registry::{CatalogScope, Modality, ModelRates, RateTable};
-use crate::wallet::SpendReservation;
+use crate::{
+    provider_prefs::{load_default_models, load_provider_advanced},
+    registry::{CatalogScope, Modality, ModelRates, RateTable},
+    wallet::SpendReservation,
+};
 
 /// Conservative transcript output tokens per second of speech for pre-flight reservation.
 const TRANSCRIPT_OUT_TOKENS_PER_SECOND: u64 = 4;
@@ -143,16 +145,16 @@ pub(crate) fn resolve_dictation_provider(
 pub(super) fn map_wallet_reserve_err(err: BistreError) -> BistreError {
     match err.key {
         DiagnosticKey::WalletCeilingExceeded => err,
-        other => BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
+        other => crate::tool_spill::err_wallet(other.as_key()),
     }
 }
 
 pub(super) fn load_wallet_settings(
     storage: &StorageHandle,
 ) -> BistreResult<bistre_protocol::AppSettings> {
-    storage.load_settings().map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })
+    storage
+        .load_settings()
+        .map_err(|err| crate::tool_spill::err_wallet(err.key.as_key()))
 }
 
 /// RAII Wallet Shield spend reservation for one STT fallback request (`A-036`).
@@ -269,16 +271,17 @@ impl<'a> SttReservation<'a> {
                 .unwrap_or(self.estimated_cost)
         };
         let req_id = format!("stt:{}", Uuid::now_v7());
-        if let Err(err) = self.storage.settle_wallet_reservation_for_request(
-            id,
-            Some(req_id),
-            cost,
-            usage.input_tokens,
-            usage.output_tokens,
-            status.to_owned(),
-        ) {
-            tracing::warn!(key = err.key.as_key(), "stt wallet settlement failed");
-        }
+        crate::events::note_write(
+            "stt_wallet_settlement",
+            self.storage.settle_wallet_reservation_for_request(
+                id,
+                Some(req_id),
+                cost,
+                usage.input_tokens,
+                usage.output_tokens,
+                status.to_owned(),
+            ),
+        );
     }
 }
 
