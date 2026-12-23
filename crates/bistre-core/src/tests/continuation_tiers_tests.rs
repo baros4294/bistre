@@ -117,7 +117,7 @@ async fn idle_tracker_ignores_keepalives_and_supports_interleaved_thinking() {
     tracker.on_semantic_phase(IdlePhase::AwaitingFirstDelta, t1);
     assert_eq!(tracker.deadline(), t0 + IDLE_AWAITING_DEFAULT);
     assert!(!tracker.is_expired(t0 + Duration::from_secs(299)));
-    assert!(tracker.is_expired(t0 + Duration::from_secs(300)));
+    assert!(tracker.is_expired(t0 + Duration::from_mins(5)));
 
     tracker.on_thinking_delta(t1);
     assert_eq!(tracker.deadline(), t1 + IDLE_IN_THINKING);
