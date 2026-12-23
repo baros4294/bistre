@@ -5,7 +5,7 @@
 //! - Owner-verified Named Pipe / Unix Domain Socket streams (`client`)
 //! - Persistent multiplexed unary RPC pool with `D5-6` non-replay safety (`pool`)
 //! - Single-flight relaunch, crash-loop circuit breaker, protocol handshake,
-//! and cursor-replaying event follower with cancellation (`relaunch`)
+//!   and cursor-replaying event follower with cancellation (`relaunch`)
 //! - Cross-process `StartupLock`, `WriterLock`, and `bundled_daemon_exe` discovery (`locks`)
 //! - Thin untyped JSON/binary client (`raw_client::IpcRawClient`) for desktop `bistre-ffi`
 

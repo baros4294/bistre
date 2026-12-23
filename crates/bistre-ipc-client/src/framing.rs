@@ -277,21 +277,32 @@ mod tests {
     async fn persistent_reader_handles_chunked_payload_and_shrinks_buffer()
     -> Result<(), Box<dyn std::error::Error>> {
         let payload = "y".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024);
+        let medium = "m".repeat(16 * 1024);
         let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
         let expected_len = payload.len();
+        let medium_len = medium.len();
         let writer = tokio::spawn(async move {
             write_ipc_frame(&mut tx, &payload).await?;
+            write_ipc_frame(&mut tx, &medium).await?;
             write_ipc_frame(&mut tx, &"small".to_owned()).await
         });
         let mut reader = crate::pool::PersistentFrameReader::default();
         let first: Option<String> = reader.read_next(&mut rx).await?;
         assert_eq!(first.as_deref().map(str::len), Some(expected_len));
-        assert!(
-            reader.retained_capacity() <= MAX_RETAINED_FRAME_BUF_BYTES,
-            "retained capacity must shrink after large frame"
+        assert_eq!(
+            reader.retained_capacity(),
+            0,
+            "retained capacity must release after oversized frame"
         );
         let second: Option<String> = reader.read_next(&mut rx).await?;
-        assert_eq!(second.as_deref(), Some("small"));
+        assert_eq!(second.as_deref().map(str::len), Some(medium_len));
+        assert!(
+            reader.retained_capacity() >= medium_len
+                && reader.retained_capacity() <= MAX_RETAINED_FRAME_BUF_BYTES,
+            "buffer within MAX_RETAINED_FRAME_BUF_BYTES must be retained across frames"
+        );
+        let third: Option<String> = reader.read_next(&mut rx).await?;
+        assert_eq!(third.as_deref(), Some("small"));
         writer.await??;
         Ok(())
     }

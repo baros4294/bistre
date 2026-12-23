@@ -3,11 +3,11 @@
 //! Invariants:
 //! - Plain HTTPS GET of static `manifest.json` (+ mandatory `.minisig` preserving query strings).
 //! - Offline Ed25519 signature verification via `bistre_crypto::verify_minisign_bytes`, signed
-//! manifest expiry, and SHA-256 verification streamed in 64 KiB chunks (256 MiB cap).
+//!   manifest expiry, and SHA-256 verification streamed in 64 KiB chunks (256 MiB cap).
 //! - Strict `SemVer` 2.0 precedence including prereleases (`semver_util`).
 //! - External ownership (Flatpak/Snap/system pkg) and `active_runs > 0` guards apply to ALL tracks.
 //! - Signed `manifest_json` + `manifest_sig` are persisted in `staged.json` so `ota_verify`
-//! re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install.
+//!   re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install.
 
 use bistre_crypto::verify_minisign_bytes;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, UpdateCheckResult};

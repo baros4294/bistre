@@ -4,7 +4,7 @@
 //!   `NonIdempotent` and `ReplaySafe` tool steps, `engine_events_log` entries, and orphaned
 //!   `"started"` cron jobs into ONE `BEGIN IMMEDIATE` transaction (200 runs in `<= 15 ms`).
 //! - `hydrate_runs_chunks_batch`: hydrates `agent_run_chunks` across a slice of runs in one
-//! batched query so `list_agent_runs` matches `get_agent_run`.
+//!   batched query so `list_agent_runs` matches `get_agent_run`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;

@@ -7,7 +7,7 @@
 //!   `x-goog-api-key` and, for 307/308, the request body.
 //! - **OTA**: update feeds and artifacts; credential-free, `.no_proxy()`, public-only DNS
 //!   resolution, and at most [`MAX_OTA_REDIRECTS`] redirects rejecting HTTPS->HTTP downgrades,
-//! loopback, and RFC1918 / non-public targets.
+//!   loopback, and RFC1918 / non-public targets.
 //! - **loopback**: local MCP servers and local-server discovery (no proxy, no redirects).
 //! - **public web**: model-directed fetches through `PublicWebTransport` (public-IP pinning).
 #![expect(
