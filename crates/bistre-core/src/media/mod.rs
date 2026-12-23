@@ -12,7 +12,7 @@ pub(crate) mod media_jobs;
 pub(crate) mod media_pick;
 pub(crate) mod media_stt_http;
 pub(crate) mod media_wire;
-pub(crate) mod mime_sniff;
+pub(crate) use bistre_protocol::mime_sniff;
 pub(crate) mod office_text;
 pub(crate) mod pcm_audio;
 pub mod remote_cleanup;
