@@ -102,7 +102,7 @@ fn publish_test_model(engine: &crate::InProcessEngine, input_per_mtok: i64, cont
 /// outputs stay identical for empty, whitespace, and non-empty drafts, including `Draft`
 /// placement immediately before `DeferredMcpTools`.
 #[tokio::test]
-async fn cached_uncached_breakdowns_match_drafts() -> Result<(), Box<dyn std::error::Error>> {
+async fn cached_breakdowns_match_uncached_drafts() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -206,7 +206,7 @@ fn seed_test_thread(
 /// `save_draft` keeps `non_draft_revision` unchanged (cache hit), while settings, MCP,
 /// branch node, and pricing updates invalidate the cache.
 #[tokio::test]
-async fn cache_invalidates_mutations_not_drafts() -> Result<(), Box<dyn std::error::Error>> {
+async fn cache_invalidates_on_non_draft_mutations() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

@@ -723,7 +723,6 @@ void main() {
       }
     },
   );
-
   registerShellNavRailTests();
 }
 
