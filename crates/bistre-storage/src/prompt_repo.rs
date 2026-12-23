@@ -33,6 +33,12 @@ fn encode_tags(tags: &[String]) -> BistreResult<String> {
     })
 }
 
+const PROMPT_COUNT_SQL: &str = "SELECT COUNT(*) FROM prompt_templates";
+
+fn invalid_prompt(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
+
 fn query_is_builtin(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Option<i64>> {
     crate::query_opt(
         tx,
@@ -47,6 +53,12 @@ fn select_prompt(tx: &rusqlite::Transaction<'_>, id: &str) -> BistreResult<Promp
 }
 
 impl StorageHandle {
+    /// Returns the total number of stored prompt templates without reading template bodies.
+    pub fn count_prompt_templates(&self) -> BistreResult<usize> {
+        let n: i64 = crate::query_one(&*self.open_reader()?, PROMPT_COUNT_SQL, [], |r| r.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
     /// Lists prompt templates, optionally filtered by `scope` and visibility (`include_hidden`).
     pub fn list_prompt_templates(
         &self,
@@ -68,17 +80,13 @@ impl StorageHandle {
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
         if record.id.trim().is_empty() {
-            record.id = Uuid::now_v7().to_string();
-            record.is_builtin = false;
+            (record.id, record.is_builtin) = (Uuid::now_v7().to_string(), false);
         }
         record.updated_at_ms = now;
         let tags_json = encode_tags(&record.tags)?;
         self.write_tx(move |tx| {
             if query_is_builtin(tx, &record.id)? == Some(1) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "builtin_prompt_read_only",
-                ));
+                return Err(invalid_prompt("builtin_prompt_read_only"));
             }
             let created_ms = if record.created_at_ms > 0 { record.created_at_ms } else { now };
             let usage_i64 = i64::try_from(record.usage_count).unwrap_or(i64::MAX);
@@ -96,12 +104,7 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             match query_is_builtin(tx, &id)? {
                 None => return Err(BistreError::new(DiagnosticKey::StorageNotFound)),
-                Some(1) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "builtin_prompt_cannot_delete",
-                    ));
-                }
+                Some(1) => return Err(invalid_prompt("builtin_prompt_cannot_delete")),
                 Some(_) => {}
             }
             exec_cached(tx, "DELETE FROM prompt_templates WHERE id = ?1", [id]).map(|_| ())

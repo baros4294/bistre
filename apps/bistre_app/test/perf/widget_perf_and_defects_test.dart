@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'thinking_tool_frame_probe_test_cases.dart';
 
 void main() {
   test('boot_snapshot collapses startup RPCs and EventsLagged reconciles full state', () async {
@@ -716,4 +717,6 @@ void main() {
     expect(projectOnly.length, baselineCount);
     expect(first.length, greaterThan(baselineCount));
   });
+
+  registerThinkingToolFrameProbeTests();
 }
