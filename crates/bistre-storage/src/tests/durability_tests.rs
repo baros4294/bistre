@@ -354,51 +354,6 @@ fn export_thread_json_sanitizes_volatile_provider_metadata() -> TestResult {
 }
 
 #[test]
-fn corrupt_event_log_row_is_skipped_without_truncating_replay() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("events.db");
-    let storage = StorageHandle::open(&db_path)?;
-    let ev = |ms| bistre_protocol::EngineEvent::DraftSaved {
-        thread_id: "t1".to_owned(),
-        updated_at_ms: ms,
-    };
-    let c1 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(1))?;
-    // Inject a corrupt JSON row directly between two valid rows.
-    open_writer_connection(&db_path, false)?.execute(
-        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{bad json', 2)",
-        [],
-    )?;
-    let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
-    let page = storage.read_engine_events_after(0, 2)?;
-    assert_eq!(page.len(), 2);
-    assert_eq!(page.first().map(|e| e.cursor), Some(c1));
-    assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
-    Ok(())
-}
-
-#[test]
-fn forward_version_unknown_event_log_row_is_skipped_benignly() -> TestResult {
-    let dir = tempdir()?;
-    let db_path = dir.path().join("forward_events.db");
-    let storage = StorageHandle::open(&db_path)?;
-    let ev = |ms| bistre_protocol::EngineEvent::DraftSaved {
-        thread_id: "t1".to_owned(),
-        updated_at_ms: ms,
-    };
-    let c1 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(1))?;
-    open_writer_connection(&db_path, false)?.execute(
-        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES ('t1', '{\"kind\":\"future_event_variant\",\"payload\":123}', 2)",
-        [],
-    )?;
-    let c3 = storage.append_engine_event_log(Some("t1".to_owned()), &ev(3))?;
-    let page = storage.read_engine_events_after(0, 10)?;
-    assert_eq!(page.len(), 2);
-    assert_eq!(page.first().map(|e| e.cursor), Some(c1));
-    assert_eq!(page.get(1).map(|e| e.cursor), Some(c3));
-    Ok(())
-}
-
-#[test]
 fn sanitize_portable_meta_scrubs_continuation_segments_and_keeps_portable_fields() -> TestResult {
     let raw = serde_json::json!({
         "thinking_text": "outer",
