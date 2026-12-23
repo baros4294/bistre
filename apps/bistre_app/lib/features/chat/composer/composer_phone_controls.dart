@@ -70,7 +70,7 @@ class ComposerCircleAction extends StatelessWidget {
               ? theme.hoverTint
               : theme.bgSurface;
           return SizedBox.square(
-            dimension: size,
+            dimension: size * iconScaleOf(context),
             child: EaseDecoration(
               decoration: BoxDecoration(
                 color: bg,

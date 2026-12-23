@@ -641,18 +641,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         semanticsLabel: modelSubtitle!,
         expanded: open,
         onPressed: _providerPopoverCtrl.toggle,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            InkText.caption(
-              modelSubtitle,
-              color: theme.inkSecondary,
-              maxLines: stack || !isWide ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-            ).flexible,
-            BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
-          ],
+        child: HeaderModelSubtitle(
+          label: modelSubtitle,
+          maxLines: stack || !isWide ? 2 : 1,
         ),
       ),
     );
@@ -670,6 +661,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               final leadingRow = SidebarDockSlideFollower(
                 leadingFactor: 1.0,
                 child: Row(
+                  crossAxisAlignment: stack
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.center,
                   spacing: 8,
                   children: [
                     sidebarBtn,
