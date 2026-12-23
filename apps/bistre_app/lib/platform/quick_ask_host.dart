@@ -78,15 +78,11 @@ class BistreQuickAskHost {
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
       case 'onQuickAskShown':
-        for (final cb in List<VoidCallback>.of(_quickAskShownListeners)) {
-          cb();
-        }
-        return true;
+        for (final cb in List<VoidCallback>.of(_quickAskShownListeners)) cb();
       case 'onQuickAskBoundsChanged':
         if (QuickAskWindowBounds.tryParseMap(call.arguments) case final b?) {
           _notify(_quickAskBoundsListeners, b);
         }
-        return true;
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
         _notify(
@@ -95,10 +91,10 @@ class BistreQuickAskHost {
               ? (raw['threadId'] as String? ?? '')
               : '',
         );
-        return true;
       default:
         return false;
     }
+    return true;
   }
 
   static VoidCallback attachQuickAskShownListener(VoidCallback callback) =>
@@ -165,19 +161,17 @@ class BistreQuickAskHost {
     String raw, {
     required String expectedCombo,
   }) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty || trimmed == 'null') return null;
+    final t = raw.trim();
+    if (t.isEmpty || t == 'null') return null;
     try {
-      var decoded = jsonDecode(trimmed);
-      if (decoded is String) decoded = jsonDecode(decoded);
-      if (decoded is! Map<String, Object?>) return null;
-      final combo = (decoded['combo'] as String? ?? '').trim();
-      if (combo != expectedCombo.trim()) return null;
-      final status = (decoded['status'] as String? ?? '').trim();
-      return (
-        refused: status == 'refused',
-        unsupported: status == 'unsupported',
-      );
+      var d = jsonDecode(t);
+      if (d is String) d = jsonDecode(d);
+      if (d is! Map<String, Object?> ||
+          (d['combo'] as String? ?? '').trim() != expectedCombo.trim()) {
+        return null;
+      }
+      final s = (d['status'] as String? ?? '').trim();
+      return (refused: s == 'refused', unsupported: s == 'unsupported');
     } on FormatException {
       return null;
     }

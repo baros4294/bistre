@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart' show BistreQuickAskHost;
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -328,6 +329,34 @@ String defaultExportFileName(String? title, String format) {
 
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
+  void notifyDesktopAlert(
+    String kind,
+    String threadId, {
+    String? key,
+    String? detail,
+  }) {
+    if (kind == 'failure' &&
+        !BistreQuickAskHost.claimFailureAlert(threadId, key ?? ''))
+      return;
+    final title =
+        threadStore.findThread(threadId)?.title ??
+        threadStore.defaultThreadTitle;
+    unawaited(
+      BistreQuickAskHost.notifyIfUnfocused(
+        body: BistreQuickAskHost.formatDesktopAlertBody(
+          kind: kind,
+          threadTitle: title,
+          masked: prefs.settings.maskWindowTitleAndNotifications,
+          detail: detail,
+        ),
+        playSound: prefs.uiPrefs.desktopNotifySound,
+        urgency: kind == 'complete' ? 'normal' : 'critical',
+        threadId: threadId,
+        shouldSkip: () => session.disposed,
+      ),
+    );
+  }
+
   Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
       guardOr<bool>(false, () async {
         await action();

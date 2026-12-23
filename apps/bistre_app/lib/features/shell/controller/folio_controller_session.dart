@@ -7,7 +7,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'folio_controller_runs.dart' show notifyDesktopAlert;
 import 'session_store.dart';
 import 'stores/thread_workspace_helpers.dart';
 
@@ -105,7 +104,6 @@ mixin FolioSessionMixin on FolioControllerBase {
                 ? prefs.uiPrefs.desktopNotifyOnFailure
                 : prefs.uiPrefs.desktopNotifyOnComplete)) {
           notifyDesktopAlert(
-            this,
             event.failed ? 'failure' : 'complete',
             event.threadId,
             key: event.nodeId,
@@ -137,28 +135,8 @@ mixin FolioSessionMixin on FolioControllerBase {
         handleLiveVoiceAudioEvent(event);
       case HostActionRequestedEvent():
         unawaited(handleHostActionRequested(event));
-      case ToolApprovalRequestedEvent():
-        if (session.isToolActivityTerminal(
-          event.threadId,
-          event.runId,
-          event.callId,
-        )) {
-          return;
-        }
-        final summary = approvalSummary(event.toolName, event.argumentsJson);
-        recordToolActivity(SessionStore.entryFromApproval(event, summary));
-        if (prefs.uiPrefs.desktopNotifyOnApproval) {
-          notifyDesktopAlert(this, 'approval', event.threadId, detail: summary);
-        }
-      case ToolExecutionUpdatedEvent():
-        if (event.status != 'awaiting_approval') {
-          session.markApprovalResolved(event.runId, event.callId);
-        }
-        recordToolActivity(SessionStore.entryFromExecution(event));
-        if (event.threadId == threadStore.activeThread?.id &&
-            (event.checkpointId?.isNotEmpty ?? false)) {
-          unawaited(refreshCheckpoints());
-        }
+      case ToolApprovalRequestedEvent() || ToolExecutionUpdatedEvent():
+        onToolActivityEvent(event);
       case UpdateDownloadProgressEvent():
         // Leaf-only update: zero shell rebuilds while downloading chunks.
         updateDownloadProgress.value = event.progress;
@@ -191,6 +169,11 @@ mixin FolioSessionMixin on FolioControllerBase {
       case SubagentTranscriptUpdatedEvent(:final subRunId) ||
           SubagentMailboxUpdatedEvent(:final subRunId):
         session.bumpSubagentTranscriptRevision(subRunId);
+        if (!session.agentRuns.any(
+          (r) => r.id == subRunId || r.subRunId == subRunId,
+        )) {
+          maybeEnsureSubagentRunsLoaded(forceRefresh: true);
+        }
       case ContextStateInvalidatedEvent():
         if (event.threadId == null ||
             event.threadId == threadStore.activeThread?.id) {
@@ -425,6 +408,7 @@ mixin FolioSessionMixin on FolioControllerBase {
     ]);
     if (!isStillOn(threadId, generation)) return;
     notify(masks.fold(0, (acc, m) => acc | m));
+    maybeEnsureSubagentRunsLoaded();
   }
 
   Future<void> _loadAndCommitThread(

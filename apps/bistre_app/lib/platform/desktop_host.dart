@@ -68,16 +68,12 @@ class BistreDesktopHost {
     return () => listeners.remove(callback);
   }
 
-  static void _notifyVoid(Set<VoidCallback> listeners) {
-    for (final listener in List<VoidCallback>.of(listeners)) {
-      listener();
-    }
+  static void _notifyVoid(Set<VoidCallback> ls) {
+    for (final l in List<VoidCallback>.of(ls)) l();
   }
 
-  static void _notify<T>(Set<void Function(T)> listeners, T value) {
-    for (final listener in List<void Function(T)>.of(listeners)) {
-      listener(value);
-    }
+  static void _notify<T>(Set<void Function(T)> ls, T v) {
+    for (final l in List<void Function(T)>.of(ls)) l(v);
   }
 
   static Future<void> _handleHostCall(MethodCall call) async {
@@ -642,13 +638,11 @@ class BistreDesktopHost {
       final scale = side > kMaxCopiedPictureSidePx
           ? kMaxCopiedPictureSidePx / side
           : 1.0;
+      int dim(int d) =>
+          side <= 0 ? d : (d * scale).round().clamp(1, kMaxCopiedPictureSidePx);
       codec = await descriptor.instantiateCodec(
-        targetWidth: side <= 0
-            ? w
-            : (w * scale).round().clamp(1, kMaxCopiedPictureSidePx),
-        targetHeight: side <= 0
-            ? h
-            : (h * scale).round().clamp(1, kMaxCopiedPictureSidePx),
+        targetWidth: dim(w),
+        targetHeight: dim(h),
       );
       image = (await codec.getNextFrame()).image;
       final rgba = await image.toByteData(

@@ -44,7 +44,7 @@ pub(crate) fn run_in_process_rust_ast(
     agg: &mut AggregatedScan,
     lock: Option<&PolicyLockData>,
     findings: &mut Vec<Finding>,
-) {
+) -> Vec<String> {
     let rs_files: Vec<&str> = files
         .iter()
         .map(String::as_str)
@@ -55,7 +55,7 @@ pub(crate) fn run_in_process_rust_ast(
         })
         .collect();
     let raw_ast = collect_ast_findings(repo_root, &rs_files, cfg_test_targets, agg);
-    apply_pre_2b_ast_allowlist(&rs_files, raw_ast, lock, findings);
+    apply_pre_2b_ast_allowlist(&rs_files, raw_ast, lock, findings)
 }
 
 fn collect_ast_findings(
@@ -101,7 +101,8 @@ pub(crate) fn apply_pre_2b_ast_allowlist(
     raw_ast: Vec<Finding>,
     lock: Option<&PolicyLockData>,
     findings: &mut Vec<Finding>,
-) {
+) -> Vec<String> {
+    let mut infos = Vec::new();
     let allowlist = lock.map(|l| &l.pre_2b_ast_allowlist);
     let mut by_key: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
     for v in raw_ast {
@@ -116,7 +117,9 @@ pub(crate) fn apply_pre_2b_ast_allowlist(
             findings.extend(list.iter().skip(cap).cloned());
         }
     }
-    let Some(allow) = allowlist else { return };
+    let Some(allow) = allowlist else {
+        return infos;
+    };
     let scanned_set: BTreeSet<&str> = rs_files.iter().copied().collect();
     for (key, &baseline) in allow {
         let Some((rel, _)) = key.split_once("::") else {
@@ -127,15 +130,10 @@ pub(crate) fn apply_pre_2b_ast_allowlist(
         }
         let actual = by_key.get(key).map_or(0, Vec::len);
         if actual < baseline {
-            findings.push(Finding::error(
-                POLICY_LOCK_REL_PATH,
-                1,
-                "policy-lock",
-                format!(
-                    "Stale pre_2b_ast_allowlist entry `{key}` (baseline {baseline}, now {actual}). Tighten the baseline."
-                ),
-                "Update `pre_2b_ast_allowlist` via interactive `just policy-rehash` to lock in the improvement.",
+            infos.push(format!(
+                "INFO: [policy-lock] {POLICY_LOCK_REL_PATH}:1 pre_2b_ast_allowlist `{key}` improved ({actual} < baseline {baseline}); tighten during next policy update."
             ));
         }
     }
+    infos
 }

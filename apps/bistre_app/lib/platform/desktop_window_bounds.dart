@@ -37,12 +37,8 @@ class DesktopWindowBounds {
 
   static DesktopWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final (x, y, w, h) = (
-      _optInt(raw, 'x'),
-      _optInt(raw, 'y'),
-      _optInt(raw, 'width'),
-      _optInt(raw, 'height'),
-    );
+    final x = _optInt(raw, 'x'), y = _optInt(raw, 'y');
+    final w = _optInt(raw, 'width'), h = _optInt(raw, 'height');
     if (x == null ||
         y == null ||
         w == null ||
