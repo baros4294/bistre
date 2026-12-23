@@ -16,6 +16,7 @@ Widget buildSettingsHoverTile({
   required Widget Function(BuildContext context, bool hovered) builder,
   BorderRadius borderRadius = BistreRadius.control,
   bool? selected,
+  bool? excludeSemantics,
   String? semanticsValue,
   bool repaintBoundary = false,
 }) {
@@ -23,6 +24,7 @@ Widget buildSettingsHoverTile({
     key: key,
     semanticsLabel: label,
     selected: selected,
+    excludeSemantics: excludeSemantics,
     semanticsValue: semanticsValue,
     focusBorderRadius: borderRadius.topLeft.x,
     onTap: onTap,

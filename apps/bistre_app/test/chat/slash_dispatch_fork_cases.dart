@@ -1,6 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
@@ -26,13 +27,16 @@ void registerSlashDispatchAndForkTests() {
     (t) async {
       final gw = seedTripGateway();
       await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
         Future<void> tapSend(String text) async {
           await t.enterText(_composerEditable(), text);
           await t.pump();
-          await tapVisible(
-            t,
-            find.bySemanticsLabel(s.t(L10nKey.shellComposerSend)),
-          );
+          await t.tap(sendBtn);
+          await pumpFrames(t, 2);
         }
 
         final srcThread = s.controller.activeThread!.id;
@@ -43,24 +47,24 @@ void registerSlashDispatchAndForkTests() {
         await tapSend('/tree');
         expect(s.controller.sessionTreeOpen, isTrue);
         s.controller.closeSessionTree();
-        await pumpFrames(t, 4);
+        await pumpFrames(t, 2);
 
         await tapSend('/rewind');
         expect(s.controller.rewindMenuOpen, isTrue);
         s.controller.closeRewindMenu();
-        await pumpFrames(t, 4);
+        await pumpFrames(t, 2);
 
         final forkTarget = s.controller.visibleBranchNodes.last.id;
         await tapSend('/fork');
         expect(gw.callsTo('forkThread').single.args['nodeId'], forkTarget);
 
         await s.controller.selectThread(srcThread);
-        await pumpFrames(t, 4);
+        await pumpFrames(t, 2);
         await tapSend('/summarize');
         expect(gw.callsTo('summarizeIntoNewChat').single.arg(0), srcThread);
 
         await s.controller.selectThread(srcThread);
-        await pumpFrames(t, 4);
+        await pumpFrames(t, 2);
         await tapSend('/continue');
         expect(gw.callsTo('continueTurn'), hasLength(1));
 
@@ -93,14 +97,14 @@ void registerSlashDispatchAndForkTests() {
 
       await t.tap(_composerEditable());
       await t.enterText(_composerEditable(), '/for');
-      await t.pumpAndSettle();
+      await pumpFrames(t, 2);
       final menu = t.widget<ComposerTriggerMenu>(
         find.byType(ComposerTriggerMenu),
       );
       expect(menu.items.any((i) => i.token == '/fork'), isTrue);
 
       s.controller.openSessionTree();
-      await pumpFrames(t, 6);
+      await pumpFrames(t, 2);
       expect(find.byType(SessionTreeOverlay), findsOneWidget);
 
       final forkButtons = find.descendant(
@@ -108,7 +112,8 @@ void registerSlashDispatchAndForkTests() {
         matching: iconButtonByLabel(s.t(L10nKey.chatActionBranchNewChat)),
       );
       expect(forkButtons, findsWidgets);
-      await tapVisible(t, forkButtons.first);
+      await t.tap(forkButtons.first);
+      await pumpFrames(t, 2);
 
       expect(find.byType(SessionTreeOverlay), findsNothing);
       expect(gw.callsTo('forkThread').single.args['nodeId'], firstNodeId);
@@ -226,6 +231,84 @@ void registerSlashDispatchAndForkTests() {
       expect(afterFocus.hasFocus, isTrue);
       expect(isNavRailVisible(tester), isFalse);
       expect(focusEvents.last, isFalse);
+    },
+  );
+
+  testWidgets(
+    'while_scrolling MessageNavRail reveals on focus, pauses 5s cooldown, and hides cleanly on hidden',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await seedConversation(
+        gw,
+        title: 'Keyboard rail thread',
+        messages: 16,
+        updatedAtMs: 2000,
+        body: (i) =>
+            'Turn $i with enough text to fill vertical viewport space.\nSecond line of turn $i.',
+      );
+      await withShell(t, gw: gw, (s) async {
+        Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
+        Future<void> setVis(String v) async {
+          await s.controller.saveUiPrefs(
+            s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+            quiet: true,
+          );
+          await t.pumpAndSettle();
+        }
+
+        FocusNode firstRailButtonFocus() => Focus.of(
+          t.element(
+            find
+                .descendant(
+                  of: find.byType(MessageNavRail),
+                  matching: find.byType(BistreIcon),
+                )
+                .first,
+          ),
+        );
+
+        await setVis('while_scrolling');
+        expect(isNavRailVisible(t), isFalse);
+
+        // Idle rail reveals on keyboard focus and stays open past 5 s.
+        final railFocus = firstRailButtonFocus();
+        railFocus.requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+        expect(railFocus.hasFocus, isTrue);
+
+        // Leaving focus hides the idle rail immediately.
+        railFocus.unfocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isFalse);
+
+        // Scroll reveals the rail; focusing pauses the 5 s cooldown until blur.
+        await t.drag(find.byType(CustomScrollView), const Offset(0, 240));
+        await t.pump();
+        await ms(250);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().requestFocus();
+        await t.pump();
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().unfocus();
+        await ms(4600);
+        expect(isNavRailVisible(t), isTrue);
+        await ms(800);
+        expect(isNavRailVisible(t), isFalse);
+
+        // Switching to hidden while focused re-enables ExcludeFocus and drops focus.
+        firstRailButtonFocus().requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await setVis('hidden');
+        expect(isNavRailVisible(t), isFalse);
+        expect(firstRailButtonFocus().hasFocus, isFalse);
+      });
     },
   );
 }
