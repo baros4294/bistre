@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart' show BistreQuickAskHost;
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
 import 'thread_store.dart' show ThreadStore;
@@ -159,15 +160,14 @@ class FolioChatActionState {
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
-  final AsyncLoadSlot chatFilesSlot = AsyncLoadSlot();
-  final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
+  final chatFilesSlot = AsyncLoadSlot(), checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false, promptsLoaded = false;
-  bool wipePending = false, installingSkill = false;
+  bool loaded = false, promptsLoaded = false, wipePending = false;
+  bool installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -336,16 +336,43 @@ L10nKey exportFileFilterKey(String format) => switch (format.toLowerCase()) {
 
 /// Builds a safe default filename for a thread export in [format] (`markdown`, `html`, or `json`).
 String defaultExportFileName(String? title, String format) {
-  final ext = exportFileExtension(format);
-  final safeTitle = (title ?? 'bistre-chat')
+  final s = (title ?? 'bistre-chat')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
       .trim()
       .replaceAll(' ', '-');
-  return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
+  return '${s.isEmpty ? 'bistre-chat' : s}.${exportFileExtension(format)}';
 }
 
 /// Shared async error-handling helpers for `FolioController` mixins.
 extension FolioControllerGuardExt on FolioControllerBase {
+  void notifyDesktopAlert(
+    String kind,
+    String threadId, {
+    String? key,
+    String? detail,
+  }) {
+    if (kind == 'failure' &&
+        !BistreQuickAskHost.claimFailureAlert(threadId, key ?? ''))
+      return;
+    final title =
+        threadStore.findThread(threadId)?.title ??
+        threadStore.defaultThreadTitle;
+    unawaited(
+      BistreQuickAskHost.notifyIfUnfocused(
+        body: BistreQuickAskHost.formatDesktopAlertBody(
+          kind: kind,
+          threadTitle: title,
+          masked: prefs.settings.maskWindowTitleAndNotifications,
+          detail: detail,
+        ),
+        playSound: prefs.uiPrefs.desktopNotifySound,
+        urgency: kind == 'complete' ? 'normal' : 'critical',
+        threadId: threadId,
+        shouldSkip: () => session.disposed,
+      ),
+    );
+  }
+
   Future<bool> guardBool(Future<void> Function() action, {String? threadId}) =>
       guardOr<bool>(false, () async {
         await action();
