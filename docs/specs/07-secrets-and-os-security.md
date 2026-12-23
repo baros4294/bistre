@@ -1,4 +1,4 @@
-# Spec 07: Secrets & OS Security Model
+# Spec 07: Secrets, OS Security Model
 
 ## 1. Execution-Node Secret Isolation (`SecretVault`)
 API keys never leave the device and are wrapped in `Zeroizing<Vec<u8>>` in memory with a global tracing redaction layer blocking secret patterns (`sk-`, `AIza`, `sk-ant-`).
@@ -9,7 +9,7 @@ API keys never leave the device and are wrapped in `Zeroizing<Vec<u8>>` in memor
 - Windows: DPAPI (`CryptProtectData` / `CryptUnprotectData`, `CurrentUser`) in `bistre_vault.dpapi.json` (`crates/bistre-crypto/src/dpapi.rs`) uses `d1:<hex>` entries with entry-name `pOptionalEntropy`, `__bistre_vault_check__` verification, and automatic in-place migration from legacy unprefixed DPAPI entries.
 - Linux: `bistre_core::vault_key::resolve_vault_key` uses `BISTRE_VAULT_PASSPHRASE` (pinned Argon2id v1 + versioned `bistre_vault.salt`) or `oo7` Secret Service (`application=bistre`, `purpose=vault-key`, `data_dir=<path>`, read back to converge). Startup uses fast non-interactive budgets (`1.5s` op / `3s` total, `is_locked()` only); `unlock_vault` (`resolve_vault_key_interactive`) uses `60s` op / `90s` total and calls `unlock()`. Neither path mints a new key/salt when `bistre_vault.local.json` exists. Headless hosts use `BISTRE_VAULT_PASSPHRASE` (e.g. systemd credential).
 
-## 2. Child-Process Environment Isolation, Privacy & Crash Hygiene
+## 2. Child-Process Environment Isolation, Privacy, Crash Hygiene
 - Two-Stage Child-Process Env Scrub (`crates/bistre-core/src/platform/{process_util.rs,path_policy.rs}`): Untrusted children (`no_window_command`: agent shell, hooks, MCP stdio, subagents) clear inherited variables to a minimal OS baseline allowlist and strip secret patterns; trusted desktop helpers (`desktop_host_command`) keep session/GUI variables (`XDG_RUNTIME_DIR`, `DISPLAY`, `WAYLAND_DISPLAY`, `HOME`) while scrubbing Bistre and provider secrets.
 - Fail-Closed ZDR & UI Masking (`privacy_policy.rs`, `settings.rs`): OpenRouter requests carry `provider.zdr: true` fail-closed under Private requests (refusing silent fallback on HTTP 400/422 and preventing `extra_body_fields` from clearing `store: false` or `provider.zdr`); `mask_window_title_and_notifications` hides chat titles from OS taskbars and notifications.
 - Operational & Crash Hygiene (`crash_recorder.dart`, `diag_log.rs`, `crates/bistre-ipc-client/src/locks.rs`): Crash logs and panic hooks redact API keys, Bearer tokens, share codes, and file-path PII; desktop single-instance locks key on `hash(data_dir)` for isolation; workspace/attachment paths stay relocatable across `data_dir` moves.
