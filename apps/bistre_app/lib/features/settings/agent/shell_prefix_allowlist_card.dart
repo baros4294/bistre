@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_settings_section.dart';
+import '../../../design/controls/bistre_two_press_confirm.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -85,10 +86,15 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                   children: [
                     ...rows,
                     const SizedBox(height: 4),
-                    EngravedButton(
+                    BistreTwoPressConfirmButton.labeled(
+                      key: const Key('shell_allowlist_clear_all'),
                       label: l.t(L10nKey.settingsAgentShellAllowlistClear),
-                      compact: true,
-                      onPressed: () => unawaited(c.clearShellPrefixAllowlist()),
+                      confirmLabel: l.t(
+                        L10nKey.settingsAgentShellAllowlistClearConfirm,
+                      ),
+                      icon: BistreUiIcon.trash,
+                      onConfirmed: () =>
+                          unawaited(c.clearShellPrefixAllowlist()),
                     ),
                   ],
                 ),
