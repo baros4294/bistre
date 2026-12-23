@@ -124,8 +124,15 @@ pub(crate) async fn dispatch_prompt_rpc(
 }
 
 impl InProcessEngine {
-    crate::engine::engine_impl::async_methods! {
-        self.list_prompt_templates(scope: Option<PromptScope>, include_hidden: bool) -> Vec<PromptTemplateRecord> => self.storage.list_prompt_templates(scope, include_hidden);
+    /// Lists prompt templates, optionally filtered by `scope` and hidden state.
+    pub fn list_prompt_templates(
+        &self,
+        scope: Option<PromptScope>,
+        include_hidden: bool,
+    ) -> BoxFuture<'_, BistreResult<Vec<PromptTemplateRecord>>> {
+        Box::pin(crate::off_worker::off_worker(&self.storage, move |s| {
+            s.list_prompt_templates(scope, include_hidden)
+        }))
     }
 
     /// Executes a typed prompt library mutation or JSON transfer command.
@@ -134,39 +141,34 @@ impl InProcessEngine {
         command: bistre_protocol::PromptLibraryCommand,
     ) -> BoxFuture<'_, BistreResult<bistre_protocol::PromptLibraryResult>> {
         use bistre_protocol::{PromptLibraryCommand as Cmd, PromptLibraryResult as Res};
-        Box::pin(async move {
-            match command {
+        Box::pin(crate::off_worker::off_worker(
+            &self.storage,
+            move |storage| match command {
                 Cmd::Save { prompt } => {
                     let p = validate_prompt(prompt)?;
-                    if p.id.is_empty()
-                        && self.storage.list_prompt_templates(None, true)?.len()
-                            >= MAX_PROMPT_TEMPLATES
+                    if p.id.is_empty() && storage.count_prompt_templates()? >= MAX_PROMPT_TEMPLATES
                     {
                         return Err(err_invalid("too_many_prompt_templates"));
                     }
-                    self.storage
+                    storage
                         .save_prompt_template(p)
                         .map(|prompt| Res::Saved { prompt })
                 }
-                Cmd::Delete { id } => self
-                    .storage
+                Cmd::Delete { id } => storage
                     .delete_prompt_template(non_empty_id(&id)?)
                     .map(|()| Res::Ok),
-                Cmd::SetHidden { id, is_hidden } => self
-                    .storage
+                Cmd::SetHidden { id, is_hidden } => storage
                     .set_prompt_template_hidden(non_empty_id(&id)?, is_hidden)
                     .map(|prompt| Res::Saved { prompt }),
                 Cmd::IncrementUsage { id } => {
                     if !id.trim().is_empty() {
-                        self.storage
-                            .increment_prompt_template_usage(id.trim().to_owned())?;
+                        storage.increment_prompt_template_usage(id.trim().to_owned())?;
                     }
                     Ok(Res::Ok)
                 }
                 Cmd::ExportJson => serde_json::to_string_pretty(&PromptLibraryBundle {
                     format_version: PROMPT_EXPORT_FORMAT_VERSION,
-                    prompts: self
-                        .storage
+                    prompts: storage
                         .list_prompt_templates(None, true)?
                         .into_iter()
                         .filter(|p| !p.is_builtin)
@@ -174,47 +176,44 @@ impl InProcessEngine {
                 })
                 .map(|json| Res::Exported { json })
                 .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
-                Cmd::ImportJson { raw_json } => self
-                    .import_prompts_json_sync(&raw_json)
+                Cmd::ImportJson { raw_json } => import_prompts_json_sync(storage, &raw_json)
                     .map(|count| Res::Imported { count }),
-            }
-        })
+            },
+        ))
     }
+}
 
-    fn import_prompts_json_sync(&self, raw_json: &str) -> BistreResult<u32> {
-        if raw_json.len() > MAX_PROMPT_IMPORT_BYTES {
-            return Err(err_invalid("prompt_import_too_large"));
-        }
-        let entries: Vec<PromptTemplateRecord> =
-            match serde_json::from_str::<PromptLibraryBundle>(raw_json) {
-                Ok(b) if (1..=PROMPT_EXPORT_FORMAT_VERSION).contains(&b.format_version) => {
-                    b.prompts
-                }
-                Ok(_) => return Err(err_invalid("prompt_import_unsupported_version")),
-                Err(_) => serde_json::from_str(raw_json)
-                    .map_err(|_| err_invalid("prompt_import_invalid_json"))?,
-            };
-        if entries.len()
-            > MAX_PROMPT_TEMPLATES
-                .saturating_sub(self.storage.list_prompt_templates(None, true)?.len())
-        {
-            return Err(err_invalid("too_many_prompt_templates"));
-        }
-        let validated = entries
-            .into_iter()
-            .map(|mut e| {
-                (
-                    e.is_builtin,
-                    e.is_hidden,
-                    e.usage_count,
-                    e.created_at_ms,
-                    e.updated_at_ms,
-                ) = (false, false, 0, 0, 0);
-                validate_prompt(e)
-            })
-            .collect::<BistreResult<Vec<_>>>()?;
-        self.storage.import_prompt_templates_batch(validated)
+fn import_prompts_json_sync(
+    storage: &bistre_storage::StorageHandle,
+    raw_json: &str,
+) -> BistreResult<u32> {
+    if raw_json.len() > MAX_PROMPT_IMPORT_BYTES {
+        return Err(err_invalid("prompt_import_too_large"));
     }
+    let entries: Vec<PromptTemplateRecord> =
+        match serde_json::from_str::<PromptLibraryBundle>(raw_json) {
+            Ok(b) if (1..=PROMPT_EXPORT_FORMAT_VERSION).contains(&b.format_version) => b.prompts,
+            Ok(_) => return Err(err_invalid("prompt_import_unsupported_version")),
+            Err(_) => serde_json::from_str(raw_json)
+                .map_err(|_| err_invalid("prompt_import_invalid_json"))?,
+        };
+    if entries.len() > MAX_PROMPT_TEMPLATES.saturating_sub(storage.count_prompt_templates()?) {
+        return Err(err_invalid("too_many_prompt_templates"));
+    }
+    let validated = entries
+        .into_iter()
+        .map(|mut e| {
+            (
+                e.is_builtin,
+                e.is_hidden,
+                e.usage_count,
+                e.created_at_ms,
+                e.updated_at_ms,
+            ) = (false, false, 0, 0, 0);
+            validate_prompt(e)
+        })
+        .collect::<BistreResult<Vec<_>>>()?;
+    storage.import_prompt_templates_batch(validated)
 }
 
 #[cfg(test)]
