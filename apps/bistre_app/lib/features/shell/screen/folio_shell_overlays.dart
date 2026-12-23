@@ -86,209 +86,214 @@ class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
 }
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
-class FolioModalOverlays extends StatelessWidget {
-  const FolioModalOverlays({
-    super.key,
-    required this.controller,
-    required this.isWide,
-    required this.canDockInspector,
-    required this.onTriggerFindInChat,
-    required this.onTriggerSearch,
-    required this.onSelectGlobalSearchHit,
-    this.globalSearchInitialQuery = '',
-  });
-
-  final FolioController controller;
-  final bool isWide, canDockInspector;
-  final VoidCallback onTriggerFindInChat;
-  final VoidCallback onTriggerSearch;
-  final void Function(EngineSearchHit hit, String query)
-  onSelectGlobalSearchHit;
-  final String globalSearchInitialQuery;
-
-  @override
-  Widget build(BuildContext context) {
-    final ctrl = controller;
-    return ListenableSelector<Object>(
-      listenable: ctrl,
-      selector: () => (
-        ctrl.settingsOpen,
-        ctrl.projectEditorOpen,
-        ctrl.editingProjectId,
-        ctrl.assistantEditorOpen,
-        ctrl.editingAssistantId,
-        ctrl.inspectorOpen,
-        ctrl.studioPaneOpen,
-        ctrl.commandPaletteOpen,
-        ctrl.globalSearchOpen,
-        ctrl.tabSwitcherOpen,
-        ctrl.sessionTreeOpen,
-        ctrl.sessionTreePromptsOnly,
-        ctrl.rewindMenuOpen,
-        ctrl.rewindCheckpointId,
-        ctrl.pinnedPanelOpen,
-        ctrl.inspectingTurnNode,
-        ctrl.previewingAttachment,
-        ctrl.reduceMotionOverride,
-      ),
-      builder: (context, _, _) => _buildStack(context, ctrl),
-    );
-  }
-
-  Widget _buildStack(BuildContext context, FolioController ctrl) {
-    final l10n = BistreLocalizations.of(context);
+Widget buildFolioModalOverlays({
+  required FolioController controller,
+  required bool isWide,
+  required bool canDockInspector,
+  required VoidCallback onTriggerFindInChat,
+  required VoidCallback onTriggerSearch,
+  required void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit,
+  String globalSearchInitialQuery = '',
+}) => ListenableSelector<Object>(
+  listenable: controller,
+  selector: () => (
+    controller.settingsOpen,
+    controller.projectEditorOpen,
+    controller.editingProjectId,
+    controller.assistantEditorOpen,
+    controller.editingAssistantId,
+    controller.inspectorOpen,
+    controller.studioPaneOpen,
+    controller.commandPaletteOpen,
+    controller.globalSearchOpen,
+    controller.tabSwitcherOpen,
+    controller.sessionTreeOpen,
+    controller.sessionTreePromptsOnly,
+    controller.rewindMenuOpen,
+    controller.rewindCheckpointId,
+    controller.pinnedPanelOpen,
+    controller.inspectingTurnNode,
+    controller.previewingAttachment,
+    controller.reduceMotionOverride,
+  ),
+  builder: (context, _, _) {
     final overlays = <Widget>[
-      if (!ctrl.settingsOpen && !canDockInspector && ctrl.inspectorOpen)
-        _backdrop(
-          ctrl,
-          onDismiss: ctrl.toggleInspector,
-          child: ChatInspectorDrawer(controller: ctrl),
-        ),
-      if (!ctrl.settingsOpen && !canDockInspector && ctrl.studioPaneOpen)
-        _backdrop(
-          ctrl,
-          onDismiss: ctrl.toggleStudioPane,
-          child: RunsDockPanel(controller: ctrl),
-        ),
-      if (ctrl.commandPaletteOpen)
-        CommandPalette(
-          controller: ctrl,
-          onTriggerFindInChat: onTriggerFindInChat,
-          onTriggerSearch: onTriggerSearch,
-        ),
-      if (ctrl.globalSearchOpen)
-        GlobalSearchModal(
-          controller: ctrl,
-          initialQuery: globalSearchInitialQuery,
-          onClose: ctrl.closeGlobalSearch,
-          onSelectHit: onSelectGlobalSearchHit,
-        ),
-      if (ctrl.tabSwitcherOpen)
-        TabSwitcherModal(
-          controller: ctrl,
-          isWide: isWide,
-          onClose: ctrl.closeTabSwitcher,
-        ),
-      if (ctrl.sessionTreeOpen)
-        SessionTreeOverlay(
-          controller: ctrl,
-          onlyUserPrompts: ctrl.sessionTreePromptsOnly,
-          onClose: ctrl.closeSessionTree,
-        ),
-      if (ctrl.rewindMenuOpen)
-        TurnRewindOverlay(
-          controller: ctrl,
-          checkpointId: ctrl.rewindCheckpointId,
-          onClose: ctrl.closeRewindMenu,
-        ),
-      if (ctrl.pinnedPanelOpen)
-        PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
-      if (ctrl.projectEditorOpen)
-        InlineProjectEditorModal(
-          key: ValueKey<String?>('project_editor_${ctrl.editingProjectId}'),
-          controller: ctrl,
-        ),
-      if (ctrl.assistantEditorOpen)
-        InlineAssistantEditorModal(
-          key: ValueKey<String?>('assistant_editor_${ctrl.editingAssistantId}'),
-          controller: ctrl,
-        ),
-      if (ctrl.inspectingTurnNode case final inspected?)
-        TurnDetailsModal(
-          node: inspected,
-          controller: ctrl,
-          onClose: ctrl.closeTurnDetails,
-        ),
-      if (ctrl.previewingAttachment case final previewAtt?)
-        _buildAttachmentModal(ctrl, l10n, previewAtt),
+      ..._buildNavigationOverlays(
+        controller: controller,
+        isWide: isWide,
+        canDockInspector: canDockInspector,
+        onTriggerFindInChat: onTriggerFindInChat,
+        onTriggerSearch: onTriggerSearch,
+        onSelectGlobalSearchHit: onSelectGlobalSearchHit,
+        globalSearchInitialQuery: globalSearchInitialQuery,
+      ),
+      ..._buildDetailOverlays(controller, BistreLocalizations.of(context)),
     ];
     if (overlays.isEmpty) return const SizedBox.shrink();
     return Stack(fit: StackFit.expand, children: overlays);
-  }
+  },
+);
 
-  Widget _backdrop(
-    FolioController ctrl, {
-    required VoidCallback onDismiss,
-    required Widget child,
-  }) => FolioModalBackdrop(
+List<Widget> _buildNavigationOverlays({
+  required FolioController controller,
+  required bool isWide,
+  required bool canDockInspector,
+  required VoidCallback onTriggerFindInChat,
+  required VoidCallback onTriggerSearch,
+  required void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit,
+  required String globalSearchInitialQuery,
+}) {
+  Widget backdrop(VoidCallback onDismiss, Widget child) => FolioModalBackdrop(
     onDismiss: onDismiss,
-    reduceMotionOverride: ctrl.reduceMotionOverride,
+    reduceMotionOverride: controller.reduceMotionOverride,
     alignment: AlignmentDirectional.centerEnd,
-    child: ListenableBuilder(listenable: ctrl, builder: (_, _) => child),
+    child: ListenableBuilder(listenable: controller, builder: (_, _) => child),
   );
+  return <Widget>[
+    if (!controller.settingsOpen &&
+        !canDockInspector &&
+        controller.inspectorOpen)
+      backdrop(
+        controller.toggleInspector,
+        ChatInspectorDrawer(controller: controller),
+      ),
+    if (!controller.settingsOpen &&
+        !canDockInspector &&
+        controller.studioPaneOpen)
+      backdrop(
+        controller.toggleStudioPane,
+        RunsDockPanel(controller: controller),
+      ),
+    if (controller.commandPaletteOpen)
+      CommandPalette(
+        controller: controller,
+        onTriggerFindInChat: onTriggerFindInChat,
+        onTriggerSearch: onTriggerSearch,
+      ),
+    if (controller.globalSearchOpen)
+      GlobalSearchModal(
+        controller: controller,
+        initialQuery: globalSearchInitialQuery,
+        onClose: controller.closeGlobalSearch,
+        onSelectHit: onSelectGlobalSearchHit,
+      ),
+    if (controller.tabSwitcherOpen)
+      TabSwitcherModal(
+        controller: controller,
+        isWide: isWide,
+        onClose: controller.closeTabSwitcher,
+      ),
+    if (controller.sessionTreeOpen)
+      SessionTreeOverlay(
+        controller: controller,
+        onlyUserPrompts: controller.sessionTreePromptsOnly,
+        onClose: controller.closeSessionTree,
+      ),
+    if (controller.rewindMenuOpen)
+      TurnRewindOverlay(
+        controller: controller,
+        checkpointId: controller.rewindCheckpointId,
+        onClose: controller.closeRewindMenu,
+      ),
+  ];
+}
 
-  Widget _buildAttachmentModal(
-    FolioController ctrl,
-    BistreLocalizationController l10n,
-    ComposerAttachment att,
-  ) => AttachmentViewerModal(
+List<Widget> _buildDetailOverlays(
+  FolioController controller,
+  BistreLocalizationController l10n,
+) => <Widget>[
+  if (controller.pinnedPanelOpen)
+    PinnedRepliesModal(
+      controller: controller,
+      onClose: controller.closePinnedPanel,
+    ),
+  if (controller.projectEditorOpen)
+    InlineProjectEditorModal(
+      key: ValueKey('project_editor_${controller.editingProjectId}'),
+      controller: controller,
+    ),
+  if (controller.assistantEditorOpen)
+    InlineAssistantEditorModal(
+      key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
+      controller: controller,
+    ),
+  if (controller.inspectingTurnNode case final inspected?)
+    TurnDetailsModal(
+      node: inspected,
+      controller: controller,
+      onClose: controller.closeTurnDetails,
+    ),
+  if (controller.previewingAttachment case final att?)
+    _buildAttachmentViewerModal(controller, l10n, att),
+];
+
+Widget _buildAttachmentViewerModal(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  ComposerAttachment att,
+) {
+  VoidCallback? when(bool ok, Future<void> Function() fn) =>
+      ok ? () => unawaited(fn()) : null;
+  final canPlay = ctrl.canPlayOf(att);
+  return AttachmentViewerModal(
     attachment: att,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
-    onOpenFolder: ctrl.canOpenFolderOf(att)
-        ? () => unawaited(ctrl.openFolderOf(att))
-        : null,
-    onOpenInApp: ctrl.canOpenInAppOf(att)
-        ? () => unawaited(ctrl.openInAppOf(att))
-        : null,
-    onSaveCopy: ctrl.canSaveCopyOf(att)
-        ? () => unawaited(ctrl.saveCopyOf(att, l10n.t(L10nKey.viewerSaveCopy)))
-        : null,
-    onCopyPicture: ctrl.canCopyPictureOf(att)
-        ? () => unawaited(ctrl.copyPictureOf(att))
-        : null,
-    onPlay: ctrl.canPlayOf(att) ? () => unawaited(ctrl.playOf(att)) : null,
-    onStop: ctrl.canPlayOf(att) ? () => unawaited(ctrl.stopPlayback()) : null,
+    onOpenFolder: when(ctrl.canOpenFolderOf(att), () => ctrl.openFolderOf(att)),
+    onOpenInApp: when(ctrl.canOpenInAppOf(att), () => ctrl.openInAppOf(att)),
+    onSaveCopy: when(
+      ctrl.canSaveCopyOf(att),
+      () => ctrl.saveCopyOf(att, l10n.t(L10nKey.viewerSaveCopy)),
+    ),
+    onCopyPicture: when(
+      ctrl.canCopyPictureOf(att),
+      () => ctrl.copyPictureOf(att),
+    ),
+    onPlay: when(canPlay, () => ctrl.playOf(att)),
+    onStop: when(canPlay, ctrl.stopPlayback),
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
 }
 
 /// Leaf-scoped toast overlay that listens only to `controller.toast`.
-class FolioToastOverlay extends StatelessWidget {
-  const FolioToastOverlay({super.key, required this.controller});
-
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder(
-      valueListenable: controller.toast,
-      builder: (context, toast, _) => toast == null
-          ? const SizedBox.shrink()
-          : FolioToastBanner(
-              key: ValueKey<int>(toast.id),
-              message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
-              dotColor: switch (toast.tone) {
-                ToastTone.ok => theme.statusOk,
-                ToastTone.error => theme.statusErr,
-                ToastTone.info => theme.accentBrass,
-              },
-              reduceMotionOverride: controller.reduceMotionOverride,
-              actionLabel: toast.actionKey == null
-                  ? null
-                  : l10n.t(toast.actionKey!),
-              onAction: toast.onAction,
-              extendLabel: toast.canExtend
-                  ? l10n.t(L10nKey.toastExtendTime)
-                  : null,
-              extendSemanticsLabel: toast.canExtend
-                  ? l10n.t(L10nKey.toastExtendTimeSemantics)
-                  : null,
-              onExtend: toast.canExtend ? controller.toast.extend : null,
-              dismissLabel: l10n.t(L10nKey.shellDismiss),
-              onDismiss: () => controller.dismissToast(triggerExpire: true),
-              onPauseChanged: controller.toast.setPaused,
-              pauseForAccessibleNavigation: toast.extendable,
-              expiryWarning: toast.expiryWarning,
-              expiryWarningLabel: toast.extendable
-                  ? l10n.t(L10nKey.toastExpiryWarning)
-                  : null,
-            ),
-    );
-  }
-}
+Widget buildFolioToastOverlay(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController controller,
+) => ValueListenableBuilder(
+  valueListenable: controller.toast,
+  builder: (context, toast, _) => toast == null
+      ? const SizedBox.shrink()
+      : FolioToastBanner(
+          key: ValueKey<int>(toast.id),
+          message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
+          dotColor: switch (toast.tone) {
+            ToastTone.ok => theme.statusOk,
+            ToastTone.error => theme.statusErr,
+            ToastTone.info => theme.accentBrass,
+          },
+          reduceMotionOverride: controller.reduceMotionOverride,
+          actionLabel: toast.actionKey == null
+              ? null
+              : l10n.t(toast.actionKey!),
+          onAction: toast.onAction,
+          extendLabel: toast.canExtend ? l10n.t(L10nKey.toastExtendTime) : null,
+          extendSemanticsLabel: toast.canExtend
+              ? l10n.t(L10nKey.toastExtendTimeSemantics)
+              : null,
+          onExtend: toast.canExtend ? controller.toast.extend : null,
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: () => controller.dismissToast(triggerExpire: true),
+          onPauseChanged: controller.toast.setPaused,
+          pauseForAccessibleNavigation: toast.extendable,
+          expiryWarning: toast.expiryWarning,
+          expiryWarningLabel: toast.extendable
+              ? l10n.t(L10nKey.toastExpiryWarning)
+              : null,
+        ),
+);
 
 /// Attaches the desktop quick-entry and Quick Ask handoff listeners for the main shell,
 /// returning a single disposer callback.
