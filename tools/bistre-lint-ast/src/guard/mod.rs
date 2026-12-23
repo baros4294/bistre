@@ -84,6 +84,7 @@ pub(crate) const FLAG_POLICY_VERIFY_ONLY: u16 = 1 << 10;
 pub(crate) const FLAG_I18N_ONLY: u16 = 1 << 11;
 pub(crate) const FLAG_PRE_COMMIT: u16 = 1 << 12;
 pub(crate) const FLAG_POLICY_REHASH: u16 = 1 << 13;
+pub(crate) const FLAG_POLICY_REHASH_YES: u16 = 1 << 14;
 
 /// Configuration for running native repository guards.
 #[derive(Debug, Clone)]
