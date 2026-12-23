@@ -679,7 +679,7 @@ fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() 
 }
 
 #[test]
-fn audit_id_comment_gate_flags_comments_and_ignores_strings_and_docs() {
+fn audit_id_gate_flags_only_comments() {
     let tag_a = ["A", "-123"].concat();
     let tag_r2 = ["R2", "-F12"].concat();
     let tag_evo = ["EVO", "-01"].concat();

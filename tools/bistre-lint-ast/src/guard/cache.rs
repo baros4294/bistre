@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::Finding;
 use crate::guard::fs_util::{atomic_write_bytes, file_stat_key, path_is_dir, read_string_opt};
 
-const CACHE_SCHEMA_VERSION: u32 = 1;
+const CACHE_SCHEMA_VERSION: u32 = 2;
 const CACHE_REL_PATH: &str = "target/.bistre-guard-cache.json";
 
 /// Cached single-file scan output keyed by `(size, mtime_nanos)`.
@@ -32,6 +32,8 @@ pub(crate) struct CachedFileEntry {
     pub(crate) ast_mod_decls: Vec<(String, bool)>,
     pub(crate) ast_is_test: Option<bool>,
     pub(crate) ast_findings: Vec<Finding>,
+    #[serde(default)]
+    pub(crate) ident_naming_hits: Vec<Finding>,
 }
 
 /// On-disk incremental cache serialized into `target/.bistre-guard-cache.json`.

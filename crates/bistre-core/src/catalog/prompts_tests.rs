@@ -112,7 +112,7 @@ fn test_prompt(id: &str, title: &str, body: &str) -> PromptTemplateRecord {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn prompt_library_enforces_max_templates_and_counts_without_reading_bodies() -> TestResult {
+async fn prompt_library_enforces_template_cap_sql() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), None)?;
     let existing = engine.storage.count_prompt_templates()?;
