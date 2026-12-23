@@ -957,6 +957,192 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
                 ).startswith("REJECT:")
             )
+            self.assertEqual(
+                run_validator(
+                    base_pr,
+                    base_commits,
+                    [{"filename": "Cargo.toml", "patch": '+serde = { version = "1.0" }'}],
+                ),
+                "ALLOW:verified Stitch PR (1 file(s))",
+            )
+
+    def _extract_stitch_automerge_validator(self) -> str:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = 'verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'\n'
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        raw_lines = wf[start:end].splitlines()
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+    def _run_stitch_automerge_validator(
+        self, validator_src: str, tmp: pathlib.Path, pr: dict, commits: list[dict], files: list[dict]
+    ) -> str:
+        pr_p = tmp / "pr.json"
+        commits_p = tmp / "commits.json"
+        files_p = tmp / "files.json"
+        pr_p.write_text(json.dumps(pr), encoding="utf-8", newline="\n")
+        commits_p.write_text(json.dumps(commits), encoding="utf-8", newline="\n")
+        files_p.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+        proc = subprocess.run(
+            [sys.executable, "-c", validator_src, str(pr_p), str(commits_p), str(files_p)],
+            env={**os.environ, "REPO": "baros4294/bistre"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def _make_release_files(
+        self,
+        old_ver: str = "2.7.0",
+        new_ver: str = "2.7.1",
+        pubspec_old: str | None = None,
+        pubspec_new: str | None = None,
+        changelog_heading: str | None = None,
+        extra_files: list[dict] | None = None,
+    ) -> list[dict]:
+        p_old = pubspec_old or f"{old_ver}+31"
+        p_new = pubspec_new or f"{new_ver}+32"
+        heading = f"## v{new_ver}" if changelog_heading is None else changelog_heading
+        files: list[dict] = [
+            {
+                "filename": "Cargo.toml",
+                "patch": f'@@ -14,3 +14,3 @@\n [workspace.package]\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "Cargo.lock",
+                "patch": f'@@ -1,2 +1,2 @@\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "apps/bistre_app/pubspec.yaml",
+                "patch": f"@@ -3,3 +3,3 @@\n publish_to: none\n-version: {p_old}\n+version: {p_new}",
+            },
+            {
+                "filename": "CHANGELOG.md",
+                "patch": f"@@ -4,2 +4,6 @@\n+{heading}\n+\n+### Fixed\n+- Automated release.\n",
+            },
+            {
+                "filename": "README.md",
+                "patch": f"@@ -1,2 +1,2 @@\n-version-v{old_ver}-blue\n+version-v{new_ver}-blue",
+            },
+            {
+                "filename": "packaging/windows/bistre.iss",
+                "patch": f'@@ -1,2 +1,2 @@\n-#define MyAppVersion "{old_ver}"\n+#define MyAppVersion "{new_ver}"',
+            },
+            {
+                "filename": "packaging/linux/dev.bistre.bistre_app.metainfo.xml",
+                "patch": f'@@ -10,1 +10,2 @@\n+    <release version="{new_ver}" date="2026-12-23" />',
+            },
+        ]
+        if extra_files:
+            files.extend(extra_files)
+        return files
+
+    def test_stitch_automerge_allows_metadata_only_release_prs(self) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            files = self._make_release_files(
+                extra_files=[{"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"}]
+            )
+            self.assertEqual(
+                self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files),
+                f"ALLOW:verified Stitch release PR (v2.7.1, {len(files)} file(s))",
+            )
+
+            # Prerelease -> stable and numeric prerelease bumps follow SemVer 2.0.0 §11.
+            for old_ver, new_ver in (("2.7.0-rc.1", "2.7.0"), ("2.7.0-rc.2", "2.7.0-rc.10")):
+                with self.subTest(old_ver=old_ver, new_ver=new_ver):
+                    pre_files = self._make_release_files(old_ver=old_ver, new_ver=new_ver)
+                    self.assertEqual(
+                        self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, pre_files),
+                        f"ALLOW:verified Stitch release PR (v{new_ver}, {len(pre_files)} file(s))",
+                    )
+
+    def test_stitch_automerge_rejects_mixed_scope_mismatched_downgraded_and_incomplete_release_prs(
+        self,
+    ) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            # Mixed-scope PRs touching files outside the strict release allowlist fail closed.
+            for disallowed in (
+                {"filename": "apps/bistre_app/lib/main.dart", "patch": "+// code"},
+                {"filename": "crates/bistre-core/src/lib.rs", "patch": "+// rust"},
+                {"filename": ".guard/policy.lock.json", "patch": "+{}"},
+                {"filename": ".github/workflows/ci.yml", "patch": "+# wf"},
+                {"filename": "justfile", "patch": "+# recipe"},
+                {"filename": "docs/diagram.png", "patch": "+binary"},
+                {"filename": "docs/../README.md", "patch": "+escape"},
+                {"filename": "docs/notes.md", "previous_filename": "crates/bistre-core/src/lib.rs", "patch": "+mv"},
+            ):
+                with self.subTest(disallowed=disallowed["filename"]):
+                    files = self._make_release_files(extra_files=[disallowed])
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=verdict)
+
+            # Mismatched, malformed, downgraded, no-op, or single-manifest bumps fail closed.
+            bad_version_cases = [
+                ("mismatch", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1", pubspec_new="2.7.2+32")),
+                ("downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.6.9")),
+                ("prerelease_downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0-rc.1")),
+                ("noop_same_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0")),
+                ("invalid_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7")),
+                ("leading_zero_pre", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1-rc.01")),
+                (
+                    "missing_pubspec",
+                    [f for f in self._make_release_files() if f["filename"] != "apps/bistre_app/pubspec.yaml"],
+                ),
+            ]
+            for label, files in bad_version_cases:
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            # Missing CHANGELOG.md, wrong/missing heading, or omitted patches fail closed.
+            no_changelog = [f for f in self._make_release_files() if f["filename"] != "CHANGELOG.md"]
+            wrong_heading = self._make_release_files(changelog_heading="## v2.7.0")
+            no_heading = self._make_release_files(changelog_heading="### Unreleased")
+            for label, files in (
+                ("missing_changelog", no_changelog),
+                ("wrong_changelog_heading", wrong_heading),
+                ("missing_changelog_heading", no_heading),
+            ):
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            for uninspectable in ("Cargo.toml", "apps/bistre_app/pubspec.yaml", "CHANGELOG.md"):
+                with self.subTest(uninspectable=uninspectable):
+                    files = [
+                        {k: v for k, v in f.items() if k != "patch"} if f["filename"] == uninspectable else f
+                        for f in self._make_release_files()
+                    ]
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{uninspectable}: {verdict}")
 
     def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
         start = wf.index(marker) + len(marker)
@@ -1230,7 +1416,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             make_gql_pr(102, is_draft=True),
             make_gql_pr(103, head_repo="evil/bistre"),
             make_gql_pr(104, labels=["hold"]),
-            make_gql_pr(105, title="chore: release v2.8.0"),
+            make_gql_pr(105, title="chore: release v2.8.0", head_ref="stitch/release-v2.8.0"),  # metadata-only release candidate
             make_gql_pr(106, commit_author_login="outsider"),
             make_gql_pr(107, author_login="someone-else", author_type="User"),
             make_gql_pr(108, ci_status="IN_PROGRESS", ci_conclusion=None),
@@ -1297,14 +1483,29 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
                     "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
+                    "    sha105 = f'{105:040x}'\n"
                     "    if f'/commits/{sha101}/pulls' in ep:\n"
                     "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha105}/pulls' in ep:\n"
+                    "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif ep.endswith('/pulls/101'):\n"
                     "        payload = {'number': 101, 'state': 'open', 'draft': False, 'title': 'fix: scoped change', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/101/commits' in ep:\n"
                     "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
                     "    elif '/pulls/101/files' in ep:\n"
                     "        payload = [[{'filename': 'docs/notes.md', 'patch': '+ok'}]]\n"
+                    "    elif ep.endswith('/pulls/105'):\n"
+                    "        payload = {'number': 105, 'state': 'open', 'draft': False, 'title': 'chore: release v2.8.0', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/105/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "    elif '/pulls/105/files' in ep:\n"
+                    "        payload = [[{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]]\n"
+                    "    elif '/compare/main...' in ep:\n"
+                    "        payload = {'behind_by': 0}\n"
+                    "    elif ep == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                    "        payload = {'object': {'sha': 'f' * 40}}\n"
+                    "    elif '/actions/workflows/ci.yml/runs?branch=main' in ep:\n"
+                    "        payload = {'workflow_runs': []}\n"
                     "    elif '/actions/workflows/mutants.yml/runs' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
                     "    elif '/actions/workflows/' in ep:\n"
@@ -1340,13 +1541,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 calls = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
                 return proc, calls
 
-        # 1. schedule sweep: 1 GraphQL query across 55 PRs, REST /files only for green candidate #101, 1 CI dispatch
+        # 1. schedule sweep: 1 GraphQL query across 55 PRs, serialized to 1 merge (#101) per sweep, 1 CI dispatch
         sched_proc, sched_calls = run_stitch("schedule")
         self.assertEqual(sched_proc.returncode, 0, msg=sched_proc.stderr)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in sched_calls if "/files" in c), 1)
         self.assertTrue(any("/pulls/101/files" in c for c in sched_calls))
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 105")), 0)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("workflow run ci.yml")), 1)
         self.assertLess(len(sched_calls), 20)
 
@@ -1357,6 +1559,270 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in wf_calls if f"/commits/{101:040x}/pulls" in c), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 101")), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 3. workflow_run for metadata-only release PR #105: merges cleanly and dispatches CI once
+        rel_proc, rel_calls = run_stitch("workflow_run", tested_sha=f"{105:040x}")
+        self.assertEqual(rel_proc.returncode, 0, msg=rel_proc.stderr)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in rel_calls if f"/commits/{105:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 105")), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("workflow run ci.yml")), 1)
+
+    def test_stitch_automerge_enforces_freshness_serializes_merges_and_coalesces_main_ci(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertIn("environment: stitch-automerge", wf)
+        self.assertIn("UPDATE_BRANCH_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}", wf)
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_lines = [ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()]
+        script_src = "\n".join(script_lines) + "\n"
+
+        def run_sweep(
+            prs: list[dict[str, object]],
+            *,
+            update_token: str = "pat-update-token",
+            main_active_runs: list[dict[str, object]] | None = None,
+        ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                actions_log = td_path / "actions.jsonl"
+                state_path = td_path / "state.json"
+                state_path.write_text(
+                    json.dumps(
+                        {
+                            "prs": prs,
+                            "main_sha": "f" * 40,
+                            "main_active_runs": main_active_runs or [],
+                        }
+                    ),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+
+                sleep_stub = bin_dir / "sleep"
+                sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+                sleep_stub.chmod(0o755)
+
+                gh_stub = bin_dir / "gh"
+                gh_stub.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import json, os, re, subprocess, sys\n"
+                    "args = sys.argv[1:]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "state = json.load(open(os.path.join(td, 'state.json'), encoding='utf-8'))\n"
+                    "log_path = os.path.join(td, 'actions.jsonl')\n"
+                    "def log(entry):\n"
+                    "    with open(log_path, 'a', encoding='utf-8') as f:\n"
+                    "        f.write(json.dumps(entry) + '\\n')\n"
+                    "def emit(obj):\n"
+                    "    raw = json.dumps(obj)\n"
+                    "    if '--slurp' in args:\n"
+                    "        raw = json.dumps([obj])\n"
+                    "    if '--jq' in args:\n"
+                    "        expr = args[args.index('--jq') + 1]\n"
+                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
+                    "        sys.stdout.write(proc.stdout)\n"
+                    "    else:\n"
+                    "        sys.stdout.write(raw)\n"
+                    "if args[:2] == ['pr', 'merge']:\n"
+                    "    log({'op': 'merge', 'pr': int(args[2]), 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['workflow', 'run']:\n"
+                    "    log({'op': 'workflow_run', 'args': args[2:]})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['api', 'graphql']:\n"
+                    "    gql_nodes = []\n"
+                    "    for p in state['prs']:\n"
+                    "        gql_nodes.append({\n"
+                    "            'number': p['number'],\n"
+                    "            'state': 'OPEN',\n"
+                    "            'title': p['title'],\n"
+                    "            'isDraft': p['draft'],\n"
+                    "            'baseRefName': p['base']['ref'],\n"
+                    "            'headRefName': p['head']['ref'],\n"
+                    "            'headRefOid': p['head']['sha'],\n"
+                    "            'headRepository': {'nameWithOwner': p['head']['repo']['full_name']},\n"
+                    "            'author': {'__typename': 'Bot', 'login': 'google-labs-stitch'},\n"
+                    "            'labels': {'nodes': p['labels']},\n"
+                    "            'mergeable': 'MERGEABLE' if p['mergeable'] else 'CONFLICTING',\n"
+                    "            'mergeStateStatus': p['mergeable_state'].upper(),\n"
+                    "            'commits': {'totalCount': 1, 'nodes': [{'commit': {'author': {'name': 'google-labs-stitch[bot]', 'email': '315546542+google-labs-stitch[bot]@users.noreply.github.com', 'user': None}}}]},\n"
+                    "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': [\n"
+                    "                {'__typename': 'CheckRun', 'name': 'CI Gate', 'status': 'COMPLETED', 'conclusion': 'SUCCESS', 'startedAt': '2026-12-22T20:00:00Z', 'completedAt': '2026-12-22T20:05:00Z', 'checkSuite': {'workflowRun': {'event': 'pull_request', 'workflow': {'name': 'CI'}}}},\n"
+                    "                {'__typename': 'CheckRun', 'name': 'Analyze (rust)', 'status': 'COMPLETED', 'conclusion': 'SUCCESS', 'startedAt': '2026-12-22T20:00:00Z', 'completedAt': '2026-12-22T20:05:00Z', 'checkSuite': {'workflowRun': {'event': 'pull_request', 'workflow': {'name': 'CodeQL'}}}},\n"
+                    "            ]}}}}]},\n"
+                    "        })\n"
+                    "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
+                    "    sys.exit(0)\n"
+                    "assert args and args[0] == 'api', args\n"
+                    "method = 'GET'\n"
+                    "idx = 1\n"
+                    "while idx < len(args):\n"
+                    "    if args[idx] == '-X':\n"
+                    "        method = args[idx + 1]\n"
+                    "        idx += 2\n"
+                    "    elif args[idx] in ('-H', '--header'):\n"
+                    "        idx += 2\n"
+                    "    else:\n"
+                    "        break\n"
+                    "endpoint = args[idx]\n"
+                    "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                    "    sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "    sys.exit(0)\n"
+                    "prs_by_num = {p['number']: p for p in state['prs']}\n"
+                    "if re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
+                    "    num = int(endpoint.rsplit('/', 1)[1])\n"
+                    "    emit(prs_by_num[num])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
+                    "    emit([{'author': {'login': 'google-labs-stitch[bot]'}}])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
+                    "    emit([{'filename': 'docs/example.md', 'patch': '+ok'}])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/update-branch', endpoint) and method == 'PUT':\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    fields = {}\n"
+                    "    i = idx + 1\n"
+                    "    while i < len(args):\n"
+                    "        if args[i] == '-f' and i + 1 < len(args):\n"
+                    "            k, v = args[i + 1].split('=', 1)\n"
+                    "            fields[k] = v\n"
+                    "            i += 2\n"
+                    "        else:\n"
+                    "            i += 1\n"
+                    "    log({'op': 'update_branch', 'pr': num, 'token': os.environ.get('GH_TOKEN', ''), 'fields': fields})\n"
+                    "elif '/actions/workflows/mutants.yml/runs?' in endpoint:\n"
+                    "    emit({'workflow_runs': []})\n"
+                    "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
+                    "    emit({'workflow_runs': state['main_active_runs']})\n"
+                    "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
+                    "    emit({'workflow_runs': [{'created_at': '2026-12-22T00:00:00Z', 'status': 'completed', 'conclusion': 'success'}]})\n"
+                    "elif '/compare/main...' in endpoint:\n"
+                    "    sha = endpoint.split('...', 1)[1]\n"
+                    "    pr = next(p for p in state['prs'] if p['head']['sha'] == sha)\n"
+                    "    emit({'behind_by': pr['behind_by']})\n"
+                    "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                    "    emit({'object': {'sha': state['main_sha']}})\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gh_stub.chmod(0o755)
+
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "gh-default-token",
+                    "UPDATE_BRANCH_TOKEN": update_token,
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": "schedule",
+                    "TESTED_SHA": "",
+                    "INPUT_PR_NUMBER": "",
+                }
+                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                actions = (
+                    [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    if actions_log.exists()
+                    else []
+                )
+                return proc, actions
+
+        def make_pr(number: int, sha_char: str, *, mergeable: bool, state: str, behind_by: int) -> dict[str, object]:
+            return {
+                "number": number,
+                "state": "open",
+                "draft": False,
+                "title": f"fix: stitch pr {number}",
+                "user": {"login": "google-labs-stitch[bot]"},
+                "base": {"ref": "main"},
+                "head": {
+                    "ref": f"stitch/pr-{number}",
+                    "sha": sha_char * 40,
+                    "repo": {"full_name": "baros4294/bistre"},
+                },
+                "labels": [],
+                "mergeable": mergeable,
+                "mergeable_state": state,
+                "behind_by": behind_by,
+            }
+
+        # Case 1: Blocked/stale PRs never merge; at most 1 stale PR is refreshed with UPDATE_BRANCH_TOKEN.
+        proc, actions = run_sweep(
+            [
+                make_pr(101, "1", mergeable=True, state="blocked", behind_by=0),
+                make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
+                make_pr(103, "3", mergeable=True, state="clean", behind_by=1),
+            ],
+            update_token="pat-update-token",
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {
+                    "op": "update_branch",
+                    "pr": 102,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": "2" * 40},
+                }
+            ],
+        )
+
+        # Case 2: Without UPDATE_BRANCH_TOKEN, stale PRs are neither merged nor updated with GITHUB_TOKEN.
+        proc, actions = run_sweep(
+            [make_pr(102, "2", mergeable=True, state="behind", behind_by=2)],
+            update_token="",
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(actions, [])
+        self.assertIn("STITCH_AUTOMERGE_TOKEN is not configured", proc.stderr)
+
+        # Case 3: Two clean PRs + one stale PR -> merge only the first clean PR, skip refresh, dispatch main CI once.
+        proc, actions = run_sweep(
+            [
+                make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
+                make_pr(104, "4", mergeable=True, state="clean", behind_by=0),
+                make_pr(105, "5", mergeable=True, state="clean", behind_by=0),
+            ],
+            update_token="pat-update-token",
+            main_active_runs=[],
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 104, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+            ],
+        )
+
+        # Case 4: Active main CI run for current main SHA coalesces duplicate workflow_dispatch.
+        proc, actions = run_sweep(
+            [make_pr(104, "4", mergeable=True, state="clean", behind_by=0)],
+            main_active_runs=[{"id": 999, "status": "queued"}],
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(actions, [{"op": "merge", "pr": 104, "token": "gh-default-token"}])
+        self.assertIn("skipping duplicate workflow_dispatch", proc.stdout)
+
+    def test_sync_goldens_supports_main_pr_and_feature_branch_dispatch(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'", wf)
+        self.assertIn("github.event_name == 'push' &&", wf)
+        self.assertIn("contains(github.event.head_commit.message, 'Sync-Goldens: true')", wf)
+        self.assertNotIn("sync-goldens only pushes to main", wf)
+        self.assertIn('if [ "$TARGET_BRANCH" = "main" ]; then', wf)
+        self.assertIn('git push origin "HEAD:refs/heads/${TARGET_BRANCH}"', wf)
+        self.assertIn('gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"', wf)
 
     def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")

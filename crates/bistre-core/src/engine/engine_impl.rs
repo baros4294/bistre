@@ -99,7 +99,7 @@ impl InProcessEngine {
             self.revoke_approvals();
             Ok(imported)
         };
-        self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new()).await;
+        self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new(), None, None).await;
         self.pending_update_version() -> Option<String> => {
             let dir = self.data_dir.clone();
             crate::off_worker::blocking(move || Ok(ota_install::pending_staged_update(&dir, CORE_VERSION)?.map(|r| r.version))).await
@@ -159,26 +159,25 @@ impl InProcessEngine {
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => {
             let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
-            // Saved custom headers belong to one server: a new origin clears them.
             if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? {
                 emit(&self.events_tx, EngineEvent::DiagnosticRaised { key: DiagnosticKey::ProviderHeadersCleared, detail_code: None });
             }
-            if sets_default {
-                self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
-            }
+            if sets_default { self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?; }
             Ok(self.hydrate_provider(updated))
         };
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
-            // Several keys may be pasted at once (one per line); each is sanitized of
-            // control/zero-width characters and they rotate round-robin per request.
             self.require_hydrated_provider(&provider_id)?;
-            let updated = self
-                .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
-            // Auto-select this provider if none is currently active, and trigger pricing
-            // refresh now that a real provider is configured.
+            let updated = self.store_provider_keys(&provider_id, &api_key, true)?.ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
             self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
             Ok(self.hydrate_provider(updated))
+        };
+        self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => {
+            let settings = self.storage.load_settings()?;
+            let feed_url = feed_url_override.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()).unwrap_or(settings.ota_feed_url);
+            let ota_http = self.ota_http_client()?;
+            let (summary, verified) = ota::check_for_updates_on_channel(&ota_http, &feed_url, CORE_VERSION, &settings.ota_channel, self.active_runs.load(Ordering::Relaxed), self.ota_release_key.get().map(String::as_str), *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current)).await?;
+            *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
+            Ok(summary)
         };
     }
 
@@ -261,63 +260,18 @@ impl InProcessEngine {
     }
 
     async_methods! {
-        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String => {
-            let guidance = guidance.trim();
-            if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(crate::tool_spill::err_invalid("guidance_length"));
-            }
-            let mut turn = self.prepare_thread_turn(&thread_id)?;
-            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            if !guidance.is_empty() {
-                turn.system_prompt.push_str("\n\n[Direction for this reply]\n");
-                turn.system_prompt.push_str(guidance);
-            }
-            self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE, None)
-        };
         self.continue_turn(thread_id: String, assistant_node_id: String) -> String => {
-            let turn = self.prepare_thread_turn(&thread_id)?;
-            let target = self.storage.get_node(&thread_id, &assistant_node_id)?
-                .filter(|n| n.role == NodeRole::Assistant)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
+            let target = self.storage.get_node(&thread_id, &assistant_node_id)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let (parent_id, seed) = crate::continuation::build_continuation_seed(target)?;
             self.stop_previous_run(&thread_id).await;
             self.spawn_prepared_stream(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE, Some(seed))
         };
         self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => {
-            let original = self.storage.get_node(&thread_id, &node_id)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let original = self.storage.get_node(&thread_id, &node_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref());
             self.stop_previous_run(&thread_id).await;
-            self.send_with_stored_attachments_inner(
-                thread_id,
-                original.parent_id,
-                &new_content,
-                &preserved,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-            )
-        };
-        self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => {
-            let settings = self.storage.load_settings()?;
-            let feed_url = feed_url_override
-                .map(|u| u.trim().to_owned())
-                .filter(|u| !u.is_empty())
-                .unwrap_or(settings.ota_feed_url);
-            let ota_http = self.ota_http_client()?;
-            let (summary, verified) = ota::check_for_updates_on_channel(
-                &ota_http,
-                &feed_url,
-                CORE_VERSION,
-                &settings.ota_channel,
-                self.active_runs.load(Ordering::Relaxed),
-                self.ota_release_key.get().map(String::as_str),
-                *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current),
-            )
-            .await?;
-            *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
-            Ok(summary)
+            self.send_with_stored_attachments_inner(thread_id, original.parent_id, &new_content, &preserved, crate::agent::RunApprovalPolicy::INTERACTIVE)
         };
     }
 

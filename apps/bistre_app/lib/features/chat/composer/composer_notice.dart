@@ -205,21 +205,15 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     'diag.sync.conflict': _sync,
     'diag.sync.failed': _sync,
     'diag.wallet.check_unavailable': (L10nKey.chatFixSpendingLimit, _t, null),
+    'diag.provider.not_configured': _providersTab,
+    'diag.provider.pinned_unavailable': _providersTab,
+    'diag.provider.model_required': _providersTab,
+    'diag.provider.auth_failed': _providersTab,
+    'diag.provider.quota_exhausted': _providersTab,
+    'diag.provider.reply_refused': _providersTab,
+    'diag.provider.body_invalid': _providersTab,
+    'diag.provider.headers_invalid': _providersTab,
   };
-
-  static (L10nKey, SettingsTab, String?)? _settingsLinkFor(String diag) =>
-      _kSettingsLinks[diag] ??
-      switch (diag) {
-        'diag.provider.not_configured' ||
-        'diag.provider.pinned_unavailable' ||
-        'diag.provider.model_required' ||
-        'diag.provider.auth_failed' ||
-        'diag.provider.quota_exhausted' ||
-        'diag.provider.reply_refused' ||
-        'diag.provider.body_invalid' ||
-        'diag.provider.headers_invalid' => _providersTab,
-        _ => null,
-      };
 
   /// Fixable notices jump straight to the fix via a declarative action table.
   Widget? _fixFor(
@@ -240,7 +234,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     if (diag == 'diag.wallet.ceiling_exceeded') {
       return WalletCapBumpBar(controller: ctrl, isChatCap: isChatCapBlock);
     }
-    if (_settingsLinkFor(diag) case (final label, final tab, final anchor)) {
+    if (_kSettingsLinks[diag] case (final label, final tab, final anchor)) {
       return button(
         label,
         widget.onOpenMainWindow ??

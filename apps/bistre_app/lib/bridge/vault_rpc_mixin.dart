@@ -30,19 +30,17 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
   }
 
   @override
-  Future<String> unlockVault({String? keyBase64}) async =>
-      (await frbRpcRaw('unlock_vault', [
-            keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
-          ]))!
-          as String;
+  Future<String> unlockVault({String? keyBase64}) async => frbRpcStr(
+    'unlock_vault',
+    [keyBase64 ?? await _resolveAndroidVaultKeyBase64()],
+  );
 
   @override
   Future<String> resetVault({required bool confirm, String? keyBase64}) async =>
-      (await frbRpcRaw('reset_vault', [
-            confirm,
-            keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
-          ]))!
-          as String;
+      frbRpcStr('reset_vault', [
+        confirm,
+        keyBase64 ?? await _resolveAndroidVaultKeyBase64(),
+      ]);
 
   Future<String?> _resolveAndroidVaultKeyBase64() async =>
       switch (await obtainAndroidVaultKey()) {
