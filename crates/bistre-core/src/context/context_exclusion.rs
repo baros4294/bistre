@@ -40,16 +40,10 @@ pub(crate) fn set(
             .filter(|n| n.id == node_id)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if !matches!(node.role, NodeRole::User | NodeRole::Assistant) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "exclude_role",
-            ));
+            return Err(crate::tool_spill::err_invalid("exclude_role"));
         }
         if ids.len() >= MAX_EXCLUDED_MESSAGES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "excluded_limit",
-            ));
+            return Err(crate::tool_spill::err_invalid("excluded_limit"));
         }
         ids.push(node_id.to_owned());
     }

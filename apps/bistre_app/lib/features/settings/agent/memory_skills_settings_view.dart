@@ -76,41 +76,34 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     if (text.isEmpty) return;
     widget.controller.clearDiagnostic();
     await widget.controller.addMemoryEntry(content: text);
-    if (mounted && widget.controller.lastDiagnosticKey == null) {
+    if (mounted && widget.controller.lastDiagnosticKey == null)
       _ctrls[0].clear();
-    }
   }
 
   Future<void> _addSchedule() async {
-    final expr = _ctrls[2].text.trim();
-    final prompt = _ctrls[3].text.trim();
-    final scheduleErr = expr.isEmpty
-        ? L10nKey.automationsScheduleRequired
-        : null;
-    final promptErr = prompt.isEmpty ? L10nKey.automationsPromptRequired : null;
-    if (scheduleErr != null || promptErr != null) {
-      _setCronErrors(scheduleErr, promptErr);
-      _focus[scheduleErr != null ? 2 : 3].requestFocus();
+    final expr = _ctrls[2].text.trim(), prompt = _ctrls[3].text.trim();
+    final sErr = expr.isEmpty ? L10nKey.automationsScheduleRequired : null;
+    final pErr = prompt.isEmpty ? L10nKey.automationsPromptRequired : null;
+    if (sErr != null || pErr != null) {
+      _setCronErrors(sErr, pErr);
+      _focus[sErr != null ? 2 : 3].requestFocus();
       return;
     }
-    final ctrl = widget.controller;
-    final name = _ctrls[1].text.trim().isEmpty
-        ? prompt.split('\n').first
-        : _ctrls[1].text.trim();
+    final ctrl = widget.controller, rawName = _ctrls[1].text.trim();
     final beforeIds = ctrl.cronJobs.map((j) => j.id).toSet();
     final beforeCount = ctrl.cronJobs.length;
     ctrl.clearDiagnostic();
-    await ctrl.createCronJob(name: name, scheduleExpr: expr, prompt: prompt);
+    await ctrl.createCronJob(
+      name: rawName.isEmpty ? prompt.split('\n').first : rawName,
+      scheduleExpr: expr,
+      prompt: prompt,
+    );
     if (!mounted) return;
-    final ok =
-        ctrl.lastDiagnosticKey == null &&
+    if (ctrl.lastDiagnosticKey == null &&
         (ctrl.cronJobs.length > beforeCount ||
-            ctrl.cronJobs.any((j) => !beforeIds.contains(j.id)));
-    if (ok) {
+            ctrl.cronJobs.any((j) => !beforeIds.contains(j.id)))) {
       _setCronErrors();
-      for (var i = 1; i < 4; i++) {
-        _ctrls[i].clear();
-      }
+      for (var i = 1; i < 4; i++) _ctrls[i].clear();
     } else {
       _setCronErrors(L10nKey.automationsInvalidSchedule);
       _focus[2].requestFocus();
@@ -126,12 +119,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       return;
     }
     final body = await widget.controller.loadSkillBody(skill.path);
-    if (mounted) {
-      setState(() {
-        _expandedSkillPath = skill.path;
-        _expandedSkillBody = body;
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _expandedSkillPath = skill.path;
+      _expandedSkillBody = body;
+    });
   }
 
   static String _formatCronMeta(
@@ -151,18 +143,22 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     ]);
   }
 
+  static const _pad16 = EdgeInsetsDirectional.all(BistreSpacing.s16);
+
   static Widget _emptyNote(BistreThemeData theme, String text) =>
-      (const EdgeInsetsDirectional.all(BistreSpacing.s16))
-          .pad(InkText.compact(text, color: theme.inkMuted));
+      _pad16.pad(InkText.compact(text, color: theme.inkMuted));
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final memories = ctrl.memoryEntries;
-    final skills = ctrl.discoveredSkills;
-    final jobs = ctrl.cronJobs;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        ctrl = widget.controller;
+    final memories = ctrl.memoryEntries,
+        skills = ctrl.discoveredSkills,
+        jobs = ctrl.cronJobs;
+    void submitCron() => unawaited(_addSchedule());
+    String? cronErr(int i) =>
+        _cronErrors[i] == null ? null : l10n.t(_cronErrors[i]!);
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -174,7 +170,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.memory',
           title: l10n.t(L10nKey.memoryTitle),
           children: [
-            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            _pad16.pad(
               SettingsInputActionBar(
                 controller: _ctrls[0],
                 focusNode: _focus[0],
@@ -229,7 +225,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           anchorKey: 'agent.automations',
           title: l10n.t(L10nKey.automationsTitle),
           children: [
-            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            _pad16.pad(
               LayoutBuilder(
                 builder: (context, box) {
                   final narrow = box.maxWidth < BistreBreakpoints.compactPane;
@@ -238,19 +234,17 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     controller: _ctrls[1],
                     focusNode: _focus[1],
                     placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
-                    onSubmitted: () => unawaited(_addSchedule()),
+                    onSubmitted: submitCron,
                   );
                   final schedule = SettingsLabeledInput(
                     label: l10n.t(L10nKey.automationsScheduleLabel),
                     controller: _ctrls[2],
                     focusNode: _focus[2],
                     placeholder: l10n.t(L10nKey.automationsSchedulePlaceholder),
-                    errorText: _cronErrors[0] == null
-                        ? null
-                        : l10n.t(_cronErrors[0]!),
+                    errorText: cronErr(0),
                     technical: true,
                     onChanged: (_) => _clearCronErr(0),
-                    onSubmitted: () => unawaited(_addSchedule()),
+                    onSubmitted: submitCron,
                   );
                   final prompt = SettingsLabeledInput(
                     label: l10n.t(L10nKey.automationsPromptLabel),
@@ -258,17 +252,15 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     focusNode: _focus[3],
                     placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
                     maxLines: 3,
-                    errorText: _cronErrors[1] == null
-                        ? null
-                        : l10n.t(_cronErrors[1]!),
+                    errorText: cronErr(1),
                     onChanged: (_) => _clearCronErr(1),
-                    onSubmitted: () => unawaited(_addSchedule()),
+                    onSubmitted: submitCron,
                   );
                   final add = EngravedButton(
                     label: l10n.t(L10nKey.automationsAddAction),
                     primary: true,
                     compact: true,
-                    onPressed: () => unawaited(_addSchedule()),
+                    onPressed: submitCron,
                   );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,7 +328,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           title: l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)
-              (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+              _pad16.pad(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 10,

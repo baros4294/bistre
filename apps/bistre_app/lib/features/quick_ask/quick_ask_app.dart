@@ -51,17 +51,13 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   @override
   void dispose() {
     widget.folioController.removeListener(_onControllerChanged);
-    if (_isDesktop) {
-      _detachBounds?.call();
-    }
+    if (_isDesktop) _detachBounds?.call();
     super.dispose();
   }
 
   void _onControllerChanged() {
-    if (_boundsRestored ||
-        widget.folioController.bootState != BootState.ready) {
+    if (_boundsRestored || widget.folioController.bootState != BootState.ready)
       return;
-    }
     _boundsRestored = true;
     unawaited(_restoreSavedBounds());
   }
@@ -72,25 +68,19 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
       final raw = await widget.folioController.gateway.getKvMeta(
         kQuickAskBoundsKvKey,
       );
-      final bounds = raw == null
-          ? null
-          : QuickAskWindowBounds.tryParseJson(raw);
-      if (bounds != null) {
-        await BistreQuickAskHost.restoreQuickAskBounds(bounds);
-      }
+      final b = raw == null ? null : QuickAskWindowBounds.tryParseJson(raw);
+      if (b != null) await BistreQuickAskHost.restoreQuickAskBounds(b);
     } on Object catch (e) {
       debugPrint('[bistre] quick_ask bounds restore skipped: $e');
     }
   }
 
-  void _onBoundsChanged(QuickAskWindowBounds bounds) {
-    unawaited(
-      widget.folioController.gateway.setKvMeta(
-        kQuickAskBoundsKvKey,
-        bounds.toJsonString(),
-      ),
-    );
-  }
+  void _onBoundsChanged(QuickAskWindowBounds b) => unawaited(
+    widget.folioController.gateway.setKvMeta(
+      kQuickAskBoundsKvKey,
+      b.toJsonString(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => BistreRootAppShell(

@@ -193,10 +193,7 @@ pub fn import_settings_json(
     allow_loosening: bool,
 ) -> BistreResult<AppSettings> {
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
+        return Err(crate::tool_spill::err_invalid("import_too_large"));
     }
     let invalid =
         || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_settings_invalid_json");
@@ -228,10 +225,7 @@ fn import_v1_flat(
         return Err(invalid());
     };
     if fields.keys().any(|k| !known_fields.contains_key(k)) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_unknown_field",
-        ));
+        return Err(crate::tool_spill::err_invalid("import_unknown_field"));
     }
     let mut incoming: AppSettings = serde_json::from_value(value).map_err(|_| invalid())?;
     let loosens = storage
@@ -258,10 +252,7 @@ fn import_v2_bundle(
         }
     })?;
     if bundle.version != BUNDLE_VERSION {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_unsupported_version",
-        ));
+        return Err(crate::tool_spill::err_invalid("import_unsupported_version"));
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
         || bundle.projects.len() > MAX_PROJECTS
@@ -270,10 +261,7 @@ fn import_v2_bundle(
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "import_too_large",
-        ));
+        return Err(crate::tool_spill::err_invalid("import_too_large"));
     }
 
     let current_settings = storage.load_settings();
@@ -426,12 +414,8 @@ fn collect_assistants_and_kv(
             if ov.is_empty() {
                 kv_deletes.push(tools_key);
             } else {
-                let encoded = serde_json::to_string(&ov).map_err(|_| {
-                    BistreError::with_detail(
-                        DiagnosticKey::InternalError,
-                        "serialize_assistant_tools",
-                    )
-                })?;
+                let encoded = serde_json::to_string(&ov)
+                    .map_err(|_| crate::tool_spill::err_internal("serialize_assistant_tools"))?;
                 kv_sets.push((tools_key, encoded));
             }
         }

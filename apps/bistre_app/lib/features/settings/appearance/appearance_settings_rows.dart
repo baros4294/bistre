@@ -82,8 +82,8 @@ class AppearancePreviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.all(20),
@@ -130,8 +130,7 @@ Widget buildAppearanceFontPickerList(
   required VoidCallback onBrowse,
   required ValueChanged<LocalFontEntry> onPickFont,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   Widget sectionLabel(String text, Color color, {double top = 2}) =>
       BistreSpacing.steb(6, top, 6, 4).pad(InkText.caption(text, color: color));
   final visible = filter.isEmpty
@@ -230,9 +229,9 @@ class ThemePresetChoices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desired = (132.0 * textScaleOf(context)).clamp(132.0, 210.0);
-    final sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa);
-    final theme = BistreTheme.of(context);
+    final desired = (132.0 * textScaleOf(context)).clamp(132.0, 210.0),
+        sampleAa = l10n.t(L10nKey.settingsAppearanceThemeSampleAa),
+        theme = BistreTheme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) => Wrap(
         spacing: BistreSpacing.s8,
@@ -316,11 +315,9 @@ Widget _themePreviewCard(
                               SizedBox(
                                 width: 40,
                                 height: 4,
-                                child: DecoratedBox(
-                                  decoration: bistreBox(
-                                    color: preview.accentWax,
-                                    radius: BistreRadius.full,
-                                  ),
+                                child: bistrePanel(
+                                  preview.accentWax,
+                                  radius: BistreRadius.full,
                                 ),
                               ),
                             ],
@@ -388,10 +385,10 @@ Widget appearanceSliderSettingRow({
 
 /// Localized label for a built-in accent preset identifier.
 String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
-    switch (id) {
-      'brass' => l10n.t(L10nKey.settingsAppearanceAccentBrass),
-      'pine' => l10n.t(L10nKey.settingsAppearanceAccentPine),
-      'cobalt' => l10n.t(L10nKey.settingsAppearanceAccentCobalt),
-      'plum' => l10n.t(L10nKey.settingsAppearanceAccentPlum),
-      _ => l10n.t(L10nKey.settingsAppearanceAccentWax),
-    };
+    l10n.t(switch (id) {
+      'brass' => L10nKey.settingsAppearanceAccentBrass,
+      'pine' => L10nKey.settingsAppearanceAccentPine,
+      'cobalt' => L10nKey.settingsAppearanceAccentCobalt,
+      'plum' => L10nKey.settingsAppearanceAccentPlum,
+      _ => L10nKey.settingsAppearanceAccentWax,
+    });

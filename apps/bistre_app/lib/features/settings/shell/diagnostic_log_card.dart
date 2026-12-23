@@ -43,8 +43,8 @@ class MobileSettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final hasOverflow = matches.length > kSettingsSearchCollapsedLimit;
     final visibleMatches = expanded || !hasOverflow
         ? matches
@@ -186,7 +186,6 @@ class DiagnosticLogCard extends StatefulWidget {
 
 class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     with SettingsControllerListenerMixin<DiagnosticLogCard> {
-  final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false, _loading = false;
   String _logText = '';
 
@@ -211,17 +210,11 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   void _maybeExpandForSearch({bool fromInit = false}) {
     if (widget.controller.prefs.pendingSettingsDisclosureId !=
-        SettingsDisclosureIds.diagnosticLog) {
+            SettingsDisclosureIds.diagnosticLog ||
+        _expanded)
       return;
-    }
-    if (!_expanded) {
-      if (fromInit) {
-        _expanded = true;
-      } else {
-        setState(() => _expanded = true);
-      }
-      unawaited(_refresh());
-    }
+    fromInit ? _expanded = true : setState(() => _expanded = true);
+    unawaited(_refresh());
   }
 
   Future<void> _refresh() async {
@@ -254,8 +247,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    VoidCallback? busyAct(Future<void> Function() fn) =>
+        _loading ? null : () => unawaited(fn());
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -301,9 +296,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                       borderRadius: 8,
                       padding: const EdgeInsetsDirectional.all(10),
                       child: SingleChildScrollView(
-                        child: SelectableRegion(
-                          selectionControls: _selection,
-                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                        child: BistreSelectableRegion(
                           child: InkText(
                             _logText,
                             role: InkTextRole.codeBlock,
@@ -319,9 +312,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                         EngravedButton(
                           label: l10n.t(L10nKey.settingsStorageRefreshFiles),
                           compact: true,
-                          onPressed: _loading
-                              ? null
-                              : () => unawaited(_refresh()),
+                          onPressed: busyAct(_refresh),
                         ),
                         BistreSettingAnchor(
                           anchorKey: 'updates.diagnostic_log_clear',
@@ -329,9 +320,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                           child: EngravedButton(
                             label: l10n.t(L10nKey.settingsStorageAppLogClear),
                             compact: true,
-                            onPressed: _loading
-                                ? null
-                                : () => unawaited(_clear()),
+                            onPressed: busyAct(_clear),
                           ),
                         ),
                       ],

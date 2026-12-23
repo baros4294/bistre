@@ -98,8 +98,8 @@ class AssistantListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
     final preview = assistant.roleSubtitle.isNotEmpty
         ? assistant.roleSubtitle

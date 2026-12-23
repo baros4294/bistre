@@ -67,39 +67,38 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final tabs = ctrl.openTabs;
-    final filtered = _filterTabs(tabs, ctrl);
-    final activeId = ctrl.activeThread?.id;
-    final activeStreamingCount = tabs
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        ctrl = widget.controller,
+        tabs = ctrl.openTabs,
+        filtered = _filterTabs(tabs, ctrl),
+        activeId = ctrl.activeThread?.id;
+    final activeStreaming = tabs
         .where((t) => ctrl.isThreadStreaming(t.id))
         .length;
-    final media = MediaQuery.sizeOf(context);
-    final scale = textScaleOf(context);
-    final compact = !widget.isWide;
+    void openTab(EngineThread t) {
+      widget.onClose();
+      unawaited(ctrl.selectThread(t.id));
+    }
+
+    final media = MediaQuery.sizeOf(context),
+        scale = textScaleOf(context),
+        compact = !widget.isWide,
+        modalMaxW = compact
+            ? media.width
+            : (media.width * 0.92).clamp(280.0, 860.0),
+        modalMaxH = media.height * (compact ? 0.84 : 0.80),
+        columns = (modalMaxW / scale) < 420 ? 1 : 2,
+        inlineActions = !compact && scale < 1.3;
     final sheetRadius = compact
         ? const BorderRadiusDirectional.only(
             topStart: Radius.circular(18),
             topEnd: Radius.circular(18),
           )
         : BorderRadiusDirectional.circular(12);
-
-    final modalMaxW = compact
-        ? media.width
-        : (media.width * 0.92).clamp(280.0, 860.0);
-    final modalMaxH = media.height * (compact ? 0.84 : 0.80);
-    final columns = (modalMaxW / scale) < 420 ? 1 : 2;
     final rows = [
       for (var i = 0; i < filtered.length; i += columns)
         filtered.sublist(i, (i + columns).clamp(0, filtered.length)),
-    ];
-
-    final headingParts = <String>[
-      l10n.t(L10nKey.shellTabsOpenHeading, {'count': tabs.length}),
-      if (activeStreamingCount > 0)
-        l10n.t(L10nKey.shellTabsActiveCount, {'count': activeStreamingCount}),
     ];
     final newTabButton = EngravedButton(
       label: l10n.t(L10nKey.shellTabsNewTab),
@@ -120,7 +119,6 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
             compact: true,
             onPressed: ctrl.closeEmptyTabs,
           );
-    final inlineActions = !compact && scale < 1.3;
 
     return FolioModalBackdrop(
       onDismiss: widget.onClose,
@@ -148,7 +146,15 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   const BistreIcon.accent(BistreUiIcon.chat, size: 17),
                   const SizedBox(width: BistreSpacing.s8),
                   InkText(
-                    l10n.joinMeta(headingParts),
+                    l10n.joinMeta([
+                      l10n.t(L10nKey.shellTabsOpenHeading, {
+                        'count': tabs.length,
+                      }),
+                      if (activeStreaming > 0)
+                        l10n.t(L10nKey.shellTabsActiveCount, {
+                          'count': activeStreaming,
+                        }),
+                    ]),
                     role: InkTextRole.titleMedium,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -188,11 +194,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   compact: true,
                   submitOnEnter: false,
                   onSubmitted: () {
-                    if (filtered.isNotEmpty) {
-                      final first = filtered.first;
-                      widget.onClose();
-                      unawaited(ctrl.selectThread(first.id));
-                    }
+                    if (filtered.isNotEmpty) openTab(filtered.first);
                   },
                   onChanged: (_) => setState(() {}),
                 ),
@@ -231,14 +233,11 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                                 selected: tab.id == activeId,
                                 streaming: ctrl.isThreadStreaming(tab.id),
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                                onSelect: () {
-                                  widget.onClose();
-                                  unawaited(ctrl.selectThread(tab.id));
-                                },
+                                onSelect: () => openTab(tab),
                                 onClose: () => unawaited(ctrl.closeTab(tab.id)),
                               ).exp,
                             if (columns == 2 && row.length == 1)
-                              const Expanded(child: SizedBox.shrink()),
+                              const SizedBox.shrink().exp,
                           ],
                         ),
                     ],

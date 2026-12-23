@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:ui' show Tristate;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +17,8 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
-/// Interactive tool approval card tests (prefix allowlist, feedback comment, scoped shortcuts).
+/// Interactive tool approval card tests (prefix allowlist, focus traversal,
+/// scoped modifier shortcuts, and accessibility semantics).
 void registerApprovalControlsTests() {
   Future<String> emitShell(
     ShellHarness s, {
@@ -37,6 +42,35 @@ void registerApprovalControlsTests() {
       );
     await pumpFrames(s.tester, 4);
     return tid;
+  }
+
+  Finder buttonByLabel(String label) =>
+      find.widgetWithText(EngravedButton, label);
+
+  FocusNode focusNodeOfButton(WidgetTester t, String label) {
+    final focusable = find.descendant(
+      of: buttonByLabel(label),
+      matching: find.byType(FocusableActionDetector),
+    );
+    return Focus.of(
+      t.element(
+        find.descendant(
+          of: focusable.first,
+          matching: find.byType(GestureDetector),
+        ),
+      ),
+    );
+  }
+
+  SemanticsNode buttonSemanticsOf(WidgetTester t, Finder btn) {
+    final matches = find.descendant(
+      of: btn,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && (w.properties.button ?? false),
+      ),
+      matchRoot: true,
+    );
+    return t.getSemantics(matches.first);
   }
 
   testWidgets('Always allow prefix button renders only for eligible shell', (
@@ -65,56 +99,171 @@ void registerApprovalControlsTests() {
     });
   });
 
-  testWidgets('Tab opens comment box, Deny sends feedback, shortcuts scoped', (
+  testWidgets('Tab and Shift+Tab traverse approval buttons without hijacking', (
     t,
   ) async {
     await withShell(t, (s) async {
-      final tid = await emitShell(s, prefix: 'cargo test');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await pumpFrames(t, 4);
-      await t.sendKeyEvent(LogicalKeyboardKey.tab);
-      await pumpFrames(t, 6);
-      final input = find.byWidgetPredicate(
-        (w) =>
-            w is QuillInput &&
-            w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
+      await emitShell(s, prefix: 'cargo test');
+      final approveOnceNode = focusNodeOfButton(
+        t,
+        s.t(L10nKey.toolApproveOnce),
       );
-      expect(input, findsOneWidget);
-      await t.enterText(input, 'Use --lib only');
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
-      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
-      await t.tap(find.text(s.t(L10nKey.toolDeny)));
-      await pumpFrames(t, 4);
-      expect(s.gateway.callsTo('respondToolApproval').single.args, {
-        'threadId': tid,
-        'runId': 'run-9',
-        'callId': 'call_shell_1',
-        'decision': 'deny',
-        'feedback': 'Use --lib only',
-        'saveAllowlist': false,
-      });
-    });
+      final approveChatNode = focusNodeOfButton(
+        t,
+        s.t(L10nKey.toolApproveChat),
+      );
+      approveOnceNode.requestFocus();
+      await pumpFrames(t, 2);
+      expect(approveOnceNode.hasFocus, isTrue);
 
-    for (final (keys, want) in [
-      ([LogicalKeyboardKey.enter], 'approve_once'),
-      (
-        [LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.tab],
-        'approve_for_thread',
-      ),
-      ([LogicalKeyboardKey.escape], 'deny'),
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await pumpFrames(t, 2);
+      expect(approveChatNode.hasFocus, isTrue);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
+        ),
+        findsNothing,
+      );
+
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await pumpFrames(t, 2);
+      expect(approveOnceNode.hasFocus, isTrue);
+      expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
+    });
+  });
+
+  testWidgets('Enter activates focused Deny or Stop without approving', (
+    t,
+  ) async {
+    for (final (key, want) in [
+      (L10nKey.toolDeny, 'deny'),
+      (L10nKey.toolStop, 'stop'),
     ]) {
       await withShell(t, (s) async {
         await emitShell(s, prefix: 'cargo test');
-        FocusManager.instance.primaryFocus?.unfocus();
+        final node = focusNodeOfButton(t, s.t(key));
+        node.requestFocus();
+        await pumpFrames(t, 2);
+        expect(node.hasFocus, isTrue);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
         await pumpFrames(t, 4);
-        if (keys.length == 2) {
-          await t.sendKeyDownEvent(keys.first);
-          await t.sendKeyEvent(keys.last);
-          await t.sendKeyUpEvent(keys.first);
-        } else {
-          await t.sendKeyEvent(keys.first);
-        }
+        expect(
+          s.gateway.callsTo('respondToolApproval').single.args['decision'],
+          want,
+        );
+      });
+    }
+  });
+
+  testWidgets('Comment toggle exposes expanded state and sends feedback', (
+    t,
+  ) async {
+    final handle = t.ensureSemantics();
+    try {
+      await withShell(t, (s) async {
+        final tid = await emitShell(s, prefix: 'cargo test');
+        final commentBtn = buttonByLabel(s.t(L10nKey.toolComment));
+        expect(
+          buttonSemanticsOf(
+            t,
+            commentBtn,
+          ).getSemanticsData().flagsCollection.isExpanded,
+          Tristate.isFalse,
+        );
+
+        await t.tap(commentBtn);
+        await pumpFrames(t, 6);
+        expect(
+          buttonSemanticsOf(
+            t,
+            commentBtn,
+          ).getSemanticsData().flagsCollection.isExpanded,
+          Tristate.isTrue,
+        );
+        final input = find.byWidgetPredicate(
+          (w) =>
+              w is QuillInput &&
+              w.placeholder == s.t(L10nKey.toolFeedbackPlaceholder),
+        );
+        expect(input, findsOneWidget);
+        await t.enterText(input, 'Use --lib only');
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await pumpFrames(t, 4);
+        expect(s.gateway.callsTo('respondToolApproval'), isEmpty);
+
+        await t.tap(find.text(s.t(L10nKey.toolDeny)));
+        await pumpFrames(t, 4);
+        expect(s.gateway.callsTo('respondToolApproval').single.args, {
+          'threadId': tid,
+          'runId': 'run-9',
+          'callId': 'call_shell_1',
+          'decision': 'deny',
+          'feedback': 'Use --lib only',
+          'saveAllowlist': false,
+        });
+      });
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  testWidgets(
+    'Approval shortcut chips excluded and pending row is liveRegion',
+    (t) async {
+      final handle = t.ensureSemantics();
+      try {
+        await withShell(t, (s) async {
+          await emitShell(s, prefix: 'cargo test');
+          final onceBtn = buttonByLabel(s.t(L10nKey.toolApproveOnce));
+          final chatBtn = buttonByLabel(s.t(L10nKey.toolApproveChat));
+          expect(find.text('Ctrl+Enter'), findsOneWidget);
+          expect(find.text('Ctrl+Shift+Enter'), findsOneWidget);
+          final onceLabel = buttonSemanticsOf(t, onceBtn).label;
+          final chatLabel = buttonSemanticsOf(t, chatBtn).label;
+          expect(onceLabel, contains(s.t(L10nKey.toolApproveOnce)));
+          expect(onceLabel, isNot(contains('Ctrl+Enter')));
+          expect(chatLabel, contains(s.t(L10nKey.toolApproveChat)));
+          expect(chatLabel, isNot(contains('Ctrl+Shift+Enter')));
+
+          final liveFinder = find.descendant(
+            of: find.byType(ToolTimelineRow),
+            matching: find.byType(BistreLiveStatus),
+          );
+          expect(liveFinder, findsOneWidget);
+          final liveData = t.getSemantics(liveFinder).getSemanticsData();
+          expect(liveData.flagsCollection.isLiveRegion, isTrue);
+          expect(
+            liveData.label,
+            contains(s.t(L10nKey.subagentStatusAwaitingApproval)),
+          );
+        });
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
+
+  testWidgets('Focus-scoped Ctrl+Enter shortcuts ignore composer input', (
+    t,
+  ) async {
+    for (final (shift, want) in [
+      (false, 'approve_once'),
+      (true, 'approve_for_thread'),
+    ]) {
+      await withShell(t, (s) async {
+        await emitShell(s, prefix: 'cargo test');
+        focusNodeOfButton(t, s.t(L10nKey.toolApproveOnce)).requestFocus();
+        await pumpFrames(t, 2);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        if (shift) await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        if (shift) await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await pumpFrames(t, 4);
         expect(
           s.gateway.callsTo('respondToolApproval').single.args['decision'],

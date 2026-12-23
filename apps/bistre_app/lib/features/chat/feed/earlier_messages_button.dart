@@ -141,3 +141,29 @@ class EarlierMessagesButton extends StatelessWidget {
     );
   }
 }
+
+final _nullSpeakingNode = ValueNotifier<String?>(null);
+
+/// Read-aloud speak/stop button scoped to [listenable] so TTS toggles never
+/// rebuild the surrounding [PassageItem].
+Widget buildPassageSpeakButton(
+  String nodeId,
+  bool isSpeaking,
+  ValueNotifier<String?>? listenable,
+  VoidCallback onSpeak,
+) => ValueListenableBuilder<String?>(
+  valueListenable: listenable ?? _nullSpeakingNode,
+  builder: (context, id, _) {
+    final s = listenable != null ? id == nodeId : isSpeaking;
+    return BistreIconButton(
+      icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
+      size: 14,
+      dimension: 28,
+      active: s,
+      color: s ? BistreTheme.of(context).accentWax : null,
+      semanticsLabel: BistreLocalizations.of(context)
+          .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
+      onPressed: onSpeak,
+    );
+  },
+);
