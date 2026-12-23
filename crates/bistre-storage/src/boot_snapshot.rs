@@ -148,13 +148,12 @@ pub(crate) fn set_kv_meta_on(conn: &Connection, key: &str, value: &str) -> Bistr
         conn,
         "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, ?2)",
         [key, value],
-    )?;
-    Ok(())
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn delete_kv_meta_on(conn: &Connection, key: &str) -> BistreResult<()> {
-    crate::thread_repo::exec_cached(conn, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
-    Ok(())
+    crate::thread_repo::exec_cached(conn, "DELETE FROM kv_meta WHERE key = ?1", [key]).map(|_| ())
 }
 
 pub(crate) fn delete_thread_kv_meta_batched(
@@ -163,12 +162,13 @@ pub(crate) fn delete_thread_kv_meta_batched(
 ) -> BistreResult<()> {
     let keys: [String; 10] =
         crate::thread_repo::THREAD_KV_PREFIXES.map(|prefix| format!("{prefix}{thread_id}"));
-    tx.prepare_cached("DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
-        .map_err(map_sqlite_err)?
-        .execute(rusqlite::params![
+    crate::thread_repo::exec_cached(
+        tx,
+        "DELETE FROM kv_meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        rusqlite::params![
             &keys[0], &keys[1], &keys[2], &keys[3], &keys[4], &keys[5], &keys[6], &keys[7],
-            &keys[8], &keys[9],
-        ])
-        .map_err(map_sqlite_err)?;
-    Ok(())
+            &keys[8], &keys[9]
+        ],
+    )
+    .map(|_| ())
 }
