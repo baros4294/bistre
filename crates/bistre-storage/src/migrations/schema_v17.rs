@@ -10,11 +10,7 @@ use uuid::Uuid;
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = "\
-CREATE TABLE IF NOT EXISTS pending_remote_deletions (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, file_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_retry_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due ON pending_remote_deletions (next_retry_at_ms, attempts);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file ON pending_remote_deletions (provider_id, file_id);
-";
+const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = "CREATE TABLE IF NOT EXISTS pending_remote_deletions (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, file_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_retry_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due ON pending_remote_deletions (next_retry_at_ms, attempts); CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file ON pending_remote_deletions (provider_id, file_id);";
 
 /// Durable row representing a provider-side ephemeral upload awaiting remote `DELETE`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,20 +40,17 @@ impl StorageHandle {
     ) -> BistreResult<String> {
         let candidate_id = Uuid::now_v7().to_string();
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO pending_remote_deletions
-                     (id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms)
-                 VALUES (?1, ?2, ?3, 0, ?4, ?4)
-                 ON CONFLICT(provider_id, file_id) DO NOTHING",
+            crate::thread_repo::exec_cached(
+                conn,
+                "INSERT INTO pending_remote_deletions (id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms) VALUES (?1, ?2, ?3, 0, ?4, ?4) ON CONFLICT(provider_id, file_id) DO NOTHING",
                 params![candidate_id, provider_id, file_id, now_ms],
-            )
-            .map_err(map_sqlite_err)?;
-            conn.query_row(
+            )?;
+            crate::query_one(
+                conn,
                 "SELECT id FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2",
                 params![provider_id, file_id],
                 |row| row.get(0),
             )
-            .map_err(map_sqlite_err)
         })
     }
 
@@ -69,24 +62,18 @@ impl StorageHandle {
         max_attempts: u32,
         limit: usize,
     ) -> BistreResult<Vec<PendingRemoteDeletion>> {
-        let conn = self.open_reader()?;
         let max_att = i64::from(max_attempts);
         let bounded_limit = i64::try_from(limit.clamp(1, 1024)).unwrap_or(64);
         crate::query_all(
-            &conn,
-            "SELECT id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms
-             FROM pending_remote_deletions
-             WHERE next_retry_at_ms <= ?1 AND attempts < ?2
-             ORDER BY next_retry_at_ms ASC, created_at_ms ASC
-             LIMIT ?3",
+            &*self.open_reader()?,
+            "SELECT id, provider_id, file_id, attempts, next_retry_at_ms, created_at_ms FROM pending_remote_deletions WHERE next_retry_at_ms <= ?1 AND attempts < ?2 ORDER BY next_retry_at_ms ASC, created_at_ms ASC LIMIT ?3",
             params![now_ms, max_att, bounded_limit],
             |row| {
-                let raw_attempts: i64 = row.get(3)?;
                 Ok(PendingRemoteDeletion {
                     id: row.get(0)?,
                     provider_id: row.get(1)?,
                     file_id: row.get(2)?,
-                    attempts: u32::try_from(raw_attempts.max(0)).unwrap_or(u32::MAX),
+                    attempts: u32::try_from(row.get::<_, i64>(3)?.max(0)).unwrap_or(u32::MAX),
                     next_retry_at_ms: row.get(4)?,
                     created_at_ms: row.get(5)?,
                 })
