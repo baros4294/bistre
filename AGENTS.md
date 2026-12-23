@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Core repository invariants and skill router for Bistre. Keep this file under 70 lines and at most 10 invariants.
-Stack conventions live in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, and procedures in `.agents/skills/*/SKILL.md`.
+Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, and procedures in `.agents/skills/*/SKILL.md`.
 
 ## Execution Context
 
