@@ -9,7 +9,7 @@ use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
-use crate::durability::map_sqlite_err;
+use crate::thread_repo::exec_cached;
 
 pub(crate) fn verify_parent_belongs_to_thread(
     tx: &Transaction<'_>,
@@ -33,9 +33,9 @@ pub(crate) fn verify_parent_belongs_to_thread(
 
 pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
-    tx.execute(
-        "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    exec_cached(
+        tx,
+        "INSERT INTO nodes (id, thread_id, parent_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             &node.id,
             &node.thread_id,
@@ -43,27 +43,28 @@ pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> Bis
             node.role.as_str(),
             &node.content,
             &node.provider_meta_json,
-            node.created_at_ms,
+            node.created_at_ms
         ],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     crate::schema_v22::sync_node_cjk_insert(tx, tx.last_insert_rowid(), &node.content)?;
-    let updated = tx
-        .execute(
-            "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
-            params![&node.id, node.created_at_ms, &node.thread_id],
-        )
-        .map_err(map_sqlite_err)?;
-    if updated == 0 {
+    if exec_cached(
+        tx,
+        "UPDATE threads SET active_head_node_id = ?1, updated_at_ms = ?2 WHERE id = ?3",
+        params![&node.id, node.created_at_ms, &node.thread_id],
+    )? == 0
+    {
         return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
     Ok(())
 }
 
 fn clear_run_stream_chunks(tx: &Transaction<'_>, run_id: &str) -> BistreResult<()> {
-    tx.execute("DELETE FROM agent_run_chunks WHERE run_id = ?1", [run_id])
-        .map_err(map_sqlite_err)?;
-    Ok(())
+    exec_cached(
+        tx,
+        "DELETE FROM agent_run_chunks WHERE run_id = ?1",
+        [run_id],
+    )
+    .map(|_| ())
 }
 
 fn update_assistant_node_in_place(
@@ -74,18 +75,18 @@ fn update_assistant_node_in_place(
     provider_meta_json: Option<&str>,
     updated_at_ms: i64,
 ) -> BistreResult<()> {
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE nodes SET content = ?1, provider_meta_json = ?2 WHERE id = ?3 AND thread_id = ?4",
         params![content, provider_meta_json, id, thread_id],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     crate::schema_v22::sync_node_cjk_update_by_id(tx, thread_id, id, content)?;
-    tx.execute(
+    exec_cached(
+        tx,
         "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
         params![updated_at_ms, thread_id],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 fn load_manual_continue_source(

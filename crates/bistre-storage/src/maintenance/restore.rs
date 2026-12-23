@@ -12,8 +12,9 @@ use rusqlite::Connection;
 use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
 use crate::boot_snapshot::health_on;
 use crate::durability::{
-    append_os_suffix, enable_fts5_secure_delete, fts_table_exists, harden_sqlite_sidecars,
-    map_sqlite_err, open_configured_writer, storage_downgrade_error, verify_db_integrity,
+    FtsSecureDeleteStatus, append_os_suffix, enable_fts5_secure_delete, fts_table_exists,
+    harden_sqlite_sidecars, map_sqlite_err, open_configured_writer, storage_downgrade_error,
+    verify_db_integrity,
 };
 use crate::schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -64,6 +65,7 @@ pub(crate) struct SwappedRestoreState {
     pub(crate) health: StorageHealth,
     pub(crate) seed_cursor: u64,
     pub(crate) fts_stale: bool,
+    pub(crate) fts_secure_delete: FtsSecureDeleteStatus,
 }
 
 /// Copies `src_path` into a private sibling temp file, verifies SQLite format, Bistre schema,
@@ -198,7 +200,7 @@ pub(crate) fn swap_live_database_with_rename(
     staged.guard.disarm();
 
     match reopen_restored_writer(db_path) {
-        Ok((fresh, health, seed_cursor, fts_stale)) => {
+        Ok((fresh, health, seed_cursor, fts_stale, fts_secure_delete)) => {
             *writer_conn = Some(fresh);
             harden_sqlite_sidecars(db_path);
             prune_numbered_backups(db_path, ".pre-restore-", KEEP_PRE_RESTORE_BACKUPS);
@@ -207,6 +209,7 @@ pub(crate) fn swap_live_database_with_rename(
                 health,
                 seed_cursor,
                 fts_stale,
+                fts_secure_delete,
             })
         }
         Err(err) => {
@@ -234,16 +237,18 @@ fn finish_swap_failure(
     }
 }
 
-fn reopen_restored_writer(db_path: &Path) -> BistreResult<(Connection, StorageHealth, u64, bool)> {
+fn reopen_restored_writer(
+    db_path: &Path,
+) -> BistreResult<(Connection, StorageHealth, u64, bool, FtsSecureDeleteStatus)> {
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
     crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
     crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
-    let _fts_sd = enable_fts5_secure_delete(&fresh)?;
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
+    let fts_secure_delete = enable_fts5_secure_delete(&fresh)?;
     let seed_cursor = harness_recovery::seed_latest_cursor(&fresh)?;
     let health = health_on(&fresh)?;
-    Ok((fresh, health, seed_cursor, fts_stale))
+    Ok((fresh, health, seed_cursor, fts_stale, fts_secure_delete))
 }
 
 fn rollback_from_safety(db_path: &Path, safety_path: &Path) -> BistreResult<Connection> {

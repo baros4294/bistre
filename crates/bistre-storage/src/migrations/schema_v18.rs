@@ -10,10 +10,7 @@ use rusqlite::{Connection, Transaction, params};
 use crate::StorageHandle;
 use crate::durability::map_sqlite_err;
 
-const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "\
-CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id));
-CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);
-";
+const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id)); CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);";
 
 /// Lifecycle state of one persisted tool-execution intent row (`v18`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -70,14 +67,13 @@ pub(crate) fn apply_v17_to_v18_tx(tx: &Transaction<'_>) -> BistreResult<()> {
 }
 
 fn map_tool_intent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolExecutionIntent> {
-    let replay_int: i64 = row.get(3)?;
-    let raw_state: String = row.get(4)?;
     Ok(ToolExecutionIntent {
         run_id: row.get(0)?,
         tool_call_id: row.get(1)?,
         idempotency_key: row.get(2)?,
-        replay_safe: replay_int != 0,
-        state: ToolIntentState::parse(&raw_state).unwrap_or(ToolIntentState::Indeterminate),
+        replay_safe: row.get::<_, i64>(3)? != 0,
+        state: ToolIntentState::parse(&row.get::<_, String>(4)?)
+            .unwrap_or(ToolIntentState::Indeterminate),
         updated_at_ms: row.get(5)?,
     })
 }
@@ -132,14 +128,7 @@ pub(crate) fn upsert_tool_intent_on(
     crate::thread_repo::exec_cached(
         conn,
         "INSERT INTO tool_execution_intents (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id, tool_call_id) DO UPDATE SET idempotency_key = excluded.idempotency_key, replay_safe = excluded.replay_safe, state = excluded.state, updated_at_ms = excluded.updated_at_ms",
-        params![
-            intent.run_id,
-            intent.tool_call_id,
-            intent.idempotency_key,
-            i64::from(intent.replay_safe),
-            intent.state.as_str(),
-            intent.updated_at_ms,
-        ],
+        params![intent.run_id, intent.tool_call_id, intent.idempotency_key, i64::from(intent.replay_safe), intent.state.as_str(), intent.updated_at_ms],
     )
     .map(|_| ())
 }
@@ -151,12 +140,12 @@ pub(crate) fn transition_tool_intent_on(
     state: ToolIntentState,
     now_ms: i64,
 ) -> BistreResult<bool> {
-    let updated = crate::thread_repo::exec_cached(
+    crate::thread_repo::exec_cached(
         conn,
         "UPDATE tool_execution_intents SET state = ?3, updated_at_ms = ?4 WHERE run_id = ?1 AND tool_call_id = ?2",
         params![run_id, tool_call_id, state.as_str(), now_ms],
-    )?;
-    Ok(updated > 0)
+    )
+    .map(|updated| updated > 0)
 }
 
 impl StorageHandle {
@@ -184,13 +173,9 @@ impl StorageHandle {
         &self,
         run_id: &str,
     ) -> BistreResult<Vec<ToolExecutionIntent>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
-            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms
-             FROM tool_execution_intents
-             WHERE run_id = ?1
-             ORDER BY updated_at_ms ASC, tool_call_id ASC",
+            &*self.open_reader()?,
+            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms FROM tool_execution_intents WHERE run_id = ?1 ORDER BY updated_at_ms ASC, tool_call_id ASC",
             [run_id],
             map_tool_intent_row,
         )
