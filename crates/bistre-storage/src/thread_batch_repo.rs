@@ -3,8 +3,9 @@
 
 use std::collections::HashSet;
 
+use super::boot_snapshot::delete_thread_kv_meta_batched;
 use super::durability::{immediate_tx, query_exists};
-use super::thread_repo::{THREAD_KV_PREFIXES, exec_cached};
+use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, DEFAULT_WORKSPACE_ID, DiagnosticKey, StorageHandle, map_sqlite_err,
     now_unix_ms, params,
@@ -56,13 +57,7 @@ fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> 
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
         return Ok(false);
     }
-    for prefix in THREAD_KV_PREFIXES {
-        exec_cached(
-            tx,
-            "DELETE FROM kv_meta WHERE key = ?1",
-            [format!("{prefix}{thread_id}")],
-        )?;
-    }
+    delete_thread_kv_meta_batched(tx, thread_id)?;
     Ok(true)
 }
 

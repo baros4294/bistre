@@ -12,6 +12,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, SubagentRowActions, buildSubagentInspectButtons;
 import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
@@ -44,6 +46,7 @@ class ToolTimelineRow extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.onOpenLink,
+    this.subagentActions,
   });
 
   final ToolActivityEntry entry;
@@ -55,6 +58,7 @@ class ToolTimelineRow extends StatefulWidget {
       onDeny,
       onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
+  final SubagentRowActions? subagentActions;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
@@ -153,7 +157,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                       const SizedBox(width: 6),
                       if (mcpNs != null) ...[
                         _compactPill(theme, mcpNs),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                       ],
                       Row(
                         spacing: 6,
@@ -224,6 +228,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ],
                   ),
                 ).exp,
+                if (widget.subagentActions ??
+                        SubagentActionsScope.actionsFor(context, e)
+                    case final actions?)
+                  ...buildSubagentInspectButtons(
+                    l10n,
+                    actions.onInspect,
+                    onReviewConflict: actions.onReviewConflict,
+                  ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null)
                   EngravedButton(
@@ -307,28 +319,27 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
         children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
+          for (final hit in shown)
             PressableArea(
-              label: shown[i].title,
-              onPressed: () => widget.onOpenLink?.call(shown[i].url),
+              label: hit.title,
+              onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(
+                  spacing: 6,
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    const SizedBox(width: 6),
                     OwnDirection(
-                      text: shown[i].title,
+                      text: hit.title,
                       child: InkText.caption(
-                        shown[i].title,
+                        hit.title,
                         color: theme.inkPrimary,
                         singleLine: true,
                       ),
                     ).exp,
-                    const SizedBox(width: 8),
                     InkText.caption(
-                      shown[i].host,
+                      hit.host,
                       singleLine: true,
                       textDirection: TextDirection.ltr,
                     ),
@@ -336,19 +347,12 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 ),
               ),
             ),
-          ],
           if (remaining > 0)
-            BistreSpacing.only(t: 4)
-                .pad(
-                  EngravedButton(
-                    label: l10n.t(L10nKey.chatActivityShowMore, {
-                      'count': remaining,
-                    }),
-                    compact: true,
-                    onPressed: () => setState(() => _showAllSearchHits = true),
-                  ),
-                )
-                .align(AlignmentDirectional.centerStart),
+            EngravedButton(
+              label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
+              compact: true,
+              onPressed: () => setState(() => _showAllSearchHits = true),
+            ).align(AlignmentDirectional.centerStart),
         ],
       ),
     );
@@ -366,6 +370,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     ({int added, int removed}) counts,
   ) => Row(
     mainAxisSize: MainAxisSize.min,
+    spacing: 4,
     children: [
       if (counts.added > 0)
         InkText.caption(
@@ -373,7 +378,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
           color: theme.statusOk,
           singleLine: true,
         ),
-      if (counts.added > 0 && counts.removed > 0) const SizedBox(width: 4),
       if (counts.removed > 0)
         InkText.caption(
           l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
