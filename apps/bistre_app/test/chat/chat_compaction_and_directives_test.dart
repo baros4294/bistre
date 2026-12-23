@@ -13,6 +13,7 @@ import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -712,4 +713,110 @@ void main() {
       }
     },
   );
+
+  RecordingStubGateway seedMultiProviderTripGateway() {
+    final gw = seedTripGateway();
+    gw.providers.add(
+      const EngineProvider(
+        id: 'prov_anthropic',
+        name: 'Anthropic',
+        dialect: 'anthropic',
+        baseUrl: 'https://api.anthropic.com',
+        defaultModel: 'test-reasoning-model',
+        keyHint: '••••8a1f',
+        hasApiKey: true,
+        isEnabled: true,
+        isBuiltin: true,
+        useServerStateCache: false,
+        iconSlug: 'anthropic',
+        createdAtMs: 2,
+        updatedAtMs: 2,
+      ),
+    );
+    return gw;
+  }
+
+  testWidgets(
+    'inline regenerate-with-model picker sends ephemeral override and keeps thread model',
+    (t) async {
+      final gw = seedMultiProviderTripGateway();
+      await openChatShell(t, gw, (s) async {
+        final user = s.controller.visibleBranchNodes.first;
+        final initialReply = s.controller.visibleBranchNodes.last;
+        final initialModel = s.controller.activeModelId;
+        await s.controller.saveUiPrefs(
+          s.controller.uiPrefs.copyWith(confirmBeforeRegenerating: true),
+          quiet: true,
+        );
+        await pumpFrames(t, 2);
+        await tapVisible(
+          t,
+          iconButtonByLabel(s.t(L10nKey.chatActionRegenerateWithModel)).last,
+        );
+        expect(find.byType(ModelPickerPopover), findsOneWidget);
+        await tapVisible(
+          t,
+          find.descendant(
+            of: find.byType(ModelPickerPopover),
+            matching: find.text('test-reasoning-model'),
+          ),
+        );
+        final guided = gw.callsTo('regenerateReplyGuided').single;
+        expect(
+          (
+            guided.args['userNodeId'],
+            guided.args['guidance'],
+            guided.args['providerId'],
+            guided.args['modelId'],
+          ),
+          (user.id, '', 'prov_anthropic', 'test-reasoning-model'),
+        );
+        expect(
+          (
+            gw.callsTo('regenerateReply').length,
+            gw.callsTo('updateThread').length,
+            s.controller.activeModelId,
+          ),
+          (0, 0, initialModel),
+        );
+        await tapVisible(t, find.text(s.t(L10nKey.toastRegeneratedPrevious)));
+        expect(s.controller.visibleBranchNodes.last.id, initialReply.id);
+      });
+    },
+  );
+
+  testWidgets('context menu and More actions open regenerate model picker', (
+    t,
+  ) async {
+    final gw = seedMultiProviderTripGateway();
+    await openChatShell(t, gw, (s) async {
+      await t.tapAt(
+        t.getCenter(find.text('Porto.')),
+        buttons: kSecondaryMouseButton,
+      );
+      await pumpFrames(t, 2);
+      await tapVisible(
+        t,
+        find.text(s.t(L10nKey.chatActionRegenerateWithModel)),
+      );
+      expect(find.byType(ModelPickerPopover), findsOneWidget);
+      await t.tapAt(const Offset(4, 4));
+      await pumpFrames(t, 2);
+      await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
+      final pickerBtns = iconButtonByLabel(
+        s.t(L10nKey.chatActionRegenerateWithModel),
+      );
+      expect(pickerBtns, findsNWidgets(2));
+      await tapVisible(t, pickerBtns.last);
+      expect(find.byType(ModelPickerPopover), findsOneWidget);
+      await t.tapAt(const Offset(4, 4));
+      await pumpFrames(t, 2);
+      await tapVisible(
+        t,
+        iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last,
+      );
+      expect(gw.callsTo('regenerateReply'), hasLength(1));
+      expect(gw.callsTo('regenerateReplyGuided'), isEmpty);
+    });
+  });
 }

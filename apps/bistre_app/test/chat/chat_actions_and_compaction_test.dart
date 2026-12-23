@@ -13,7 +13,6 @@ import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -565,94 +564,6 @@ void main() {
       expect(find.byKey(const Key('composer_prompts_popover')), findsOneWidget);
       expect(find.text('No saved prompts yet.'), findsOneWidget);
       expect(find.widgetWithText(InkChip, 'All'), findsNothing);
-    });
-  });
-
-  testWidgets(
-    'inline regenerate-with-model picker sends ephemeral override and keeps thread model',
-    (t) async {
-      final gw = seedTripGateway();
-      gw.providers.add(
-        _multiProviderGateway().providers.firstWhere(
-          (p) => p.id == 'prov_anthropic',
-        ),
-      );
-      await _open(t, gw, (s) async {
-        final user = s.controller.visibleBranchNodes.first;
-        final initialReply = s.controller.visibleBranchNodes.last;
-        final initialModel = s.controller.activeModelId;
-        await s.controller.saveUiPrefs(
-          s.controller.uiPrefs.copyWith(confirmBeforeRegenerating: true),
-          quiet: true,
-        );
-        await _settle(t);
-        await _tap(
-          t,
-          iconButtonByLabel(s.t(L10nKey.chatActionRegenerateWithModel)).last,
-        );
-        expect(find.byType(ModelPickerPopover), findsOneWidget);
-        await _tap(
-          t,
-          find.descendant(
-            of: find.byType(ModelPickerPopover),
-            matching: find.text('test-reasoning-model'),
-          ),
-        );
-        final guided = gw.callsTo('regenerateReplyGuided').single;
-        expect(
-          (
-            guided.args['userNodeId'],
-            guided.args['guidance'],
-            guided.args['providerId'],
-            guided.args['modelId'],
-          ),
-          (user.id, '', 'prov_anthropic', 'test-reasoning-model'),
-        );
-        expect(
-          (
-            gw.callsTo('regenerateReply').length,
-            gw.callsTo('updateThread').length,
-            s.controller.activeModelId,
-          ),
-          (0, 0, initialModel),
-        );
-        await _tap(t, find.text(s.t(L10nKey.toastRegeneratedPrevious)));
-        expect(s.controller.visibleBranchNodes.last.id, initialReply.id);
-      });
-    },
-  );
-
-  testWidgets('context menu and More actions open regenerate model picker', (
-    t,
-  ) async {
-    final gw = seedTripGateway();
-    gw.providers.add(
-      _multiProviderGateway().providers.firstWhere(
-        (p) => p.id == 'prov_anthropic',
-      ),
-    );
-    await _open(t, gw, (s) async {
-      await t.tapAt(
-        t.getCenter(find.text('Porto.')),
-        buttons: kSecondaryMouseButton,
-      );
-      await _settle(t);
-      await _tap(t, find.text(s.t(L10nKey.chatActionRegenerateWithModel)));
-      expect(find.byType(ModelPickerPopover), findsOneWidget);
-      await t.tapAt(const Offset(4, 4));
-      await _settle(t);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
-      final pickerBtns = iconButtonByLabel(
-        s.t(L10nKey.chatActionRegenerateWithModel),
-      );
-      expect(pickerBtns, findsNWidgets(2));
-      await _tap(t, pickerBtns.last);
-      expect(find.byType(ModelPickerPopover), findsOneWidget);
-      await t.tapAt(const Offset(4, 4));
-      await _settle(t);
-      await _tap(t, iconButtonByLabel(s.t(L10nKey.chatActionRegenerate)).last);
-      expect(gw.callsTo('regenerateReply'), hasLength(1));
-      expect(gw.callsTo('regenerateReplyGuided'), isEmpty);
     });
   });
 
