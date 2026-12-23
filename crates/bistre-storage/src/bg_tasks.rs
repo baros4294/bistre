@@ -5,18 +5,12 @@ use rusqlite::params;
 
 use crate::{StorageHandle, thread_repo::exec_cached};
 
-const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, \
-    exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks";
+const BG_TASK_SELECT: &str = "SELECT id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms FROM background_tasks";
 
 /// v13 -> v14 (additive): durable `background_tasks` table linked to `threads`.
-pub(crate) const SCHEMA_V14_BG_TASKS_SQL: &str = "\
-CREATE TABLE IF NOT EXISTS background_tasks (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, label TEXT NOT NULL DEFAULT '', command TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', is_daemon INTEGER NOT NULL DEFAULT 0, exit_code INTEGER, output_tail TEXT NOT NULL DEFAULT '', output_overflow_path TEXT, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_bg_tasks_thread_started ON background_tasks (thread_id, started_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_bg_tasks_status ON background_tasks (status, started_at_ms DESC);
-";
+pub(crate) const SCHEMA_V14_BG_TASKS_SQL: &str = "CREATE TABLE IF NOT EXISTS background_tasks (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, label TEXT NOT NULL DEFAULT '', command TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running', is_daemon INTEGER NOT NULL DEFAULT 0, exit_code INTEGER, output_tail TEXT NOT NULL DEFAULT '', output_overflow_path TEXT, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_bg_tasks_thread_started ON background_tasks (thread_id, started_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_bg_tasks_status ON background_tasks (status, started_at_ms DESC);";
 
 fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
-    let status_raw: String = row.get(5)?;
     let is_daemon_raw: i64 = row.get(6)?;
     Ok(BackgroundTaskRecord {
         id: row.get(0)?,
@@ -24,7 +18,7 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
         run_id: row.get(2)?,
         label: row.get(3)?,
         command: row.get(4)?,
-        status: BackgroundTaskStatus::parse(&status_raw),
+        status: BackgroundTaskStatus::parse(&row.get::<_, String>(5)?),
         is_daemon: is_daemon_raw != 0,
         exit_code: row.get(7)?,
         output_tail: row.get(8)?,
@@ -49,9 +43,8 @@ impl StorageHandle {
 
     /// Loads one background task by id.
     pub fn get_background_task(&self, task_id: &str) -> BistreResult<Option<BackgroundTaskRecord>> {
-        let conn = self.open_reader()?;
         crate::query_opt(
-            &conn,
+            &*self.open_reader()?,
             &format!("{BG_TASK_SELECT} WHERE id = ?1"),
             params![task_id],
             map_row,
