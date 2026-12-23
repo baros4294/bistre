@@ -14,27 +14,9 @@ use cap_std::fs::Dir;
 
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
-const FORBIDDEN_SECRET_FILES: &[&str] = &[
-    ".env",
-    ".envrc",
-    ".gitmodules",
-    "vault.bin",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    ".npmrc",
-    ".netrc",
-    ".pypirc",
-    "kubeconfig",
-    "minisign.key",
-    "key.properties",
-    "secrets.yaml",
-    "secrets.yml",
-    "secrets.json",
-    "credentials.json",
-    ".htpasswd",
-];
+const FORBIDDEN_SECRET_FILES: &str = ".env .envrc .gitmodules vault.bin id_rsa id_ed25519 \
+    id_ecdsa id_dsa .npmrc .netrc .pypirc kubeconfig minisign.key key.properties secrets.yaml \
+    secrets.yml secrets.json credentials.json .htpasswd";
 
 const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
     &["pem", "key", "p12", "pfx", "jks", "keystore", "kdbx"];
@@ -156,7 +138,9 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
 fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
     if is_suspicious_short_name(win_clean_lower)
         || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
-        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES
+            .split_ascii_whitespace()
+            .any(|f| f == win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -183,36 +167,30 @@ fn has_forbidden_secret_segment(raw: &str) -> bool {
 /// each non-empty suffix following leading ASCII alphabetic letters of a single-dash short-flag
 /// token (stripping surrounding quotes).
 pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
-    fn strip_quotes(s: &str) -> &str {
+    fn strip(s: &str) -> &str {
         s.trim().trim_matches(['\'', '"']).trim()
     }
     let trimmed = token.trim();
-    let eq_val = trimmed
-        .split_once('=')
-        .map(|(_, v)| strip_quotes(v))
-        .filter(|v| !v.is_empty());
+    let eq_val = trimmed.split_once('=').map(|(_, v)| strip(v));
     let short_rest = trimmed
         .strip_prefix('-')
-        .filter(|rest| !rest.is_empty() && !rest.starts_with('-'))
+        .filter(|r| !r.is_empty() && !r.starts_with('-'))
         .unwrap_or("");
-    let mut short_offset = 0_usize;
+    let mut offset = 0_usize;
     let short_tails = std::iter::from_fn(move || {
-        let byte = *short_rest.as_bytes().get(short_offset)?;
-        if !byte.is_ascii_alphabetic() {
-            short_offset = short_rest.len();
+        let b = *short_rest.as_bytes().get(offset)?;
+        if !b.is_ascii_alphabetic() {
+            offset = short_rest.len();
             return None;
         }
-        short_offset += 1;
-        let tail = strip_quotes(short_rest.get(short_offset..)?);
-        (!tail.is_empty()).then_some(tail)
+        offset += 1;
+        short_rest.get(offset..).map(strip)
     });
-    [
-        Some(strip_quotes(trimmed)).filter(|t| !t.is_empty()),
-        eq_val,
-    ]
-    .into_iter()
-    .flatten()
-    .chain(short_tails)
+    [Some(strip(trimmed)), eq_val]
+        .into_iter()
+        .flatten()
+        .chain(short_tails)
+        .filter(|s| !s.is_empty())
 }
 
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or

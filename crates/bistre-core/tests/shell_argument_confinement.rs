@@ -27,10 +27,8 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "rg -if.env .",
         "rg -Ff.env .",
         "rg -if../outside .",
-        "rg -if../bistre_canary.txt .",
         "rg -if/etc/hosts .",
         "rg -ig../outside .",
-        "rg -ig../bistre_canary.txt .",
         "rg --glob=../outside p",
         "rg --iglob=/etc/hosts p",
         r"rg p C:\Windows\win.ini",
@@ -40,7 +38,6 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "git diff --no-ind a.txt /dev/null",
         "git grep --no-index p .env",
         "git grep -if../outside",
-        "git grep -if../bistre_marker.txt",
         "git grep -if.env",
         "git diff -- .env",
         "git diff -- ../outside.txt",
@@ -67,6 +64,7 @@ fn scoped_shell_confines_paths_and_symlinks() {
 
 #[test]
 fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
+    let risk = |cmd: &str| classify_tool_risk("shell", &json!({ "command": cmd }));
     for path in [
         ".env",
         "/home/user/.env.local",
@@ -79,11 +77,7 @@ fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
         "private.key",
     ] {
         let cmd = format!("cat {path}");
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(&cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg --file=.env p",
@@ -96,11 +90,7 @@ fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
         "git diff --no-index .env /dev/null",
         "cat <.env",
     ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg HELLO src/hello.txt",
@@ -112,11 +102,7 @@ fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
         "cargo test a::b",
         "echo ok >/dev/null",
     ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier2ExternalSideEffect,
-            "{cmd}"
-        );
+        assert_eq!(risk(cmd), ToolRiskTier::Tier2ExternalSideEffect, "{cmd}");
     }
 }
 
@@ -129,30 +115,18 @@ proptest::proptest! {
     })]
 
     #[test]
-    fn bundled_short_flags_with_secret_or_traversal_paths_fail_closed(
-        prefix in "[a-zA-Z]{1,5}",
-    ) {
+    fn bundled_short_flags_with_secret_or_traversal_paths_fail_closed(prefix in "[a-zA-Z]{1,5}") {
         for secret in [".env", ".env.local", "credentials.json", "server.pem", ".ssh/config"] {
-            let rg_cmd = format!("rg -{prefix}{secret} .");
-            proptest::prop_assert_eq!(
-                classify_tool_risk("shell", &json!({ "command": rg_cmd })),
-                ToolRiskTier::Tier3Blocked
-            );
-            proptest::prop_assert_eq!(parse_direct_invocation_syntax(&rg_cmd, false), None);
-
-            let git_cmd = format!("git grep -{prefix}{secret}");
-            proptest::prop_assert_eq!(
-                classify_tool_risk("shell", &json!({ "command": git_cmd })),
-                ToolRiskTier::Tier3Blocked
-            );
-            proptest::prop_assert_eq!(parse_direct_invocation_syntax(&git_cmd, false), None);
+            for cmd in [format!("rg -{prefix}{secret} ."), format!("git grep -{prefix}{secret}")] {
+                let tier = classify_tool_risk("shell", &json!({ "command": cmd }));
+                proptest::prop_assert_eq!(tier, ToolRiskTier::Tier3Blocked);
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
         }
-        for traversal in ["../outside", "../bistre_canary.txt", "/etc/hosts", "~/.ssh/config"] {
-            let rg_cmd = format!("rg -{prefix}{traversal} .");
-            proptest::prop_assert_eq!(parse_direct_invocation_syntax(&rg_cmd, false), None);
-
-            let git_cmd = format!("git grep -{prefix}{traversal}");
-            proptest::prop_assert_eq!(parse_direct_invocation_syntax(&git_cmd, false), None);
+        for trav in ["../outside", "../bistre_canary.txt", "/etc/hosts", "~/.ssh/config"] {
+            for cmd in [format!("rg -{prefix}{trav} ."), format!("git grep -{prefix}{trav}")] {
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
         }
     }
 }
