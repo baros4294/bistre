@@ -7,6 +7,7 @@ import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/controls/focusable_horizontal_scroller.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -41,26 +42,22 @@ class SubagentConflictSheet extends StatefulWidget {
 }
 
 class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
-  final ScrollController _scroll = ScrollController();
   bool _busy = false;
   String? _errorKeyOrMessage, _overrideDiff;
   Future<void> Function()? _retryAction;
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  Future<void> _runAction(Future<void> Function() action) async {
+  Future<void> _runAction(
+    Future<void> Function() action, {
+    bool closeOnSuccess = false,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _errorKeyOrMessage = null;
-      _retryAction = null;
+      _errorKeyOrMessage = _retryAction = null;
     });
     try {
       await action();
+      if (closeOnSuccess && mounted) widget.onClose();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -117,23 +114,18 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             announcement: errorAnnouncement,
             child: const FolioDivider(),
           ),
-          Flexible(
-            child: ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: SingleChildScrollView(
-                controller: _scroll,
-                padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    _metaBlock(theme, l10n, files),
-                    _diffBlock(theme, l10n, diff),
-                  ],
-                ),
-              ),
+          ScrollEdgeFade.singleChild(
+            fadeColor: theme.bgElevated,
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                _metaBlock(theme, l10n, files),
+                _diffBlock(theme, l10n, diff),
+              ],
             ),
-          ),
+          ).flexible,
           if (errorAnnouncement.isNotEmpty)
             SubagentInlineErrorBanner(
               message: errorAnnouncement,
@@ -155,44 +147,52 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     );
   }
 
-  void _closeAfter(Future<void> Function() action) => unawaited(
-    _runAction(() async {
-      await action();
-      if (mounted) widget.onClose();
-    }),
-  );
-
-  Widget _actionsBar(BistreLocalizationController l10n) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    alignment: WrapAlignment.end,
-    children: [
-      for (final (k, fn) in [
-        (L10nKey.subagentActionInspect, widget.onInspect),
-        (
-          L10nKey.subagentConflictContinueResolve,
-          () => _closeAfter(widget.onContinueToResolve),
-        ),
-      ])
+  Widget _actionsBar(BistreLocalizationController l10n) {
+    Widget btn(L10nKey key, VoidCallback onTap, {bool primary = false}) =>
         EngravedButton(
-          label: l10n.t(k),
+          label: l10n.t(key),
           compact: true,
-          onPressed: _busy ? null : fn,
+          primary: primary,
+          onPressed: _busy ? null : onTap,
+        );
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        BistreTwoPressConfirmButton.labeled(
+          key: const Key('subagent_conflict_discard'),
+          label: l10n.t(L10nKey.subagentConflictDiscard),
+          confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
+          icon: BistreUiIcon.trash,
+          enabled: !_busy,
+          onConfirmed: () => unawaited(
+            _runAction(widget.onDiscardAndGc, closeOnSuccess: true),
+          ),
         ),
-      BistreTwoPressConfirmButton.labeled(
-        label: l10n.t(L10nKey.subagentConflictDiscard),
-        confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
-        enabled: !_busy,
-        onConfirmed: () => _closeAfter(widget.onDiscardAndGc),
-      ),
-      EngravedButton(
-        label: l10n.t(L10nKey.subagentConflictApply),
-        compact: true,
-        primary: true,
-        onPressed: _busy ? null : () => unawaited(_runAction(_applyOnce)),
-      ),
-    ],
-  );
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            btn(L10nKey.subagentActionInspect, widget.onInspect),
+            btn(
+              L10nKey.subagentConflictContinueResolve,
+              () => unawaited(
+                _runAction(widget.onContinueToResolve, closeOnSuccess: true),
+              ),
+            ),
+            btn(
+              L10nKey.subagentConflictApply,
+              () => unawaited(_runAction(_applyOnce)),
+              primary: true,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _metaBlock(
     BistreThemeData theme,

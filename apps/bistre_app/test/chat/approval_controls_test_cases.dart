@@ -305,7 +305,11 @@ void registerApprovalControlsTests() {
         final after = jsonDecode(gw.kvMeta['agent.shell_prefix_allowlist']!);
         expect((after as Map)['/repo/one'], ['git status']);
         final clr = s.t(L10nKey.settingsAgentShellAllowlistClear);
+        final clrConfirm = s.t(L10nKey.settingsAgentShellAllowlistClearConfirm);
         await tapScrolled(t, find.text(clr));
+        await pumpFrames(t, 4);
+        expect(gw.kvMeta['agent.shell_prefix_allowlist'], isNot('{}'));
+        await tapScrolled(t, find.text(clrConfirm));
         await pumpFrames(t, 8);
         expect(gw.kvMeta['agent.shell_prefix_allowlist'], '{}');
         final emp = s.t(L10nKey.settingsAgentShellAllowlistEmpty);

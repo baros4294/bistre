@@ -9,12 +9,18 @@
 pub mod containment;
 #[cfg(not(target_os = "android"))]
 mod daemon_env;
+#[cfg(windows)]
+mod daemon_env_win32;
 pub mod dpapi;
 pub mod env_scrub;
 pub mod fs_confinement;
 pub mod pipe_identity;
 pub mod sealed;
 pub mod snapshot_cipher;
+#[cfg(unix)]
+mod unix_guard;
+#[cfg(windows)]
+mod windows_child_win32;
 
 use std::path::Path;
 
