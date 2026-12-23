@@ -64,16 +64,17 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller,
+        toolsOff = ctrl.effectiveTrustPreset == 'off',
+        webSearch = ctrl.effectiveWebSearchEndpoint,
+        label = l10n.t(L10nKey.chatToolsButton);
     final hasActiveTool =
-        (ctrl.effectiveTrustPreset != 'off' &&
-            (ctrl.workspaceRootPath.isNotEmpty ||
-                ctrl.effectiveWebSearchEndpoint.isNotEmpty)) ||
+        (!toolsOff &&
+            (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
         !ctrl.isPersistentMode;
-    final label = l10n.t(L10nKey.chatToolsButton);
 
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -111,19 +112,19 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final workspace = ctrl.workspaceRootPath;
-    final effectivePreset = ctrl.effectiveTrustPreset;
-    final toolsOff = effectivePreset == 'off';
-    final webSearch = ctrl.effectiveWebSearchEndpoint;
-    final asst = ctrl.activeAssistant;
-    final hasOverride = ctrl.activeAssistantHasToolOverrides;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        tr = l10n.t;
+    final ctrl = widget.controller,
+        workspace = ctrl.workspaceRootPath,
+        effectivePreset = ctrl.effectiveTrustPreset,
+        toolsOff = effectivePreset == 'off',
+        webSearch = ctrl.effectiveWebSearchEndpoint,
+        asst = ctrl.activeAssistant,
+        hasOverride = ctrl.activeAssistantHasToolOverrides;
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
-    Widget cap(L10nKey k, [Color? c]) => InkText.caption(l10n.t(k), color: c);
     Widget row(Widget a, Widget b, {double gap = 8}) =>
         Row(spacing: gap, children: [a.exp, b]);
     return BistreAnchoredPopover(
@@ -139,28 +140,31 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          row(
-            InkText.label(l10n.t(L10nKey.chatToolsTitle)),
-            BistreIconButton(
+          BistrePanelHeader(
+            title: tr(L10nKey.chatToolsTitle),
+            trailing: BistreIconButton(
               icon: BistreUiIcon.settings,
               size: 13,
               dimension: 28,
-              semanticsLabel: l10n.t(L10nKey.settingsTitle),
+              semanticsLabel: tr(L10nKey.settingsTitle),
               onPressed: () {
                 _hidePopover();
                 ctrl.openSettings(SettingsTab.agent);
               },
             ),
-            gap: 0,
           ),
           ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            cap(L10nKey.chatModeHeading, theme.inkSecondary),
+            InkText.caption(
+              tr(L10nKey.chatModeHeading),
+              color: theme.inkSecondary,
+              isHeader: true,
+            ),
             const SizedBox(height: 6),
             BistreSegmentedControl(
               expand: true,
-              semanticsLabel: l10n.t(L10nKey.chatModeHeading),
+              semanticsLabel: tr(L10nKey.chatModeHeading),
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
               options: [
@@ -168,7 +172,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                   ('act', L10nKey.modeAct),
                   ('plan', L10nKey.modePlan),
                 ])
-                  BistreSegmentedOption(value: v, label: l10n.t(k)),
+                  BistreSegmentedOption<String>(value: v, label: tr(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -178,13 +182,16 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 2,
                 children: [
-                  cap(L10nKey.chatPersistentMode, theme.inkPrimary),
-                  cap(L10nKey.chatPersistentModeHint),
+                  InkText.caption(
+                    tr(L10nKey.chatPersistentMode),
+                    color: theme.inkPrimary,
+                  ),
+                  InkText.caption(tr(L10nKey.chatPersistentModeHint)),
                 ],
               ),
               BistreSwitch(
                 value: ctrl.isPersistentMode,
-                semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
+                semanticsLabel: tr(L10nKey.chatPersistentMode),
                 onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
               ),
             ),
@@ -192,10 +199,14 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           row(
-            cap(L10nKey.settingsTrustPresetHeading, theme.inkSecondary),
+            InkText.caption(
+              tr(L10nKey.settingsTrustPresetHeading),
+              color: theme.inkSecondary,
+              isHeader: true,
+            ),
             BistreDropdown(
               key: const ValueKey('composer_tool_access_dropdown'),
-              semanticsLabel: l10n.t(L10nKey.settingsTrustPresetHeading),
+              semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
               selected: normalizeTrustPreset(effectivePreset),
               onSelected: (v) => unawaited(ctrl.setEffectiveTrustPreset(v)),
               options: trustPresetOptions(l10n),
@@ -205,13 +216,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             const SizedBox(height: 6),
             row(
               InkText.caption(
-                l10n.t(L10nKey.chatToolsAssistantOverrideBadge, {
+                tr(L10nKey.chatToolsAssistantOverrideBadge, {
                   'assistant': asst.name,
                 }),
                 color: theme.accentBrass,
               ),
               EngravedButton(
-                label: l10n.t(L10nKey.chatToolsResetToGlobal),
+                label: tr(L10nKey.chatToolsResetToGlobal),
                 compact: true,
                 onPressed: () => unawaited(
                   ctrl.saveAssistantTools(asst.id, AssistantToolConfig.empty),
@@ -220,24 +231,25 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ],
           const SizedBox(height: 5),
-          cap(trustPresetDescriptionKey(effectivePreset)),
+          InkText.caption(tr(trustPresetDescriptionKey(effectivePreset))),
           ...div,
           // 3. Workspace folder with native OS folder picker
           row(
             _statusRow(
               theme,
               icon: BistreUiIcon.folder,
-              label: l10n.t(L10nKey.chatToolsWorkspace),
+              label: tr(L10nKey.chatToolsWorkspace),
+              // No "Off" caption; the empty detail and the button say it.
               detail: workspace.isNotEmpty ? workspace : null,
               active: workspace.isNotEmpty,
             ),
             EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentChooseFolder),
+              label: tr(L10nKey.settingsAgentChooseFolder),
               compact: true,
               onPressed: () => unawaited(
                 chooseChatFolder(
                   ctrl,
-                  l10n.t(L10nKey.settingsAgentWorkspaceDir),
+                  tr(L10nKey.settingsAgentWorkspaceDir),
                   add: false,
                 ),
               ),
@@ -250,13 +262,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             _statusRow(
               theme,
               icon: BistreUiIcon.globe,
-              label: l10n.t(L10nKey.chatToolsWebSearch),
+              label: tr(L10nKey.chatToolsWebSearch),
               muted: toolsOff,
               detail: toolsOff && webSearch.isNotEmpty
-                  ? l10n.t(L10nKey.chatToolsPausedByTrustOff)
+                  ? tr(L10nKey.chatToolsPausedByTrustOff)
                   : webSearch.isNotEmpty
                   ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                        ? l10n.t(L10nKey.settingsAgentWebFree)
+                        ? tr(L10nKey.settingsAgentWebFree)
                         : webSearch.startsWith('searxng:')
                         ? webSearch.substring('searxng:'.length)
                         : webSearch)
@@ -265,7 +277,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
             BistreSwitch(
               value: webSearch.isNotEmpty,
-              semanticsLabel: l10n.t(L10nKey.chatToolsWebSearch),
+              semanticsLabel: tr(L10nKey.chatToolsWebSearch),
               reduceMotionOverride: ctrl.reduceMotionOverride,
               onChanged: (on) => unawaited(
                 ctrl.setEffectiveWebSearchEndpoint(on ? 'auto' : ''),
@@ -274,13 +286,16 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             gap: 6,
           ),
           ...div,
-          cap(L10nKey.chatToolsPrefillLabel, theme.inkSecondary),
+          InkText.caption(
+            tr(L10nKey.chatToolsPrefillLabel),
+            color: theme.inkSecondary,
+          ),
           const SizedBox(height: BistreSpacing.s4),
           QuillInput(
             controller: _prefillCtrl,
             focusNode: _prefillFocus,
-            placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
+            placeholder: tr(L10nKey.chatToolsPrefillPlaceholder),
+            semanticsLabel: tr(L10nKey.chatToolsPrefillLabel),
             maxLines: 2,
             compact: true,
             submitOnEnter: false,

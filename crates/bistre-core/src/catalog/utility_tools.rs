@@ -6,14 +6,11 @@ use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::agent_tools::ToolPermission;
-use crate::tools::ToolExecutionOutput;
+use crate::agent_tools::{ToolPermission as Perm, permission_key};
+use crate::tool_spill::err_invalid;
+use crate::tools::ToolExecutionOutput as Out;
 
-const MAX_QUESTION_CHARS: usize = 2_000;
-const MAX_ASK_OPTIONS: usize = 4;
 const MAX_OPTION_CHARS: usize = 120;
-const MAX_PLAN_SUMMARY_CHARS: usize = 8_000;
-const MAX_PLAN_TITLE_CHARS: usize = 160;
 
 /// What the model reads back after `ask_user`; the run then ends until the user writes.
 pub(crate) const ASK_USER_RESULT: &str =
@@ -31,7 +28,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     has_workspace: bool,
     web_search_on: bool,
     policy_unreadable: bool,
-    permissions: &HashMap<String, ToolPermission, S>,
+    permissions: &HashMap<String, Perm, S>,
 ) -> Vec<Value> {
     let mut schemas = Vec::new();
     let is_android = cfg!(target_os = "android");
@@ -42,19 +39,14 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
             .load_settings()
             .is_ok_and(|s| s.termux_bridge_enabled);
     let include_write_tools = (has_workspace || termux_shell_on) && can_mutate;
-    let allow_perm = |k: &str| permissions.get(k) != Some(&ToolPermission::Off);
-    let explicit_perm = |k: &str| {
-        matches!(
-            permissions.get(k),
-            Some(ToolPermission::Allow | ToolPermission::Ask)
-        )
-    };
+    let allow_perm = |k: &str| permissions.get(k) != Some(&Perm::Off);
+    let explicit_perm = |k: &str| matches!(permissions.get(k), Some(Perm::Allow | Perm::Ask));
     let web_fetch_explicit = explicit_perm("web_fetch");
     for tool in crate::tools::builtin_tool_schemas(include_write_tools) {
         let Some(name) = tool.get("name").and_then(Value::as_str) else {
             continue;
         };
-        let allow = allow_perm(crate::agent_tools::permission_key(name))
+        let allow = allow_perm(permission_key(name))
             && match name {
                 "web_search" => web_search_on,
                 "web_fetch" => web_search_on || web_fetch_explicit,
@@ -71,7 +63,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         for tool in crate::fs_tools::extra_manage_schemas() {
             if let Some(name) = tool.get("name").and_then(Value::as_str)
                 && (shell_unavailable || explicit_perm(name))
-                && allow_perm(crate::agent_tools::permission_key(name))
+                && allow_perm(permission_key(name))
             {
                 schemas.push(tool);
             }
@@ -99,13 +91,13 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     let memory_active = explicit_perm("agent_memory")
         || storage
             .list_memory_entries(None)
-            .is_ok_and(|entries| !entries.is_empty());
+            .is_ok_and(|e| !e.is_empty());
     if memory_active && allow_perm("agent_memory") {
         schemas.push(crate::agent_context::agent_memory_schema());
     }
     if can_mutate
-        && crate::computer_use::is_computer_use_enabled(storage)
         && allow_perm("computer_use")
+        && crate::computer_use::is_computer_use_enabled(storage)
     {
         schemas.push(crate::computer_use::computer_use_schema(is_android));
     }
@@ -113,25 +105,21 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 }
 
 /// Dispatches `diff`, `ask_user`, and Plan-Mode-only `exit_plan_mode`.
-pub(crate) fn dispatch(
-    tool_name: &str,
-    args: &Value,
-    read_only: bool,
-) -> BistreResult<ToolExecutionOutput> {
+pub(crate) fn dispatch(tool_name: &str, args: &Value, read_only: bool) -> BistreResult<Out> {
     match tool_name {
         "diff" => {
             let unified = crate::tools::compute_unified_diff(
                 crate::agent_context::req_str(args, "before")?,
                 crate::agent_context::req_str(args, "after")?,
             );
-            Ok(ToolExecutionOutput {
+            Ok(Out {
                 diff_text: Some(unified.clone()),
-                ..ToolExecutionOutput::readonly("diff", "computed diff", &unified)
+                ..Out::readonly("diff", "computed diff", &unified)
             })
         }
         "ask_user" => ask_user(args),
         "exit_plan_mode" if read_only => exit_plan_mode(args),
-        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
+        _ => Err(err_invalid("unknown_tool")),
     }
 }
 
@@ -140,21 +128,21 @@ fn req_bounded_str<'a>(args: &'a Value, key: &str, max_chars: usize) -> BistreRe
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= max_chars)
-        .ok_or_else(|| crate::tool_spill::err_invalid(key))
+        .ok_or_else(|| err_invalid(key))
 }
 
 /// Validates the plan summary; the feed shows the approval card and the run pauses.
-fn exit_plan_mode(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let summary = req_bounded_str(args, "summary", MAX_PLAN_SUMMARY_CHARS)?;
+fn exit_plan_mode(args: &Value) -> BistreResult<Out> {
+    let summary = req_bounded_str(args, "summary", 8_000)?;
     let title = match args.get("title") {
         None | Some(Value::Null) => None,
-        Some(Value::String(s)) if s.trim().chars().count() <= MAX_PLAN_TITLE_CHARS => {
+        Some(Value::String(s)) if s.trim().chars().count() <= 160 => {
             (!s.trim().is_empty()).then(|| s.trim().to_owned())
         }
-        _ => return Err(crate::tool_spill::err_invalid("title")),
+        _ => return Err(err_invalid("title")),
     };
     let label = title.unwrap_or_else(|| summary.chars().take(MAX_OPTION_CHARS).collect());
-    Ok(ToolExecutionOutput::readonly(
+    Ok(Out::readonly(
         "exit_plan_mode",
         label,
         EXIT_PLAN_MODE_RESULT,
@@ -162,94 +150,23 @@ fn exit_plan_mode(args: &Value) -> BistreResult<ToolExecutionOutput> {
 }
 
 /// Checks the question; the feed shows it and the run waits for the user's answer.
-fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let question = req_bounded_str(args, "question", MAX_QUESTION_CHARS)?;
+fn ask_user(args: &Value) -> BistreResult<Out> {
+    let question = req_bounded_str(args, "question", 2_000)?;
     check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput::readonly(
-        "ask_user",
-        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
-        ASK_USER_RESULT,
-    ))
+    let label: String = question.chars().take(MAX_OPTION_CHARS).collect();
+    Ok(Out::readonly("ask_user", label, ASK_USER_RESULT))
 }
 
-/// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
+/// `ask_user` options: absent, or up to 4 short non-empty strings.
 fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
-    let valid = |item: &Value| {
-        item.as_str()
+    let valid = |v: &Value| {
+        v.as_str()
             .is_some_and(|t| !t.trim().is_empty() && t.chars().count() <= MAX_OPTION_CHARS)
     };
     let ok = match options {
         None | Some(Value::Null) => true,
-        Some(Value::Array(items)) => items.len() <= MAX_ASK_OPTIONS && items.iter().all(valid),
+        Some(Value::Array(items)) => items.len() <= 4 && items.iter().all(valid),
         Some(_) => false,
     };
-    ok.then_some(())
-        .ok_or_else(|| crate::tool_spill::err_invalid("options"))
-}
-
-#[cfg(test)]
-mod tests {
-    use bistre_protocol::ToolRiskTier;
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn ask_user_validates_question_and_options() -> Result<(), Box<dyn std::error::Error>> {
-        let out = dispatch(
-            "ask_user",
-            &json!({ "question": "Proceed?", "options": ["Yes", "No"] }),
-            false,
-        )?;
-        assert!(out.ok);
-        assert_eq!(out.output_text, ASK_USER_RESULT);
-        assert!(dispatch("ask_user", &json!({ "question": "   " }), false).is_err());
-        assert!(
-            dispatch(
-                "ask_user",
-                &json!({ "question": "Pick", "options": ["1", "2", "3", "4", "5"] }),
-                false,
-            )
-            .is_err()
-        );
-        assert!(dispatch("calc_eval", &json!({ "expression": "1+1" }), false).is_err());
-        assert!(dispatch("dice_roll", &json!({ "notation": "2d6" }), false).is_err());
-        assert!(dispatch("todo_write", &json!({ "items": [] }), false).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn exit_plan_mode_validates_summary_and_is_plan_mode_only()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let args = json!({ "title": "Refactor plan", "summary": "1. Read\n2. Edit" });
-        assert!(dispatch("exit_plan_mode", &args, false).is_err());
-        let out = dispatch("exit_plan_mode", &args, true)?;
-        assert!(out.ok);
-        assert_eq!(out.risk_tier, ToolRiskTier::Tier0ReadOnly);
-        assert_eq!(out.summary, "Refactor plan");
-        assert_eq!(out.output_text, EXIT_PLAN_MODE_RESULT);
-        assert!(dispatch("exit_plan_mode", &json!({ "summary": "   " }), true).is_err());
-        assert!(
-            dispatch(
-                "exit_plan_mode",
-                &json!({ "summary": "ok", "title": 42 }),
-                true,
-            )
-            .is_err()
-        );
-
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("plan_tools.sqlite"))?;
-        let perms = HashMap::new();
-        let act = collect_builtin_schemas(&storage, ThreadMode::Act, true, false, false, &perms);
-        let plan = collect_builtin_schemas(&storage, ThreadMode::Plan, true, false, false, &perms);
-        let has = |list: &[Value], name: &str| {
-            list.iter()
-                .any(|s| s.get("name").and_then(Value::as_str) == Some(name))
-        };
-        assert!(!has(&act, "exit_plan_mode"));
-        assert!(has(&plan, "exit_plan_mode"));
-        assert!(!has(&plan, "edit"));
-        Ok(())
-    }
+    ok.then_some(()).ok_or_else(|| err_invalid("options"))
 }

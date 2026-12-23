@@ -1,9 +1,9 @@
-# ADR-0001: Pure `package:flutter/widgets.dart` UI & First-Party Dart Analyzer Plugin
+# ADR-0001: Pure `package:flutter/widgets.dart` UI, First-Party Dart Analyzer Plugin
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Flutter 3.47–3.50.1 (Dart 3.14.0, against `docs.flutter.dev/release/release-notes/release-notes-3.50.0`) officially decoupled `material_ui` and `cupertino_ui` 1.0 and strengthened standalone `package:flutter/widgets.dart` primitives (`SelectableRegion`, `EditableText`, `RawScrollbar`, `RawTooltip`, `OverlayPortal`, `MediaQuery.reduceMotion`, `SliverClipRect`).
 - Dart 3.10–3.14 introduced first-party `analysis_server_plugin` (0.3.26 with `analyzer 14.7.0`, verified `dart.dev/tools/analyzer-plugins`), running custom lints natively inside `flutter analyze` and IDEs without spawning a separate `custom_lint` isolate or extra CLI command.
 - `SelectionArea`, `TextField`, `Scrollbar`, and `Scaffold` live in `package:flutter/material.dart` and must never enter Bistre.
