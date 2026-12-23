@@ -137,4 +137,20 @@ mixin FrbPromptRpcMixin {
   Future<int> importPromptTemplatesJson(String rawJson) =>
       _promptCmd({'op': 'import_json', 'raw_json': rawJson})
           .then((r) => (r['count'] as num?)?.toInt() ?? 0);
+
+  Future<String> exportThread({
+    required String threadId,
+    required String format,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) async =>
+      (await frbRpcRaw('export_thread', [
+            threadId,
+            format,
+            branchScope,
+            includeThinking,
+            includeTools,
+          ]))!
+          as String;
 }

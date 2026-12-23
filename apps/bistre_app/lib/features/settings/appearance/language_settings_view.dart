@@ -39,7 +39,8 @@ class LanguageSettingsView extends StatelessWidget {
         children: [
           for (final (code, name) in _locales)
             BistreSpacing.xy(6, 2).pad(
-              SettingsOptionTile(
+              buildSettingsOptionTile(
+                context,
                 label: name,
                 selected: currentLocale == code,
                 onTap: () => controller.syncLocale(code),
