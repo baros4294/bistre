@@ -1,4 +1,4 @@
-# ADR-0017: Single Provider Dispatch, Public Egress Transport & Untrusted-Import Policy
+# ADR-0017: Single Provider Dispatch, Public Egress Transport, Untrusted-Import Policy
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

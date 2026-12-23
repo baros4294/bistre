@@ -1,4 +1,4 @@
-# Spec 06: Dual Trust Shield & Wallet Shield
+# Spec 06: Dual Trust Shield, Wallet Shield
 
 ## 1. Risk Tiers 0–3
 Every tool invocation and side-effecting action is classified statically + dynamically before execution:
@@ -29,6 +29,6 @@ Every tool invocation and side-effecting action is classified statically + dynam
 - Read aloud & live voice: reserve via `engine_extras::reserve_media_spend`; daily cap blocks before request; read-aloud settles input estimate; live voice gates at start only until audio-token prices exist (open item).
 - Paid Media Gate & Retry Ceiling: Paid media above threshold requires Wax Seal approval; 0 automatic retries on indeterminate transport drops (`INDETERMINATE_HALT`).
 
-## 4. Untrusted Imports & OS Hand-Off
+## 4. Untrusted Imports, OS Hand-Off
 - OS open: `process_util::is_blocked_open_path` / `validate_web_link` (49 blocked executable/script/shortcut extensions in `BLOCKED_OPEN_EXTENSIONS`, UNC refusal, `http(s)` links only); the desktop `openFolder` bridge (`apps/bistre_app/lib/platform/desktop_host.dart` + `apps/bistre_app/windows/runner/flutter_window.cpp`) opens only existing local directories with the `explore` verb.
 - Pricing for the spending limit comes only from the live registry (Spec 03); an unpriced reply counts as `$0` toward the limit (lower bound) and is marked `cost_known: false`; the chat shows a quiet info button with a breakdown popup instead of a price (Spec 08 §3).

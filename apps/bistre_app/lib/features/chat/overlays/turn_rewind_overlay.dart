@@ -334,7 +334,11 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
     return _col(
       [
-        InkText.label(_l.t(L10nKey.rewindTurnsHeading), color: _t.inkSecondary),
+        InkText.label(
+          _l.t(L10nKey.rewindTurnsHeading),
+          color: _t.inkSecondary,
+          isHeader: true,
+        ),
         maxH != null ? list.constrain(maxHeight: maxH) : list.exp,
       ],
       gap: 8,
