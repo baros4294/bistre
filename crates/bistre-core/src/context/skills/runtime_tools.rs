@@ -136,16 +136,10 @@ pub(crate) fn dispatch_skill_resource_with_home(
 ) -> BistreResult<ToolExecutionOutput> {
     let slug = req_arg(args, "slug", "skill_slug_empty")?;
     let rel_path = req_arg(args, "rel_path", "skill_rel_path")?;
-    let denied = |detail| BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail);
     if is_forbidden_secret_path(rel_path) {
-        return Err(denied("skill_resource_secret_denied"));
+        return Err(path_denied("skill_resource_secret_denied"));
     }
-    let ctx = SkillRuntimeCtx {
-        storage,
-        data_dir,
-        workspace_roots,
-        home_dir,
-    };
+    let ctx = SkillRuntimeCtx(storage, data_dir, workspace_roots, home_dir);
     let states = ctx.states(thread_id)?;
     let (skills_base, skill_dir_name) = resolve_allowed_skill_for_slug(&ctx, &states, slug)?
         .ok_or_else(|| {
@@ -153,14 +147,14 @@ pub(crate) fn dispatch_skill_resource_with_home(
         })?;
     let confined_rel = skill_dir_name.join(rel_path);
     let (file, verified_rel) = open_confined(&skills_base, &confined_rel, ConfinedOpen::Read)
-        .map_err(|_| denied("skill_resource_denied"))?;
+        .map_err(|_| path_denied("skill_resource_denied"))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if !verified_rel.starts_with(&skill_dir_name)
         || is_forbidden_secret_path(&verified_str)
         || !file.metadata().is_ok_and(|m| m.is_file())
         || !file_link_count(&file).is_ok_and(|n| n <= 1)
     {
-        return Err(denied("skill_resource_denied"));
+        return Err(path_denied("skill_resource_denied"));
     }
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
@@ -192,18 +186,12 @@ pub(crate) fn build_skills_index_section(
     home_dir: Option<&Path>,
 ) -> String {
     let data_dir = storage.db_path().parent().unwrap_or_else(|| Path::new("."));
-    let ctx = SkillRuntimeCtx {
-        storage,
-        data_dir,
-        workspace_roots: roots,
-        home_dir,
-    };
-    let states = match ctx.states(thread_id) {
-        Ok(list) => list,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "skills state unreadable");
-            return String::new();
-        }
+    let ctx = SkillRuntimeCtx(storage, data_dir, roots, home_dir);
+    let Ok(states) = ctx
+        .states(thread_id)
+        .inspect_err(|err| tracing::warn!(key = err.key.as_key(), "skills state unreadable"))
+    else {
+        return String::new();
     };
     let entries: Vec<String> = states
         .into_iter()
@@ -264,12 +252,7 @@ pub(crate) fn dispatch_skill_load_with_home(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let ctx = SkillRuntimeCtx {
-        storage,
-        data_dir,
-        workspace_roots,
-        home_dir,
-    };
+    let ctx = SkillRuntimeCtx(storage, data_dir, workspace_roots, home_dir);
     let states = ctx.states(thread_id)?;
     if raw_target.contains(':') {
         if let Some((skills_base, skill_dir_name)) =
@@ -279,31 +262,17 @@ pub(crate) fn dispatch_skill_load_with_home(
             return load_verified_skill_output(&skills_base, &skill_file, raw_target);
         }
         if raw_target.starts_with("user:") && !crate::rules::external_user_dirs_enabled(storage) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolPathDenied,
-                "external_user_dirs_disabled",
-            ));
+            return Err(path_denied("external_user_dirs_disabled"));
         }
     }
     load_allowed_skill_by_path(&ctx, &states, raw_target)
 }
 
-struct SkillRuntimeCtx<'a> {
-    storage: &'a StorageHandle,
-    data_dir: &'a Path,
-    workspace_roots: &'a [PathBuf],
-    home_dir: Option<&'a Path>,
-}
+struct SkillRuntimeCtx<'a>(&'a StorageHandle, &'a Path, &'a [PathBuf], Option<&'a Path>);
 
 impl SkillRuntimeCtx<'_> {
     fn states(&self, thread_id: &str) -> BistreResult<Vec<SkillStateEntry>> {
-        super::list_skills_state_with_home(
-            self.storage,
-            self.data_dir,
-            self.workspace_roots,
-            Some(thread_id),
-            self.home_dir,
-        )
+        super::list_skills_state_with_home(self.0, self.1, self.2, Some(thread_id), self.3)
     }
 }
 
@@ -318,11 +287,8 @@ fn is_skill_model_invocable(state: &SkillStateEntry) -> bool {
     state.effective_enabled && !state.disable_model_invocation
 }
 
-fn skill_policy_denied() -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "skill_disabled_or_manual_only",
-    )
+fn path_denied(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail)
 }
 
 fn load_verified_skill_output(
@@ -332,7 +298,7 @@ fn load_verified_skill_output(
 ) -> BistreResult<ToolExecutionOutput> {
     let body = crate::skills::load_skill_body(root, skill_file)?;
     if super::parse_full_frontmatter(&body, "").disable_model_invocation {
-        return Err(skill_policy_denied());
+        return Err(path_denied("skill_disabled_or_manual_only"));
     }
     Ok(ToolExecutionOutput::readonly(
         "skill_load",
@@ -350,7 +316,7 @@ fn resolve_allowed_skill_for_slug(
         return Ok(None);
     };
     if !is_skill_model_invocable(state) {
-        return Err(skill_policy_denied());
+        return Err(path_denied("skill_disabled_or_manual_only"));
     }
     Ok(resolve_skill_for_slug(ctx, slug))
 }
@@ -360,12 +326,8 @@ fn load_allowed_skill_by_path(
     states: &[SkillStateEntry],
     raw_target: &str,
 ) -> BistreResult<ToolExecutionOutput> {
-    let mut allowed_roots =
-        crate::skill_install::with_app_skills(ctx.storage, ctx.workspace_roots.to_vec());
-    allowed_roots.extend(crate::skills::user_global_skill_roots(
-        ctx.storage,
-        ctx.home_dir,
-    ));
+    let mut allowed_roots = crate::skill_install::with_app_skills(ctx.0, ctx.2.to_vec());
+    allowed_roots.extend(crate::skills::user_global_skill_roots(ctx.0, ctx.3));
     allowed_roots.retain(|r| std::fs::symlink_metadata(r).is_ok_and(|m| m.is_dir()));
     if allowed_roots.is_empty() {
         return Err(crate::tool_spill::err_not_found("no_workspace"));
@@ -381,24 +343,17 @@ fn load_allowed_skill_by_path(
         .collect();
     let candidate = Path::new(raw_target);
     for root in &allowed_roots {
-        let full = if candidate.is_absolute() {
-            candidate.to_path_buf()
-        } else {
-            root.join(candidate)
-        };
+        let full = root.join(candidate);
         let Some(canon_full) = canonicalize_normalized(&full) else {
             continue;
         };
         match skill_paths.get(&canon_full) {
             Some(true) => return load_verified_skill_output(root, &full, raw_target),
-            Some(false) => return Err(skill_policy_denied()),
+            Some(false) => return Err(path_denied("skill_disabled_or_manual_only")),
             None => {}
         }
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "skill_outside_workspace",
-    ))
+    Err(path_denied("skill_outside_workspace"))
 }
 
 fn canonical_skill_bases(canon_root: &Path, subdirs: &[&str]) -> Vec<PathBuf> {
@@ -418,16 +373,16 @@ fn resolve_skill_for_slug(ctx: &SkillRuntimeCtx<'_>, slug: &str) -> Option<(Path
         return None;
     }
     let (source, bases, entries) = if prefix == "app" {
-        let app_root = crate::skill_install::skills_dir(ctx.data_dir);
+        let app_root = crate::skill_install::skills_dir(ctx.1);
         let canon_app = canonicalize_normalized(&app_root).unwrap_or(app_root);
         (
             "app".to_owned(),
             vec![canon_app],
-            crate::skill_install::list(ctx.data_dir),
+            crate::skill_install::list(ctx.1),
         )
     } else if let Some(idx_str) = prefix.strip_prefix("ws")
         && let Ok(idx) = idx_str.parse::<usize>()
-        && let Some(root) = ctx.workspace_roots.get(idx)
+        && let Some(root) = ctx.2.get(idx)
         && let Some(canon_ws) = canonicalize_normalized(root)
     {
         (
@@ -436,8 +391,8 @@ fn resolve_skill_for_slug(ctx: &SkillRuntimeCtx<'_>, slug: &str) -> Option<(Path
             crate::skills::discover_workspace_skills(root),
         )
     } else if prefix == "user"
-        && crate::rules::external_user_dirs_enabled(ctx.storage)
-        && let Some(home) = ctx.home_dir
+        && crate::rules::external_user_dirs_enabled(ctx.0)
+        && let Some(home) = ctx.3
         && let Some(canon_home) = canonicalize_normalized(home)
     {
         (
