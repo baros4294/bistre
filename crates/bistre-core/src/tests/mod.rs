@@ -5,6 +5,7 @@ mod continuation_tiers_tests;
 mod core_tests;
 mod daemon_ipc_tests;
 pub(crate) mod egress_tests;
+mod engine;
 mod gemini_signature_tests;
 mod ipc_hardening_tests;
 mod markdown_links_tests;
