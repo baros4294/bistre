@@ -201,6 +201,8 @@ impl StepTestHarness {
             frozen_system_prompt: None,
             tool_batch_history: VecDeque::new(),
             wal_ck: Mutex::new(StreamingWalCheckpointer::default()),
+            last_wal_backpressure_warn: Mutex::new(None),
+            run_finalized_in_commit: false,
         }
     }
 }

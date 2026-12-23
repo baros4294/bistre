@@ -20,7 +20,10 @@ pub use atomic_io::{
     is_transient_sharing_error, rename_with_sharing_retry_sync, restrict_file_permissions,
     unique_sibling_tmp,
 };
+pub mod civil_date;
 pub mod dialect;
+pub mod failpoints;
+pub mod mime_sniff;
 #[cfg(windows)]
 pub mod win32_acl;
 pub use dialect::{

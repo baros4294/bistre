@@ -15,7 +15,7 @@ use crate::{StorageHandle, map_sqlite_err, now_unix_ms, thread_repo::exec_cached
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs";
+pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs";
 const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -76,42 +76,39 @@ pub struct AgentRunUpdate {
 impl StorageHandle {
     /// Creates and persists a new durable `agent_runs` row in SQLite WAL.
     pub fn create_agent_run(&self, input: CreateAgentRunParams) -> BistreResult<AgentRunRecord> {
-        let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-        let max_steps = input.max_steps.min(500);
-
+        let run = AgentRunRecord {
+            id: Uuid::now_v7().to_string(),
+            thread_id: input.thread_id,
+            parent_run_id: input.parent_run_id,
+            root_node_id: input.root_node_id,
+            mode: input.mode,
+            status: RunStatus::Running,
+            step_index: 0,
+            max_steps: input.max_steps.min(500),
+            unattended_policy: input.unattended_policy,
+            worktree_path: input.worktree_path,
+            retry_after_ms: None,
+            last_heartbeat_ms: now,
+            partial_text_buffer: String::new(),
+            partial_thinking_buffer: String::new(),
+            cost_micros: MoneyMicros::ZERO,
+            error_key: None,
+            created_at_ms: now,
+            updated_at_ms: now,
+            spawn_depth: 0,
+            sub_run_id: None,
+            worktree_owner: None,
+            held_by: None,
+            stop_reason: None,
+        };
         self.write(move |conn| {
             exec_cached(
                 conn,
                 "INSERT INTO agent_runs (id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, NULL, ?10, '', '', 0, NULL, ?10, ?10)",
-                params![id, input.thread_id, input.parent_run_id, input.root_node_id, input.mode.as_str(), RunStatus::Running.as_str(), i64::from(max_steps), input.unattended_policy.as_str(), input.worktree_path, now],
+                params![run.id, run.thread_id, run.parent_run_id, run.root_node_id, run.mode.as_str(), RunStatus::Running.as_str(), i64::from(run.max_steps), run.unattended_policy.as_str(), run.worktree_path, now],
             )?;
-
-            Ok(AgentRunRecord {
-                id,
-                thread_id: input.thread_id,
-                parent_run_id: input.parent_run_id,
-                root_node_id: input.root_node_id,
-                mode: input.mode,
-                status: RunStatus::Running,
-                step_index: 0,
-                max_steps,
-                unattended_policy: input.unattended_policy,
-                worktree_path: input.worktree_path,
-                retry_after_ms: None,
-                last_heartbeat_ms: now,
-                partial_text_buffer: String::new(),
-                partial_thinking_buffer: String::new(),
-                cost_micros: MoneyMicros::ZERO,
-                error_key: None,
-                created_at_ms: now,
-                updated_at_ms: now,
-                spawn_depth: 0,
-                sub_run_id: None,
-                worktree_owner: None,
-                held_by: None,
-                stop_reason: None,
-            })
+            Ok(run)
         })
     }
 
@@ -200,17 +197,16 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let mut q = crate::search::SqlQuery::new(format!("{AGENT_RUN_SELECT} WHERE 1=1"));
-        q.opt(
-            " AND thread_id = ?",
-            thread_id.map(|t| rusqlite::types::Value::Text(t.into())),
+        let active_clause = if only_active {
+            format!(" AND {ACTIVE_RUN_STATUS_SQL}")
+        } else {
+            String::new()
+        };
+        let sql = format!(
+            "{AGENT_RUN_SELECT} WHERE (?1 IS NULL OR thread_id = ?1){active_clause} ORDER BY updated_at_ms DESC LIMIT ?2"
         );
-        if only_active {
-            q.sql.push_str(" AND ");
-            q.sql.push_str(ACTIVE_RUN_STATUS_SQL);
-        }
-        q.int(" ORDER BY updated_at_ms DESC LIMIT ?", capped);
-        let mut runs = q.query(&conn, map_agent_run_row)?;
+        let mut runs =
+            crate::query_all(&conn, &sql, params![thread_id, capped], map_agent_run_row)?;
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -317,23 +313,23 @@ impl StorageHandle {
                 "empty_steering_message",
             ));
         }
-        let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
+        let msg = SteeringMessage {
+            id: Uuid::now_v7().to_string(),
+            thread_id,
+            run_id,
+            content: clean,
+            attachments_json,
+            status: "pending".to_owned(),
+            created_at_ms: now,
+        };
         self.write(move |conn| {
             exec_cached(
                 conn,
                 "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
-                params![id, thread_id, run_id, clean, attachments_json, now],
+                params![msg.id, msg.thread_id, msg.run_id, msg.content, msg.attachments_json, now],
             )?;
-            Ok(SteeringMessage {
-                id,
-                thread_id,
-                run_id,
-                content: clean,
-                attachments_json,
-                status: "pending".to_owned(),
-                created_at_ms: now,
-            })
+            Ok(msg)
         })
     }
 
