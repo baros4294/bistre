@@ -168,10 +168,8 @@ pub(crate) fn check_policy_lock_mode(
             POLICY_LOCK_REL_PATH,
             1,
             "policy-lock",
-            format!(
-                "{POLICY_LOCK_REL_PATH}:1 missing or invalid JSON; run interactive `just policy-rehash` in a human TTY."
-            ),
-            "Revert unauthorized edits or run interactive `just policy-rehash` in a human TTY.",
+            format!("{POLICY_LOCK_REL_PATH}:1 missing or invalid JSON; run `just policy-rehash`."),
+            "Revert unauthorized edits or run `just policy-rehash`.",
         ));
         return;
     };
@@ -190,7 +188,7 @@ pub(crate) fn check_policy_lock_mode(
                 1,
                 "policy-lock",
                 format!("policy-protected file is not locked in {POLICY_LOCK_REL_PATH}."),
-                "Revert unauthorized policy file additions or update via interactive `just policy-rehash`.",
+                "Revert unauthorized policy file additions or update via `just policy-rehash`.",
             ));
             continue;
         };
@@ -216,9 +214,9 @@ pub(crate) fn check_policy_lock_mode(
                 1,
                 "policy-lock",
                 format!(
-                    "SHA-256 mismatch against {POLICY_LOCK_REL_PATH} (tamper detected; requires interactive TTY `just policy-rehash`)."
+                    "SHA-256 mismatch against {POLICY_LOCK_REL_PATH} (run `just policy-rehash` after intentional policy updates)."
                 ),
-                "Revert unauthorized guard/lint/hook/config edits or run interactive `just policy-rehash`.",
+                "Revert unauthorized guard/lint/hook/config edits or run `just policy-rehash`.",
             ));
         }
     }
@@ -238,7 +236,7 @@ fn check_locked_deletions_and_ratchets(
                 1,
                 "policy-lock",
                 "locked policy file was deleted or is missing from workspace.",
-                "Restore the deleted policy file or run interactive `just policy-rehash`.",
+                "Restore the deleted policy file or run `just policy-rehash`.",
             ));
         }
     }
@@ -253,7 +251,7 @@ fn check_locked_deletions_and_ratchets(
                 format!(
                     "ratchet `{key}` ({locked_val:?}) disagrees with guard constant ({expected_val})."
                 ),
-                "Align ratchet constant with `.guard/policy.lock.json` via interactive `just policy-rehash`.",
+                "Align ratchet constant with `.guard/policy.lock.json` via `just policy-rehash`.",
             ));
         }
     }
