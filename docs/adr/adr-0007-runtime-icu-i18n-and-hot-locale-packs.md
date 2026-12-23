@@ -1,4 +1,4 @@
-# ADR-0007: Single-Source Metadata ICU Catalog, Runtime Hot-Loadable Locale Packs
+# ADR-0007: Single-Source Metadata ICU Catalog with Hot-Loadable Locale Packs
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

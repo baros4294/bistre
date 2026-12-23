@@ -52,7 +52,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
 
   /// The open page, or null at the root list. A general "open Settings" lands on the list;
-  /// an explicit link to a specific page (including Providers & Keys) opens that page directly.
+  /// an explicit link to a specific page (including Providers) opens that page directly.
   late SettingsTab? _mobilePage = widget.controller.settingsOpenedExplicitly
       ? widget.controller.settingsTab
       : null;

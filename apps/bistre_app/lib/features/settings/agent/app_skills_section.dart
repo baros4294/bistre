@@ -12,7 +12,7 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_rows.dart' show SettingsInputActionBar;
 
-/// Settings > Memory & Skills > Bistre's skills: the skills offered in every chat with tools
+/// Settings > Memory > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall
 /// replaces the skill of the same name), or saved from a reply; each can be removed.
 class AppSkillsSection extends StatefulWidget {

@@ -167,7 +167,7 @@ void main() {
         expect(find.bySemanticsLabel('Send'), findsNothing);
         has(const [
           'Connect an AI provider',
-          'Verify & connect',
+          'Connect',
           'Open full provider settings',
         ]);
         await tapVisible(t, find.text('Open full provider settings'));

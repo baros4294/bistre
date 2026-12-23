@@ -57,12 +57,12 @@ impl ToolIdPlan {
     #[must_use]
     pub(crate) fn new_with_max_len(history: &[NodeRecord], max_len: usize) -> Self {
         let parsed = ParsedHistory::from_slice(history);
-        Self::new_with_metas_and_max_len(parsed.nodes(), parsed.metas(), max_len)
+        Self::with_metas_bounded(parsed.nodes(), parsed.metas(), max_len)
     }
 
     /// [`Self::new_with_max_len`] reusing pre-parsed `metas` aligned 1:1 with `history`.
     #[must_use]
-    pub(crate) fn new_with_metas_and_max_len(
+    pub(crate) fn with_metas_bounded(
         history: &[NodeRecord],
         metas: &[ParsedTurnWireMeta],
         max_len: usize,
@@ -227,11 +227,11 @@ fn overlaps_any_range(start: usize, end: usize, ranges: &[(usize, usize)]) -> bo
 /// `<function_call>{...}</function_call>` calls emitted as plain text by local/open models,
 /// skipping Markdown fenced code blocks and deduplicating identical invocations.
 #[cfg(test)]
-pub(crate) fn heal_and_dedup_tool_calls(
+pub(crate) fn sanitize_tool_calls(
     native_calls: Vec<ParsedToolCall>,
     assistant_text: &str,
 ) -> (Vec<ParsedToolCall>, String) {
-    heal_and_dedup_tool_calls_filtered(native_calls, assistant_text, None)
+    sanitize_tool_calls_filtered(native_calls, assistant_text, None)
 }
 
 fn collect_xml_tool_matches(
@@ -272,9 +272,9 @@ fn splice_removed_ranges(text: &str, remove_ranges: &[(usize, usize)]) -> String
     cleaned.trim().to_owned()
 }
 
-/// Like [`heal_and_dedup_tool_calls`], additionally requiring extracted tool names to match an
+/// Like [`sanitize_tool_calls`], additionally requiring extracted tool names to match an
 /// exact declared tool name when `allowed_tool_names` is `Some`.
-pub(crate) fn heal_and_dedup_tool_calls_filtered(
+pub(crate) fn sanitize_tool_calls_filtered(
     native_calls: Vec<ParsedToolCall>,
     assistant_text: &str,
     allowed_tool_names: Option<&HashSet<String>>,
