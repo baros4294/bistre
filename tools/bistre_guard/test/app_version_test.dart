@@ -78,7 +78,7 @@ void main() {
     },
   );
 
-  test('writeAppVersion self-heals drifted README download URLs and badge', () {
+  test('writeAppVersion self-heals drifted README download URLs, badge, and policy strings', () {
     final root = Directory.systemTemp.createTempSync('bistre-version-readme-');
     addTearDown(() => root.deleteSync(recursive: true));
     File('${root.path}/Cargo.toml')
@@ -89,7 +89,10 @@ void main() {
     File('${root.path}/README.md').writeAsStringSync(
       'https://example.invalid/releases/download/v1.7.0/bistre-v1.7.0-windows-x64-setup.exe\n'
       'https://example.invalid/releases/download/v1.7.0/sha256sums-windows-x64.txt\n'
-      'https://img.shields.io/badge/version-v1.7.0-9C5D18 alt="Version v1.7.0"\n',
+      'https://example.invalid/releases/download/v1.7.0/checksums.txt\n'
+      'https://img.shields.io/badge/version-v1.7.0-9C5D18 alt="Version v1.7.0"\n'
+      '**Platform & ABI policy (v1.7.0):** Windows and Linux. **macOS and iOS are unsupported in v1.7.0.**\n'
+      'Rust 1.100.0 | Flutter 3.50.1 | Expand-Contract migrations (v21)\n',
     );
     writeAppVersion(root, _v('2.1.0', 23));
     final readme = File('${root.path}/README.md').readAsStringSync();
@@ -102,8 +105,63 @@ void main() {
       readme,
       contains('/releases/download/v2.1.0/sha256sums-windows-x64.txt'),
     );
+    expect(readme, contains('/releases/download/v2.1.0/checksums.txt'));
     expect(readme, contains('version-v2.1.0-9C5D18'));
     expect(readme, contains('alt="Version v2.1.0"'));
+    expect(readme, contains('**Platform & ABI policy (v2.1.0):**'));
+    expect(readme, contains('**macOS and iOS are unsupported in v2.1.0.**'));
+    expect(
+      readme,
+      contains(
+        'Rust 1.100.0 | Flutter 3.50.1 | Expand-Contract migrations (v21)',
+      ),
+    );
+  });
+
+  test('writeAppVersion round-trips prerelease versions across all README references', () {
+    final root = Directory.systemTemp.createTempSync('bistre-version-pre-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    File('${root.path}/Cargo.toml')
+        .writeAsStringSync('[workspace.package]\nversion = "2.7.0"\n');
+    Directory('${root.path}/apps/bistre_app').createSync(recursive: true);
+    File('${root.path}/apps/bistre_app/pubspec.yaml')
+        .writeAsStringSync('name: bistre_app\nversion: 2.7.0+31\n');
+    File('${root.path}/README.md').writeAsStringSync(
+      'https://example.invalid/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.AppImage\n'
+      'https://example.invalid/releases/download/v2.7.0/sha256sums-linux-x64.txt\n'
+      'https://img.shields.io/badge/version-v2.7.0-9C5D18 alt="Version v2.7.0"\n'
+      '**Platform & ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n',
+    );
+
+    writeAppVersion(root, _v('2.8.0-rc.1', 32));
+    final preReadme = File('${root.path}/README.md').readAsStringSync();
+    expect(
+      preReadme,
+      contains(
+        '/releases/download/v2.8.0-rc.1/bistre-v2.8.0-rc.1-linux-x64.AppImage',
+      ),
+    );
+    expect(preReadme, contains('version-v2.8.0-rc.1-9C5D18'));
+    expect(preReadme, contains('alt="Version v2.8.0-rc.1"'));
+    expect(preReadme, contains('**Platform & ABI policy (v2.8.0-rc.1):**'));
+    expect(
+      preReadme,
+      contains('**macOS and iOS are unsupported in v2.8.0-rc.1.**'),
+    );
+
+    writeAppVersion(root, _v('2.8.0', 33));
+    final stableReadme = File('${root.path}/README.md').readAsStringSync();
+    expect(stableReadme, isNot(contains('2.8.0-rc.1')));
+    expect(
+      stableReadme,
+      contains('/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage'),
+    );
+    expect(stableReadme, contains('version-v2.8.0-9C5D18'));
+    expect(stableReadme, contains('**Platform & ABI policy (v2.8.0):**'));
+    expect(
+      stableReadme,
+      contains('**macOS and iOS are unsupported in v2.8.0.**'),
+    );
   });
 
   test('parses SemVer 2.0.0 prereleases, orders them, rejects leading zeros, and translates Debian ~', () {
