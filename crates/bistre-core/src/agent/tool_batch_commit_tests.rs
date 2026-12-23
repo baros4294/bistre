@@ -359,3 +359,31 @@ async fn rejection_feedback_is_delivered_on_deny_and_stop() -> Result<(), Box<dy
     assert!(stop_content.contains("User feedback: Pausing to review manually"));
     Ok(())
 }
+
+#[test]
+fn append_approval_feedback_handles_empty_and_non_empty_output() {
+    use crate::agent::shell_prefix_allowlist::append_approval_feedback;
+    assert_eq!(
+        append_approval_feedback(String::new(), Some("  focus on tests  ")),
+        "[User steering note]\nfocus on tests"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), Some("  keep going  ")),
+        "command ok\n\n[User steering note]\nkeep going"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), Some("   \n\t ")),
+        "command ok"
+    );
+    assert_eq!(
+        append_approval_feedback("command ok".to_owned(), None),
+        "command ok"
+    );
+    assert_eq!(append_approval_feedback(String::new(), None), "");
+    let long_note = "a".repeat(2500);
+    let expected_bounded = format!("[User steering note]\n{}", "a".repeat(2000));
+    assert_eq!(
+        append_approval_feedback(String::new(), Some(&long_note)),
+        expected_bounded
+    );
+}

@@ -54,8 +54,7 @@ pub(crate) fn running_tool_summary(name: &str, args: &Value) -> String {
             }
             let flat: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
             let preview = if flat.chars().count() > 120 {
-                let cut: String = flat.chars().take(117).collect();
-                format!("{cut}...")
+                format!("{}...", flat.chars().take(117).collect::<String>())
             } else {
                 flat
             };
@@ -110,8 +109,7 @@ pub(crate) fn format_turn_meter(
         .checked_div(cum_in)
         .unwrap_or(0);
     let cost_part = if show_cost {
-        let micros = total_cost.as_micros().max(0);
-        let cents = micros / 10_000;
+        let cents = total_cost.as_micros().max(0) / 10_000;
         format!(" | ${}.{:02}", cents / 100, cents % 100)
     } else {
         String::new()
@@ -166,38 +164,37 @@ pub(crate) async fn execute_tool_batch(
         calls,
     )
     .await;
-    let commit_failed = |parent_id: &str,
-                         call: &StoredToolCall,
-                         risk_tier: ToolRiskTier,
-                         intent_state: Option<ToolIntentState>,
-                         step: ToolStepSettlement,
-                         output_text: &str,
-                         duration_ms: i64| {
-        finish_tool_post_dispatch(
-            storage,
-            events_tx,
-            PostDispatchCommit {
-                thread_id,
-                run_id,
-                parent_id,
-                call,
-                risk_tier,
-                intent_state,
-                step,
-                output_text,
-                is_error: true,
-                media_attachments: Vec::new(),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms,
-            },
-        )
-    };
     let last_idx = calls.len().saturating_sub(1);
 
     for (call_idx, call) in calls.iter().enumerate() {
+        let commit_failed = |parent_id: &str,
+                             risk_tier: ToolRiskTier,
+                             intent_state: Option<ToolIntentState>,
+                             step: ToolStepSettlement,
+                             output_text: &str,
+                             duration_ms: i64| {
+            finish_tool_post_dispatch(
+                storage,
+                events_tx,
+                PostDispatchCommit {
+                    thread_id,
+                    run_id,
+                    parent_id,
+                    call,
+                    risk_tier,
+                    intent_state,
+                    step,
+                    output_text,
+                    is_error: true,
+                    media_attachments: Vec::new(),
+                    diff_text: None,
+                    checkpoint_id: None,
+                    duration_ms,
+                },
+            )
+        };
         let reject = |p: &str, r: ToolRiskTier, out: &str| {
-            commit_failed(p, call, r, None, ToolStepSettlement::Skip, out, 0)
+            commit_failed(p, r, None, ToolStepSettlement::Skip, out, 0)
         };
         let append_meter = |mut text: String| -> String {
             if call_idx == last_idx
@@ -329,12 +326,8 @@ pub(crate) async fn execute_tool_batch(
                     );
                 };
                 let emit_power = || {
-                    emit(
-                        events_tx,
-                        EngineEvent::PowerStatusChanged {
-                            status: services.power.status(),
-                        },
-                    );
+                    let status = services.power.status();
+                    emit(events_tx, EngineEvent::PowerStatusChanged { status });
                 };
                 set_run_status("agent_run_waiting_approval", RunStatus::WaitingApproval);
                 emit_logged(storage, events_tx, Some(thread_id.to_owned()), request);
@@ -456,7 +449,6 @@ pub(crate) async fn execute_tool_batch(
             emit_simple_update("failed", msg.clone(), msg.clone(), hook_duration_ms);
             parent_id = commit_failed(
                 &parent_id,
-                call,
                 risk,
                 None,
                 ToolStepSettlement::InsertFailed {
@@ -634,7 +626,6 @@ pub(crate) async fn execute_tool_batch(
                 emit_simple_update("failed", err_text.clone(), err_text.clone(), duration_ms);
                 parent_id = commit_failed(
                     &parent_id,
-                    call,
                     risk,
                     Some(end_state),
                     step,
