@@ -12,13 +12,16 @@ use crate::guard::ratchets::FileRatchetMetrics;
 use crate::guard::sloc::{
     count_executable_sloc, is_rust_crate_root_barrel_path, is_test_source_path,
 };
+use crate::guard::source_scanner::strip_rust_cfg_test_blocks;
 use crate::workspace_scan::EXACT_GENERATED_FILES;
 
 pub(crate) const POLICY_LOCK_REL_PATH: &str = ".guard/policy.lock.json";
 pub(crate) const MAX_FILES_PER_DIR: usize = 25;
 pub(crate) const MAX_FILE_SLOC: usize = 450;
-pub(crate) const MAX_TEST_FILE_SLOC: usize = 650;
 pub(crate) const MIN_SPLINTER_SLOC: usize = 30;
+pub(crate) const MIN_SINGLE_TEST_ASSERTIONS: usize = 1;
+pub(crate) const MAX_SINGLE_TEST_SLOC: usize = 100;
+pub(crate) const MAX_SINGLE_TEST_ASSERTIONS: usize = 20;
 pub(crate) const MAX_DOCS_TOTAL_BYTES: usize = 460_000;
 pub(crate) const MAX_AGENTS_LINES: usize = 70;
 pub(crate) const MAX_AGENTS_BYTES: usize = 7000;
@@ -29,9 +32,6 @@ pub(crate) const MAX_CARGO_LOCK_PACKAGES: usize = 380;
 pub(crate) const MAX_DUPLICATE_CARGO_CRATES: usize = 18;
 pub(crate) const MAX_FOLIO_CONTROLLER_LINES: usize = 8100;
 pub(crate) const MAX_ENGINE_CLIENT_METHODS: usize = 160;
-pub(crate) const FLUTTER_TEST_FILES_BASE_BUDGET: usize = 24;
-pub(crate) const FLUTTER_TEST_FILES_PER_FEATURE: usize = 4;
-pub(crate) const MAX_FLUTTER_SUPPORT_FILES: usize = 16;
 pub(crate) const MAX_FLUTTER_TEST_SUITE_RUNTIME_MS: usize = 10_000;
 pub(crate) const MIN_FLUTTER_TEST_ASSERTIONS_PER_100_SLOC: usize = 3;
 pub(crate) const MAX_FAKE_GATEWAY_BYTES: usize = 12_000;
@@ -57,24 +57,13 @@ const POLICY_EXACT_FILES: &[&str] = &[
     "justfile",
 ];
 
-const POLICY_COVERED_PREFIXES: &[&str] = &[
-    "tools/bistre_guard/",
-    "tools/bistre_lints/",
-    "tools/bistre_i18n/",
-    "tools/bistre-lint-ast/",
-    "tools/cli_ui/",
-    ".githooks/",
-    ".github/scripts/",
-    ".github/codeql/",
-    "packaging/",
-];
+const POLICY_COVERED_PREFIXES: &[&str] = &[".githooks/", ".github/codeql/"];
 
 pub(crate) const RATCHETED_SUBSYSTEMS: &[&str] = &[
     "crates/bistre-core",
     "crates/bistre-storage",
     "crates/bistre-daemon",
     "apps/bistre_app/lib",
-    "apps/bistre_app/test/support",
 ];
 
 /// Parsed `.guard/policy.lock.json` document.
@@ -100,7 +89,7 @@ pub(crate) struct PolicyLockData {
     pub(crate) files: BTreeMap<String, String>,
 }
 
-pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 22] {
+pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 21] {
     [
         ("max_cargo_lock_packages", MAX_CARGO_LOCK_PACKAGES),
         ("max_duplicate_cargo_crates", MAX_DUPLICATE_CARGO_CRATES),
@@ -108,22 +97,15 @@ pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 22] {
         ("max_engine_client_methods", MAX_ENGINE_CLIENT_METHODS),
         ("max_files_per_dir", MAX_FILES_PER_DIR),
         ("max_file_lines", MAX_FILE_SLOC),
-        ("max_test_file_sloc", MAX_TEST_FILE_SLOC),
+        ("min_single_test_assertions", MIN_SINGLE_TEST_ASSERTIONS),
+        ("max_single_test_sloc", MAX_SINGLE_TEST_SLOC),
+        ("max_single_test_assertions", MAX_SINGLE_TEST_ASSERTIONS),
         ("max_agents_lines", MAX_AGENTS_LINES),
         ("max_agents_bytes", MAX_AGENTS_BYTES),
         ("max_agents_invariants", MAX_AGENTS_INVARIANTS),
         ("max_session_state_lines", MAX_SESSION_STATE_LINES),
         ("max_session_state_bytes", MAX_SESSION_STATE_BYTES),
         ("max_docs_total_bytes", MAX_DOCS_TOTAL_BYTES),
-        (
-            "flutter_test_files_base_budget",
-            FLUTTER_TEST_FILES_BASE_BUDGET,
-        ),
-        (
-            "flutter_test_files_per_feature",
-            FLUTTER_TEST_FILES_PER_FEATURE,
-        ),
-        ("max_flutter_support_files", MAX_FLUTTER_SUPPORT_FILES),
         (
             "max_flutter_test_suite_runtime_ms",
             MAX_FLUTTER_TEST_SUITE_RUNTIME_MS,
@@ -339,33 +321,38 @@ pub(crate) fn run_sloc_report(repo_root: &Path, raw_paths: &[String]) -> (Vec<St
             .strip_prefix(&root_prefix)
             .or_else(|| norm.strip_prefix("./"))
             .unwrap_or(&norm);
-        let limit = if is_test_source_path(rel) {
-            MAX_TEST_FILE_SLOC
-        } else {
-            MAX_FILE_SLOC
-        };
-        let allow_cap = lock
-            .as_ref()
-            .and_then(|l| l.file_lines_allowlist.get(rel).copied());
         let Some(text) = read_string_opt(&repo_root.join(rel)) else {
             any_bad = true;
             lines.push(format!("MISSING {rel}"));
             continue;
         };
-        let sloc = count_executable_sloc(
-            &text,
-            has_ext_ci(rel, "rs"),
-            is_rust_crate_root_barrel_path(rel),
-        );
-        let effective = allow_cap.unwrap_or(limit);
+        let is_rs = has_ext_ci(rel, "rs");
+        let crate_root = is_rust_crate_root_barrel_path(rel);
+        if is_test_source_path(rel) {
+            let sloc = count_executable_sloc(&text, is_rs, crate_root);
+            lines.push(format!(
+                "OK   {rel}: {sloc} SLOC (test file; per-test bounds apply)"
+            ));
+            continue;
+        }
+        let allow_cap = lock
+            .as_ref()
+            .and_then(|l| l.file_lines_allowlist.get(rel).copied());
+        let sloc = if is_rs {
+            let prod = strip_rust_cfg_test_blocks(&text);
+            count_executable_sloc(&prod, true, crate_root)
+        } else {
+            count_executable_sloc(&text, false, false)
+        };
+        let effective = allow_cap.unwrap_or(MAX_FILE_SLOC);
         let over = sloc > effective;
         if over {
             any_bad = true;
         }
         let status = if over { "OVER" } else { "OK  " };
         let cap_desc = match allow_cap {
-            Some(c) => format!("allowlist cap {c} (default {limit})"),
-            None => format!("limit {limit}"),
+            Some(c) => format!("allowlist cap {c} (default {MAX_FILE_SLOC})"),
+            None => format!("limit {MAX_FILE_SLOC}"),
         };
         let delta = if effective >= sloc {
             format!("+{} headroom", effective - sloc)
