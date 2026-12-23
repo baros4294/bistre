@@ -71,7 +71,6 @@ class PinnedRepliesModal extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineNode node,
   ) => FolioSurface(
-    borderRadius: 10,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: BistreSpacing.s4,
@@ -313,7 +312,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         open: open,
         child: BistreSpacing.only(t: BistreSpacing.s8).pad(
           FolioSurface(
-            borderRadius: 8,
+            borderRadius: BistreRadius.r8,
             child: InkText(text, role: InkTextRole.codeBlock),
           ),
         ),
@@ -495,7 +494,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           ScrollEdgeFade.singleChild(
             fadeColor: _t.bgElevated,
             child: FolioSurface(
-              borderRadius: 8,
+              borderRadius: BistreRadius.r8,
               child: BistreSelectableRegion(
                 child: InkText(text, role: InkTextRole.codeBlock),
               ),

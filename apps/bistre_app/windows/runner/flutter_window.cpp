@@ -320,7 +320,8 @@ void FlutterWindow::EnsureTrayIcon(bool enable) {
 
 void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
                                     const std::wstring& body,
-                                    bool play_sound) {
+                                    bool play_sound,
+                                    bool critical) {
   HWND hwnd = GetHandle();
   if (hwnd == nullptr) return;
   const bool was_added = tray_icon_added_;
@@ -337,6 +338,15 @@ void FlutterWindow::ShowTrayBalloon(const std::wstring& title,
   Shell_NotifyIconW(NIM_MODIFY, &nid);
   // With the tray off, the icon stays only while the balloon shows.
   if (!was_added && !tray_enabled_) tray_for_balloon_only_ = true;
+  if (critical) {
+    FLASHWINFO fwi{};
+    fwi.cbSize = sizeof(fwi);
+    fwi.hwnd = hwnd;
+    fwi.dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG;
+    fwi.uCount = 0;
+    fwi.dwTimeout = 0;
+    FlashWindowEx(&fwi);
+  }
 }
 
 bool FlutterWindow::QueueWav(
@@ -958,9 +968,12 @@ void FlutterWindow::HandleDesktopHostCall(
   }
 
   if (method == "showNotification" && args != nullptr) {
+    const bool critical = GetStringArg(*args, "urgency") == "critical";
+    last_notification_thread_id_ = GetStringArg(*args, "threadId");
     ShowTrayBalloon(Utf8ToWide(GetStringArg(*args, "title", "Bistre")),
                     Utf8ToWide(GetStringArg(*args, "body")),
-                    GetBoolArg(*args, "playSound", false));
+                    GetBoolArg(*args, "playSound", false),
+                    critical);
     result->Success(flutter::EncodableValue(true));
     return;
   }
@@ -1335,11 +1348,25 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         EnsureTrayIcon(false);
         tray_for_balloon_only_ = false;
       }
+      if (lparam == NIN_BALLOONTIMEOUT || lparam == NIN_BALLOONHIDE) {
+        last_notification_thread_id_.clear();
+        return 0;
+      }
+      if (lparam == NIN_BALLOONUSERCLICK) {
+        const std::string thread_id = std::move(last_notification_thread_id_);
+        last_notification_thread_id_.clear();
+        if (!thread_id.empty()) {
+          OpenFromQuickAsk(thread_id);
+        } else {
+          RestoreFromTray();
+        }
+        return 0;
+      }
       if (lparam == WM_RBUTTONUP && tray_enabled_) {
         ShowTrayMenu();
         return 0;
       }
-      if (lparam == NIN_BALLOONUSERCLICK || lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK ||
+      if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK ||
           lparam == WM_RBUTTONUP) {
         RestoreFromTray();
         return 0;

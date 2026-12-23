@@ -59,17 +59,21 @@ fn clipboard_commands_mime_preference_and_wayland_fallback() {
 
 #[test]
 fn notification_picker_and_wav_commands_sanitize_arguments() {
-    let args = notification_args("--help", "-u critical\u{7}", true);
+    let args = notification_args("--help", "-u critical\u{7}", true, "critical");
     let pos = args.iter().position(|a| a == "--");
     assert_eq!(pos, Some(args.len() - 3), "{args:?}");
     let second = args.get(args.len() - 2).map(String::as_str);
     assert_eq!(second, Some("--help"));
     assert_eq!(args.last().map(String::as_str), Some("-u critical"));
+    assert!(args.contains(&"--urgency=critical".to_owned()));
     assert!(args.contains(&"string:sound-name:message-new-instant".to_owned()));
-    let silent = notification_args("a", "b", false);
+    let silent = notification_args("a", "b", false, "normal");
+    assert!(silent.contains(&"--urgency=normal".to_owned()));
     assert!(silent.contains(&"--hint".to_owned()));
     assert!(silent.contains(&"boolean:suppress-sound:true".to_owned()));
-    let clipped = notification_args("t", &"é".repeat(MAX_NOTIFICATION_CHARS + 50), false);
+    let unknown = notification_args("a", "b", false, "--expire-time=0");
+    assert!(unknown.contains(&"--urgency=normal".to_owned()));
+    let clipped = notification_args("t", &"é".repeat(MAX_NOTIFICATION_CHARS + 50), false, "");
     let clipped_len = clipped.last().map(|b| b.chars().count());
     assert_eq!(clipped_len, Some(MAX_NOTIFICATION_CHARS));
     let [(zenity, z_args), (kdialog, k_args)] = folder_picker_commands("Choose --directory");

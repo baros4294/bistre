@@ -389,6 +389,176 @@ void registerQuickAskTests() {
     },
   );
 
+  test('UiDisplayPrefs alert toggles default true and formatDesktopAlertBody respects masking', () {
+    const defaults = UiDisplayPrefs();
+    expect(defaults.desktopNotifyOnApproval, isTrue);
+    expect(defaults.desktopNotifyOnFailure, isTrue);
+    final roundTrip = UiDisplayPrefs.fromJson(
+      defaults
+          .copyWith(
+            desktopNotifyOnApproval: false,
+            desktopNotifyOnFailure: false,
+          )
+          .toJson(),
+    );
+    expect(roundTrip.desktopNotifyOnApproval, isFalse);
+    expect(roundTrip.desktopNotifyOnFailure, isFalse);
+    expect(UiDisplayPrefs.fromJson(const {}).desktopNotifyOnApproval, isTrue);
+    expect(UiDisplayPrefs.fromJson(const {}).desktopNotifyOnFailure, isTrue);
+
+    expect(
+      BistreQuickAskHost.formatDesktopAlertBody(
+        kind: 'approval',
+        threadTitle: 'Secret Plan',
+        masked: false,
+        detail: 'run_shell',
+      ),
+      'Secret Plan - run_shell',
+    );
+    final maskedApproval = BistreQuickAskHost.formatDesktopAlertBody(
+      kind: 'approval',
+      threadTitle: 'Secret Plan',
+      masked: true,
+      detail: 'run_shell --token=xyz',
+    );
+    expect(maskedApproval, 'Tool approval needed');
+    expect(maskedApproval.contains('Secret Plan'), isFalse);
+    expect(maskedApproval.contains('run_shell'), isFalse);
+    expect(
+      BistreQuickAskHost.formatDesktopAlertBody(
+        kind: 'failure',
+        threadTitle: 'Secret Plan',
+        masked: true,
+      ),
+      'Run failed',
+    );
+  });
+
+  testWidgets(
+    'unfocused approval and failure alerts set urgency, deduplicate diagnostics, and honor toggles',
+    (tester) async {
+      const channel = MethodChannel('bistre/desktop_host');
+      var focused = false;
+      final urgentCalls = <bool>[];
+      final notifications = <Map<String, Object?>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'isWindowFocused') return focused;
+            if (call.method == 'setWindowUrgent') {
+              urgentCalls.add((call.arguments as Map)['urgent'] as bool);
+              return true;
+            }
+            return null;
+          });
+      BistreDesktopHost.debugLinuxHostCallOverride = (action, args) async {
+        if (action == 'notify') notifications.add(args);
+        return true;
+      };
+      addTearDown(() {
+        BistreDesktopHost.debugLinuxHostCallOverride = null;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final chat = gw.seedThread(title: 'Deploy Script', updatedAtMs: 1000);
+      await withShell(tester, gw: gw, (s) async {
+        final ctrl = s.controller;
+        gw
+          ..emit(RunStartedEvent(threadId: chat.id, nodeId: 'n1'))
+          ..emit(
+            ToolApprovalRequestedEvent(
+              threadId: chat.id,
+              runId: 'r1',
+              callId: 'c1',
+              toolName: 'run_shell',
+              argumentsJson: '{"cmd":"rm -rf /tmp/x"}',
+              riskTier: 'high',
+            ),
+          );
+        await tester.pump();
+        expect(urgentCalls, [true]);
+        expect(notifications.length, 1);
+        expect(notifications.single['urgency'], 'critical');
+        expect(notifications.single['body'], 'Deploy Script - run_shell');
+
+        notifications.clear();
+        urgentCalls.clear();
+        gw
+          ..emit(
+            RunFinishedEvent(
+              threadId: chat.id,
+              nodeId: 'n1',
+              cancelled: false,
+              failed: true,
+            ),
+          )
+          ..emit(
+            DiagnosticRaisedEvent(
+              threadId: chat.id,
+              key: 'diag.provider.unreachable',
+            ),
+          );
+        await tester.pump();
+        expect(notifications.length, 1);
+        expect(notifications.single['urgency'], 'critical');
+        expect(notifications.single['body'], 'Deploy Script - Run failed');
+
+        notifications.clear();
+        await ctrl.saveUiPrefs(
+          ctrl.uiPrefs.copyWith(
+            desktopNotifyOnApproval: false,
+            desktopNotifyOnFailure: false,
+          ),
+          quiet: true,
+        );
+        gw
+          ..emit(RunStartedEvent(threadId: chat.id, nodeId: 'n2'))
+          ..emit(
+            ToolApprovalRequestedEvent(
+              threadId: chat.id,
+              runId: 'r2',
+              callId: 'c2',
+              toolName: 'run_shell',
+              argumentsJson: '{}',
+              riskTier: 'high',
+            ),
+          )
+          ..emit(
+            RunFinishedEvent(
+              threadId: chat.id,
+              nodeId: 'n2',
+              cancelled: false,
+              failed: true,
+            ),
+          );
+        await tester.pump();
+        expect(notifications, isEmpty);
+
+        focused = true;
+        await ctrl.saveUiPrefs(
+          ctrl.uiPrefs.copyWith(
+            desktopNotifyOnApproval: true,
+            desktopNotifyOnFailure: true,
+          ),
+          quiet: true,
+        );
+        gw
+          ..emit(RunStartedEvent(threadId: chat.id, nodeId: 'n3'))
+          ..emit(
+            RunFinishedEvent(
+              threadId: chat.id,
+              nodeId: 'n3',
+              cancelled: false,
+              failed: true,
+            ),
+          );
+        await tester.pump();
+        expect(notifications, isEmpty);
+      });
+    },
+  );
+
   testWidgets(
     'BistreQuickAskApp applies reduceMotion, rebuilds on OS high contrast, and caches resolved theme',
     (tester) async {
