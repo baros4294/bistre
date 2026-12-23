@@ -20,7 +20,7 @@ Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
 Finder _key(String k) => find.byKey(ValueKey<String>(k));
 Future<void> _settle(WidgetTester t) => pumpFrames(t, 6);
 
-void registerTurnRewindTests() {
+void main() {
   testWidgets(
     'slash /rewind and double-Esc open TurnRewindOverlay with diff preview and modes',
     (t) async {

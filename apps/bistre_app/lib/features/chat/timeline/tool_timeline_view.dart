@@ -315,7 +315,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                       ? SingleChildScrollView(
                           child: FocusableHorizontalScroller(
                             fadeColor: theme.bgCanvas,
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsetsDirectional.all(8),
                             borderRadius: BistreRadius.control,
                             child: IntrinsicWidth(
                               child: Column(

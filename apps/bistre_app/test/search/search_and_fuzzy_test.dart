@@ -24,8 +24,6 @@ import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/settings_fixtures.dart' show exerciseEscapeAndConfirm;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'global_search_async_panel_cases.dart';
-import 'inline_find_perf_cases.dart';
 
 EngineProviderModel _m(String id, String name) =>
     EngineProviderModel(id: id, displayName: name);
@@ -636,8 +634,6 @@ void main() {
       },
     );
   });
-  registerGlobalSearchAsyncPanelTests();
-  registerInlineFindPerfTests();
 
   testWidgets(
     'Inline delete confirmation protects memory entries and scheduled tasks',

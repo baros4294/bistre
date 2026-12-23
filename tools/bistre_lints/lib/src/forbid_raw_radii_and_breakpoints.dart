@@ -9,28 +9,32 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces canonical `BistreRadius.*` and `BistreBreakpoints.*` tokens
-/// outside `lib/design/` and `desktop_window_bounds.dart`.
+/// across `apps/bistre_app/lib/` (exempting only `bistre_theme_metrics.dart` and
+/// `desktop_window_bounds.dart`).
 /// Catches `BorderRadius.circular(N)`, `BorderRadiusDirectional.circular(N)`,
 /// `BorderRadius.all(Radius.circular(N))`, `BorderRadiusDirectional.all(Radius.circular(N))`,
-/// import-prefixed equivalents (`w.BorderRadius...`), and raw numeric width breakpoints.
+/// raw numeric `borderRadius: N` arguments, import-prefixed equivalents (`w.BorderRadius...`),
+/// and raw numeric width breakpoints.
 class ForbidRawRadiiAndBreakpointsRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_raw_radii_and_breakpoints',
-    'Raw BorderRadius/BorderRadiusDirectional literal or numeric width breakpoint is forbidden outside design/.',
+    'Raw BorderRadius/BorderRadiusDirectional literal, numeric borderRadius argument, or numeric width breakpoint is forbidden.',
     correctionMessage: 'Use BistreRadius.* for radii and isPhoneWidth(context) / BistreBreakpoints.* for breakpoints.',
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Temporary shrinking pre-2B baseline for legacy BorderRadiusDirectional.circular(12).
-  static const Set<String> _pre2bRadiiAllowlist = <String>{
-    'apps/bistre_app/lib/features/shell/chrome/tab_switcher_modal.dart',
-  };
-
   ForbidRawRadiiAndBreakpointsRule()
     : super(
         name: 'bistre_forbid_raw_radii_and_breakpoints',
-        description: 'Forbids raw BorderRadius/BorderRadiusDirectional literals and raw width breakpoint literals outside lib/design/.',
+        description: 'Forbids raw BorderRadius/BorderRadiusDirectional literals, numeric borderRadius arguments, and raw width breakpoint literals.',
       );
+
+  /// Pure path check used by both the analyzer rule and unit tests.
+  static bool isTargetPath(String normalizedPath) =>
+      normalizedPath.contains('/apps/bistre_app/lib/') &&
+      !isGeneratedDartPath(normalizedPath) &&
+      !isThemeMetricsPath(normalizedPath) &&
+      !normalizedPath.endsWith('/lib/platform/desktop_window_bounds.dart');
 
   @override
   LintCode get diagnosticCode => code;
@@ -41,7 +45,7 @@ class ForbidRawRadiiAndBreakpointsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context) ||
-        isBistreDesignLib(context) ||
+        isThemeMetricsFile(context) ||
         isWindowBoundsFile(context)) {
       return;
     }
@@ -77,11 +81,7 @@ class ForbidRawRadiiAndBreakpointsRule extends AnalysisRule {
     AstNode node,
     ArgumentList args, {
     Set<String>? importPrefixes,
-    String? repoRelPath,
   }) {
-    if (repoRelPath != null && _pre2bRadiiAllowlist.contains(repoRelPath)) {
-      return false;
-    }
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;
@@ -99,6 +99,19 @@ class ForbidRawRadiiAndBreakpointsRule extends AnalysisRule {
           _isRawRadiusCall(args.arguments.first as Expression, prefixes);
     }
     return false;
+  }
+
+  /// Pure helper for finding raw numeric `borderRadius: N` named arguments.
+  static List<NamedArgument> findRawBorderRadiusArgs(ArgumentList args) {
+    final hits = <NamedArgument>[];
+    for (final arg in args.arguments) {
+      if (arg is NamedArgument &&
+          arg.name.lexeme == 'borderRadius' &&
+          _isNumericLiteral(arg.argumentExpression)) {
+        hits.add(arg);
+      }
+    }
+    return hits;
   }
 
   /// Pure helper for checking raw width breakpoint comparisons (`size.width < 600`).
@@ -136,25 +149,31 @@ class _RadiiBreakpointVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
     if (ForbidRawRadiiAndBreakpointsRule.isRawRadiusViolation(
       node,
       node.argumentList,
-      repoRelPath: repoRelPath,
     )) {
       rule.reportAtNode(node);
+    }
+    for (final arg in ForbidRawRadiiAndBreakpointsRule.findRawBorderRadiusArgs(
+      node.argumentList,
+    )) {
+      rule.reportAtNode(arg);
     }
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
     if (ForbidRawRadiiAndBreakpointsRule.isRawRadiusViolation(
       node,
       node.argumentList,
-      repoRelPath: repoRelPath,
     )) {
       rule.reportAtNode(node);
+    }
+    for (final arg in ForbidRawRadiiAndBreakpointsRule.findRawBorderRadiusArgs(
+      node.argumentList,
+    )) {
+      rule.reportAtNode(arg);
     }
   }
 
