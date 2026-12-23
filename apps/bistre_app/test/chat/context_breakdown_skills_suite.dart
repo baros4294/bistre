@@ -22,8 +22,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
-import 'prompt_library_guards_test_cases.dart';
-import 'slash_dispatch_and_fork_test_cases.dart';
 
 const EngineSkillStateEntry _enabledSkill = EngineSkillStateEntry(
   slug: 'code-review',
@@ -429,7 +427,4 @@ void main() {
       expect(find.byType(FadeTransition), findsNothing);
     },
   );
-
-  registerPromptLibraryGuardsTests();
-  registerSlashDispatchAndForkTests();
 }

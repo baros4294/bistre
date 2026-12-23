@@ -289,6 +289,62 @@ fn fuzz_config_defaults_unseeded_and_replay_seed_behave_deterministically() -> T
     Ok(())
 }
 
+fn verify_legacy_fixture_rollback_and_upgrade(
+    dir: &Path,
+    from_v: u32,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let fixture_path = dir.join(format!("genuine_v{from_v}.sqlite"));
+    bistre_storage::build_legacy_schema_fixture(&fixture_path, from_v)?;
+    {
+        let conn = Connection::open_with_flags(
+            &fixture_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute(
+            "INSERT INTO threads (id, workspace_id, title, mode, created_at_ms, updated_at_ms)
+             VALUES ('t-mig', ?1, 'Historic', 'act', 100, 100)",
+            [bistre_storage::DEFAULT_WORKSPACE_ID],
+        )?;
+        conn.execute(
+            "INSERT INTO agent_runs (id, thread_id, mode, status, last_heartbeat_ms, created_at_ms, updated_at_ms)
+             VALUES ('r-mig', 't-mig', 'act', 'running', 100, 100, 100)",
+            [],
+        )?;
+        conn.execute(
+            "INSERT INTO agent_run_chunks (run_id, kind, seq, chunk, created_at_ms)
+             VALUES ('r-mig', 'text', 0, 'legacy-row', 100)",
+            [],
+        )?;
+    }
+    {
+        let mut fp = bistre_storage::failpoints::FailpointScope::new();
+        fp.arm_once_current_thread(
+            "migration_between_steps",
+            bistre_storage::failpoints::FailAction::Error,
+            0,
+        );
+        assert!(StorageHandle::open(&fixture_path).is_err());
+    }
+    {
+        let check = Connection::open_with_flags(
+            &fixture_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        let ver: u32 = check.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(ver, from_v);
+    }
+    let upgraded = StorageHandle::open(&fixture_path)?;
+    assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
+    assert_eq!(
+        upgraded
+            .get_agent_run("r-mig")?
+            .map(|r| r.partial_text_buffer),
+        Some("legacy-row".to_owned())
+    );
+    let _stats = upgraded.shutdown()?;
+    Ok(fixture_path)
+}
+
 /// Full `v0..=CURRENT_SCHEMA_VERSION` upgrade matrix reaches current version, creates
 /// `pending_remote_deletions` as a standard rowid table with its due-index, and rejects
 /// `CURRENT_SCHEMA_VERSION + 1` fail-closed.
@@ -301,34 +357,13 @@ fn full_schema_upgrade_matrix_reaches_current_and_rejects_downgrade() -> TestRes
     assert_eq!(fresh.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     let _stats = fresh.shutdown()?;
 
-    // Re-stamp every prior version `1..CURRENT_SCHEMA_VERSION` on an existing DB and verify
-    // idempotent migration back to CURRENT_SCHEMA_VERSION without data loss.
-    let matrix_path = dir.path().join("matrix.sqlite");
-    seed_populated_db(&matrix_path)?;
-    for from_v in 1..CURRENT_SCHEMA_VERSION {
-        let conn = Connection::open_with_flags(
-            &matrix_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        if from_v == 16 {
-            conn.execute_batch(
-                "DROP INDEX IF EXISTS idx_pending_remote_deletions_due;
-                 DROP TABLE IF EXISTS pending_remote_deletions;",
-            )?;
-        }
-        if from_v == 17 {
-            conn.execute_batch(
-                "DROP INDEX IF EXISTS idx_tool_execution_intents_state;
-                 DROP TABLE IF EXISTS tool_execution_intents;",
-            )?;
-        }
-        conn.pragma_update(None, "user_version", from_v)?;
-        drop(conn);
-
-        let upgraded = StorageHandle::open(&matrix_path)?;
-        assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
-        let _stats = upgraded.shutdown()?;
+    // Upgrade genuine historical schema fixtures v15..CURRENT_SCHEMA_VERSION with populated rows
+    // and verify mid-migration crash rollback + clean upgrade to CURRENT_SCHEMA_VERSION.
+    let mut last_path = fresh_path;
+    for from_v in 15..CURRENT_SCHEMA_VERSION {
+        last_path = verify_legacy_fixture_rollback_and_upgrade(dir.path(), from_v)?;
     }
+    let matrix_path = last_path;
 
     // Verify pending_remote_deletions and tool_execution_intents exist as standard rowid tables.
     let verify_conn = Connection::open_with_flags(
@@ -588,14 +623,18 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
     let storage = StorageHandle::open(dir.path().join("atomic_commit.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
 
-    let committed = storage.commit_assistant_node(bistre_storage::AtomicAssistantCommit {
-        run_id: run_id.clone(),
-        thread_id: thread_id.clone(),
-        parent_id: Some(user_id.clone()),
-        content: "partial answer".to_owned(),
-        provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
-        created_at_ms: 1_000,
-    })?;
+    let committed = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            source_node_id: None,
+            content: "partial answer".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+            created_at_ms: 1_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     assert_eq!(
         storage
             .get_thread(&thread_id)?
@@ -615,15 +654,18 @@ fn atomic_assistant_commit_and_in_place_manual_continue_clear_wal_chunks() -> Te
         seq: 1,
         payload: "more".to_owned(),
     }])?;
-    let in_place = storage.commit_manual_continue_atomic(
-        run_id.clone(),
-        thread_id,
-        committed.id.clone(),
-        user_id,
-        "partial answer more".to_owned(),
-        Some(r#"{"truncated":false}"#.to_owned()),
-        2_000,
-    )?;
+    let in_place = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id,
+            parent_id: Some(user_id),
+            source_node_id: Some(committed.id.clone()),
+            content: "partial answer more".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":false}"#.to_owned()),
+            created_at_ms: 2_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     assert_eq!(in_place.id, committed.id);
     assert_eq!(in_place.content, "partial answer more");
     assert_eq!(
@@ -642,14 +684,18 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_branch.sqlite"))?;
     let (thread_id, user_id, run_id) = seed_atomic_commit_run(&storage)?;
-    let committed = storage.commit_assistant_node(bistre_storage::AtomicAssistantCommit {
-        run_id: run_id.clone(),
-        thread_id: thread_id.clone(),
-        parent_id: Some(user_id.clone()),
-        content: "partial answer".to_owned(),
-        provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
-        created_at_ms: 1_000,
-    })?;
+    let committed = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            source_node_id: None,
+            content: "partial answer".to_owned(),
+            provider_meta_json: Some(r#"{"truncated":true}"#.to_owned()),
+            created_at_ms: 1_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     let _child = storage.append_node(
         thread_id.clone(),
         Some(committed.id.clone()),
@@ -663,15 +709,18 @@ fn atomic_manual_continue_branches_sibling_when_child_exists() -> TestResult {
         seq: 2,
         payload: "branch".to_owned(),
     }])?;
-    let sibling = storage.commit_manual_continue_atomic(
-        run_id.clone(),
-        thread_id.clone(),
-        committed.id.clone(),
-        user_id.clone(),
-        "branched continuation".to_owned(),
-        None,
-        3_000,
-    )?;
+    let sibling = storage
+        .commit_assistant_turn_atomic(bistre_storage::AtomicAssistantCommit {
+            run_id: run_id.clone(),
+            thread_id: thread_id.clone(),
+            parent_id: Some(user_id.clone()),
+            source_node_id: Some(committed.id.clone()),
+            content: "branched continuation".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 3_000,
+            finalization: bistre_storage::AtomicTurnFinalization::default(),
+        })?
+        .node;
     assert_ne!(sibling.id, committed.id);
     assert_eq!(sibling.parent_id.as_deref(), Some(user_id.as_str()));
     assert_eq!(

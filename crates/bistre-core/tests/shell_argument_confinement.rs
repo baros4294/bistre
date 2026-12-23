@@ -24,6 +24,11 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "rg --search-zip p src",
         "rg --file=.env p",
         "rg -f.env p",
+        "rg -if.env .",
+        "rg -Ff.env .",
+        "rg -if../outside .",
+        "rg -if/etc/hosts .",
+        "rg -ig../outside .",
         "rg --glob=../outside p",
         "rg --iglob=/etc/hosts p",
         r"rg p C:\Windows\win.ini",
@@ -32,6 +37,8 @@ fn scoped_shell_confines_paths_and_symlinks() {
         "git diff --no-index a.txt /dev/null",
         "git diff --no-ind a.txt /dev/null",
         "git grep --no-index p .env",
+        "git grep -if../outside",
+        "git grep -if.env",
         "git diff -- .env",
         "git diff -- ../outside.txt",
         "git diff -- /etc/hosts",
@@ -40,10 +47,14 @@ fn scoped_shell_confines_paths_and_symlinks() {
     }
     for cmd in [
         "rg HELLO_WORKSPACE_LINE src/hello.txt",
+        "rg -in foo src/main.rs",
+        "rg -C3 foo src/main.rs",
         "rg foo/bar src/main.rs",
         "rg a.b src/main.rs",
         "git diff src/hello.txt",
         "git diff --no-color src/hello.txt",
+        "git diff -U3 src/hello.txt",
+        "git log -n10",
         "git grep HELLO_WORKSPACE_LINE",
         "fd -H pattern src",
     ] {
@@ -53,46 +64,38 @@ fn scoped_shell_confines_paths_and_symlinks() {
 
 #[test]
 fn shell_risk_tier_blocks_secret_paths_and_permits_benign_commands() {
-    for path in [
-        ".env",
-        "/home/user/.env.local",
-        "~/.aws/credentials",
-        "~/.ssh/config",
-        ".npmrc",
-        ".netrc",
-        "config/credentials.json",
-        "certs/server.pem",
-        "private.key",
-    ] {
+    let risk = |cmd: &str| classify_tool_risk("shell", &json!({ "command": cmd }));
+    for path in ".env /home/user/.env.local ~/.aws/credentials ~/.ssh/config .npmrc .netrc \
+        config/credentials.json certs/server.pem private.key"
+        .split_ascii_whitespace()
+    {
         let cmd = format!("cat {path}");
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(&cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg --file=.env p",
+        "rg -if.env .",
+        "rg -Ff.env .",
+        r#"rg -if".env" ."#,
+        "rg -if'.env' .",
+        "git grep -if.env",
+        "grep -if.env .",
         "git diff --no-index .env /dev/null",
         "cat <.env",
     ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier3Blocked,
-            "{cmd}"
-        );
+        assert_eq!(risk(cmd), ToolRiskTier::Tier3Blocked, "{cmd}");
     }
     for cmd in [
         "rg HELLO src/hello.txt",
+        "rg -in foo src/main.rs",
+        "rg -C3 foo src/main.rs",
+        "git log -n10",
+        "fd -H pattern src",
         "git diff src/hello.txt",
         "cargo test a::b",
         "echo ok >/dev/null",
     ] {
-        assert_eq!(
-            classify_tool_risk("shell", &json!({ "command": cmd })),
-            ToolRiskTier::Tier2ExternalSideEffect,
-            "{cmd}"
-        );
+        assert_eq!(risk(cmd), ToolRiskTier::Tier2ExternalSideEffect, "{cmd}");
     }
 }
 
@@ -216,10 +219,26 @@ fn unified_confinement_preserves_benign_tool_selectors() {
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config {
         cases: 64,
-        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC0AF_1AE7),
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x5E11_F1A6),
         failure_persistence: None,
         ..proptest::test_runner::Config::default()
     })]
+
+    #[test]
+    fn bundled_short_flags_with_secret_or_traversal_paths_fail_closed(prefix in "[a-zA-Z]{1,5}") {
+        for secret in [".env", ".env.local", "id_rsa", "credentials.json", "server.pem", ".ssh/config"] {
+            for cmd in [format!("rg -{prefix}{secret} ."), format!("git grep -{prefix}{secret}")] {
+                let tier = classify_tool_risk("shell", &json!({ "command": cmd }));
+                proptest::prop_assert_eq!(tier, ToolRiskTier::Tier3Blocked);
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
+        }
+        for trav in ["../outside", "../bistre_canary.txt", "/etc/hosts", "~/.ssh/config"] {
+            for cmd in [format!("rg -{prefix}{trav} ."), format!("git grep -{prefix}{trav}")] {
+                proptest::prop_assert_eq!(parse_direct_invocation_syntax(&cmd, false), None);
+            }
+        }
+    }
 
     #[test]
     fn proptest_scoped_tools_reject_unsafe_payloads_in_any_position(

@@ -125,7 +125,13 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
             CURRENT_SCHEMA_VERSION,
         ));
     }
-    if user_version == 0 || !has_core_bistre_tables(&conn)? {
+    if user_version == 0
+        || !["threads", "nodes", "kv_meta"]
+            .into_iter()
+            .try_fold(true, |acc, t| {
+                BistreResult::Ok(acc && fts_table_exists(&conn, t)?)
+            })?
+    {
         return Err(invalid_err("restore_not_bistre_db"));
     }
     verify_db_integrity(&conn, staged_path)?;
@@ -133,10 +139,6 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
     ensure_default_workspace(&conn)?;
     ensure_default_assistant_if_empty(&conn)?;
     let _stats = run_reclaim_storage(&conn)?;
-    // Flush WAL back into the main file so replacing `bistre.sqlite` is a single atomic rename.
-    let _mode: String = conn
-        .pragma_query_value(None, "journal_mode", |row| row.get(0))
-        .map_err(map_sqlite_err)?;
     conn.execute_batch("PRAGMA journal_mode = DELETE;")
         .map_err(map_sqlite_err)?;
     drop(conn);
@@ -147,15 +149,6 @@ fn validate_and_migrate_staged(staged_path: &Path) -> BistreResult<()> {
         .and_then(|f| f.sync_all())
         .map_err(|_| io_err("restore_stage_sync"))?;
     Ok(())
-}
-
-fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
-    for table in ["threads", "nodes", "kv_meta"] {
-        if !fts_table_exists(conn, table)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// Saves a pre-restore safety snapshot, swaps the staged DB onto `db_path`, and reopens the

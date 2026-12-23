@@ -8,7 +8,7 @@ use std::time::Instant;
 use bistre_protocol::{
     BistreError, BistreResult, SpendPurpose, TrustPreset, UsageMetrics, lock_or_recover,
 };
-use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite};
+use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
 use super::engine_runs::{DurableRun, PreparedStep, StreamErrOutcome};
 use crate::continuation::{IncompleteReason, classify_incomplete};
@@ -94,11 +94,44 @@ impl DurableRun<'_> {
         }
     }
 
-    fn queue_wal_batch(&self, batch: Vec<StagedChunkWrite>) {
-        if !batch.is_empty()
-            && let Err(err) = self.storage.append_agent_run_chunks_queued(batch)
-        {
-            note_write::<()>("agent_run_chunks", Err(err));
+    fn queue_wal_batch(&self, batch: Vec<StagedChunkWrite>, ts_ms: f64) {
+        if batch.is_empty() {
+            return;
+        }
+        match self.storage.append_agent_run_chunks_queued(batch.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                let now = Instant::now();
+                let mut last =
+                    lock_or_recover(&self.last_wal_backpressure_warn, "wal_backpressure_warn");
+                if last.is_none_or(|prev| now.duration_since(prev).as_secs() >= 5) {
+                    *last = Some(now);
+                    drop(last);
+                    tracing::warn!(
+                        run_id = self.run_id,
+                        chunks = batch.len(),
+                        "sqlite writer queue full; re-staging streaming WAL batch"
+                    );
+                }
+                let hard_batch = {
+                    let mut ck = lock_or_recover(&self.wal_ck, "wal_checkpointer");
+                    ck.restage_batch(batch, ts_ms);
+                    if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD {
+                        ck.drain_all(ts_ms)
+                    } else {
+                        Vec::new()
+                    }
+                };
+                if !hard_batch.is_empty() {
+                    note_write(
+                        "agent_run_chunks_blocking_fallback",
+                        self.storage.append_agent_run_chunks(hard_batch),
+                    );
+                }
+            }
+            Err(err) => {
+                note_write::<()>("agent_run_chunks", Err(err));
+            }
         }
     }
 
@@ -110,7 +143,7 @@ impl DurableRun<'_> {
             lock_or_recover(dest, "pending_chunk").push_str(normalized.as_ref());
             batch
         };
-        self.queue_wal_batch(batch);
+        self.queue_wal_batch(batch, ts_ms);
     }
 
     fn flush_stream_frame(&self, pending_delta: &Mutex<String>, pending_thinking: &Mutex<String>) {
@@ -130,7 +163,7 @@ impl DurableRun<'_> {
         }
         let tick_ms = self.run_started.elapsed().as_secs_f64() * 1_000.0;
         let batch = lock_or_recover(&self.wal_ck, "wal_checkpointer").on_tick(tick_ms);
-        self.queue_wal_batch(batch);
+        self.queue_wal_batch(batch, tick_ms);
     }
 
     async fn flush_wal_tail(
@@ -309,8 +342,9 @@ impl DurableRun<'_> {
             return StreamErrOutcome::Stop;
         }
         if !self.cancelled && self.failed_key.is_none() {
+            self.failed_key = Some(err.key.as_key().to_owned());
             self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms);
-            self.fail_with_diagnostic(err.key, err.detail_code);
+            self.emit_diagnostic(err.key, err.detail_code);
         }
         StreamErrOutcome::Stop
     }
@@ -325,16 +359,16 @@ impl DurableRun<'_> {
     ) -> StreamErrOutcome {
         self.record_compaction();
         if let Some(mut partial) = self.accumulated_res.take() {
-            let manual_src = self.manual_continue_source_id.take();
             partial.interrupted = true;
-            if let Some(saved_id) = self.commit_step_reply_if_nonempty(
-                step,
+            if let Some(saved_id) = self.commit_reply_if_nonempty(
+                Some(step),
                 request_id,
                 elapsed_ms,
                 self.any_cost_known,
                 &mut partial,
-                manual_src.as_deref(),
                 true,
+                None,
+                None,
             ) {
                 self.current_parent_id = saved_id;
             }
@@ -344,7 +378,7 @@ impl DurableRun<'_> {
             self.reset_turn_wal();
         }
         self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms);
-        match compaction::recover_overflow_compaction(
+        let fatal = match compaction::recover_overflow_compaction(
             self.storage,
             self.events_tx,
             self.thread_id,
@@ -352,17 +386,13 @@ impl DurableRun<'_> {
         ) {
             Ok(Some(summary_id)) => {
                 self.current_parent_id = summary_id;
-                StreamErrOutcome::RetryLoop
+                return StreamErrOutcome::RetryLoop;
             }
-            Ok(None) => {
-                self.emit_fatal(err, None);
-                StreamErrOutcome::Stop
-            }
-            Err(read_err) => {
-                self.emit_fatal(read_err, None);
-                StreamErrOutcome::Stop
-            }
-        }
+            Ok(None) => err,
+            Err(read_err) => read_err,
+        };
+        self.emit_fatal(fatal, None);
+        StreamErrOutcome::Stop
     }
 
     fn commit_partial_on_err(
@@ -386,15 +416,16 @@ impl DurableRun<'_> {
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        let manual_src = self.manual_continue_source_id.take();
-        drop(self.commit_step_reply_if_nonempty(
-            step,
+        let completion = self.current_atomic_completion();
+        drop(self.commit_reply_if_nonempty(
+            Some(step),
             request_id,
             elapsed_ms,
             self.any_cost_known,
             &mut partial,
-            manual_src.as_deref(),
             true,
+            Some(completion),
+            None,
         ));
         self.reset_turn_wal();
     }
