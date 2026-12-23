@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
@@ -14,11 +13,9 @@ const MAX_PREFIXES_PER_WORKSPACE: usize = 128;
 const MAX_PREFIX_CHARS: usize = 128;
 
 fn canonical_display(path: &Path) -> String {
-    let resolved = match std::fs::canonicalize(path) {
-        Ok(canonical) => normalize_windows_verbatim(canonical),
-        Err(_) => normalize_windows_verbatim(path.to_path_buf()),
-    };
-    resolved.to_string_lossy().into_owned()
+    crate::platform::path_policy::canonicalize_or_normalize(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[must_use]
