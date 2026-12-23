@@ -256,7 +256,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
         controller: subTabScroll,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
         children: [
-          SettingsSubTabBar<UpdatesSubTab>(
+          buildSettingsSubTabBar<UpdatesSubTab>(
+            context,
             keyPrefix: 'updates',
             options: kUpdatesSubTabs,
             selected: subTab,
@@ -459,7 +460,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
               ),
             ),
           ),
-        SettingsToggleRow(
+        settingsToggleRow(
           anchorKey: 'updates.auto_check',
           label: tr(L10nKey.settingsOtaAutoCheck),
           value: s.otaAutoCheck,
@@ -467,7 +468,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           onChanged: (v) =>
               unawaited(ctrl.updateSettings(s.copyWith(otaAutoCheck: v))),
         ),
-        SettingsDropdownRow<String>(
+        settingsDropdownRow<String>(
           anchorKey: 'updates.channel',
           dropdownKey: const ValueKey('updates_ota_channel_dropdown'),
           label: tr(L10nKey.settingsOtaChannel),

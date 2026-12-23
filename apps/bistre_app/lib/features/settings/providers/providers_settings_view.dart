@@ -694,7 +694,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         BistreSettingsSection(
           title: l10n.t(L10nKey.providerSectionTitle),
           children: [
-            SettingsToggleRow(
+            settingsToggleRow(
               anchorKey: 'providers.enabled',
               label: l10n.t(L10nKey.providerEnabledToggle),
               value: p.isEnabled,

@@ -244,34 +244,29 @@ async fn shutdown_wakes_a_run_waiting_in_backoff() -> TestResult {
 /// so the old run can never commit after (or over) the new reply.
 #[tokio::test]
 async fn regenerate_mid_stream_finishes_the_old_run_before_starting_the_new() -> TestResult {
-    let partial = serde_json::json!({ "choices": [{ "delta": { "content": "old " } }] });
-    let server = MockServer::start(vec![
-        Scripted::sse(format!("data: {partial}\n\n")).then_hang(),
-        chat_reply("new"),
-    ])
-    .await?;
+    let sent = std::sync::Arc::new(tokio::sync::Notify::new());
+    let first = Scripted::sse("data: {\"choices\":[{\"delta\":{\"content\":\"old \"}}]}\n\n")
+        .then_hang()
+        .notify_on_sent(std::sync::Arc::clone(&sent));
+    let server = MockServer::start(vec![first, chat_reply("new")]).await?;
     let chat = local_chat(&server).await?;
     let mut rx = chat.engine.subscribe_events();
+    let tid = chat.thread_id.clone();
     let user = chat
         .engine
-        .send_and_stream_reply(chat.thread_id.clone(), None, "hello".to_owned())
+        .send_and_stream_reply(tid.clone(), None, "hi".into())
         .await?;
-    // Wait for the first run to start; then give it time to send its request and read the
-    // stalled partial stream (the last delta of a stalled stream is not flushed yet).
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;
     let mut order: Vec<String> = Vec::new();
-    loop {
+    while order.is_empty() {
         if let EngineEvent::RunStarted { node_id, .. } =
             tokio::time::timeout_at(deadline, rx.recv()).await??
         {
             order.push(format!("start:{node_id}"));
-            break;
         }
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    chat.engine
-        .regenerate_reply(chat.thread_id.clone(), user.id)
-        .await?;
+    tokio::time::timeout_at(deadline, sent.notified()).await?;
+    chat.engine.regenerate_reply(tid, user.id).await?;
     let mut finished = 0;
     while finished < 2 {
         match tokio::time::timeout_at(deadline, rx.recv()).await?? {

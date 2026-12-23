@@ -154,7 +154,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required DefaultModelsConfig Function(String pid) patchProvider,
       required DefaultModelsConfig Function(String mid) patchModel,
     }) => <Widget>[
-      SettingsToggleRow(
+      settingsToggleRow(
         label: t(L10nKey.settingsDefaultModelsFollowGlobal),
         description: followGlobal ? inherited : null,
         value: followGlobal,
