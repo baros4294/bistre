@@ -7,8 +7,8 @@ name: Dependabot auto-merge
 #    unparseable versions, forks, and drafts fail-closed), and records `bistre/dependabot-metadata`
 #    on the exact PR head SHA.
 # 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head,
-#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact
-#    SHA before rebasing and dispatching CI on main.
+#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact SHA
+#    before rebasing and dispatching CI on main.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested Dependabot SHAs
     workflows: ["CI", "CodeQL"]
@@ -29,8 +29,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == 'dependabot[bot]' &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     concurrency:
@@ -299,8 +299,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.actor.login == 'dependabot[bot]' &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     concurrency:
