@@ -193,6 +193,59 @@ where
     Ok(state.out)
 }
 
+/// Resumes a [`ContinuationDispatch::Tier0TransportResume`] stream using provider and
+/// step configuration, returning `None` for any other dispatch variant.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards borrowed runtime handles into BackgroundResumeCtx without extra wrapper structs"
+)]
+pub(crate) async fn try_resume_tier0_dispatch<F, G>(
+    dispatch: &ContinuationDispatch,
+    client: &reqwest::Client,
+    provider: &bistre_protocol::ProviderProfile,
+    keys: &crate::credentials::KeyRing,
+    prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
+    effort: &bistre_protocol::ReasoningEffort,
+    cancel_flag: &std::sync::atomic::AtomicBool,
+    on_delta: F,
+    on_thinking: G,
+) -> Option<bistre_protocol::BistreResult<StreamOutcome>>
+where
+    F: FnMut(&str) + Send,
+    G: FnMut(&str) + Send,
+{
+    let ContinuationDispatch::Tier0TransportResume {
+        server_id,
+        last_sequence_number,
+        last_event_id,
+    } = dispatch
+    else {
+        return None;
+    };
+    let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
+        client,
+        dialect: provider.dialect,
+        base: provider.base_url.trim_end_matches('/'),
+        auth: prov_adv.auth_mode,
+        keys,
+        effort,
+        allow_insecure_http: prov_adv.allow_insecure_http,
+        include_gemini_api_revision: true,
+        cancel_flag,
+    };
+    Some(
+        resume_tier0_transport_stream(
+            &bg_ctx,
+            server_id,
+            *last_sequence_number,
+            last_event_id.as_deref(),
+            on_delta,
+            on_thinking,
+        )
+        .await,
+    )
+}
+
 /// Parameters for resolving an accumulated continuation hop in `DurableRun`.
 pub(crate) struct AccumulatedContinuationCtx<'a> {
     pub(crate) thread_id: &'a str,

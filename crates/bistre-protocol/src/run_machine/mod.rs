@@ -5,6 +5,8 @@
 //! verified deterministically without async runtimes or wall-clock drift.
 
 pub mod continuation_types;
+pub mod replay_types;
+pub mod stream_stitch;
 pub mod transitions;
 mod types;
 

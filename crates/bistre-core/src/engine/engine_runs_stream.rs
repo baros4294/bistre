@@ -41,13 +41,11 @@ impl DurableRun<'_> {
             utc_now_unix_ms(),
         );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
+        let chain_prev = step.chain.as_ref().map(|c| c.previous_id.as_str());
         let (continuation_token, previous_server_id) =
             match step.continuation_dispatch.gemini_token() {
-                Some((tok, prev_id)) => (
-                    Some(tok),
-                    prev_id.or_else(|| step.chain.as_ref().map(|c| c.previous_id.as_str())),
-                ),
-                None => (None, step.chain.as_ref().map(|c| c.previous_id.as_str())),
+                Some((tok, prev_id)) => (Some(tok), prev_id.or(chain_prev)),
+                None => (None, chain_prev),
             };
         providers::StreamRequestOptions {
             replay_ctx: Some(&step.replay_ctx),
@@ -251,42 +249,33 @@ impl DurableRun<'_> {
             .services
             .host_actions
             .take_transient_screenshots(self.run_id);
-        let outcome = if let crate::engine::run_machine::continuation::ContinuationDispatch::Tier0TransportResume {
-            ref server_id,
-            last_sequence_number,
-            ref last_event_id,
-        } = step.continuation_dispatch
-        {
-            let bg_ctx = crate::engine::background_resume::BackgroundResumeCtx {
-                client: &self.services.http,
-                dialect: self.provider.dialect,
-                base: self.provider.base_url.trim_end_matches('/'),
-                auth: step.prov_adv.auth_mode,
-                keys: self.keys,
-                effort: &step.step_gen_params.reasoning_effort,
-                allow_insecure_http: step.prov_adv.allow_insecure_http,
-                include_gemini_api_revision: true,
-                cancel_flag: self.cancel_flag,
-            };
-            crate::engine::run_machine::continuation::resume_tier0_transport_stream(
-                &bg_ctx,
-                server_id,
-                last_sequence_number,
-                last_event_id.as_deref(),
-                |chunk| {
-                    let emit_text = lock_or_recover(&edge_buf, "hop_edge_buf").push(chunk);
-                    if !emit_text.is_empty() {
-                        self.push_stream_chunk(ChunkKind::Text, &emit_text, &pending_delta);
-                    }
-                },
-                |chunk| {
-                    if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
-                        self.push_stream_chunk(ChunkKind::Thinking, "\n\n", &pending_thinking);
-                    }
-                    self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
-                },
+        let on_text = |chunk: &str| {
+            let emit_text = lock_or_recover(&edge_buf, "hop_edge_buf").push(chunk);
+            if !emit_text.is_empty() {
+                self.push_stream_chunk(ChunkKind::Text, &emit_text, &pending_delta);
+            }
+        };
+        let on_thinking = |chunk: &str| {
+            if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
+                self.push_stream_chunk(ChunkKind::Thinking, "\n\n", &pending_thinking);
+            }
+            self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
+        };
+        let outcome = if let Some(resumed) =
+            crate::engine::run_machine::continuation::try_resume_tier0_dispatch(
+                &step.continuation_dispatch,
+                &self.services.http,
+                self.provider,
+                self.keys,
+                &step.prov_adv,
+                &step.step_gen_params.reasoning_effort,
+                self.cancel_flag,
+                on_text,
+                on_thinking,
             )
             .await
+        {
+            resumed
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);
@@ -301,18 +290,8 @@ impl DurableRun<'_> {
                 Some(&self.services.data_dir),
                 &stream_opts,
                 self.cancel_flag,
-                |chunk| {
-                    let emit_text = lock_or_recover(&edge_buf, "hop_edge_buf").push(chunk);
-                    if !emit_text.is_empty() {
-                        self.push_stream_chunk(ChunkKind::Text, &emit_text, &pending_delta);
-                    }
-                },
-                |chunk| {
-                    if !chunk.is_empty() && need_thinking_sep.swap(false, Ordering::SeqCst) {
-                        self.push_stream_chunk(ChunkKind::Thinking, "\n\n", &pending_thinking);
-                    }
-                    self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
-                },
+                on_text,
+                on_thinking,
                 |_usage: UsageMetrics| self.reserve_gemini_hop_budget(step_ref, &hop_reservations),
             );
             tokio::pin!(stream);
