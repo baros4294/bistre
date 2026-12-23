@@ -254,7 +254,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
     _syncPosition(visibleNodes, streamLen);
     if (prepended) {
-      // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
+      // Preserve viewport anchor delta when history prepends above the reader.
       _autoFollow = false;
       if (_scrollController.hasClients) {
         final pos0 = _scrollController.position;
@@ -479,7 +479,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Jumps near the message by its share of `grouped.entries`, then scrolls it into view
-  /// once built (avoids overshooting when tool/thinking nodes fold into one card; `A-093`).
+  /// once built (avoids overshooting when tool/thinking nodes fold into one card).
   void _revealIndex(int entryIndex, int attempts) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;

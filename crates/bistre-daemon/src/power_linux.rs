@@ -209,7 +209,7 @@ fn acquire_logind_inhibitor_sync(reason: &str) -> BistreResult<OwnedFd> {
 }
 
 /// Returns `true` when no `Mains` supplies are present (desktop) or ANY `Mains` supply is online
-/// (`"1"`), so multi-port USB-C PD laptops stay on AC even if port 0 reports `"0"` (`A-162`).
+/// (`"1"`), so multi-port USB-C PD laptops stay on AC even if port 0 reports `"0"`.
 #[cfg(any(target_os = "linux", test))]
 fn any_mains_online<S: AsRef<str>>(mains_online: impl IntoIterator<Item = S>) -> bool {
     let mut saw_mains = false;

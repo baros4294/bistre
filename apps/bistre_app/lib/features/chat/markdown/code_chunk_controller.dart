@@ -10,7 +10,7 @@ import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_syntax_highlighter.dart';
 import 'code_wrap_scope.dart';
 
-/// Line-incremental syntax highlight cache for an open streaming code fence (`A-098`):
+/// Line-incremental syntax highlight cache for an open streaming code fence:
 /// appends only newly completed lines on `\n` in `O(delta)` and paints the active partial line in base style.
 final class OpenTailHighlightCache {
   String _linesText = '';

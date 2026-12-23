@@ -39,7 +39,7 @@ static RE_INLINE_CODE: LazyLock<Option<Regex>> = web_re!(r"(?is)<code\b[^>]*>(.*
 pub(crate) const MAX_WEB_FETCH_NETWORK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum readable text returned directly to the model from one `web_fetch` (24 KiB).
 pub(crate) const MAX_WEB_FETCH_TEXT_BYTES: usize = 24 * 1024;
-/// Maximum raw HTML bytes scanned by boilerplate cleanup (`A-178`).
+/// Maximum raw HTML bytes scanned by boilerplate cleanup.
 const MAX_HTML_PROCESS_BYTES: usize = 512 * 1024;
 const MAX_ATTR_QUOTE_LOOKAHEAD: usize = 256;
 

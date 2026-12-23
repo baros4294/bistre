@@ -1,6 +1,6 @@
 //! Complete non-provider settings export, import, and reset (v2 bundle + legacy v1 compatibility).
 //!
-//! Portable export scope (`A-175`):
+//! Portable export scope:
 //! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
 //!   assistants (greetings + tool overrides), prompt presets, projects, agent tool/MCP config,
 //!   memories, app skills, and scheduled cron jobs.
@@ -307,7 +307,7 @@ fn import_v2_bundle(
         .collect();
 
     // Pre-stage app skills BEFORE SQLite commit so invalid skills abort cleanly and SQLite
-    // commits BEFORE any installed skill directory changes on disk (`A-126`).
+    // commits BEFORE any installed skill directory changes on disk.
     let mut staged_skills = Vec::new();
     if let Some(data_dir) = storage.db_path().parent() {
         for skill in bundle.app_skills {
@@ -321,7 +321,7 @@ fn import_v2_bundle(
         }
     }
 
-    // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`, `A-126`).
+    // Commit every SQLite mutation in one atomic `BEGIN IMMEDIATE` transaction (`D3-05`).
     let saved = storage.import_settings_bundle_atomic(SettingsBundleTxInput {
         settings: incoming,
         kv_sets,

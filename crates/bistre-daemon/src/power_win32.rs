@@ -285,7 +285,7 @@ mod win32_ffi {
         })
     }
 
-    /// Hidden top-level Win32 window receiving `WM_QUERYENDSESSION` / `WM_ENDSESSION` (`A-081`).
+    /// Hidden top-level Win32 window receiving `WM_QUERYENDSESSION` / `WM_ENDSESSION`.
     #[derive(Debug)]
     pub(crate) struct Win32SessionShutdownWatcher {
         hwnd: Arc<AtomicIsize>,

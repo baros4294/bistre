@@ -303,7 +303,7 @@ Win32Window::MessageHandler(HWND hwnd,
   }
 
   // Pass `hwnd` rather than `window_handle_` so post-WM_DESTROY messages (such as
-  // WM_NCDESTROY after `window_handle_` is cleared) never pass nullptr (A-108).
+  // WM_NCDESTROY after `window_handle_` is cleared) never pass nullptr.
   return DefWindowProc(hwnd, message, wparam, lparam);
 }
 

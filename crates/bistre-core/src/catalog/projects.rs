@@ -95,12 +95,12 @@ pub(crate) fn append_project_instructions(
 }
 
 impl InProcessEngine {
-    /// Revokes outstanding tool-approval permits and remembered chat grants (`A-055`).
+    /// Revokes outstanding tool-approval permits and remembered chat grants.
     pub(crate) fn revoke_approvals(&self) {
         crate::agent_approvals::invalidate_all_approvals(&self.broker, &self.thread_auto_approvals);
     }
 
-    /// Revokes permits and chat grants when `key` changes workspace or tool policy (`A-055`).
+    /// Revokes permits and chat grants when `key` changes workspace or tool policy.
     pub(crate) fn revoke_approvals_for_key(&self, key: &str) {
         crate::agent_approvals::invalidate_policy_and_approvals(
             &self.broker,

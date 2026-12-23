@@ -112,7 +112,6 @@ class BistreIcon extends StatelessWidget {
   }) : color = null,
        accent = true;
 
-  /// Returns a [BistreIcon] when [icon] is non-null, else null.
   static Widget? optional(
     BistreUiIcon? icon, {
     double size = 16,

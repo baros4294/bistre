@@ -53,7 +53,7 @@ bool _isPowerOfTwo(int v) => v > 0 && (v & (v - 1)) == 0;
 
 /// Parses a little-endian ELF64 image and verifies every `PT_LOAD` segment has:
 /// - power-of-2 `p_align >= 0x4000` (16 KiB), and
-/// - `p_offset % p_align == p_vaddr % p_align` plus `p_offset % 0x4000 == p_vaddr % 0x4000` (`A-160`).
+/// - `p_offset % p_align == p_vaddr % p_align` plus `p_offset % 0x4000 == p_vaddr % 0x4000`.
 ElfAlignmentResult verifyElfBytes(String name, Uint8List bytes) {
   if (bytes.length < 64 ||
       bytes[0] != 0x7f ||
@@ -329,7 +329,7 @@ void _requireRange(int offset, int length, int total, String label) {
   }
 }
 
-/// Bounds-checked ZIP & ZIP64 central-directory reader (stored + deflate) for APK inspection (`A-160`).
+/// Bounds-checked ZIP & ZIP64 central-directory reader (stored + deflate) for APK inspection.
 Map<String, Uint8List> readZipEntries(
   Uint8List bytes,
   bool Function(String name) include,

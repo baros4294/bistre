@@ -176,7 +176,7 @@ class SettingsEntityTile extends StatelessWidget {
 }
 
 /// Settings master-detail shell that collapses nested rails cleanly at narrow effective
-/// widths / 200% text-scale zoom (`A-117`) and wraps both scroll panes in [ScrollEdgeFade].
+/// widths / 200% text-scale zoom and wraps both scroll panes in [ScrollEdgeFade].
 class SettingsMasterDetailPane extends StatefulWidget {
   const SettingsMasterDetailPane({
     super.key,
