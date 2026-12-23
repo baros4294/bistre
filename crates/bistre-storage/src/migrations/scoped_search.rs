@@ -105,8 +105,7 @@ fn search_nodes_scoped_by_scan(
     needle: &str,
 ) -> BistreResult<Vec<SearchHit>> {
     let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id \
-         LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE 1=1"
+        "{NODE_HIT_SELECT}FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE 1=1"
     ));
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_scope_predicates(&mut q, "n", scope);
@@ -122,10 +121,7 @@ fn run_scoped_fts_query(
     needle: &str,
 ) -> BistreResult<Vec<SearchHit>> {
     let mut q = SqlQuery::new(format!(
-        "{NODE_HIT_SELECT}FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts \
-         CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid \
-         CROSS JOIN threads t ON t.id = nf.thread_id \
-         LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE nodes_fts MATCH ?1"
+        "{NODE_HIT_SELECT}FROM (SELECT nodes_fts.rowid AS hit_rowid FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid CROSS JOIN threads t ON t.id = nf.thread_id LEFT JOIN workspaces w ON w.id = t.workspace_id WHERE nodes_fts MATCH ?1"
     ));
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_scope_predicates(&mut q, "nf", scope);
@@ -152,9 +148,7 @@ fn run_memory_fts_search(
     limit: i64,
 ) -> BistreResult<Vec<MemoryEntryRecord>> {
     let mut q = SqlQuery::new(
-        "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms \
-         FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid \
-         WHERE memory_entries_fts MATCH ?1",
+        "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
     );
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_memory_scope(&mut q, "m.", scope, scope_id);
@@ -173,8 +167,7 @@ fn search_memory_entries_by_scan(
     limit: i64,
 ) -> BistreResult<Vec<MemoryEntryRecord>> {
     let mut q = SqlQuery::new(
-        "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms \
-         FROM memory_entries WHERE 1=1",
+        "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
     append_memory_scope(&mut q, "", scope, scope_id);
     for term in terms {

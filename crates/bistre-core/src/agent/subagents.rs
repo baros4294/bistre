@@ -35,10 +35,7 @@ pub(crate) async fn prepare_worktree_sandbox(
     let scratch_owned = scratch_parent.to_path_buf();
     let is_git_repo = crate::off_worker::blocking(move || {
         if !std::fs::symlink_metadata(&source_owned).is_ok_and(|m| m.is_dir()) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "workspace_root_missing",
-            ));
+            return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
         }
         std::fs::create_dir_all(&scratch_owned).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "sandbox_parent_dir")

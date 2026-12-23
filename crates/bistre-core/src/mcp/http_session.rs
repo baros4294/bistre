@@ -253,12 +253,7 @@ impl<'a> McpSession<'a> {
             .get("protocolVersion")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(
-                    DiagnosticKey::McpRequestFailed,
-                    "mcp_initialize_no_version",
-                )
-            })?
+            .ok_or_else(|| crate::tool_spill::err_mcp("mcp_initialize_no_version"))?
             .clone_into(&mut self.protocol_version);
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         let spec = McpHeaderSpec {
