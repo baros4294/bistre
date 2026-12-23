@@ -129,20 +129,37 @@ impl DurableRun<'_> {
         *lock_or_recover(&self.wal_ck, "wal_checkpointer") = StreamingWalCheckpointer::default();
     }
 
-    async fn execute(mut self) -> (String, bool) {
+    async fn try_media_route(&self) -> Option<(String, bool, bool)> {
+        let (cancelled, failed) = crate::turn_context::try_run_media_route(
+            self.storage,
+            self.services,
+            self.events_tx,
+            self.cancel_flag,
+            self.thread_id,
+            self.run_id,
+            &self.current_parent_id,
+            self.provider,
+            self.keys,
+            self.model,
+            self.model_rates.clone(),
+        )
+        .await?;
+        Some((self.current_stream_node_id.clone(), cancelled, failed))
+    }
+
+    async fn execute(mut self) -> (String, bool, bool) {
+        if let Some(res) = self.try_media_route().await {
+            return res;
+        }
         loop {
             let mut step = match self.prepare_step().await {
                 StepPrep::Ready(s) => s,
                 StepPrep::RetryLoop => continue,
                 StepPrep::Stop => break,
             };
-            let request_id = if self.auto_continue_count == 0 {
-                format!("{}:llm:{}", self.run_id, self.step_index)
-            } else {
-                format!(
-                    "{}:llm:{}:c{}",
-                    self.run_id, self.step_index, self.auto_continue_count
-                )
+            let request_id = match self.auto_continue_count {
+                0 => format!("{}:llm:{}", self.run_id, self.step_index),
+                c => format!("{}:llm:{}:c{c}", self.run_id, self.step_index),
             };
             self.run_step_seq = self.run_step_seq.saturating_add(1);
             let step_rec = self.record_llm_step_start();
@@ -430,7 +447,7 @@ pub(crate) async fn execute_durable_stream_loop(
     stateless_default: bool,
     max_steps: u32,
     continuation_seed: Option<ContinuationSeed>,
-) -> (String, bool) {
+) -> (String, bool, bool) {
     let is_local = crate::net::is_loopback_url(&provider.base_url);
     let initial_adv = crate::provider_prefs::load_provider_advanced(storage, &provider.id);
     let wired = initial_adv.speaking(provider);
@@ -438,30 +455,9 @@ pub(crate) async fn execute_durable_stream_loop(
     let raw_rates = services.pricing.rates_for(&scope, model).await;
     let model_rates = initial_adv.resolve_rates(model, raw_rates);
     let wired = crate::media_gen::chat_wire_for(wired, model_rates.as_ref());
-    if let Some(media_cancelled) = crate::turn_context::try_run_media_route(
-        storage,
-        services,
-        events_tx,
-        cancel_flag,
-        thread_id,
-        run_id,
-        &current_parent_id,
-        &wired,
-        keys,
-        model,
-        model_rates.clone(),
-    )
-    .await
-    {
-        return (current_stream_node_id, media_cancelled);
-    }
-    let (accumulated_res, manual_continue_source_id, incomplete_reason) = match continuation_seed {
-        Some(seed) => {
-            let (out, src, reason) = stream_outcome_from_seed(seed);
-            (Some(out), Some(src), Some(reason))
-        }
-        None => (None, None, None),
-    };
+    let (accumulated_res, manual_continue_source_id, incomplete_reason) = continuation_seed
+        .map(stream_outcome_from_seed)
+        .map_or((None, None, None), |(o, s, r)| (Some(o), Some(s), Some(r)));
     let run = DurableRun {
         storage,
         services,
