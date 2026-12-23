@@ -53,11 +53,21 @@ class _FolioComposerState extends State<FolioComposer> {
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
   late final _contentInsertion = ContentInsertionConfiguration(
     allowedMimeTypes: kComposerInsertedImageMimeTypes,
-    onContentInserted: _onKeyboardContentInserted,
+    onContentInserted: (c) {
+      if (!mounted) return;
+      unawaited(
+        handleKeyboardImageInsertion(
+          widget.controller,
+          c,
+          BistreLocalizations.of(context).t(L10nKey.composerPastedImageName),
+          () => mounted,
+        ),
+      );
+    },
   );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
-  String _lastDraftText = '';
+  String _lastDraftText = '', _triggerPrefix = '', _triggerQuery = '';
   late final _draftBreakdown = DraftBreakdownDebouncer(widget.controller);
 
   /// Text that was sent while the IME was still composing; removed once it commits.
@@ -65,7 +75,6 @@ class _FolioComposerState extends State<FolioComposer> {
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
   late int _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-  String _triggerPrefix = '', _triggerQuery = '';
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
 
   /// Every change to the text, typed or programmatic (a clear after sending, a slash command,
@@ -100,19 +109,16 @@ class _FolioComposerState extends State<FolioComposer> {
   void _handleTextChanged(String text) {
     final (nextTrigger, nextQuery) = parseComposerTrigger(text);
     if (nextTrigger == '@' && _triggerPrefix != '@') {
-      // The workspace is read once, asynchronously, when the menu opens.
       unawaited(widget.controller.loadWorkspaceEntries());
-    }
-    if (nextTrigger == '/' && _triggerPrefix != '/') {
+    } else if (nextTrigger == '/' && _triggerPrefix != '/') {
       unawaited(widget.controller.ensurePromptsLoaded());
     }
-    if (nextTrigger != _triggerPrefix || nextQuery != _triggerQuery) {
-      setState(() {
-        _triggerPrefix = nextTrigger;
-        _triggerQuery = nextQuery;
-        _triggerSelectedIndex = 0;
-      });
-    }
+    if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
+    setState(() {
+      _triggerPrefix = nextTrigger;
+      _triggerQuery = nextQuery;
+      _triggerSelectedIndex = 0;
+    });
   }
 
   void _applyTriggerOption(String token) {
@@ -173,24 +179,25 @@ class _FolioComposerState extends State<FolioComposer> {
   void _syncDraftIfEpochChanged() {
     _insertDraftIfNew();
     final epoch = widget.controller.draftEpoch;
-    if (epoch == _syncedDraftEpoch) return;
-    if (isImeComposing(_textController.value)) return;
-
+    if (epoch == _syncedDraftEpoch || isImeComposing(_textController.value)) {
+      return;
+    }
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = widget.controller.draftInsert?.epoch ?? 0;
-    final restored = widget.controller.restoredDraft;
-    _lastDraftText = restored;
-    if (_textController.text != restored) {
+    final restored = _lastDraftText = widget.controller.restoredDraft;
+    if (_textController.text != restored)
       _textController.setTextCollapsed(restored);
-    }
   }
 
   /// Adds a drafted reply after the text already typed (a blank line between), never
   /// during IME composition; it lands once the composition ends.
   void _insertDraftIfNew() {
     final insert = widget.controller.draftInsert;
-    if (insert == null || insert.epoch == _syncedInsertEpoch) return;
-    if (isImeComposing(_textController.value)) return;
+    if (insert == null ||
+        insert.epoch == _syncedInsertEpoch ||
+        isImeComposing(_textController.value)) {
+      return;
+    }
     _syncedInsertEpoch = insert.epoch;
     final typed = _textController.text.trimRight();
     _textController.setTextCollapsed(
@@ -221,11 +228,10 @@ class _FolioComposerState extends State<FolioComposer> {
   /// Speech to text once; the words join the draft (never while an IME composes).
   Future<void> _dictate() async {
     final spoken = await widget.controller.dictateVoiceOnce();
-    if (spoken == null || !mounted || isImeComposing(_textController.value)) {
+    if (spoken == null || !mounted || isImeComposing(_textController.value))
       return;
-    }
-    final cur = _textController.text;
-    final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
+    final cur = _textController.text,
+        next = cur.trim().isEmpty ? spoken : '$cur $spoken';
     _textController.setTextCollapsed(next);
     _handleTextChanged(next);
   }
@@ -242,25 +248,13 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  void _onKeyboardContentInserted(KeyboardInsertedContent content) {
-    if (!mounted) return;
-    unawaited(
-      handleKeyboardImageInsertion(
-        widget.controller,
-        content,
-        BistreLocalizations.of(context).t(L10nKey.composerPastedImageName),
-        () => mounted,
-      ),
-    );
-  }
-
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
   ) => buildComposerTriggerItems(
-    prefix: _triggerPrefix,
-    query: _triggerQuery,
-    l10n: l10n,
-    ctrl: widget.controller,
+    _triggerPrefix,
+    _triggerQuery,
+    l10n,
+    widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -275,10 +269,10 @@ class _FolioComposerState extends State<FolioComposer> {
     // The text field takes Enter before the menu's key handler sees it: while the `/` or `@`
     // menu is open, Enter picks the highlighted entry and never sends the typed command.
     if (_triggerPrefix.isNotEmpty && !fromSendButton) {
-      // Never pick while the IME is composing or just confirmed a candidate.
       if (isImeComposing(_textController.value) ||
-          _imeGuard.recentlyEndedComposing())
+          _imeGuard.recentlyEndedComposing()) {
         return;
+      }
       final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
@@ -295,8 +289,9 @@ class _FolioComposerState extends State<FolioComposer> {
       l10n: l10n,
       clearSentText: (s) => _clearSentText(s, armStaleGuard: flushed),
       isMounted: () => mounted,
-    ))
+    )) {
       return;
+    }
     if (await widget.controller.submitPassage(text) && mounted) {
       BistreHaptics.confirm();
       _clearSentText(text, armStaleGuard: flushed);
@@ -332,20 +327,16 @@ class _FolioComposerState extends State<FolioComposer> {
 
   Widget _buildCompactRow(
     BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
     Widget composerField,
     Widget Function(bool) gaugeFor,
   ) {
     final ctrl = widget.controller, info = ctrl.activeModelInfo;
-    final breakdown = ctrl.contextBreakdown.value;
-    final limit = breakdown.limitTokens ?? ctrl.activeContextLimitOrFetch;
+    final b = ctrl.contextBreakdown.value;
+    final limit = b.limitTokens ?? ctrl.activeContextLimitOrFetch;
     final showGauge =
         limit != null &&
-        (limit > 0
-            ? breakdown.totalSent / limit >= 0.75
-            : breakdown.totalSent > limit);
-    final minRowH = 36 * iconScaleOf(context);
+        (limit > 0 ? b.totalSent >= limit * 0.75 : b.totalSent > limit);
+    final rowH = 36 * iconScaleOf(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -353,38 +344,42 @@ class _FolioComposerState extends State<FolioComposer> {
           open: _trayOpen,
           marked:
               isExplicitThinkingValue(ctrl.settings.reasoningEffort) ||
-              ctrl.activeThreadMode == 'plan' ||
               !ctrl.isPersistentMode ||
               (info != null && ctrl.mediaOptions.hasActiveFor(info)),
           onToggle: () => setState(() => _trayOpen = !_trayOpen),
         ),
-        if (showGauge) ...[
-          const SizedBox(width: BistreSpacing.s8),
-          SizedBox(height: minRowH, child: gaugeFor(true).centered),
-        ],
-        const SizedBox(width: BistreSpacing.s8),
-        composerField
-            .align(AlignmentDirectional.centerStart)
-            .constrain(minHeight: minRowH)
+        if (ctrl.activeThreadMode == 'plan')
+          BistreSpacing.only(s: 4).pad(
+            buildComposerPlanModePill(
+              context,
+              ctrl,
+              key: const ValueKey('composer_plan_mode_badge'),
+              compact: true,
+            ),
+          ),
+        if (showGauge)
+          BistreSpacing.only(s: 8)
+              .pad(SizedBox(height: rowH, child: gaugeFor(true).centered)),
+        BistreSpacing.only(s: 8, e: 4)
+            .pad(
+              composerField
+                  .align(AlignmentDirectional.centerStart)
+                  .constrain(minHeight: rowH),
+            )
             .exp,
-        const SizedBox(width: BistreSpacing.s4),
         ListenableBuilder(
           listenable: Listenable.merge([
             _textController,
             ctrl.voiceControlsState,
           ]),
-          builder: (context, _) => buildComposerSendActions(
-            theme,
-            l10n,
-            streaming: ctrl.isStreaming,
+          builder: (_, _) => buildComposerSendActions(
+            context,
+            ctrl,
             hasText:
                 _textController.text.trim().isNotEmpty ||
                 ctrl.attachments.isNotEmpty,
-            dictating: ctrl.dictatingActive,
-            canDictate: BistreDesktopHost.canDictate,
             onSend: () => unawaited(_submit(fromSendButton: true)),
             onSteerNow: () => unawaited(_steerNow()),
-            onStop: () => unawaited(ctrl.cancelStreaming()),
             onDictate: () => unawaited(_dictate()),
           ),
         ),
@@ -393,12 +388,13 @@ class _FolioComposerState extends State<FolioComposer> {
   }
 
   Widget _buildCompactTray(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BuildContext context,
     List<Widget> baseLeading,
     Widget Function(bool) gaugeFor,
   ) {
-    final ctrl = widget.controller, info = ctrl.activeModelInfo;
+    final theme = BistreTheme.of(context),
+        ctrl = widget.controller,
+        info = ctrl.activeModelInfo;
     return DisclosureReveal(
       open: _trayOpen,
       child: bistrePanel(
@@ -418,17 +414,12 @@ class _FolioComposerState extends State<FolioComposer> {
                     if (BistreDesktopHost.canCaptureMic)
                       ValueListenableBuilder<int>(
                         valueListenable: ctrl.voiceControlsState,
-                        builder: (context, _, _) => BistreIconButton(
-                          icon: BistreUiIcon.audioLines,
-                          size: 15,
-                          dimension: 32,
-                          active: ctrl.liveVoiceActive,
-                          color: ctrl.liveVoiceActive
-                              ? theme.accentWax
-                              : theme.inkSecondary,
-                          semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-                          onPressed: () =>
-                              unawaited(ctrl.toggleLiveVoiceSession()),
+                        builder: (_, _, _) => composerVoiceIconButton(
+                          context,
+                          BistreUiIcon.audioLines,
+                          ctrl.liveVoiceActive,
+                          L10nKey.composerLiveVoicePill,
+                          () => unawaited(ctrl.toggleLiveVoiceSession()),
                         ),
                       ),
                     BistreSpacing.sym(2).pad(
@@ -439,6 +430,8 @@ class _FolioComposerState extends State<FolioComposer> {
                       ),
                     ),
                     ComposerToolsControl(controller: ctrl, compact: true),
+                    if (ctrl.activeThread != null)
+                      buildComposerPlanModePill(context, ctrl),
                     ...buildComposerModelControls(ctrl, info, compact: true),
                   ],
                 ).exp,
@@ -499,13 +492,12 @@ class _FolioComposerState extends State<FolioComposer> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final needsShorten =
-        ctrl.lastDiagnosticKey == 'diag.provider.context_overflow';
     final scale = textScaleOf(context), compact = isCompactViewport(context);
+    final hPad = compact ? 10.0 : 16.0;
     Widget gaugeFor(bool c) => buildComposerContextGauge(
       ctrl,
       compact: c,
-      overLimit: needsShorten,
+      overLimit: ctrl.lastDiagnosticKey == 'diag.provider.context_overflow',
       draftText: () => _textController.text,
     );
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
@@ -530,6 +522,15 @@ class _FolioComposerState extends State<FolioComposer> {
       ...baseLeading,
       const SizedBox(width: 4),
       ComposerToolsControl(controller: ctrl, compact: c),
+      if (ctrl.activeThread != null) ...[
+        const SizedBox(width: 4),
+        buildComposerPlanModePill(
+          context,
+          ctrl,
+          key: const ValueKey('composer_plan_mode_pill'),
+          compact: c,
+        ),
+      ],
       const SizedBox(width: 4),
       ...buildComposerModelControls(ctrl, info, compact: shortThinking),
     ];
@@ -560,15 +561,6 @@ class _FolioComposerState extends State<FolioComposer> {
         ? l10n.t(L10nKey.composerPlaceholderAssistant, {'name': assistant.name})
         : l10n.t(L10nKey.shellComposerMessageBistre);
 
-    void onPaste() => unawaited(
-      pasteIntoComposer(
-        ctrl: ctrl,
-        l10n: l10n,
-        textController: _textController,
-        isMounted: () => mounted,
-        onTextChanged: _handleTextChanged,
-      ),
-    );
     final Widget composerField = Focus(
       onKeyEvent: (_, event) => _onFieldKeyEvent(event, l10n),
       // Ctrl+V and the touch toolbar's Paste: copied files, a picture, or long text join
@@ -576,7 +568,15 @@ class _FolioComposerState extends State<FolioComposer> {
       child: Actions(
         actions: <Type, Action<Intent>>{
           PasteTextIntent: CallbackAction<PasteTextIntent>(
-            onInvoke: (_) => onPaste(),
+            onInvoke: (_) => unawaited(
+              pasteIntoComposer(
+                ctrl,
+                l10n,
+                _textController,
+                () => mounted,
+                _handleTextChanged,
+              ),
+            ),
           ),
         },
         child: QuillInput(
@@ -595,11 +595,8 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final compactH = isCompactHeight(context);
-    final chipMaxW = (MediaQuery.sizeOf(context).width - 64).clamp(
-      120.0,
-      280.0,
-    );
+    final compactH = isCompactHeight(context),
+        chipW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
     final sheet = DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
@@ -621,7 +618,7 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
         if (_triggerPrefix.isNotEmpty) _buildTriggerSection(l10n, ctrl),
         if (ctrl.attachments.isNotEmpty) ...[
-          BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
+          BistreSpacing.steb(12, 8, 12, 6).pad(
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -632,24 +629,19 @@ class _FolioComposerState extends State<FolioComposer> {
                     l10n,
                     ctrl,
                     att,
-                  ).constrain(maxWidth: chipMaxW),
+                  ).constrain(maxWidth: chipW),
               ],
             ),
           ),
           const FolioDivider(),
         ],
-        BistreSpacing.steb(
-          compact ? 10 : BistreSpacing.s16,
-          compact ? 8 : 12,
-          compact ? 10 : BistreSpacing.s16,
-          compact ? 8 : BistreSpacing.s8,
-        ).pad(
+        BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
           compact
-              ? _buildCompactRow(context, theme, l10n, composerField, gaugeFor)
+              ? _buildCompactRow(context, composerField, gaugeFor)
               : composerField,
         ),
         if (compact)
-          _buildCompactTray(theme, l10n, baseLeading, gaugeFor)
+          _buildCompactTray(context, baseLeading, gaugeFor)
         else
           BistreSpacing.steb(10, 0, 10, 10).pad(
             ComposerToolbar(
@@ -659,6 +651,7 @@ class _FolioComposerState extends State<FolioComposer> {
               measureKey: (
                 scale,
                 l10n.activeLocale,
+                ctrl.activeThreadMode == 'plan',
                 info?.writesText,
                 info?.reasoning,
                 info?.hasMediaChoices,
@@ -670,38 +663,34 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
       ]),
     );
-    final outerPad = BistreSpacing.steb(
-      BistreSpacing.s24,
-      compactH ? BistreSpacing.s4 : BistreSpacing.s8,
-      BistreSpacing.s24,
-      compactH ? BistreSpacing.s8 : BistreSpacing.s16,
-    );
     return ComposerPromptHost(
       key: _promptHostKey,
       controller: ctrl,
       textController: _textController,
       focusNode: widget.focusNode,
       onTextInserted: _handleTextChanged,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: readingWidth),
-        child: outerPad.pad(
-          bistreColumn([
-            for (final banner in <Widget>[
-              if (ctrl.backoffRetryAt != null)
-                ComposerBackoffNotice(
-                  retryAt: ctrl.backoffRetryAt!,
-                  attempt: ctrl.backoffAttempt,
-                  reasonDetail: ctrl.retryReasonDetail,
-                  onRetryNow: () => unawaited(ctrl.retryNow()),
-                ),
-              if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
-              if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),
-            ])
-              BistreSpacing.only(b: BistreSpacing.s8).pad(banner),
-            sheet,
-          ]),
-        ),
-      ).centered,
+      child: BistreSpacing.steb(24, compactH ? 4 : 8, 24, compactH ? 8 : 16)
+          .pad(
+            bistreColumn([
+              for (final banner in <Widget>[
+                if (ctrl.backoffRetryAt != null)
+                  ComposerBackoffNotice(
+                    retryAt: ctrl.backoffRetryAt!,
+                    attempt: ctrl.backoffAttempt,
+                    reasonDetail: ctrl.retryReasonDetail,
+                    onRetryNow: () => unawaited(ctrl.retryNow()),
+                  ),
+                if (ComposerAsides.shows(ctrl))
+                  ComposerAsides(controller: ctrl),
+                if (ComposerNotice.shows(ctrl))
+                  ComposerNotice(controller: ctrl),
+              ])
+                BistreSpacing.only(b: 8).pad(banner),
+              sheet,
+            ]),
+          )
+          .constrain(maxWidth: readingWidth)
+          .centered,
     );
   }
 }

@@ -11,6 +11,7 @@ Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STAC
 - Policy Lock: `just policy-rehash` (deterministic lockfile update) and `just policy-verify`
 - Deterministic Gates: `just check-fast` (static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Perf: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
+- Merge / Goldens: `stitch-automerge.yml` serializes `behind_by == 0` merges (1/sweep); sync goldens via `sync-goldens.yml` `workflow_dispatch`
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants
