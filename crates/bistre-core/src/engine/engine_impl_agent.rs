@@ -1,9 +1,11 @@
 //! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
 //! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
+use std::sync::Arc;
+
 use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
-use crate::off_worker::{in_place, off_worker};
+use crate::off_worker::{blocking, in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
@@ -20,13 +22,7 @@ impl InProcessEngine {
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
         self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, run_id, confirm_completed);
-        self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => {
-            if let Some(records) = self.storage.try_replay_live_events_from_ring(after_cursor, limit) {
-                Ok(records)
-            } else {
-                off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await
-            }
-        };
+        self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => match self.storage.try_replay_live_events_from_ring(after_cursor, limit) { Some(records) => Ok(records), None => off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await };
         self.latest_event_cursor() -> u64 => self.storage.latest_event_cursor();
         self.refresh_prices() -> () => { self.pricing.force_refresh(&self.web); Ok(()) };
         self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
@@ -66,29 +62,11 @@ impl InProcessEngine {
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => self.reconcile_power_event(event);
-        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => {
-            let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot());
-            off_worker(&self.storage, move |s| {
-                let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
-                crate::context_breakdown::branch_context_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &draft, &rates_for)
-            }).await
-        };
-        self.set_mcp_token(server_id: String, token: String) -> () => {
-            let (storage, vault, transport) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone());
-            crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)).await
-        };
-        self.has_mcp_token(server_id: String) -> bool => {
-            let vault = std::sync::Arc::clone(&self.vault);
-            crate::off_worker::blocking(move || Ok(vault.contains(&mcp::bearer_vault_key(&server_id))? || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await
-        };
-        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => {
-            let (storage, vault) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault));
-            crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)).await
-        };
-        self.list_mcp_env_keys(server_id: String) -> Vec<String> => {
-            let storage = std::sync::Arc::clone(&self.storage);
-            crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))).await
-        };
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot()); off_worker(&self.storage, move |s| crate::context_breakdown::branch_context_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &draft, &|model| prices.lookup(&crate::registry::CatalogScope::ANY, model))).await };
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (storage, vault, transport) = (Arc::clone(&self.storage), Arc::clone(&self.vault), self.mcp_http.clone()); blocking(move || mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let vault = Arc::clone(&self.vault); blocking(move || Ok(vault.contains(&mcp::bearer_vault_key(&server_id))? || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (storage, vault) = (Arc::clone(&self.storage), Arc::clone(&self.vault)); blocking(move || mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)).await };
+        self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let storage = Arc::clone(&self.storage); blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))).await };
     }
 
     pub fn enqueue_steering(
