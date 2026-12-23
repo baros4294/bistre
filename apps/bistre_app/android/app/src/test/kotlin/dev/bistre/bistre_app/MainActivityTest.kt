@@ -1,0 +1,441 @@
+package dev.bistre.bistre_app
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
+import io.flutter.FlutterInjector
+import io.flutter.embedding.engine.FlutterJNI
+import io.flutter.embedding.engine.loader.FlutterLoader
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.FlutterException
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.StandardMethodCodec
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MainActivityTest {
+    private lateinit var app: Application
+    private var controller: ActivityController<MainActivity>? = null
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        FlutterInjector.reset()
+        val fakeJni = NoOpFlutterJNI()
+        FlutterInjector.setInstance(
+            FlutterInjector.Builder()
+                .setFlutterJNIFactory(
+                    object : FlutterJNI.Factory() {
+                        override fun provideFlutterJNI(): FlutterJNI = fakeJni
+                    },
+                )
+                .setFlutterLoader(NoOpFlutterLoader(fakeJni))
+                .build(),
+        )
+        MainActivity.resetTlsVerifierStateForTest()
+        MainActivity.setActivePowerChannelForTest(null)
+        VaultKeyStore.backendOverride = null
+        BistrePhoneUseService.instance = null
+        File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE).delete()
+    }
+
+    @After
+    fun tearDown() {
+        runCatching { controller?.destroy() }
+        controller = null
+        MainActivity.resetTlsVerifierStateForTest()
+        MainActivity.setActivePowerChannelForTest(null)
+        VaultKeyStore.backendOverride = null
+        BistrePhoneUseService.instance = null
+        FlutterInjector.reset()
+    }
+
+    private fun createActivityWithChannels(): Pair<MainActivity, FakeBinaryMessenger> {
+        MainActivity.tlsVerifierInitHook = { true }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+        return activity to messenger
+    }
+
+    @Test
+    fun powerGuardChannelDispatchesStateServiceMemorySettingsAndEvents() {
+        val (activity, messenger) = createActivityWithChannels()
+
+        val initialState = messenger.invokeSync("dev.bistre.app/power_guard", "getPowerState") as Map<*, *>
+        assertTrue(initialState.containsKey("fgsActive"))
+        assertTrue(initialState.containsKey("batteryUnrestricted"))
+        assertTrue(initialState.containsKey("backgroundRestricted"))
+        assertTrue(initialState.containsKey("notificationsEnabled"))
+        assertTrue(initialState.containsKey("standbyBucket"))
+
+        val started = messenger.invokeSync(
+            "dev.bistre.app/power_guard",
+            "startAgentService",
+            mapOf(
+                "activeCount" to 2,
+                "summary" to "Working",
+                "holdLocks" to false,
+                "keepReady" to true,
+            ),
+        ) as Map<*, *>
+        assertEquals(true, started["started"])
+
+        val stopped = messenger.invokeSync("dev.bistre.app/power_guard", "stopAgentService") as Map<*, *>
+        assertTrue(stopped.containsKey("fgsActive"))
+
+        val memInfo = messenger.invokeSync("dev.bistre.app/power_guard", "getMemoryInfo") as Map<*, *>
+        assertTrue(memInfo.containsKey("lowRamDevice"))
+        assertTrue(memInfo.containsKey("totalBytes"))
+
+        val batteryState = messenger.invokeSync(
+            "dev.bistre.app/power_guard",
+            "requestIgnoreBatteryOptimizations",
+        ) as Map<*, *>
+        assertTrue(batteryState.containsKey("batteryUnrestricted"))
+        val batteryIntent = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(batteryIntent)
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, batteryIntent.action)
+
+        val opened = messenger.invokeSync("dev.bistre.app/power_guard", "openAppSettings")
+        assertEquals(true, opened)
+        val settingsIntent = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(settingsIntent)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, settingsIntent.action)
+
+        assertTrue(MainActivity.emitPowerEvent("resume"))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(
+            messenger.outgoingCalls.any { (ch, call) ->
+                ch == "dev.bistre.app/power_guard" &&
+                    call.method == "onPowerEvent" &&
+                    (call.arguments as? Map<*, *>)?.get("event") == "resume"
+            },
+        )
+
+        assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("dev.bistre.app/power_guard", "unknownMethod"))
+    }
+
+    @Test
+    fun vaultKeyChannelReturnsDataKeyAndPropagatesTlsVerifierFailure() {
+        val (_, messenger) = createActivityWithChannels()
+
+        val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
+        assertTrue("Expected success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
+        val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
+        assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+
+        // Reset TLS verifier to fail-closed and verify structured error propagation.
+        MainActivity.resetTlsVerifierStateForTest()
+        MainActivity.tlsVerifierInitHook = { false }
+        val errOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
+        assertTrue("Expected error, got $errOutcome", errOutcome is ChannelOutcome.Error)
+        val err = errOutcome as ChannelOutcome.Error
+        assertEquals("tls_verifier_init_failed", err.code)
+
+        assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("dev.bistre.app/vault_key", "unknown"))
+    }
+
+    @Test
+    fun termuxAndPhoneUseChannelsDispatchStatusesPermissionsAndFallback() {
+        val (activity, messenger) = createActivityWithChannels()
+
+        val termuxStatus = messenger.invokeSync("dev.bistre.app/termux", "getStatus") as Map<*, *>
+        assertEquals(false, termuxStatus["installed"])
+        assertEquals(false, termuxStatus["permissionDeclared"])
+        assertEquals(false, termuxStatus["permissionGranted"])
+        assertNotNull(termuxStatus["setupCommand"])
+
+        val permRes = messenger.invokeSync("dev.bistre.app/termux", "requestPermission") as Map<*, *>
+        assertEquals(false, permRes["granted"])
+        assertEquals("not_installed", permRes["status"])
+
+        assertEquals(false, messenger.invokeSync("dev.bistre.app/termux", "openTermuxApp"))
+        assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("dev.bistre.app/termux", "unknown"))
+
+        val a11yStatus = messenger.invokeSync("bistre/phone_use", "getAccessibilityStatus") as Map<*, *>
+        assertEquals(false, a11yStatus["enabled"])
+        assertEquals(false, a11yStatus["connected"])
+        assertEquals(Build.VERSION.SDK_INT, a11yStatus["sdkInt"])
+
+        assertEquals(true, messenger.invokeSync("bistre/phone_use", "openAccessibilitySettings"))
+        val a11yIntent = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(a11yIntent)
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, a11yIntent.action)
+
+        val phoneUseRes = messenger.invokeSync(
+            "bistre/phone_use",
+            "phoneUse",
+            mapOf("action" to "tap"),
+        ) as Map<*, *>
+        assertEquals(false, phoneUseRes["ok"])
+        assertTrue((phoneUseRes["outputText"] as String).contains("Accessibility"))
+        assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("bistre/phone_use", "unknown"))
+    }
+
+    @Test
+    fun hostChannelDispatchesLinksClipboardAudioControlsAndIncomingShares() {
+        val (activity, messenger) = createActivityWithChannels()
+
+        val clip = messenger.invokeSync("bistre/desktop_host", "clipboardAttachments") as Map<*, *>
+        assertEquals(emptyList<String>(), clip["files"])
+
+        assertEquals(
+            false,
+            messenger.invokeSync("bistre/desktop_host", "openWebLink", mapOf("url" to "javascript:alert(1)")),
+        )
+        assertEquals(
+            false,
+            messenger.invokeSync(
+                "bistre/desktop_host",
+                "openWebLink",
+                mapOf("url" to "https://user:pass@example.com/secret"),
+            ),
+        )
+        assertEquals(
+            true,
+            messenger.invokeSync("bistre/desktop_host", "openWebLink", mapOf("url" to "https://example.com")),
+        )
+        val webIntent = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(webIntent)
+        assertEquals(Intent.ACTION_VIEW, webIntent.action)
+
+        assertEquals(
+            false,
+            messenger.invokeSync("bistre/desktop_host", "commitSavedFile", mapOf("path" to "/nonexistent")),
+        )
+        assertEquals(
+            ChannelOutcome.Success(true),
+            messenger.invokeAsync("bistre/desktop_host", "discardSavedFile", mapOf("path" to "")),
+        )
+        assertEquals(true, messenger.invokeSync("bistre/desktop_host", "stopMicCapture"))
+        assertEquals(true, messenger.invokeSync("bistre/desktop_host", "stopVoiceDictation"))
+        assertEquals(true, messenger.invokeSync("bistre/desktop_host", "stopAudioPlayback"))
+        assertEquals(
+            true,
+            messenger.invokeSync("bistre/desktop_host", "speakTextAloud", mapOf("text" to "   ")),
+        )
+        assertEquals(
+            true,
+            messenger.invokeSync("bistre/desktop_host", "playWavBytes", mapOf("bytes" to ByteArray(0))),
+        )
+        assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("bistre/desktop_host", "unknown"))
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "  shared note  ")
+        }
+        assertTrue(activity.handleIncomingShareIntent(shareIntent))
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(
+            messenger.outgoingCalls.any { (ch, call) ->
+                ch == "bistre/desktop_host" &&
+                    call.method == "onSharedText" &&
+                    call.arguments == "shared note"
+            },
+        )
+    }
+
+    private sealed interface ChannelOutcome {
+        data class Success(val value: Any?) : ChannelOutcome
+        data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome
+        data object NotImplemented : ChannelOutcome
+    }
+
+    private class FakeBinaryMessenger : BinaryMessenger {
+        private val handlers = ConcurrentHashMap<String, BinaryMessenger.BinaryMessageHandler>()
+        val outgoingCalls = CopyOnWriteArrayList<Pair<String, MethodCall>>()
+
+        override fun send(channel: String, message: ByteBuffer?) {
+            send(channel, message, null)
+        }
+
+        override fun send(channel: String, message: ByteBuffer?, callback: BinaryMessenger.BinaryReply?) {
+            if (message != null) {
+                val dup = message.duplicate()
+                dup.rewind()
+                outgoingCalls.add(channel to StandardMethodCodec.INSTANCE.decodeMethodCall(dup))
+            }
+            callback?.reply(null)
+        }
+
+        override fun setMessageHandler(channel: String, handler: BinaryMessenger.BinaryMessageHandler?) {
+            if (handler == null) {
+                handlers.remove(channel)
+            } else {
+                handlers[channel] = handler
+            }
+        }
+
+        override fun setMessageHandler(
+            channel: String,
+            handler: BinaryMessenger.BinaryMessageHandler?,
+            taskQueue: BinaryMessenger.TaskQueue?,
+        ) {
+            setMessageHandler(channel, handler)
+        }
+
+        fun invokeSync(channel: String, method: String, args: Any? = null): Any? {
+            return when (val outcome = invoke(channel, method, args)) {
+                is ChannelOutcome.Success -> outcome.value
+                else -> throw AssertionError("Expected Success for $channel/$method, got $outcome")
+            }
+        }
+
+        fun invoke(channel: String, method: String, args: Any? = null): ChannelOutcome {
+            val handler = handlers[channel]
+                ?: throw AssertionError("No handler registered for channel $channel")
+            val encoded = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args))
+            encoded.rewind()
+            val ref = AtomicReference<ChannelOutcome>()
+            handler.onMessage(encoded) { reply ->
+                ref.set(decodeReply(reply))
+            }
+            return ref.get() ?: throw AssertionError("Handler for $channel/$method did not reply synchronously")
+        }
+
+        fun invokeAsync(channel: String, method: String, args: Any? = null): ChannelOutcome {
+            val handler = handlers[channel]
+                ?: throw AssertionError("No handler registered for channel $channel")
+            val encoded = StandardMethodCodec.INSTANCE.encodeMethodCall(MethodCall(method, args))
+            encoded.rewind()
+            val latch = CountDownLatch(1)
+            val ref = AtomicReference<ChannelOutcome>()
+            handler.onMessage(encoded) { reply ->
+                ref.set(decodeReply(reply))
+                latch.countDown()
+            }
+            val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!latch.await(10, TimeUnit.MILLISECONDS)) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                if (System.nanoTime() > deadlineNs) {
+                    throw AssertionError("Timed out waiting for async reply from $channel/$method")
+                }
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            return ref.get()!!
+        }
+
+        private fun decodeReply(reply: ByteBuffer?): ChannelOutcome {
+            if (reply == null) return ChannelOutcome.NotImplemented
+            val dup = reply.duplicate()
+            dup.rewind()
+            return try {
+                ChannelOutcome.Success(StandardMethodCodec.INSTANCE.decodeEnvelope(dup))
+            } catch (e: FlutterException) {
+                ChannelOutcome.Error(e.code, e.message, e.details)
+            }
+        }
+    }
+
+    private class InMemoryAesKeyBackend : VaultKeyStore.KeyBackend {
+        private var key: SecretKey = generateLocalAesKey()
+
+        override fun loadOrCreateKek(): SecretKey = key
+
+        override fun deleteKek() {
+            key = generateLocalAesKey()
+        }
+
+        override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray =
+            VaultKeyStore.wrapAesGcm(kek, dataKey)
+
+        override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray =
+            VaultKeyStore.unwrapAesGcm(kek, stored)
+
+        private fun generateLocalAesKey(): SecretKey =
+            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    }
+
+    private class NoOpFlutterJNI : FlutterJNI() {
+        private var attached = false
+
+        override fun attachToNative() {
+            attached = true
+        }
+
+        override fun detachFromNativeAndReleaseResources() {
+            attached = false
+        }
+
+        override fun isAttached(): Boolean = attached
+
+        override fun runBundleAndSnapshotFromLibrary(
+            bundlePath: String,
+            entrypointFunctionName: String?,
+            pathToEntrypointFunction: String?,
+            assetManager: android.content.res.AssetManager,
+            entrypointArgs: List<String>?,
+            engineId: Long,
+        ) {}
+
+        override fun setAsyncWaitForVsyncDelegate(delegate: AsyncWaitForVsyncDelegate?) {}
+
+        override fun setRefreshRateFPS(refreshRateFPS: Float) {}
+
+        override fun updateRefreshRate() {}
+
+        override fun prefetchDefaultFontManager() {}
+
+        override fun dispatchEmptyPlatformMessage(channel: String, responseId: Int) {}
+
+        override fun dispatchPlatformMessage(
+            channel: String,
+            message: ByteBuffer?,
+            position: Int,
+            responseId: Int,
+        ) {}
+    }
+
+    private class NoOpFlutterLoader(jni: FlutterJNI) :
+        FlutterLoader(jni, Executors.newSingleThreadExecutor()) {
+        override fun startInitialization(applicationContext: Context) {}
+
+        override fun startInitialization(applicationContext: Context, settings: Settings) {}
+
+        override fun ensureInitializationComplete(applicationContext: Context, args: Array<String>?) {}
+
+        override fun ensureInitializationCompleteAsync(
+            applicationContext: Context,
+            args: Array<String>?,
+            callbackHandler: Handler,
+            callback: Runnable,
+        ) {}
+
+        override fun initialized(): Boolean = true
+
+        override fun findAppBundlePath(): String = "flutter_assets"
+    }
+}

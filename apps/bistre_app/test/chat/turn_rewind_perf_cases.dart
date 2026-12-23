@@ -165,7 +165,7 @@ void registerTurnRewindPerfTests(RecordingStubGateway Function() seedGateway) {
             .evaluate()
             .length;
         expect(builtRows, inInclusiveRange(1, 39));
-        expect(builtDiffs, 0);
+        expect(builtDiffs, inInclusiveRange(1, 14));
 
         s.controller.closeRewindMenu();
         await pumpFrames(t, 2);

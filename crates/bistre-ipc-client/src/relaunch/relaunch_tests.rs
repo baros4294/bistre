@@ -1,30 +1,25 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
 use bistre_protocol::{
-    AppHealthSnapshot, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent,
-    IPC_PROTOCOL_VERSION,
+    AppHealthSnapshot, BistreError, DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse,
+    DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
 };
-use bistre_protocol::{BistreError, DiagnosticKey};
 use tempfile::tempdir;
-#[cfg(unix)]
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, broadcast, watch};
 
-#[cfg(unix)]
-use super::{FollowConfig, SupervisorTimings, follow_events, subscribe_events};
-use super::{MAX_RELAUNCHES, RelaunchCoordinator};
+use super::{
+    FollowConfig, MAX_RELAUNCHES, RelaunchCoordinator, SupervisorTimings, follow_events,
+    subscribe_events,
+};
 use crate::DaemonRelauncher;
-#[cfg(unix)]
-use crate::client::{prepare_unix_socket_dir, read_ipc_frame, write_ipc_frame};
-#[cfg(unix)]
+use crate::client::{read_ipc_frame, write_ipc_frame};
 use crate::{CORE_VERSION, SUBSCRIBE_EVENTS};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-#[cfg(unix)]
 fn fast_test_timings() -> SupervisorTimings {
     SupervisorTimings {
         fast_delays: vec![Duration::from_millis(5), Duration::from_millis(5)],
@@ -34,8 +29,14 @@ fn fast_test_timings() -> SupervisorTimings {
 }
 
 #[cfg(unix)]
-fn unique_socket(dir: &std::path::Path, tag: &str) -> String {
+fn unique_endpoint(dir: &std::path::Path, tag: &str) -> String {
     format!("{}/{tag}.sock", dir.display())
+}
+
+#[cfg(windows)]
+fn unique_endpoint(_dir: &std::path::Path, tag: &str) -> String {
+    let id = uuid::Uuid::now_v7().simple();
+    format!(r"\\.\pipe\bistre-relaunch-{tag}-{id}")
 }
 
 #[cfg(unix)]
@@ -47,80 +48,142 @@ fn remove_socket_if_present(endpoint: &str) -> std::io::Result<()> {
     }
 }
 
-#[cfg(unix)]
+struct MockDaemonHandle {
+    task: tokio::task::JoinHandle<()>,
+    #[cfg(unix)]
+    endpoint: String,
+}
+
+impl MockDaemonHandle {
+    async fn stop(self) -> std::io::Result<()> {
+        self.task.abort();
+        if self.task.await.is_err() {
+            tracing::debug!("mock daemon task aborted cleanly");
+        }
+        #[cfg(unix)]
+        remove_socket_if_present(&self.endpoint)?;
+        Ok(())
+    }
+}
+
+async fn handle_mock_connection<S>(
+    mut stream: S,
+    observed_cursors: Arc<parking_lot::Mutex<Vec<Option<u64>>>>,
+    sub_count: Arc<AtomicUsize>,
+    drop_first_sub: bool,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+        return;
+    };
+    if req.method == "health" {
+        let snap = AppHealthSnapshot {
+            core_version: CORE_VERSION.to_owned(),
+            schema_version: 6,
+            wal_mode_active: true,
+            thread_count: 0,
+            node_count: 0,
+            active_runs: 0,
+            status_key: DiagnosticKey::Ok,
+            vault_state: bistre_protocol::VaultState::Unlocked,
+            vault_detail: None,
+        };
+        let Ok(payload) = serde_json::to_value(snap) else {
+            return;
+        };
+        let resp = DaemonRpcResponse {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: req.request_id,
+            payload,
+            error: None,
+        };
+        if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
+            tracing::debug!(diagnostic = %err, "mock health write failed");
+        }
+        return;
+    }
+    if req.method == SUBSCRIBE_EVENTS {
+        let after: Option<u64> = req
+            .params
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(serde_json::Value::as_u64);
+        observed_cursors.lock().push(after);
+        let idx = sub_count.fetch_add(1, Ordering::SeqCst);
+        let cursor = if idx == 0 { 7 } else { 8 };
+        let frame = DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 1,
+            cursor,
+            event: Some(EngineEvent::DraftSaved {
+                thread_id: format!("t-{idx}"),
+                updated_at_ms: i64::try_from(cursor).unwrap_or(0),
+            }),
+        };
+        if let Err(err) = write_ipc_frame(&mut stream, &frame).await {
+            tracing::debug!(diagnostic = %err, "mock event write failed");
+            return;
+        }
+        if idx == 0 && drop_first_sub {
+            return;
+        }
+        std::future::pending::<()>().await;
+    }
+}
+
 fn serve_mock_daemon(
     endpoint: &str,
     observed_cursors: Arc<parking_lot::Mutex<Vec<Option<u64>>>>,
     drop_first_sub: bool,
-) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
-    prepare_unix_socket_dir(endpoint)?;
-    remove_socket_if_present(endpoint)?;
-    let listener = tokio::net::UnixListener::bind(endpoint)?;
+) -> Result<MockDaemonHandle, Box<dyn std::error::Error>> {
     let sub_count = Arc::new(AtomicUsize::new(0));
-    Ok(tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let cursors = Arc::clone(&observed_cursors);
-            let subs = Arc::clone(&sub_count);
-            tokio::spawn(async move {
-                let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+    #[cfg(unix)]
+    {
+        crate::client::prepare_unix_socket_dir(endpoint)?;
+        remove_socket_if_present(endpoint)?;
+        let listener = tokio::net::UnixListener::bind(endpoint)?;
+        let ep = endpoint.to_owned();
+        let task = tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                let cursors = Arc::clone(&observed_cursors);
+                let subs = Arc::clone(&sub_count);
+                conns.spawn(handle_mock_connection(
+                    stream,
+                    cursors,
+                    subs,
+                    drop_first_sub,
+                ));
+            }
+        });
+        Ok(MockDaemonHandle { task, endpoint: ep })
+    }
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let ep = endpoint.to_owned();
+        let mut opts = ServerOptions::new();
+        opts.first_pipe_instance(true).reject_remote_clients(true);
+        let mut server = opts.create(&ep)?;
+        opts.first_pipe_instance(false);
+        let task = tokio::spawn(async move {
+            let mut conns = tokio::task::JoinSet::new();
+            loop {
+                if server.connect().await.is_err() {
+                    return;
+                }
+                let Ok(next) = opts.create(&ep) else {
                     return;
                 };
-                if req.method == "health" {
-                    let snap = AppHealthSnapshot {
-                        core_version: CORE_VERSION.to_owned(),
-                        schema_version: 6,
-                        wal_mode_active: true,
-                        thread_count: 0,
-                        node_count: 0,
-                        active_runs: 0,
-                        status_key: DiagnosticKey::Ok,
-                        vault_state: bistre_protocol::VaultState::Unlocked,
-                        vault_detail: None,
-                    };
-                    let Ok(payload) = serde_json::to_value(snap) else {
-                        return;
-                    };
-                    let resp = DaemonRpcResponse {
-                        protocol_version: IPC_PROTOCOL_VERSION,
-                        request_id: req.request_id,
-                        payload,
-                        error: None,
-                    };
-                    if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
-                        tracing::debug!(diagnostic = %err, "mock health write failed");
-                    }
-                    return;
-                }
-                if req.method == SUBSCRIBE_EVENTS {
-                    let after: Option<u64> = req
-                        .params
-                        .as_array()
-                        .and_then(|arr| arr.first())
-                        .and_then(serde_json::Value::as_u64);
-                    cursors.lock().push(after);
-                    let idx = subs.fetch_add(1, Ordering::SeqCst);
-                    let cursor = if idx == 0 { 7 } else { 8 };
-                    let frame = DaemonEventFrame {
-                        protocol_version: IPC_PROTOCOL_VERSION,
-                        daemon_epoch: 1,
-                        cursor,
-                        event: Some(EngineEvent::DraftSaved {
-                            thread_id: format!("t-{idx}"),
-                            updated_at_ms: i64::try_from(cursor).unwrap_or(0),
-                        }),
-                    };
-                    if let Err(err) = write_ipc_frame(&mut stream, &frame).await {
-                        tracing::debug!(diagnostic = %err, "mock event write failed");
-                        return;
-                    }
-                    if idx == 0 && drop_first_sub {
-                        return;
-                    }
-                    std::future::pending::<()>().await;
-                }
-            });
-        }
-    }))
+                let conn = std::mem::replace(&mut server, next);
+                let cursors = Arc::clone(&observed_cursors);
+                let subs = Arc::clone(&sub_count);
+                conns.spawn(handle_mock_connection(conn, cursors, subs, drop_first_sub));
+            }
+        });
+        Ok(MockDaemonHandle { task })
+    }
 }
 
 #[tokio::test]
@@ -171,12 +234,11 @@ async fn relaunch_coordinator_reset_budget_clears_open_circuit() -> TestResult {
     Ok(())
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_backoff()
 -> TestResult {
     let dir = tempdir()?;
-    let endpoint = unique_socket(dir.path(), "slow-probe");
+    let endpoint = unique_endpoint(dir.path(), "slow-probe");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let server = serve_mock_daemon(&endpoint, Arc::clone(&cursors), true)?;
     let first = subscribe_events(&endpoint, None).await?;
@@ -202,8 +264,7 @@ async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_
     // Receive initial event from cursor 7, then take daemon offline so fast reconnect exhausts.
     let initial = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert!(matches!(initial, EngineEvent::DraftSaved { .. }));
-    server.abort();
-    remove_socket_if_present(&endpoint)?;
+    server.stop().await?;
 
     let disconnected = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert_eq!(
@@ -225,16 +286,15 @@ async fn supervisor_emits_disconnected_then_restores_with_cursor_replay_in_slow_
 
     shutdown_tx.send(true)?;
     tokio::time::timeout(Duration::from_secs(1), follower).await??;
-    server2.abort();
+    server2.stop().await?;
     Ok(())
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shutdown() -> TestResult
 {
     let dir = tempdir()?;
-    let endpoint = unique_socket(dir.path(), "manual-wake");
+    let endpoint = unique_endpoint(dir.path(), "manual-wake");
     let cursors = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let server = serve_mock_daemon(&endpoint, Arc::clone(&cursors), true)?;
     let first = subscribe_events(&endpoint, None).await?;
@@ -264,8 +324,7 @@ async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shut
 
     let initial = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert!(matches!(initial, EngineEvent::DraftSaved { .. }));
-    server.abort();
-    remove_socket_if_present(&endpoint)?;
+    server.stop().await?;
 
     let disconnected = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
     assert!(matches!(
@@ -286,7 +345,7 @@ async fn supervisor_manual_wake_interrupts_slow_backoff_and_respects_prompt_shut
 
     shutdown_tx.send(true)?;
     tokio::time::timeout(Duration::from_secs(1), follower).await??;
-    server2.abort();
+    server2.stop().await?;
     Ok(())
 }
 
@@ -346,7 +405,7 @@ async fn serve_unknown_and_sequenced_frames(listener: tokio::net::UnixListener) 
 #[tokio::test]
 async fn forward_frames_survives_unknown_event_and_preserves_envelope_metadata() -> TestResult {
     let dir = tempdir()?;
-    let endpoint = unique_socket(dir.path(), "unknown-event-envelope");
+    let endpoint = unique_endpoint(dir.path(), "unknown-event-envelope");
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
     let server = tokio::spawn(serve_unknown_and_sequenced_frames(listener));
 

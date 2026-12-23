@@ -32,7 +32,7 @@ Widget buildAppearancePreferencesExtraSliver(
     (
       L10nKey.settingsPrefsDisplayHeading,
       [
-        (_) => SettingsDropdownRow<String>(
+        (_) => settingsDropdownRow<String>(
           anchorKey: 'appearance.prefs.message_nav',
           dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
           label: l10n.t(L10nKey.settingsPrefsMessageNav),
@@ -68,7 +68,8 @@ Widget buildAppearancePreferencesExtraSliver(
     slivers: [
       for (final (titleKey, rows) in sections) ...[
         const SliverToBoxAdapter(child: SizedBox(height: BistreSpacing.s24)),
-        SliverSettingsSection(
+        buildSliverSettingsSection(
+          theme,
           title: l10n.t(titleKey),
           itemCount: rows.length,
           itemBuilder: (ctx, i) => rows[i](ctx),
@@ -88,7 +89,7 @@ WidgetBuilder _toggleBuilder(
   ValueChanged<bool>? sideEffect,
   Widget? bottom,
 }) =>
-    (_) => SettingsToggleRow(
+    (_) => settingsToggleRow(
       anchorKey: anchorKey,
       label: l10n.t(key),
       value: json[field] as bool,

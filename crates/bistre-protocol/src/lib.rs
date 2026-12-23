@@ -30,6 +30,8 @@ pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
 };
+pub mod export;
+pub use export::{ExportBranchScope, ThreadExportOptions};
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;

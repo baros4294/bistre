@@ -690,7 +690,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("bistre/policy-gate", wf)
 
         self.assertIn('workflows: ["CI", "CodeQL"]', automerge_wf)
-        self.assertIn("dependabot-automerge-skip-", automerge_wf)
+        self.assertIn("dependabot-automerge-run-", automerge_wf)
         self.assertIn("github.event.workflow_run.actor.login == 'dependabot[bot]'", automerge_wf)
         self.assertIn("needs: [validate-metadata]", automerge_wf)
         self.assertIn('context="bistre/dependabot-metadata"', automerge_wf)
@@ -957,6 +957,406 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
                 ).startswith("REJECT:")
             )
+
+    def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:end].splitlines())
+
+    def test_stitch_automerge_derives_mutants_paths_from_main_workflow(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/checkout", wf)
+        self.assertNotIn('startswith("crates/bistre-storage/")', wf)
+        self.assertIn('Accept: application/vnd.github.raw+json', wf)
+        self.assertIn('repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main', wf)
+
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        manifest_targets = [
+            line.strip()
+            for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual(len(manifest_targets), 26)
+        expected_required = set(manifest_targets) | {
+            "crates/bistre-crypto/src/pipe_identity.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
+            ".github/mutants-targets.txt",
+            ".github/workflows/mutants.yml",
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            paths_json = tmp / "mutants-paths.json"
+            parse_proc = subprocess.run(
+                [sys.executable, "-c", parser_src, str(REPO_ROOT / ".github" / "workflows" / "mutants.yml"), str(paths_json)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Loaded", parse_proc.stdout)
+            parsed_paths = json.loads(paths_json.read_text(encoding="utf-8"))
+            self.assertEqual(set(parsed_paths), expected_required)
+
+            def run_matcher(files: list[dict], patterns_file: pathlib.Path = paths_json) -> str:
+                files_json = tmp / "files.json"
+                files_json.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+                proc = subprocess.run(
+                    [sys.executable, "-c", matcher_src, str(patterns_file), str(files_json)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return proc.stdout.strip()
+
+            for path in sorted(expected_required):
+                with self.subTest(required_path=path):
+                    self.assertEqual(run_matcher([{"filename": path}]), "true")
+
+            self.assertEqual(
+                run_matcher([{"filename": "crates/bistre-crypto/src/fs_confinement_win32.rs"}]),
+                "true",
+            )
+            self.assertEqual(
+                run_matcher([{"filename": "docs/renamed.rs", "previous_filename": manifest_targets[0]}]),
+                "true",
+            )
+            for non_manifest in (
+                "crates/bistre-storage/src/prompt_repo.rs",
+                "crates/bistre-core/src/platform/desktop_helpers.rs",
+                "crates/bistre-core/src/platform/process_util_tests.rs",
+            ):
+                with self.subTest(non_manifest=non_manifest):
+                    self.assertEqual(run_matcher([{"filename": non_manifest}]), "false")
+
+            glob_paths = tmp / "glob-paths.json"
+            glob_paths.write_text(json.dumps(["crates/bistre-storage/*.rs"]), encoding="utf-8", newline="\n")
+            self.assertEqual(run_matcher([{"filename": "crates/bistre-storage/src/lib.rs"}], glob_paths), "true")
+
+    def test_stitch_automerge_mutants_parser_and_matcher_fail_closed(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            for label, payload in (
+                ("empty", ""),
+                ("no_paths", "name: Mutants\non:\n  pull_request:\n    branches: ['main']\n"),
+                ("unparseable", "<html>502 Bad Gateway</html>\n"),
+            ):
+                with self.subTest(payload=label):
+                    wf_file = tmp / f"{label}.yml"
+                    out_file = tmp / f"{label}.json"
+                    wf_file.write_text(payload, encoding="utf-8", newline="\n")
+                    proc = subprocess.run(
+                        [sys.executable, "-c", parser_src, str(wf_file), str(out_file)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertFalse(out_file.exists())
+
+            empty_patterns = tmp / "empty-patterns.json"
+            empty_patterns.write_text("[]\n", encoding="utf-8", newline="\n")
+            files_json = tmp / "files.json"
+            files_json.write_text(json.dumps([{"filename": "README.md"}]), encoding="utf-8", newline="\n")
+            match_proc = subprocess.run(
+                [sys.executable, "-c", matcher_src, str(empty_patterns), str(files_json)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(match_proc.returncode, 0)
+
+    def test_automerge_workflows_use_job_level_concurrency_and_strict_actor_branch_filters(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
+        dep_wf = (workflows_dir / "dependabot-automerge.yml").read_text(encoding="utf-8")
+
+        for name, wf, group in (
+            ("stitch-automerge.yml", stitch_wf, "stitch-automerge"),
+            ("dependabot-automerge.yml", dep_wf, "dependabot-automerge"),
+        ):
+            top_block, _ = wf.split("\njobs:\n", 1)
+            self.assertIn(
+                f"\nconcurrency:\n  group: {group}-run-${{{{ github.run_id }}}}\n  cancel-in-progress: false\n",
+                top_block,
+                f"{name} must scope root-level concurrency per run_id so skipped runs never queue",
+            )
+            self.assertNotIn(
+                f"\n  group: {group}\n",
+                top_block,
+                f"{name} must not share the serialized merge concurrency group at workflow root",
+            )
+            self.assertIn(
+                f"\n    concurrency:\n      group: {group}\n      cancel-in-progress: false\n",
+                wf,
+                f"{name} must serialize active jobs via job-level concurrency",
+            )
+            self.assertNotIn("Policy Gate (Lane 2)", wf, f"{name} must not trigger on or branch on Policy Gate (Lane 2)")
+            self.assertIn("permissions: {}", wf)
+
+        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
+        self.assertNotIn("list_open_stitch_prs", stitch_wf)
+
+        val_job, merge_job = dep_wf.split("\n  merge:\n", 1)
+        for job_name, job_block in (("validate-metadata", val_job), ("merge", merge_job)):
+            self.assertIn("github.event.workflow_run.conclusion == 'success'", job_block, job_name)
+            self.assertIn("github.event.workflow_run.event == 'pull_request'", job_block, job_name)
+            self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job_block, job_name)
+            self.assertIn("github.event.workflow_run.actor.login == 'dependabot[bot]'", job_block, job_name)
+            self.assertIn("startsWith(github.event.workflow_run.head_branch, 'dependabot/')", job_block, job_name)
+            self.assertIn("\n    concurrency:\n", job_block, job_name)
+
+    def test_stitch_automerge_scopes_workflow_run_and_batches_schedule_via_graphql(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_src = "\n".join(
+            ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()
+        ) + "\n"
+
+        def make_gql_pr(
+            number: int,
+            *,
+            state: str = "OPEN",
+            base_ref: str = "main",
+            is_draft: bool = False,
+            head_repo: str = "baros4294/bistre",
+            author_login: str = "google-labs-stitch",
+            author_type: str = "Bot",
+            labels: list[str] | None = None,
+            title: str = "fix: scoped change",
+            head_ref: str = "stitch/scoped-change",
+            mergeable: str = "MERGEABLE",
+            commit_author_login: str | None = None,
+            commit_author_name: str = "google-labs-stitch[bot]",
+            commit_author_email: str = "315546542+google-labs-stitch[bot]@users.noreply.github.com",
+            ci_status: str = "COMPLETED",
+            ci_conclusion: str | None = "SUCCESS",
+            codeql_status: str = "COMPLETED",
+            codeql_conclusion: str | None = "SUCCESS",
+            mutants_status: str | None = None,
+            mutants_conclusion: str | None = None,
+        ) -> dict:
+            contexts: list[dict] = []
+            if ci_status:
+                contexts.append(
+                    {
+                        "__typename": "CheckRun",
+                        "name": "CI Gate",
+                        "status": ci_status,
+                        "conclusion": ci_conclusion,
+                        "startedAt": "2026-12-22T20:00:00Z",
+                        "completedAt": "2026-12-22T20:05:00Z" if ci_status == "COMPLETED" else None,
+                        "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CI"}}},
+                    }
+                )
+            if codeql_status:
+                contexts.append(
+                    {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (rust)",
+                        "status": codeql_status,
+                        "conclusion": codeql_conclusion,
+                        "startedAt": "2026-12-22T20:00:00Z",
+                        "completedAt": "2026-12-22T20:05:00Z" if codeql_status == "COMPLETED" else None,
+                        "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CodeQL"}}},
+                    }
+                )
+            if mutants_status is not None:
+                contexts.append(
+                    {
+                        "__typename": "CheckRun",
+                        "name": "Mutation Testing (Linux)",
+                        "status": mutants_status,
+                        "conclusion": mutants_conclusion,
+                        "startedAt": "2026-12-22T20:00:00Z",
+                        "completedAt": "2026-12-22T20:05:00Z" if mutants_status == "COMPLETED" else None,
+                        "checkSuite": {
+                            "workflowRun": {
+                                "event": "pull_request",
+                                "workflow": {"name": "Mutation Testing (Diff-Scoped)"},
+                            }
+                        },
+                    }
+                )
+            return {
+                "number": number,
+                "state": state,
+                "title": title,
+                "isDraft": is_draft,
+                "baseRefName": base_ref,
+                "headRefName": head_ref,
+                "headRefOid": f"{number:040x}",
+                "headRepository": {"nameWithOwner": head_repo},
+                "author": {"__typename": author_type, "login": author_login},
+                "labels": {"nodes": [{"name": lbl} for lbl in (labels or [])]},
+                "mergeable": mergeable,
+                "mergeStateStatus": "CLEAN",
+                "commits": {
+                    "totalCount": 1,
+                    "nodes": [
+                        {
+                            "commit": {
+                                "author": {
+                                    "name": commit_author_name,
+                                    "email": commit_author_email,
+                                    "user": {"login": commit_author_login} if commit_author_login else None,
+                                }
+                            }
+                        }
+                    ],
+                },
+                "headCommit": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": contexts}}}}]},
+            }
+
+        gql_nodes = [
+            make_gql_pr(101),  # green candidate
+            make_gql_pr(102, is_draft=True),
+            make_gql_pr(103, head_repo="evil/bistre"),
+            make_gql_pr(104, labels=["hold"]),
+            make_gql_pr(105, title="chore: release v2.8.0"),
+            make_gql_pr(106, commit_author_login="outsider"),
+            make_gql_pr(107, author_login="someone-else", author_type="User"),
+            make_gql_pr(108, ci_status="IN_PROGRESS", ci_conclusion=None),
+            make_gql_pr(109, codeql_status="", codeql_conclusion=None),
+            make_gql_pr(110, mutants_status="QUEUED", mutants_conclusion=None),
+            make_gql_pr(111, mergeable="CONFLICTING"),
+        ]
+        # Pad to 55 open PRs with non-ready PRs (pending CI)
+        for num in range(112, 156):
+            gql_nodes.append(make_gql_pr(num, ci_status="IN_PROGRESS", ci_conclusion=None))
+        self.assertEqual(len(gql_nodes), 55)
+
+        def run_stitch(event_name: str, tested_sha: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                calls_log = td_path / "gh_calls.log"
+                (td_path / "gql.json").write_text(
+                    json.dumps(
+                        [
+                            {
+                                "data": {
+                                    "repository": {
+                                        "pullRequests": {
+                                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                                            "nodes": gql_nodes,
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+                gh_stub = bin_dir / "gh"
+                gh_stub.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import json, os, subprocess, sys\n"
+                    "args = sys.argv[1:]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "with open(os.path.join(td, 'gh_calls.log'), 'a', encoding='utf-8') as f:\n"
+                    "    f.write(' '.join(args[:3]) + '\\n')\n"
+                    "if args[:2] == ['api', 'graphql']:\n"
+                    "    sys.stdout.write(open(os.path.join(td, 'gql.json'), encoding='utf-8').read())\n"
+                    "elif args[0] == 'api':\n"
+                    "    api_args = args[1:]\n"
+                    "    i = 0\n"
+                    "    ep = ''\n"
+                    "    while i < len(api_args):\n"
+                    "        if api_args[i] in ('-H', '--header', '--jq', '-f', '-F'):\n"
+                    "            i += 2\n"
+                    "            continue\n"
+                    "        if api_args[i].startswith('-'):\n"
+                    "            i += 1\n"
+                    "            continue\n"
+                    "        ep = api_args[i]\n"
+                    "        break\n"
+                    "    if '/contents/.github/workflows/mutants.yml?ref=main' in ep:\n"
+                    "        sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "        sys.exit(0)\n"
+                    "    sha101 = f'{101:040x}'\n"
+                    "    if f'/commits/{sha101}/pulls' in ep:\n"
+                    "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif ep.endswith('/pulls/101'):\n"
+                    "        payload = {'number': 101, 'state': 'open', 'draft': False, 'title': 'fix: scoped change', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/101/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "    elif '/pulls/101/files' in ep:\n"
+                    "        payload = [[{'filename': 'docs/notes.md', 'patch': '+ok'}]]\n"
+                    "    elif '/actions/workflows/mutants.yml/runs' in ep:\n"
+                    "        payload = {'workflow_runs': []}\n"
+                    "    elif '/actions/workflows/' in ep:\n"
+                    "        payload = {'workflow_runs': [{'created_at': '2026-12-22T20:00:00Z', 'status': 'completed', 'conclusion': 'success'}]}\n"
+                    "    else:\n"
+                    "        raise SystemExit(f'unexpected gh api endpoint: {ep}')\n"
+                    "    raw = json.dumps(payload)\n"
+                    "    if '--jq' in args:\n"
+                    "        expr = args[args.index('--jq') + 1]\n"
+                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
+                    "        sys.stdout.write(proc.stdout)\n"
+                    "    else:\n"
+                    "        sys.stdout.write(raw)\n"
+                    "elif args[:2] == ['pr', 'merge'] or args[:2] == ['workflow', 'run']:\n"
+                    "    sys.exit(0)\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh command: {args}')\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                gh_stub.chmod(0o755)
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "test-token",
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": event_name,
+                    "TESTED_SHA": tested_sha,
+                    "INPUT_PR_NUMBER": "",
+                }
+                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                calls = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
+                return proc, calls
+
+        # 1. schedule sweep: 1 GraphQL query across 55 PRs, REST /files only for green candidate #101, 1 CI dispatch
+        sched_proc, sched_calls = run_stitch("schedule")
+        self.assertEqual(sched_proc.returncode, 0, msg=sched_proc.stderr)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("api graphql")), 1)
+        self.assertEqual(sum(1 for c in sched_calls if "/files" in c), 1)
+        self.assertTrue(any("/pulls/101/files" in c for c in sched_calls))
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("workflow run ci.yml")), 1)
+        self.assertLess(len(sched_calls), 20)
+
+        # 2. workflow_run: scoped strictly to TESTED_SHA, zero GraphQL calls, merges #101 and dispatches CI once
+        wf_proc, wf_calls = run_stitch("workflow_run", tested_sha=f"{101:040x}")
+        self.assertEqual(wf_proc.returncode, 0, msg=wf_proc.stderr)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in wf_calls if f"/commits/{101:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("workflow run ci.yml")), 1)
 
     def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
