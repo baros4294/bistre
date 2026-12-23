@@ -13,6 +13,7 @@ import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_base.dart';
+import 'folio_controller_boot.dart';
 import 'folio_controller_models.dart';
 import 'kv_persistence_helper.dart';
 import 'media_voice_store.dart';
@@ -430,7 +431,14 @@ mixin FolioMediaMixin on FolioControllerBase {
   static const int _kFallbackPcmMinBytes = 16000 * 2 ~/ 4;
 
   void _notifyVoiceControls() {
-    if (!session.disposed) voiceControlsState.value++;
+    if (session.disposed) return;
+    voiceControlsState.value++;
+    syncAndroidVoiceService(this);
+  }
+
+  void _setSpeakingNodeId(String? nodeId) {
+    media.speakingNodeId = nodeId;
+    if (!session.disposed) syncAndroidVoiceService(this);
   }
 
   void _setLiveVoiceTranscript(String text, {required bool isUser}) {
@@ -586,7 +594,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     final plain = markdownToPlainText(text).trim();
     if (plain.isEmpty) return;
     final epoch = ++_ttsEpoch;
-    media.speakingNodeId = nodeId;
+    _setSpeakingNodeId(nodeId);
     try {
       if (readAloudModel case final speech?) {
         final wav = await gateway.synthesizeSpeech(
@@ -609,14 +617,14 @@ mixin FolioMediaMixin on FolioControllerBase {
       await _speakWithSystemVoice(nodeId, plain, epoch);
     } finally {
       if (_ttsEpoch == epoch && media.speakingNodeId == nodeId) {
-        media.speakingNodeId = null;
+        _setSpeakingNodeId(null);
       }
     }
   }
 
   Future<void> stopSpeaking() async {
     _ttsEpoch++;
-    media.speakingNodeId = null;
+    _setSpeakingNodeId(null);
     await BistreDesktopHost.stopAudioPlayback();
   }
 

@@ -199,41 +199,6 @@ impl InProcessEngine {
         Ok(())
     }
 
-    /// Regenerate whose reply follows `guidance` (at most `MAX_REPLY_GUIDANCE_CHARS`), with
-    /// optional single-run `provider_id` / `model_id` overrides that leave `ThreadSummary` untouched.
-    pub fn regenerate_reply_guided(
-        &self,
-        thread_id: String,
-        user_node_id: String,
-        guidance: String,
-        provider_id: Option<String>,
-        model_id: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let guidance = guidance.trim();
-            if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(crate::tool_spill::err_invalid("guidance_length"));
-            }
-            let mut turn = self
-                .prepare_thread_turn(&thread_id, (provider_id.as_deref(), model_id.as_deref()))?;
-            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            if !guidance.is_empty() {
-                turn.system_prompt
-                    .push_str("\n\n[Direction for this reply]\n");
-                turn.system_prompt.push_str(guidance);
-            }
-            self.stop_previous_run(&thread_id).await;
-            self.spawn_prepared_stream(
-                turn,
-                user_node_id,
-                crate::agent::RunApprovalPolicy::INTERACTIVE,
-                None,
-            )
-        })
-    }
-
     /// Lazily builds the primary provider HTTP client on first use and evicts across OS wakes.
     pub(crate) fn http_client(&self) -> BistreResult<reqwest::Client> {
         self.http.get()
@@ -270,34 +235,26 @@ impl InProcessEngine {
         })
     }
 
-    /// Loads health, settings, catalog, thread list, active thread window, metadata, and
-    /// consistent event cursor in one SQLite read snapshot.
-    pub fn boot_snapshot(
-        &self,
-        node_window_limit: usize,
-    ) -> BoxFuture<'_, BistreResult<BootSnapshot>> {
-        Box::pin(async move {
+    crate::engine::engine_impl::async_methods! {
+        self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => {
+            let guidance = guidance.trim();
+            if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); }
+            let mut turn = self.prepare_thread_turn(&thread_id, (provider_id.as_deref(), model_id.as_deref()))?;
+            if self.storage.get_node(&thread_id, &user_node_id)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); }
+            if !guidance.is_empty() { turn.system_prompt.push_str("\n\n[Direction for this reply]\n"); turn.system_prompt.push_str(guidance); }
+            self.stop_previous_run(&thread_id).await;
+            self.spawn_prepared_stream(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE, None)
+        };
+        self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => {
             let started = Instant::now();
-            let mut snap = off_worker(&self.storage, move |s| {
-                s.load_boot_snapshot(node_window_limit)
-            })
-            .await?;
+            let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?;
             diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis());
             CORE_VERSION.clone_into(&mut snap.health.core_version);
             snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
-            let (vault_state, vault_detail) = self.vault.state_detail();
-            snap.health.vault_state = vault_state;
-            snap.health.vault_detail = vault_detail;
-            snap.providers = snap
-                .providers
-                .into_iter()
-                .map(|p| self.hydrate_provider(p))
-                .collect();
+            (snap.health.vault_state, snap.health.vault_detail) = self.vault.state_detail();
+            snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect();
             Ok(snap)
-        })
-    }
-
-    crate::engine::engine_impl::async_methods! {
+        };
         self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;
         self.get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>> => off_worker(&self.storage, move |s| s.get_checkpoint_blob(&checkpoint_id)).await;
         self.list_unread_done_summary() -> Vec<UnreadDoneEntry> => off_worker(&self.storage, StorageHandle::list_unread_done_summary).await;

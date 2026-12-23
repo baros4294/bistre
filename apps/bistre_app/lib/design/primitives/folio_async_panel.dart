@@ -92,10 +92,20 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     final defaultErrorText =
         errorMessage ?? l10n.t(L10nKey.asyncPanelLoadFailed);
 
-    Widget withTopSlot(Widget slot, T data) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [slot, builder(context, data)],
+    Widget withTopSlot(Widget slot, T data) => LayoutBuilder(
+      builder: (context, constraints) {
+        final body = builder(context, data);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            slot,
+            constraints.hasBoundedHeight && body is! Flexible
+                ? body.flexible
+                : body,
+          ],
+        );
+      },
     );
 
     final (announcement, content) = switch (state) {

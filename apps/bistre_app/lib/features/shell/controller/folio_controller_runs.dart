@@ -480,12 +480,18 @@ mixin FolioRunsMixin on FolioControllerBase {
       startingRuns: session.startingRuns.length,
       activeBackgroundTasks: activeBg,
       keepReadyInBackground: session.chatState.androidKeepReadyInBackground,
+      dictatingActive: media.dictatingActive,
+      liveVoiceActive: media.liveVoiceSessionId != null,
+      liveVoiceConnecting: media.liveVoiceConnecting,
+      speakingActive: media.speakingNodeId != null,
     );
     final state = plan.run
         ? await BistrePowerGuardHost.startAndroidAgentService(
             activeCount: plan.activeCount,
             holdLocks: plan.holdLocks,
             keepReady: plan.keepReady,
+            needsMic: plan.needsMic,
+            needsMediaPlayback: plan.needsMediaPlayback,
             summary: prefs.settings.maskWindowTitleAndNotifications
                 ? tKey(L10nKey.appTitle)
                 : plan.keepReady

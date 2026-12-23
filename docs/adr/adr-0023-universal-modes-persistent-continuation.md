@@ -1,4 +1,4 @@
-# ADR-0023: Universal Act/Plan Modes, Persistent Continuation, and Exhaustive Run Disposition
+# ADR-0023: Universal Act/Plan Modes, Persistent Continuation, Exhaustive Run Disposition
 
 - Status: Accepted
 - Date: 2026-12-13

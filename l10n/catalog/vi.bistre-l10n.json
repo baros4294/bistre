@@ -5759,6 +5759,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "search.filter_clear": {
+      "message": "Xóa",
+      "context": "Action button resetting active project, role, and date filters in global search",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "search.filter_last_30_days": {
       "message": "30 ngày qua",
       "context": "Filter chip limiting global search hits to the past 30 days",

@@ -1,4 +1,4 @@
-# Spec 03: Synthesized AIO Model Registry & Task Slots
+# Spec 03: Synthesized AIO Model Registry, Task Slots
 
 ## 1. Zero Hardcoded Models
 Bistre ships zero hardcoded model IDs or pricing tables. Live loading (`crates/bistre-core/src/catalog/registry.rs`) uses four `PRICING_SOURCES` (`openrouter`, `openrouter_images`, `openrouter_videos`, `litellm`) plus user overrides. Target layered model:

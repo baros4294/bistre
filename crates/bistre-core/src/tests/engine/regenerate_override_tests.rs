@@ -4,13 +4,12 @@ use std::time::Duration;
 
 use bistre_protocol::{
     DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, ProviderPatch, ThreadPatch,
+    ThreadSummary,
 };
 use tokio::sync::broadcast;
 
 use crate::test_support::{MockServer, Scripted};
-use crate::tests::wallet_flow_tests::{TestResult, paid_chat, set_daily_ceiling};
-
-const EVENT_WAIT: Duration = Duration::from_secs(15);
+use crate::tests::wallet_flow_tests::{PaidChat, TestResult, paid_chat, set_daily_ceiling};
 
 fn sse_reply(text: &str) -> Scripted {
     let chunk = serde_json::json!({
@@ -20,7 +19,7 @@ fn sse_reply(text: &str) -> Scripted {
 }
 
 async fn append_user_msg(
-    chat: &crate::tests::wallet_flow_tests::PaidChat,
+    chat: &PaidChat,
     text: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
     Ok(chat
@@ -36,15 +35,61 @@ async fn append_user_msg(
         .id)
 }
 
-async fn wait_for_run_finish(
-    rx: &mut broadcast::Receiver<EngineEvent>,
-    thread_id: &str,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + EVENT_WAIT;
+async fn add_provider(
+    chat: &PaidChat,
+    name: &str,
+    dialect: ProviderDialect,
+    url: String,
+    model: &str,
+    key: Option<&str>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(chat
+        .engine
+        .create_provider(
+            name.to_owned(),
+            dialect,
+            url,
+            model.to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            key.map(str::to_owned),
+        )
+        .await?
+        .id)
+}
+
+async fn regen(
+    chat: &PaidChat,
+    user_id: String,
+    provider: &str,
+    model: &str,
+) -> Result<String, bistre_protocol::BistreError> {
+    chat.engine
+        .regenerate_reply_guided(
+            chat.thread_id.clone(),
+            user_id,
+            String::new(),
+            Some(provider.to_owned()),
+            Some(model.to_owned()),
+        )
+        .await
+}
+
+async fn find_thread(chat: &PaidChat) -> Result<ThreadSummary, Box<dyn std::error::Error>> {
+    chat.engine
+        .list_threads(None)
+        .await?
+        .into_iter()
+        .find(|t| t.id == chat.thread_id)
+        .ok_or_else(|| "expected thread summary".into())
+}
+
+async fn wait_for_run_finish(rx: &mut broadcast::Receiver<EngineEvent>, tid: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
-        if let EngineEvent::RunFinished { thread_id: t, .. } =
+        if let EngineEvent::RunFinished { thread_id, .. } =
             tokio::time::timeout_at(deadline, rx.recv()).await??
-            && t == thread_id
+            && thread_id == tid
         {
             return Ok(());
         }
@@ -56,36 +101,25 @@ async fn regenerate_with_model_override_targets_override_and_preserves_thread_su
 {
     let server = MockServer::start(vec![sse_reply("override reply")]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
-    let alt = chat
-        .engine
-        .create_provider(
-            "Alt Provider".to_owned(),
-            ProviderDialect::CustomOpenAi,
-            format!("{}/v1", server.base()),
-            "test-reasoning-model".to_owned(),
-            "anthropic".to_owned(),
-            String::new(),
-            Some("sk-alt-override".to_owned()),
-        )
-        .await?;
+    let alt_id = add_provider(
+        &chat,
+        "Alt Provider",
+        ProviderDialect::CustomOpenAi,
+        format!("{}/v1", server.base()),
+        "test-reasoning-model",
+        Some("sk-alt-override"),
+    )
+    .await?;
     chat.engine
         .set_kv_meta(
-            format!("provider.adv:{}", alt.id),
+            format!("provider.adv:{alt_id}"),
             r#"{"allowInsecureHttp":true}"#.to_owned(),
         )
         .await?;
 
     let user_id = append_user_msg(&chat, "compare models").await?;
     let mut rx = chat.engine.subscribe_events();
-    chat.engine
-        .regenerate_reply_guided(
-            chat.thread_id.clone(),
-            user_id,
-            String::new(),
-            Some(alt.id.clone()),
-            Some("test-reasoning-model".to_owned()),
-        )
-        .await?;
+    regen(&chat, user_id, &alt_id, "test-reasoning-model").await?;
     wait_for_run_finish(&mut rx, &chat.thread_id).await?;
 
     let captured = server.finish().await;
@@ -107,13 +141,9 @@ async fn regenerate_with_model_override_targets_override_and_preserves_thread_su
     let reply = nodes
         .iter()
         .find(|n| n.role == NodeRole::Assistant)
-        .ok_or("expected assistant reply node")?;
-    let meta: serde_json::Value = serde_json::from_str(
-        reply
-            .provider_meta_json
-            .as_deref()
-            .ok_or("expected provider_meta_json")?,
-    )?;
+        .ok_or("expected reply")?;
+    let meta: serde_json::Value =
+        serde_json::from_str(reply.provider_meta_json.as_deref().ok_or("expected meta")?)?;
     assert_eq!(
         meta.get("model_id").and_then(serde_json::Value::as_str),
         Some("test-reasoning-model")
@@ -124,11 +154,7 @@ async fn regenerate_with_model_override_targets_override_and_preserves_thread_su
         Some("Alt Provider")
     );
 
-    let threads = chat.engine.list_threads(None).await?;
-    let thread = threads
-        .iter()
-        .find(|t| t.id == chat.thread_id)
-        .ok_or("expected thread summary")?;
+    let thread = find_thread(&chat).await?;
     assert_eq!(
         thread.provider_id_override.as_deref(),
         Some(chat.provider_id.as_str())
@@ -141,60 +167,51 @@ async fn regenerate_with_model_override_targets_override_and_preserves_thread_su
 async fn regenerate_with_unavailable_override_fails_closed_without_fallback() -> TestResult {
     let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
-    let disabled = chat
-        .engine
-        .create_provider(
-            "Disabled".to_owned(),
-            ProviderDialect::CustomOpenAi,
-            format!("{}/v1", server.base()),
-            "test-reasoning-model".to_owned(),
-            "openai".to_owned(),
-            String::new(),
-            Some("sk-disabled".to_owned()),
-        )
-        .await?;
+    let disabled_id = add_provider(
+        &chat,
+        "Disabled",
+        ProviderDialect::CustomOpenAi,
+        format!("{}/v1", server.base()),
+        "test-reasoning-model",
+        Some("sk-disabled"),
+    )
+    .await?;
     chat.engine
         .update_provider(
-            disabled.id.clone(),
+            disabled_id.clone(),
             ProviderPatch {
                 is_enabled: Some(false),
                 ..ProviderPatch::default()
             },
         )
         .await?;
-    let unconfigured = chat
-        .engine
-        .create_provider(
-            "No Key".to_owned(),
-            ProviderDialect::OpenAi,
-            "https://unconfigured.test/v1".to_owned(),
-            "test-reasoning-model".to_owned(),
-            "openai".to_owned(),
-            String::new(),
-            None,
-        )
-        .await?;
+    let unconfigured_id = add_provider(
+        &chat,
+        "No Key",
+        ProviderDialect::OpenAi,
+        "https://unconfigured.test/v1".to_owned(),
+        "test-reasoning-model",
+        None,
+    )
+    .await?;
     let user_id = append_user_msg(&chat, "hello").await?;
 
-    for bad_provider in [disabled.id, unconfigured.id, "missing-provider".to_owned()] {
-        let err = chat
-            .engine
-            .regenerate_reply_guided(
-                chat.thread_id.clone(),
-                user_id.clone(),
-                String::new(),
-                Some(bad_provider),
-                Some("test-reasoning-model".to_owned()),
-            )
-            .await
-            .err()
-            .ok_or("expected unavailable override to fail closed")?;
+    for bad_provider in [disabled_id, unconfigured_id, "missing-provider".to_owned()] {
+        let err = regen(
+            &chat,
+            user_id.clone(),
+            &bad_provider,
+            "test-reasoning-model",
+        )
+        .await
+        .err()
+        .ok_or("expected unavailable override to fail closed")?;
         assert_eq!(err.key, DiagnosticKey::ProviderPinnedUnavailable);
     }
 
     assert!(
         server.finish().await.is_empty(),
-        "no fallback request may be sent when override is unavailable"
+        "no fallback request may be sent"
     );
     Ok(())
 }
@@ -203,23 +220,20 @@ async fn regenerate_with_unavailable_override_fails_closed_without_fallback() ->
 async fn regenerate_with_paid_override_enforces_wallet_shield() -> TestResult {
     let server = MockServer::start(vec![]).await?;
     let chat = paid_chat(&server, "test-chat-model").await?;
-    let local = chat
-        .engine
-        .create_provider(
-            "Local".to_owned(),
-            ProviderDialect::CustomOpenAi,
-            format!("{}/v1", server.base()),
-            "test-local-model".to_owned(),
-            "ollama".to_owned(),
-            String::new(),
-            None,
-        )
-        .await?;
+    let local_id = add_provider(
+        &chat,
+        "Local",
+        ProviderDialect::CustomOpenAi,
+        format!("{}/v1", server.base()),
+        "test-local-model",
+        None,
+    )
+    .await?;
     chat.engine
         .update_thread(
             chat.thread_id.clone(),
             ThreadPatch {
-                provider_id_override: Some(Some(local.id.clone())),
+                provider_id_override: Some(Some(local_id.clone())),
                 model_id_override: Some(Some("test-local-model".to_owned())),
                 ..ThreadPatch::default()
             },
@@ -228,28 +242,16 @@ async fn regenerate_with_paid_override_enforces_wallet_shield() -> TestResult {
     set_daily_ceiling(&chat.engine, 0).await?;
 
     let user_id = append_user_msg(&chat, "budget check").await?;
-    let err = chat
-        .engine
-        .regenerate_reply_guided(
-            chat.thread_id.clone(),
-            user_id,
-            String::new(),
-            Some(chat.provider_id.clone()),
-            Some("test-chat-model".to_owned()),
-        )
+    let err = regen(&chat, user_id, &chat.provider_id, "test-chat-model")
         .await
         .err()
         .ok_or("expected wallet shield error for paid override")?;
     assert_eq!(err.key, DiagnosticKey::WalletCeilingExceeded);
 
-    let threads = chat.engine.list_threads(None).await?;
-    let thread = threads
-        .iter()
-        .find(|t| t.id == chat.thread_id)
-        .ok_or("expected thread summary")?;
+    let thread = find_thread(&chat).await?;
     assert_eq!(
         thread.provider_id_override.as_deref(),
-        Some(local.id.as_str())
+        Some(local_id.as_str())
     );
     assert_eq!(
         thread.model_id_override.as_deref(),
