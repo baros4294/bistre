@@ -139,7 +139,7 @@ impl Helper<'_> {
         );
     }
 
-    fn reconcile_and_persist_stop(
+    fn persist_reconciled_stop(
         &self,
         history: &mut Vec<NodeRecord>,
         partial_tool_output: Option<&str>,
@@ -215,7 +215,7 @@ impl Helper<'_> {
                 cost_micros: Some(cost),
                 ..AgentRunUpdate::default()
             };
-            crate::agent::subagent::runtime::update_and_emit_run(
+            crate::agent::subagent::runtime::persist_run_state(
                 self.storage,
                 self.events_tx,
                 sub_id,
@@ -319,11 +319,11 @@ impl Helper<'_> {
 
         for step in start_step..max_steps {
             if self.is_cancelled(stop_scope) {
-                self.reconcile_and_persist_stop(history, None, step);
+                self.persist_reconciled_stop(history, None, step);
                 return Err(cancelled());
             }
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                self.reconcile_and_persist_stop(history, None, step);
+                self.persist_reconciled_stop(history, None, step);
                 return Err(crate::tool_spill::err_step_limit("helper_deadline"));
             };
             let next = step.saturating_add(1);
@@ -337,7 +337,7 @@ impl Helper<'_> {
                 )
                 .await?;
             if res.cancelled || self.is_cancelled(stop_scope) {
-                self.reconcile_and_persist_stop(history, None, next);
+                self.persist_reconciled_stop(history, None, next);
                 return Err(cancelled());
             }
             if res.tool_calls.is_empty() {
@@ -359,7 +359,7 @@ impl Helper<'_> {
                 .append_tool_results(history, res.tool_calls, next, stop_scope)
                 .await
             {
-                self.reconcile_and_persist_stop(history, Some(""), next);
+                self.persist_reconciled_stop(history, Some(""), next);
                 return Err(cancelled());
             }
         }

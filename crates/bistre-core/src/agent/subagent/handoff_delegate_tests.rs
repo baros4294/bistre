@@ -33,7 +33,7 @@ fn text_turn(text: &str) -> Scripted {
 }
 
 #[test]
-fn tasks_are_bounded_and_schema_exposes_optional_handoff_fields() -> BistreResult<()> {
+fn delegate_schema_bounds_handoff_fields() -> BistreResult<()> {
     assert!(parse_tasks(&json!({ "tasks": [] })).is_err());
     assert!(parse_tasks(&json!({ "tasks": ["a", "b", "c", "d"] })).is_err());
     assert!(parse_tasks(&json!({ "tasks": ["  "] })).is_err());
@@ -114,7 +114,7 @@ async fn seed_handoff_thread(
 }
 
 #[tokio::test]
-async fn delegated_helper_inherits_compacted_ledgers_and_folds_new_ones_forward() -> TestResult {
+async fn delegated_helper_folds_compacted_ledgers() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

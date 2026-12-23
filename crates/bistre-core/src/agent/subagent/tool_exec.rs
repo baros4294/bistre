@@ -20,7 +20,7 @@ use crate::{
 };
 use crate::{
     agent::subagent::runner::{ChildStopScope, Helper, cancelled},
-    agent::subagent::runtime::update_and_emit_run,
+    agent::subagent::runtime::persist_run_state,
     events::emit_logged,
     replay_policy::StoredToolCall,
     tools::ToolExecutionOutput,
@@ -221,7 +221,7 @@ fn set_subagent_status(helper: &Helper<'_>, child_id: &str, status: RunStatus) {
         status: Some(status),
         ..AgentRunUpdate::default()
     };
-    update_and_emit_run(
+    persist_run_state(
         helper.storage,
         helper.events_tx,
         child_id,

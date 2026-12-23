@@ -194,7 +194,7 @@ async fn git_stdout(git_exe: &Path, repo: &Path, args: &[&str]) -> TestResult<St
 }
 
 #[tokio::test]
-async fn worktree_patch_outside_worktree_and_retry_uses_persisted_base_commit() -> TestResult {
+async fn worktree_patch_external_retry_base_commit() -> TestResult {
     let dir = tempdir()?;
     let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
     std::fs::create_dir_all(&data)?;
@@ -253,7 +253,7 @@ async fn worktree_patch_outside_worktree_and_retry_uses_persisted_base_commit() 
 }
 
 #[tokio::test]
-async fn gc_expired_subagent_worktrees_protects_active_past_200_runs() -> TestResult {
+async fn gc_worktrees_protects_past_200_runs() -> TestResult {
     use bistre_protocol::{RunStatus, ThreadMode, UnattendedPolicy};
     use bistre_storage::{AgentRunUpdate, CreateAgentRunParams};
 

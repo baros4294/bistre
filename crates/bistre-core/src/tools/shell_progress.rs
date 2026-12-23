@@ -225,7 +225,7 @@ mod tests {
 
     /// Output reaches the timeline while the command runs, coalesced and bounded.
     #[tokio::test]
-    async fn progress_is_coalesced_and_bounded() -> Result<(), Box<dyn std::error::Error>> {
+    async fn progress_coalesced_bounded() -> Result<(), Box<dyn std::error::Error>> {
         let (events_tx, mut events_rx) = broadcast::channel(64);
         let (tx, rx) = mpsc::channel(SHELL_PROGRESS_QUEUE);
         let forward = forward_shell_progress(

@@ -34,7 +34,7 @@ use crate::engine_runs::StreamServices;
 use crate::events::{emit, note_write};
 
 /// Persists an `AgentRunUpdate` and emits `RunStateChanged`, logging typed `DiagnosticKey` on error.
-pub(crate) fn update_and_emit_run(
+pub(crate) fn persist_run_state(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     sub_run_id: &str,
@@ -196,7 +196,7 @@ pub(crate) async fn prepare_child_worktree_session(
         worktree_owner: Some(Some("subagent".to_owned())),
         ..AgentRunUpdate::default()
     };
-    update_and_emit_run(storage, events_tx, srid, patch, "persist_worktree_meta");
+    persist_run_state(storage, events_tx, srid, patch, "persist_worktree_meta");
     Some(state)
 }
 
@@ -228,7 +228,7 @@ pub(crate) async fn finalize_child_worktree_session(
                     conflict_diff: Some(Some(unified_diff)),
                     ..AgentRunUpdate::default()
                 };
-                update_and_emit_run(storage, events_tx, srid, p, "mark_conflict_preserved");
+                persist_run_state(storage, events_tx, srid, p, "mark_conflict_preserved");
             }
             true
         }

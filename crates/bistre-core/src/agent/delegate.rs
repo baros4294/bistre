@@ -17,8 +17,8 @@ use tokio::sync::broadcast;
 
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    ResolvedSubagentSpec, SubagentResumeEnv, resolve_subagent_spec, run_worktree_helper_task,
-    update_and_emit_run,
+    ResolvedSubagentSpec, SubagentResumeEnv, persist_run_state, resolve_subagent_spec,
+    run_worktree_helper_task,
 };
 use crate::{
     agent::subagent::scheduler::BuildCommandEnv,
@@ -494,7 +494,7 @@ pub(crate) fn finish_helper_run_record(
             }
         };
     if let Some(id) = sub_run_id {
-        update_and_emit_run(
+        persist_run_state(
             storage,
             events_tx,
             id,

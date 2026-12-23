@@ -10,7 +10,7 @@ use crate::{AgentRunUpdate, CURRENT_SCHEMA_VERSION, CreateAgentRunParams, Storag
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v22_to_v23_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestResult {
+fn v22_to_v23_roundtrips_subagent_columns() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v22.sqlite");
     {
@@ -84,7 +84,7 @@ fn v22_to_v23_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestRe
 }
 
 #[test]
-fn list_protected_worktree_paths_ignores_200_row_cap() -> TestResult {
+fn protected_worktree_paths_unbounded() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("gc_cap.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;

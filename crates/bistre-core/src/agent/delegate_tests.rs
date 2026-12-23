@@ -266,7 +266,7 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
 }
 
 #[tokio::test]
-async fn runtime_registry_raii_guard_cleans_up_on_drop_and_wakes_notify() -> TestRes {
+async fn runtime_registry_guard_cleans_on_drop() -> TestRes {
     let reg = SubagentRuntimeRegistry::default();
     {
         let (stop, notify, _guard) = reg.register_guarded("sub-1");
@@ -345,7 +345,7 @@ fn worker_bg_write_cmd() -> &'static str {
 }
 
 #[tokio::test]
-async fn worker_profile_foreground_runs_worktree_approval_and_env() -> TestRes {
+async fn worker_foreground_worktree_approval_env() -> TestRes {
     let harness = setup_worker_harness("WorkerFg").await?;
     let server = MockServer::start(vec![
         Scripted::sse(sse_tool_call(
@@ -421,7 +421,7 @@ async fn worker_profile_foreground_runs_worktree_approval_and_env() -> TestRes {
 }
 
 #[tokio::test]
-async fn worker_profile_background_runs_worktree_apply_and_cleanup() -> TestRes {
+async fn worker_background_worktree_lifecycle() -> TestRes {
     let harness = setup_worker_harness("WorkerBg").await?;
     let bg_server = MockServer::start(vec![
         Scripted::sse(sse_tool_call(
@@ -475,7 +475,7 @@ async fn worker_profile_background_runs_worktree_apply_and_cleanup() -> TestRes 
     Ok(())
 }
 
-async fn launch_hanging_subagent_and_stop(
+async fn launch_hanging_subagent_stop(
     harness: &WorkerHarness,
     catalog: &ActiveToolCatalog,
     keys: &crate::credentials::KeyRing,
@@ -547,12 +547,12 @@ async fn launch_hanging_subagent_and_stop(
 }
 
 #[tokio::test]
-async fn mid_stream_stop_reconciles_and_continue_run_resumes_with_mailbox() -> TestRes {
+async fn mid_stream_stop_resumes_with_mailbox() -> TestRes {
     let harness = setup_worker_harness("Resume").await?;
     let keys = crate::credentials::KeyRing::default();
     let cancel = Arc::new(AtomicBool::new(false));
     let catalog = test_catalog(&harness.repo, false, TrustPreset::UnchainedSandbox);
-    let child = launch_hanging_subagent_and_stop(&harness, &catalog, &keys, &cancel).await?;
+    let child = launch_hanging_subagent_stop(&harness, &catalog, &keys, &cancel).await?;
 
     let resume_server =
         MockServer::start(vec![Scripted::sse(sse_text("Resumed complete."))]).await?;
@@ -623,7 +623,7 @@ async fn mid_stream_stop_reconciles_and_continue_run_resumes_with_mailbox() -> T
 }
 
 #[tokio::test]
-async fn writer_semaphore_caps_concurrency_and_preserves_order() -> BistreResult<()> {
+async fn writer_semaphore_caps_concurrency() -> BistreResult<()> {
     for writer_cap in [1_usize, 2] {
         let sem = Arc::new(tokio::sync::Semaphore::new(writer_cap));
         let cancel = Arc::new(AtomicBool::new(false));
