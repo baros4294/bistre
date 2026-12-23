@@ -14,8 +14,8 @@ use bistre_protocol::lock_or_recover;
 
 impl InProcessEngine {
     super::engine_impl::async_methods! {
-        self.list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord> => self.storage.list_agent_runs(thread_id.as_deref(), only_active, limit);
-        self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => self.storage.list_run_steps(&run_id);
+        self.list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord> => off_worker(&self.storage, move |s| s.list_agent_runs(thread_id.as_deref(), only_active, limit)).await;
+        self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
@@ -31,13 +31,13 @@ impl InProcessEngine {
         self.undo_compaction(thread_id: String, compaction_node_id: String) -> () => compaction::undo_compaction(&self.storage, &thread_id, &compaction_node_id);
         self.get_context_start_pin(thread_id: String) -> Option<String> => self.storage.get_kv_meta(&format!("thread_context_start:{thread_id}"));
         self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
-        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => self.storage.list_memory_entries(scope.as_deref());
+        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
         self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
         self.discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry> => Ok(in_place(|| skills::discover_workspace_skills(Path::new(&workspace_root))));
         self.load_skill_body(workspace_root: String, skill_path: String) -> String => in_place(|| skills::load_skill_body(Path::new(&workspace_root), Path::new(&skill_path)));
         self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
         self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
-        self.list_cron_jobs() -> Vec<CronJobRecord> => self.storage.list_cron_jobs();
+        self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
         self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => in_place(|| self.inspect_next_request_inner(&thread_id, &draft));
         self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
         self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => self.bg_tasks.list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50));
@@ -46,7 +46,7 @@ impl InProcessEngine {
         self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
         self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(&provider_id, include_api_key);
         self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(&code);
-        self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => self.list_nodes_window_inner(&thread_id, before_node_id.as_deref(), limit);
+        self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window(&thread_id, before_node_id.as_deref(), limit)).await;
         self.thread_history_rev(thread_id: String) -> i64 => self.thread_history_rev_inner(&thread_id);
         self.set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus => { self.power.set_android_power_state(fgs_active, battery_unrestricted); let status = self.power.status(); emit(&self.events_tx, EngineEvent::PowerStatusChanged { status: status.clone() }); Ok(status) };
         self.model_context_tokens(provider_id: String, model: String) -> Option<u32> => { let scope = self.catalog_scope(&provider_id)?; let base = self.pricing.snapshot().lookup(&scope, &model); Ok(crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id).context_tokens(&model, base)) };
@@ -59,7 +59,10 @@ impl InProcessEngine {
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
-        self.notify_power_event(event: SystemPowerEvent) -> u32 => self.reconcile_power_event(event);
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => {
+            let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone());
+            crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await
+        };
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => {
             let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot());
             off_worker(&self.storage, move |s| {
@@ -118,20 +121,7 @@ impl InProcessEngine {
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
-        self.power.record_system_event(event);
-        let settings = self.storage.load_settings()?;
-        let spent = self
-            .storage
-            .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-        let actions =
-            agent::handle_power_event(&self.storage, &settings, &self.events_tx, event, spent)?;
-        emit(
-            &self.events_tx,
-            EngineEvent::PowerStatusChanged {
-                status: self.power.status(),
-            },
-        );
-        Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
+        reconcile_power_event_parts(&self.power, &self.storage, &self.events_tx, event)
     }
 
     pub fn discover_mcp_server(
@@ -210,4 +200,23 @@ impl InProcessEngine {
             .shutdown_with_clean(runs_clean && bg_clean && stdio_clean && tail_bg_clean)?;
         Ok(())
     }
+}
+
+fn reconcile_power_event_parts(
+    power: &crate::PowerCoordinator,
+    storage: &bistre_storage::StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    event: SystemPowerEvent,
+) -> BistreResult<u32> {
+    power.record_system_event(event);
+    let settings = storage.load_settings()?;
+    let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
+    let actions = agent::handle_power_event(storage, &settings, events_tx, event, spent)?;
+    emit(
+        events_tx,
+        EngineEvent::PowerStatusChanged {
+            status: power.status(),
+        },
+    );
+    Ok(u32::try_from(actions.len()).unwrap_or(u32::MAX))
 }

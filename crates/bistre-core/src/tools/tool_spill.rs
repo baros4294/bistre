@@ -388,27 +388,6 @@ pub(crate) fn grep_thread_blob(
     ))
 }
 
-/// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).
-pub(crate) fn gc_thread_blobs(data_dir: &Path, thread_id: &str) -> u32 {
-    let dir_path = data_dir.join("tool_blobs");
-    let Ok(entries) = std::fs::read_dir(&dir_path) else {
-        return 0;
-    };
-    let prefix = thread_blob_prefix(thread_id);
-    let mut removed = 0_u32;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with(&prefix) {
-            match std::fs::remove_file(entry.path()) {
-                Ok(()) => removed = removed.saturating_add(1),
-                Err(err) => tracing::warn!(%err, file = %name_str, "failed to remove thread blob"),
-            }
-        }
-    }
-    removed
-}
-
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
 /// so forked threads retain readable `blob:` handles (`A-058`).
 pub(crate) fn copy_thread_blobs_for_fork(
