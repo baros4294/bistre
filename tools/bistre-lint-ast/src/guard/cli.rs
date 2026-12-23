@@ -101,7 +101,7 @@ fn apply_guard_flag(
         return Ok(Some(1));
     }
     let step = match arg {
-        "--guard" | "guard" => 1,
+        "--guard" | "guard" | "--yes" | "-y" | "--non-interactive" => 1,
         "--root" => {
             let val = next.ok_or_else(|| "--root requires a directory path".to_owned())?;
             opts.repo_root = PathBuf::from(val);

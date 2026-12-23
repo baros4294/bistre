@@ -221,6 +221,39 @@ fn policy_rehash_runs_deterministically_and_prunes_allowlists() -> Result<(), St
 }
 
 #[test]
+fn policy_rehash_cli_accepts_yes_and_non_interactive_flags() -> Result<(), String> {
+    let tmp = make_tmp_dir("policy_rehash_cli_yes")?;
+    init_git_repo(&tmp)?;
+    atomic_write_bytes(&tmp.join("justfile"), b"default:\n\techo yes-flag\n")?;
+    git_ok(&tmp, &["add", "justfile"])?;
+    let initial = r#"{
+  "schema_version": 1,
+  "ratchets": {},
+  "files": {"justfile": "0000000000000000000000000000000000000000000000000000000000000000"}
+}
+"#;
+    atomic_write_bytes(&tmp.join(POLICY_LOCK_REL_PATH), initial.as_bytes())?;
+    let root_str = tmp.to_string_lossy().into_owned();
+    for flag in ["--yes", "-y", "--non-interactive"] {
+        let args = vec![
+            "--policy-rehash".to_owned(),
+            flag.to_owned(),
+            "--root".to_owned(),
+            root_str.clone(),
+        ];
+        assert_eq!(crate::guard::cli::run_guard_cli(&args)?, 0);
+    }
+    let (updated, _) = load_policy_lock(&tmp);
+    let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
+    assert_eq!(
+        lock.files.get("justfile").map(String::as_str),
+        Some(sha256_hex(b"default:\n\techo yes-flag\n").as_str())
+    );
+    rm_dir(&tmp);
+    Ok(())
+}
+
+#[test]
 fn code_gates_catch_process_spawn_mmap_silencing_and_sqlite_cast() {
     let mut findings = Vec::new();
     let mut prod_silencing = Vec::new();
