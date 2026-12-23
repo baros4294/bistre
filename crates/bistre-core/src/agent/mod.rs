@@ -8,6 +8,7 @@ pub mod cron;
 pub(crate) mod delegate;
 pub mod goal;
 pub mod hooks;
+pub(crate) mod prefix;
 pub(crate) mod reactive_wakeup;
 mod runner;
 pub mod shell_exec;
