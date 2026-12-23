@@ -145,7 +145,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     final isChatCapBlock =
         diag == 'diag.wallet.ceiling_exceeded' &&
         ctrl.lastDiagnosticDetail == 'thread_spend_limit';
-    final providerReason = ctrl.lastDiagnosticReason;
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
         : (isChatCapBlock
@@ -153,13 +152,15 @@ class _ComposerNoticeState extends State<ComposerNotice> {
               : l10n.resolveDiagnosticText(diag));
     final hasInterrupted = interrupted != null;
 
-    return DiagnosticBannerSurface(
+    return buildDiagnosticBannerSurface(
+      theme,
+      l10n,
       dotColor: needsContinue || isHealNotice || hasInterrupted
           ? theme.statusWarn
           : theme.statusErr,
       message: displayText,
-      reason: providerReason != null
-          ? l10n.formatDiagnosticReason(providerReason)
+      reason: ctrl.lastDiagnosticReason != null
+          ? l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!)
           : null,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       onDismiss: hasInterrupted
@@ -228,12 +229,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     FolioController ctrl,
     BistreLocalizationController l10n,
   ) {
-    EngravedButton button(L10nKey label, VoidCallback onPressed) =>
-        EngravedButton(
-          label: l10n.t(label),
-          compact: true,
-          onPressed: onPressed,
-        );
+    EngravedButton button(L10nKey k, VoidCallback fn) =>
+        EngravedButton(label: l10n.t(k), compact: true, onPressed: fn);
     if (interrupted) {
       return button(
         L10nKey.chatActionRegenerate,
@@ -324,8 +321,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   static String _healMessageFor(
     String? detail,
     BistreLocalizationController l,
-  ) {
-    final key = _kHealKeys[(detail ?? '').split(';').first.trim()];
-    return key != null ? l.t(key) : l.tRawKey('diag.provider.request_healed');
-  }
+  ) => switch (_kHealKeys[(detail ?? '').split(';').first.trim()]) {
+    final key? => l.t(key),
+    null => l.tRawKey('diag.provider.request_healed'),
+  };
 }

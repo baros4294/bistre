@@ -13,15 +13,14 @@ Widget quickAskIconButton(
   BistreUiIcon icon,
   String label,
   VoidCallback? onPressed, {
-  bool active = false,
-  bool selected = false,
+  bool pinned = false,
   Color? color,
 }) => BistreIconButton(
   icon: icon,
   dimension: 30,
   size: 15,
-  active: active,
-  selected: selected,
+  active: pinned,
+  selected: pinned,
   color: color,
   semanticsLabel: label,
   onPressed: onPressed,
@@ -29,21 +28,23 @@ Widget quickAskIconButton(
 
 /// Compact Quick Ask composer with shared attachment chips, prompt input, and
 /// direct controls for Attach File, Attach from Clipboard, Take Screenshot, and Send.
-Widget buildQuickAskComposer({
-  required BistreThemeData theme,
-  required BistreLocalizationController l10n,
-  required FolioController controller,
+Widget buildQuickAskComposer(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController controller, {
   required TextEditingController textController,
   required FocusNode focusNode,
-  required VoidCallback? onPickLocalFile,
-  required VoidCallback? onAttachClipboard,
-  required VoidCallback? onCaptureScreenshot,
+  required VoidCallback? onPick,
+  required VoidCallback? onClip,
+  required VoidCallback? onShot,
   required VoidCallback onSubmit,
 }) {
   final attachments = controller.attachments;
   final streaming = controller.isStreaming;
+  Widget btn(BistreUiIcon i, L10nKey k, VoidCallback? fn, [Color? c]) =>
+      quickAskIconButton(i, l10n.t(k), fn, color: c);
   return Container(
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
+    padding: BistreSpacing.xy(10, 6),
     decoration: BoxDecoration(
       color: theme.bgSurface,
       border: Border(top: BorderSide(color: theme.borderHairline)),
@@ -52,13 +53,13 @@ Widget buildQuickAskComposer({
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
-      children: <Widget>[
+      children: [
         if (attachments.isNotEmpty)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               spacing: 6,
-              children: <Widget>[
+              children: [
                 for (final att in attachments)
                   buildComposerAttachmentChip(theme, l10n, controller, att),
               ],
@@ -76,30 +77,16 @@ Widget buildQuickAskComposer({
         ),
         Row(
           spacing: 6,
-          children: <Widget>[
-            quickAskIconButton(
-              BistreUiIcon.paperclip,
-              l10n.t(L10nKey.composerAttachFile),
-              onPickLocalFile,
-            ),
-            quickAskIconButton(
-              BistreUiIcon.copy,
-              l10n.t(L10nKey.quickAskAttachClipboard),
-              onAttachClipboard,
-            ),
-            quickAskIconButton(
-              BistreUiIcon.eye,
-              l10n.t(L10nKey.quickAskTakeScreenshot),
-              onCaptureScreenshot,
-            ),
+          children: [
+            btn(BistreUiIcon.paperclip, L10nKey.composerAttachFile, onPick),
+            btn(BistreUiIcon.copy, L10nKey.quickAskAttachClipboard, onClip),
+            btn(BistreUiIcon.eye, L10nKey.quickAskTakeScreenshot, onShot),
             const Spacer(),
-            quickAskIconButton(
+            btn(
               streaming ? BistreUiIcon.stop : BistreUiIcon.send,
-              l10n.t(
-                streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
-              ),
+              streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
               onSubmit,
-              color: streaming ? theme.statusErr : theme.accentWax,
+              streaming ? theme.statusErr : theme.accentWax,
             ),
           ],
         ),

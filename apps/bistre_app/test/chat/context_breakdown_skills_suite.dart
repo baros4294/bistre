@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/timeline/tool_args_cache.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/agent/app_skills_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:flutter/widgets.dart';
@@ -400,11 +401,15 @@ void main() {
                 onSelect: (_) {},
                 onHoverIndex: (_) {},
               ),
-              DiagnosticBannerSurface(
-                dotColor: BistreThemeData.warmSepia.statusWarn,
-                message: 'Notice',
-                reduceMotionOverride: true,
-                onDismiss: () {},
+              Builder(
+                builder: (ctx) => buildDiagnosticBannerSurface(
+                  BistreTheme.of(ctx),
+                  BistreLocalizations.of(ctx),
+                  dotColor: BistreThemeData.warmSepia.statusWarn,
+                  message: 'Notice',
+                  reduceMotionOverride: true,
+                  onDismiss: () {},
+                ),
               ),
               ContextBreakdownPanel(
                 breakdown: breakdown,

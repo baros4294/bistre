@@ -50,9 +50,7 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   @override
   void dispose() {
     widget.folioController.removeListener(_onControllerChanged);
-    if (_isDesktop) {
-      _detachBounds?.call();
-    }
+    _detachBounds?.call();
     BistreDesktopHost.detachFilesDroppedListener(_onFilesDropped);
     super.dispose();
   }
@@ -75,11 +73,9 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
       final raw = await widget.folioController.gateway.getKvMeta(
         kQuickAskBoundsKvKey,
       );
-      final bounds = raw == null
-          ? null
-          : QuickAskWindowBounds.tryParseJson(raw);
-      if (bounds != null) {
-        await BistreQuickAskHost.restoreQuickAskBounds(bounds);
+      if (raw == null ? null : QuickAskWindowBounds.tryParseJson(raw)
+          case final b?) {
+        await BistreQuickAskHost.restoreQuickAskBounds(b);
       }
     } on Object catch (e) {
       debugPrint('[bistre] quick_ask bounds restore skipped: $e');
@@ -94,43 +90,34 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   );
 
   @override
-  Widget build(BuildContext context) {
-    return BistreRootAppShell(
-      l10nController: widget.l10nController,
-      folioController: widget.folioController,
-      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-      home: QuickAskScreen(controller: widget.folioController),
-    );
-  }
+  Widget build(BuildContext context) => BistreRootAppShell(
+    l10nController: widget.l10nController,
+    folioController: widget.folioController,
+    appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+    home: QuickAskScreen(controller: widget.folioController),
+  );
 }
 
 /// Live-region status notice for global Quick Entry shortcut conflicts or
 /// unsupported Linux desktop sessions in Settings > Shortcuts.
-class QuickEntryNoticeText extends StatelessWidget {
-  const QuickEntryNoticeText({super.key, required this.combo});
-
-  final String combo;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final refused = BistreDesktopHost.quickEntryRefused;
-    return ListenableBuilder(
-      listenable: BistreQuickAskHost.quickEntryNoticeListenable(refused),
-      builder: (_, _) {
-        final key = BistreQuickAskHost.quickEntryNoticeKey(
-          combo,
-          refused.value,
-        );
-        if (key == null) return const SizedBox.shrink();
-        return (const EdgeInsetsDirectional.only(top: 6)).pad(
-          Semantics(
-            liveRegion: true,
-            child: InkText.caption(l10n.t(key), color: theme.statusWarn),
-          ),
-        );
-      },
-    );
-  }
+Widget buildQuickEntryNoticeText(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  String combo,
+) {
+  final refused = BistreDesktopHost.quickEntryRefused;
+  return ListenableBuilder(
+    listenable: BistreQuickAskHost.quickEntryNoticeListenable(refused),
+    builder: (_, _) {
+      final key = BistreQuickAskHost.quickEntryNoticeKey(combo, refused.value);
+      return key == null
+          ? const SizedBox.shrink()
+          : BistreSpacing.only(t: 6).pad(
+              Semantics(
+                liveRegion: true,
+                child: InkText.caption(l10n.t(key), color: theme.statusWarn),
+              ),
+            );
+    },
+  );
 }

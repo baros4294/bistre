@@ -263,13 +263,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   }
 
   void _toggleSearch() {
-    final ctrl = widget.controller;
-    ctrl.toggleSearchPanel();
-    if (ctrl.searchPanelOpen) {
-      _focusSearchNextFrame();
-    } else {
-      _searchController.clear();
-    }
+    final ctrl = widget.controller..toggleSearchPanel();
+    ctrl.searchPanelOpen ? _focusSearchNextFrame() : _searchController.clear();
   }
 
   void _toggleGlobalSearch() {
@@ -434,12 +429,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           hide,
         );
       },
-      builder: (context, state, _) => ShellChatColumn(
+      builder: (context, state, _) => buildShellChatColumn(
         centerEmpty: state.$1,
         splitDocked: state.$2,
         hideComposer: state.$3,
         feed: feedLeaf,
         composer: composerLeaf,
+        controller: ctrl,
       ),
     );
 
@@ -499,7 +495,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               isWide: isWide,
               canDockInspector: canDockInspector,
             ),
-            FolioShellBanners(controller: ctrl),
+            buildFolioShellBanners(theme, l10n, ctrl),
           ],
         ),
       ),
@@ -580,7 +576,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 )
               : excludeInertSubtree(excluding: s.$2, child: base!),
         ),
-        FolioModalOverlays(
+        buildFolioModalOverlays(
           controller: ctrl,
           isWide: isWide,
           canDockInspector: canDockInspector,
@@ -589,7 +585,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
           globalSearchInitialQuery: _globalSearchInitialQuery,
         ),
-        FolioToastOverlay(controller: ctrl),
+        buildFolioToastOverlay(theme, l10n, ctrl),
       ],
     );
 
@@ -680,49 +676,47 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   ),
                 ),
                 const SizedBox(width: BistreSpacing.s8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HeaderTitleRow(active: active, controller: ctrl),
-                      // The one model picker: `model on Provider ▾` under the title.
-                      if (modelSubtitle != null)
-                        anchoredPopoverTrigger(
-                          targetKey: _providerPillKey,
-                          controller: _providerPopoverCtrl,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HeaderTitleRow(active: active, controller: ctrl),
+                    // The one model picker: `model on Provider ▾` under the title.
+                    if (modelSubtitle != null)
+                      anchoredPopoverTrigger(
+                        targetKey: _providerPillKey,
+                        controller: _providerPopoverCtrl,
+                        link: _providerPillLink,
+                        overlayBuilder: (_) => ModelPickerPopover(
+                          controller: ctrl,
                           link: _providerPillLink,
-                          overlayBuilder: (_) => ModelPickerPopover(
-                            controller: ctrl,
-                            link: _providerPillLink,
-                            anchorKey: _providerPillKey,
-                            onDismiss: _providerPopoverCtrl.hide,
-                          ),
-                          builder: (_, open) => HeaderPressable(
-                            semanticsLabel: modelSubtitle,
-                            expanded: open,
-                            onPressed: _providerPopoverCtrl.toggle,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                InkText.caption(
-                                  modelSubtitle,
-                                  color: theme.inkSecondary,
-                                  maxLines: stackActions || !isWide ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ).flexible,
-                                const SizedBox(width: 4),
-                                BistreUiIcon.chevronDown.glyph(
-                                  11,
-                                  theme.inkMuted,
-                                ),
-                              ],
-                            ),
+                          anchorKey: _providerPillKey,
+                          onDismiss: _providerPopoverCtrl.hide,
+                        ),
+                        builder: (_, open) => HeaderPressable(
+                          semanticsLabel: modelSubtitle,
+                          expanded: open,
+                          onPressed: _providerPopoverCtrl.toggle,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 4,
+                            children: [
+                              InkText.caption(
+                                modelSubtitle,
+                                color: theme.inkSecondary,
+                                maxLines: stackActions || !isWide ? 2 : 1,
+                                overflow: TextOverflow.ellipsis,
+                              ).flexible,
+                              BistreUiIcon.chevronDown.glyph(
+                                11,
+                                theme.inkMuted,
+                              ),
+                            ],
                           ),
                         ),
-                    ],
-                  ),
-                ),
+                      ),
+                  ],
+                ).exp,
               ];
               return ValueListenableBuilder(
                 valueListenable: ctrl.sidebarOpenNotifier,
@@ -743,19 +737,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        leadingRow,
-                        const SizedBox(height: BistreSpacing.s4),
-                        trailing,
-                      ],
+                      spacing: BistreSpacing.s4,
+                      children: [leadingRow, trailing],
                     );
                   }
                   return Row(
-                    children: [
-                      leadingRow.exp,
-                      const SizedBox(width: BistreSpacing.s8),
-                      trailing,
-                    ],
+                    spacing: BistreSpacing.s8,
+                    children: [leadingRow.exp, trailing],
                   );
                 },
               );
