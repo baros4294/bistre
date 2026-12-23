@@ -4,104 +4,86 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'provider_share_import.dart';
 
 /// Default model input + fetch + filterable model list row for a provider.
-class ProviderModelConfigRow extends StatelessWidget {
-  const ProviderModelConfigRow({
-    required this.providerId,
-    required this.loadingModels,
-    required this.loadedModels,
-    required this.filteredModels,
-    required this.modelCtrl,
-    required this.modelFocus,
-    required this.modelFilterCtrl,
-    required this.modelFilterFocus,
-    required this.onLoadModels,
-    required this.onChanged,
-    required this.onSubmitted,
-    required this.onFilterChanged,
-    required this.onSelectModel,
-    required this.onConfigureModel,
-    required this.onHideModel,
-    super.key,
-  });
-
-  final String providerId;
-  final bool loadingModels;
-  final List<EngineProviderModel> loadedModels, filteredModels;
-  final TextEditingController modelCtrl, modelFilterCtrl;
-  final FocusNode modelFocus, modelFilterFocus;
-  final VoidCallback onLoadModels, onChanged, onSubmitted;
-  final ValueChanged<String> onFilterChanged, onSelectModel;
-  final ValueChanged<String> onConfigureModel, onHideModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    return BistreSettingRow(
-      anchorKey: 'providers.model',
-      label: l10n.t(L10nKey.providerFieldModel),
-      trailing: EngravedButton(
-        label: loadingModels
-            ? l10n.t(L10nKey.providerActionLoadingModels)
-            : l10n.t(L10nKey.providerActionLoadModels),
-        compact: true,
-        onPressed: loadingModels ? null : onLoadModels,
-      ),
-      bottom: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+Widget buildProviderModelConfigRow(
+  BistreLocalizationController l10n, {
+  required String providerId,
+  required bool loadingModels,
+  required List<EngineProviderModel> loadedModels,
+  required List<EngineProviderModel> filteredModels,
+  required TextEditingController modelCtrl,
+  required FocusNode modelFocus,
+  required TextEditingController modelFilterCtrl,
+  required FocusNode modelFilterFocus,
+  required VoidCallback onLoadModels,
+  required VoidCallback onChanged,
+  required VoidCallback onSubmitted,
+  required ValueChanged<String> onFilterChanged,
+  required ValueChanged<String> onSelectModel,
+  required ValueChanged<String> onConfigureModel,
+  required ValueChanged<String> onHideModel,
+}) => BistreSettingRow(
+  anchorKey: 'providers.model',
+  label: l10n.t(L10nKey.providerFieldModel),
+  trailing: EngravedButton(
+    label: loadingModels
+        ? l10n.t(L10nKey.providerActionLoadingModels)
+        : l10n.t(L10nKey.providerActionLoadModels),
+    compact: true,
+    onPressed: loadingModels ? null : onLoadModels,
+  ),
+  bottom: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        spacing: 6,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: QuillInput(
-                  controller: modelCtrl,
-                  focusNode: modelFocus,
-                  placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
-                  semanticsLabel: l10n.t(L10nKey.providerFieldModel),
-                  maxLines: 1,
-                  submitOnEnter: false,
-                  textDirection: TextDirection.ltr,
-                  onChanged: (_) => onChanged(),
-                  onSubmitted: onSubmitted,
-                ),
-              ),
-              const SizedBox(width: 6),
-              ValueListenableBuilder(
-                valueListenable: modelCtrl,
-                builder: (context, value, _) {
-                  final activeModel = value.text.trim();
-                  return BistreIconButton(
-                    icon: BistreUiIcon.settings,
-                    semanticsLabel: l10n.t(L10nKey.providerModelSettings),
-                    onPressed: activeModel.isEmpty
-                        ? null
-                        : () => onConfigureModel(activeModel),
-                  );
-                },
-              ),
-            ],
+          QuillInput(
+            controller: modelCtrl,
+            focusNode: modelFocus,
+            placeholder: l10n.t(L10nKey.providerFieldModelPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.providerFieldModel),
+            maxLines: 1,
+            submitOnEnter: false,
+            textDirection: TextDirection.ltr,
+            onChanged: (_) => onChanged(),
+            onSubmitted: onSubmitted,
+          ).exp,
+          ValueListenableBuilder(
+            valueListenable: modelCtrl,
+            builder: (context, value, _) {
+              final activeModel = value.text.trim();
+              return BistreIconButton(
+                icon: BistreUiIcon.settings,
+                semanticsLabel: l10n.t(L10nKey.providerModelSettings),
+                onPressed: activeModel.isEmpty
+                    ? null
+                    : () => onConfigureModel(activeModel),
+              );
+            },
           ),
-          if (loadedModels.isNotEmpty)
-            ProviderModelsList(
-              providerId: providerId,
-              selectedModelId: modelCtrl.text.trim(),
-              models: filteredModels,
-              filterCtrl: modelFilterCtrl,
-              filterFocus: modelFilterFocus,
-              onFilterChanged: onFilterChanged,
-              onSelectModel: onSelectModel,
-              onConfigureModel: onConfigureModel,
-              onHideModel: onHideModel,
-            ),
         ],
       ),
-    );
-  }
-}
+      if (loadedModels.isNotEmpty)
+        ProviderModelsList(
+          providerId: providerId,
+          selectedModelId: modelCtrl.text.trim(),
+          models: filteredModels,
+          filterCtrl: modelFilterCtrl,
+          filterFocus: modelFilterFocus,
+          onFilterChanged: onFilterChanged,
+          onSelectModel: onSelectModel,
+          onConfigureModel: onConfigureModel,
+          onHideModel: onHideModel,
+        ),
+    ],
+  ),
+);
 
 /// Compact "Reset" trailing button for the provider Base URL input row.
 Widget buildProviderBaseUrlResetButton(
