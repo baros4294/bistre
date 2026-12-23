@@ -209,7 +209,7 @@ proptest! {
 }
 
 #[test]
-fn archive_size_caps_and_bounded_entry_boundaries() -> TestResult {
+fn archive_size_cap_boundaries() -> TestResult {
     assert_eq!(MAX_SINGLE_ATTACHMENT_BYTES, 52_428_800);
     assert_eq!(MAX_TOTAL_UNPACK_BYTES, 536_870_912);
 
@@ -264,7 +264,7 @@ fn archive_size_caps_and_bounded_entry_boundaries() -> TestResult {
 }
 
 #[test]
-fn archive_exact_max_entries_and_secret_filter_and_rollback() -> TestResult {
+fn archive_max_entries_rollback() -> TestResult {
     let (dir, storage, vault) = open_test_env()?;
     let meta = format!(
         r#"{{"format_version":{SYNC_FORMAT_VERSION},"schema_version":1,"created_at_ms":1,"includes_providers":false}}"#
@@ -324,7 +324,7 @@ fn archive_exact_max_entries_and_secret_filter_and_rollback() -> TestResult {
 }
 
 #[test]
-fn unpack_skips_providers_and_vault_snapshot_when_provider_restore_disabled() -> TestResult {
+fn unpack_skips_disabled_provider_restore() -> TestResult {
     let (dir_a, storage_a, vault_a) = open_test_env()?;
     let prov = storage_a.create_provider(
         "OptOut Prov",

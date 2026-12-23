@@ -81,7 +81,7 @@ fn rewrite_zip_entry(
 }
 
 #[test]
-fn tampered_attachment_fails_sha256_staging_and_leaves_all_stores_unchanged() -> TestResult {
+fn tampered_attachment_fails_staging_cleanly() -> TestResult {
     let (dir_a, storage_a, vault_a) = open_store(true)?;
     let (dir_b, storage_b, vault_b) = open_store(true)?;
     let thread_a = storage_a.create_thread(None, "Remote Thread", ThreadMode::Act, None, None)?;
@@ -159,7 +159,7 @@ fn tampered_attachment_fails_sha256_staging_and_leaves_all_stores_unchanged() ->
 
 #[cfg(not(windows))]
 #[test]
-fn unavailable_vault_fails_during_staging_and_preserves_db_and_sync_identity() -> TestResult {
+fn unavailable_vault_preserves_sync_identity() -> TestResult {
     let (dir_a, storage_a, vault_a) = open_store(true)?;
     let (dir_b, storage_b, vault_b) = open_store(false)?;
     storage_a.create_thread(None, "Remote Thread", ThreadMode::Act, None, None)?;
@@ -197,7 +197,7 @@ fn unavailable_vault_fails_during_staging_and_preserves_db_and_sync_identity() -
 }
 
 #[test]
-fn sync_round_trip_preserves_provider_and_mcp_secrets() -> TestResult {
+fn sync_round_trip_preserves_mcp_secrets() -> TestResult {
     let (dir_a, storage_a, vault_a) = open_store(true)?;
     let (dir_b, storage_b, vault_b) = open_store(true)?;
     storage_a.create_thread(None, "Synced With MCP", ThreadMode::Act, None, None)?;
@@ -242,7 +242,7 @@ fn sync_round_trip_preserves_provider_and_mcp_secrets() -> TestResult {
 }
 
 #[test]
-fn sync_unpack_accepts_legacy_provider_bundle_without_mcp_secrets() -> TestResult {
+fn sync_unpack_accepts_legacy_bundle() -> TestResult {
     let (dir_a, storage_a, vault_a) = open_store(true)?;
     let (dir_b, storage_b, vault_b) = open_store(true)?;
     let prov_id = seed_provider(&storage_a, &vault_a, "Legacy Prov", b"sk-prov-123")?;

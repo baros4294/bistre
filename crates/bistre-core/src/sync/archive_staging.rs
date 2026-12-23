@@ -23,7 +23,7 @@ pub(super) struct CommittedAttachment {
 
 /// Extracts all attachment entries into a private staging directory and verifies every blob
 /// present in `expected_digests` (`attachments.sha256`) before live commit.
-pub(super) fn stage_and_verify_attachments(
+pub(super) fn stage_verified_attachments(
     zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
     data_dir: &Path,
     stage_dir: &Path,

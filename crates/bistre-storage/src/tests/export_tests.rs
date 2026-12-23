@@ -24,7 +24,7 @@ fn open_thread(
 }
 
 #[test]
-fn html_export_emits_h2_turn_headings_and_default_en_ltr_metadata() -> TestResult {
+fn html_export_emits_default_en_metadata() -> TestResult {
     let (_dir, db, tid) = open_thread("Architecture notes")?;
     let u = db.append_node(tid.clone(), None, NodeRole::User, "Question".into(), None)?;
     let a = db.append_node(
@@ -72,7 +72,7 @@ fn html_export_emits_h2_turn_headings_and_default_en_ltr_metadata() -> TestResul
 }
 
 #[test]
-fn html_export_applies_persisted_ar_rtl_and_vi_ltr_locales() -> TestResult {
+fn html_export_applies_persisted_locales() -> TestResult {
     let (_dir, db, tid) = open_thread("Session")?;
     let u = db.append_node(tid.clone(), None, NodeRole::User, "Hello".into(), None)?;
     db.append_node(
@@ -104,7 +104,7 @@ fn html_export_applies_persisted_ar_rtl_and_vi_ltr_locales() -> TestResult {
 }
 
 #[test]
-fn html_export_falls_back_to_localized_title_when_blank_or_whitespace() -> TestResult {
+fn html_export_uses_localized_fallback_title() -> TestResult {
     let (dir, db, tid) = open_thread("Placeholder")?;
     let conn = rusqlite::Connection::open(dir.path().join("export_unit.sqlite"))?;
     conn.execute(
@@ -135,7 +135,7 @@ fn html_export_falls_back_to_localized_title_when_blank_or_whitespace() -> TestR
 }
 
 #[test]
-fn locale_resolution_normalizes_rtl_and_unknown_codes() {
+fn locale_resolution_normalizes_rtl_codes() {
     for rtl in ["ar", "he-IL", "fa_IR", "ur", "ps", "sd", "yi"] {
         let loc = HtmlExportLocale::from_locale(rtl);
         assert_eq!(loc.dir, "rtl");
@@ -152,7 +152,7 @@ fn locale_resolution_normalizes_rtl_and_unknown_codes() {
 }
 
 #[test]
-fn html_export_escapes_custom_locale_tags_fallback_titles_and_role_labels() -> TestResult {
+fn html_export_escapes_locale_role_labels() -> TestResult {
     let (_dir, db, tid) = open_thread("Placeholder")?;
     db.append_node(tid.clone(), None, NodeRole::User, "Hi".into(), None)?;
     let mut thread = db.get_thread(&tid)?.ok_or("missing thread")?;

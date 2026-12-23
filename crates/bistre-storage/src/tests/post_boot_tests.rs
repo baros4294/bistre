@@ -465,7 +465,7 @@ fn post_boot_uses_pooled_reader_and_allows_concurrent_quiesce_and_wal_truncate()
 /// `run_post_boot_pass` returns early before opening a read-only connection when neither
 /// `task_logs/` nor `fts_check` is active, even when the pass is not cancelled.
 #[test]
-fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestResult {
+fn post_boot_pass_skips_when_idle() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("skip_post_boot.sqlite");
     {

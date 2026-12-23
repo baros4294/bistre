@@ -468,8 +468,7 @@ fn older_schema_restore_leaves_zero_temp_leaks_and_forensic_delete_prunes_all_ba
 }
 
 #[test]
-fn restore_with_stale_fts_preserves_secure_delete_and_updates_handle()
--> Result<(), Box<dyn std::error::Error>> {
+fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -521,8 +520,7 @@ fn restore_with_stale_fts_preserves_secure_delete_and_updates_handle()
 }
 
 #[test]
-fn backup_rejects_corrupted_temp_file_and_bounds_retries_under_contention()
--> Result<(), Box<dyn std::error::Error>> {
+fn backup_rejects_corrupt_temp_file() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -564,8 +562,7 @@ fn backup_rejects_corrupted_temp_file_and_bounds_retries_under_contention()
 }
 
 #[test]
-fn backup_progress_and_stall_budget_enforce_exact_retry_bounds()
--> Result<(), Box<dyn std::error::Error>> {
+fn backup_stall_budget_enforces_retry_bounds() -> Result<(), Box<dyn std::error::Error>> {
     let mut retries = 0_u32;
     backup::record_backup_stall(&mut retries, 1)?;
     assert_eq!(retries, 1);
@@ -597,8 +594,7 @@ fn backup_progress_and_stall_budget_enforce_exact_retry_bounds()
 }
 
 #[test]
-fn live_migration_prunes_older_pre_migration_backups_to_one()
--> Result<(), Box<dyn std::error::Error>> {
+fn live_migration_prunes_old_backups() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -635,7 +631,7 @@ fn live_migration_prunes_older_pre_migration_backups_to_one()
 }
 
 #[test]
-fn stage_restore_reads_attachment_digests_from_backup() -> Result<(), Box<dyn std::error::Error>> {
+fn stage_restore_reads_attachment_digests() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let storage = StorageHandle::open(&db_path)?;
@@ -661,8 +657,7 @@ fn stage_restore_reads_attachment_digests_from_backup() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn prune_numbered_backups_retains_latest_pre_restore_and_isolates_tags()
--> Result<(), Box<dyn std::error::Error>> {
+fn prune_numbered_backups_isolates_tags() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let seed = [

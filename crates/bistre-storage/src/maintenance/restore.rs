@@ -219,24 +219,15 @@ pub(crate) fn swap_live_database_with_rename(
     // Preserve `-wal`/`-shm` sidecars until the rename succeeds so a failed rename leaves them intact.
     drop(writer_conn.take());
 
-    if let Err(err) = rename_fn(&staged.tmp_path, db_path, &safety_path) {
-        tracing::error!(error = %err, "atomic rename during database restore failed; rolling back");
-        return finish_swap_failure(
-            writer_conn,
-            db_path,
-            &safety_path,
-            io_err("restore_swap_rename"),
-        );
-    }
-    staged.guard.disarm();
-    if let Err(err) = sync_parent_dir(db_path) {
-        tracing::error!(error = %err, "parent dir fsync after database restore failed; rolling back");
-        return finish_swap_failure(
-            writer_conn,
-            db_path,
-            &safety_path,
-            io_err("restore_swap_dir_sync"),
-        );
+    let swap_res = rename_fn(&staged.tmp_path, db_path, &safety_path)
+        .map_err(|err| (err, "restore_swap_rename"))
+        .and_then(|()| {
+            staged.guard.disarm();
+            sync_parent_dir(db_path).map_err(|err| (err, "restore_swap_dir_sync"))
+        });
+    if let Err((err, detail)) = swap_res {
+        tracing::error!(error = %err, detail, "database restore swap failed; rolling back");
+        return finish_swap_failure(writer_conn, db_path, &safety_path, io_err(detail));
     }
     remove_sqlite_sidecars(db_path);
 

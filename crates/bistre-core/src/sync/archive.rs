@@ -20,7 +20,7 @@ use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
 
 use super::archive_staging::{
-    commit_staged_attachments, rollback_attachments, stage_and_verify_attachments,
+    commit_staged_attachments, rollback_attachments, stage_verified_attachments,
 };
 use crate::InProcessEngine;
 use crate::attachments::parse_node_attachments;
@@ -121,7 +121,7 @@ pub(crate) fn unpack_sync_archive(
     let stage_dir = unique_sibling_tmp(&data_dir.join("sync-att-stage"));
     ensure_private_dir(&stage_dir).map_err(|_| io_err("sync_stage_dir"))?;
     let _stage_dir_guard = TempDirGuard::new(stage_dir.clone());
-    let staged_attachments = stage_and_verify_attachments(
+    let staged_attachments = stage_verified_attachments(
         &mut zip,
         data_dir,
         &stage_dir,

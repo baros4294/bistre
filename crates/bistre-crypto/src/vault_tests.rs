@@ -256,7 +256,7 @@ fn corrupt_json_and_future_sealed_prefix_do_not_abort_open() -> TestResult {
 }
 
 #[test]
-fn vault_batch_write_snapshot_rollback_and_prefix_listing() -> TestResult {
+fn vault_batch_snapshot_prefix_listing() -> TestResult {
     let dir = tempdir()?;
     let vault = sealed_vault(dir.path(), &[5_u8; 32])?;
     vault.ensure_writable()?;
