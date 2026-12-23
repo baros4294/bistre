@@ -41,11 +41,6 @@ class MessageNavRail extends StatefulWidget {
 }
 
 class _MessageNavRailState extends State<MessageNavRail> {
-  static const double _preferredMaxWidth = 340,
-      _minBesideRailWidth = 200,
-      _preferredMaxHeight = 420,
-      _railGap = 10;
-
   final FolioOverlayController _mapOverlay = FolioOverlayController();
   final LayerLink _mapLink = LayerLink();
   final GlobalKey _railKey = GlobalKey();
@@ -100,10 +95,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
     context,
     anchorContext: _railKey.currentContext,
     dir: dir,
-    preferredWidth: _preferredMaxWidth,
-    minBesideWidth: _minBesideRailWidth,
-    preferredMaxHeight: _preferredMaxHeight,
-    gap: _railGap,
+    preferredWidth: 340,
+    minBesideWidth: 200,
+    preferredMaxHeight: 420,
+    gap: 10,
   );
 
   @override

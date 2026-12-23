@@ -176,14 +176,22 @@ class ForbidComplexFunctionsRule extends AnalysisRule {
   static int _countBodyLines(Block block) {
     final root = block.root;
     if (root is CompilationUnit) {
-      final startLine = root.lineInfo
-          .getLocation(block.leftBracket.offset)
-          .lineNumber;
-      final endLine = root.lineInfo
-          .getLocation(block.rightBracket.offset)
-          .lineNumber;
-      final span = endLine - startLine - 1;
-      return span > 0 ? span : 0;
+      final execLines = <int>{};
+      Token? token = block.leftBracket.next;
+      while (token != null &&
+          !token.isEof &&
+          token.offset < block.rightBracket.offset) {
+        final startLine = root.lineInfo.getLocation(token.offset).lineNumber;
+        final endOffset = token.end > token.offset
+            ? token.end - 1
+            : token.offset;
+        final endLine = root.lineInfo.getLocation(endOffset).lineNumber;
+        for (var line = startLine; line <= endLine; line++) {
+          execLines.add(line);
+        }
+        token = token.next;
+      }
+      return execLines.length;
     }
     return block.statements.length;
   }
