@@ -338,8 +338,7 @@ fn workspace_scan_catches_encoding_slop_emoji_bypass_and_skips_generated_api()
 }
 
 #[test]
-fn workspace_scan_catches_em_dash_and_allows_ascii_punctuation()
--> Result<(), Box<dyn std::error::Error>> {
+fn workspace_scan_em_dash_rule() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write as _;
 
     fn write_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
