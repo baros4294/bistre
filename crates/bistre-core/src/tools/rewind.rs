@@ -30,6 +30,39 @@ struct FilePlan {
     checkpoint_ids: Vec<String>,
 }
 
+fn utf8_unified_diff(from: &[u8], to: &[u8]) -> Option<String> {
+    match (std::str::from_utf8(from), std::str::from_utf8(to)) {
+        (Ok(a), Ok(b)) => Some(compute_unified_diff(a, b)),
+        _ => None,
+    }
+}
+
+/// Computes a read-only forward unified diff (`pre-image -> current disk file`) for one
+/// workspace checkpoint, returning `None` for binary files or when no diff remains.
+pub(crate) fn checkpoint_forward_diff(
+    storage: &StorageHandle,
+    workspace_root: &Path,
+    checkpoint_id: &str,
+) -> BistreResult<Option<String>> {
+    if workspace_root.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let Some(cp) = storage.get_workspace_checkpoint(checkpoint_id)? else {
+        return Ok(None);
+    };
+    let (disk_bytes, digest) = read_disk_state(workspace_root, &cp.file_path)?;
+    if digest == cp.before_blake3 {
+        return Ok(None);
+    }
+    let pre = if cp.before_blake3 == ABSENT_FILE_DIGEST {
+        &[][..]
+    } else {
+        cp.pre_image_blob.as_slice()
+    };
+    Ok(utf8_unified_diff(pre, disk_bytes.as_deref().unwrap_or(&[]))
+        .filter(|d| !d.trim().is_empty()))
+}
+
 /// Computes a diff-backed, conflict-checked preview for a turn or single-checkpoint rewind.
 pub(crate) fn preview_workspace_rewind(
     storage: &StorageHandle,
@@ -145,15 +178,12 @@ fn build_file_plans(
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?
         }
         RewindTarget::Checkpoint { checkpoint_id } => {
-            let start = all
+            let (start, path) = all
                 .iter()
-                .position(|cp| cp.id == *checkpoint_id)
+                .enumerate()
+                .find(|(_, cp)| cp.id == *checkpoint_id)
+                .map(|(i, cp)| (i, cp.file_path.as_str()))
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-            let path = all
-                .get(start)
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?
-                .file_path
-                .as_str();
             all.iter()
                 .enumerate()
                 .skip(start)
@@ -307,13 +337,11 @@ fn build_file_preview(
     } else {
         RewindFileAction::Restore
     };
-    let (diff_text, is_binary) = match (
-        std::str::from_utf8(disk_bytes.as_deref().unwrap_or(&[])),
-        std::str::from_utf8(&pre_bytes),
-    ) {
-        (Ok(cur), Ok(target)) => (compute_unified_diff(cur, target), false),
-        _ => (String::new(), true),
-    };
+    let (diff_text, is_binary) =
+        match utf8_unified_diff(disk_bytes.as_deref().unwrap_or(&[]), &pre_bytes) {
+            Some(diff) => (diff, false),
+            None => (String::new(), true),
+        };
     Ok(Some(RewindFilePreview {
         file_path: plan.file_path.clone(),
         action,
@@ -354,9 +382,8 @@ fn apply_single_file_restore(
     )?;
     if target_absent {
         if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-            })?;
+            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
+                .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
@@ -365,9 +392,8 @@ fn apply_single_file_restore(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
     {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
+        dir.create_dir_all(parent)
+            .map_err(|_| crate::tool_spill::err_internal("rewind_parent_create"))?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)
