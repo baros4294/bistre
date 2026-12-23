@@ -96,7 +96,9 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                 spacing: 6,
                 children: [
                   for (var i = 0; i < widget.sources.length; i++)
-                    GroundingSourceRow(
+                    buildGroundingSourceRow(
+                      theme,
+                      l10n,
                       source: widget.sources[i],
                       citationIndex: i + 1,
                       onOpenLink: () =>

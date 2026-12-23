@@ -250,9 +250,9 @@ class BistreStatusNote extends StatelessWidget {
     final iconColor = color ?? theme.statusOk;
     return Row(
       mainAxisSize: MainAxisSize.min,
+      spacing: 5,
       children: [
         BistreIcon(icon, size: 13, color: iconColor),
-        const SizedBox(width: 5),
         InkText.caption(
           label,
           color: theme.inkSecondary,
@@ -304,11 +304,8 @@ class BistreActionBar extends StatelessWidget {
             for (var i = 0; i < secondary.length; i += 2)
               if (i + 1 < secondary.length)
                 Row(
-                  children: [
-                    secondary[i].exp,
-                    SizedBox(width: spacing),
-                    secondary[i + 1].exp,
-                  ],
+                  spacing: spacing,
+                  children: [secondary[i].exp, secondary[i + 1].exp],
                 )
               else
                 secondary[i],
