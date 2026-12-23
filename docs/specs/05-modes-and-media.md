@@ -1,4 +1,4 @@
-# Spec 05: Core Modes, Skills & AIO Media/Voice
+# Spec 05: Core Modes, Skills, AIO Media/Voice
 
 ## 1. Core Modes
 Every thread declares a universal `ThreadMode` (`act` | `plan`, `ADR-0023`; legacy stored `"chat"`, `"code"`, and `"build"` values parse directly into `act` with zero migration):
@@ -6,7 +6,7 @@ Every thread declares a universal `ThreadMode` (`act` | `plan`, `ADR-0023`; lega
 - Plan: Read-only exploration and design mode that hides write/mutation tools and refuses non-read tool calls fail-closed.
 - `SKILL.md` Skills (`agentskills.io` runtime): Discovered from workspace (`.agents/skills`, `skills`, `.claude/skills`, and cross-harness folders), app, and opt-in user-global (`agent.external_user_dirs`) skill directories (`crates/bistre-core/src/context/skills/`, `crates/bistre-core/src/tools/skills.rs`); multiline YAML frontmatter (`name`, `description`, `globs`, `triggers`, `allowed-tools`, `disable-model-invocation`, `read_only: true`) is indexed at startup with opaque slugs (`ws0:<slug>`, `app:<slug>`, `user:<slug>`), global and per-thread toggles, and on-demand `skill_load`, `skill_unload`, `skill_search`, and `skill_resource` tools.
 
-## 2. AIO Media & Voice Architecture
+## 2. AIO Media/Voice Architecture
 - Async Media Jobs (Image / Video / Speech): Catalog-driven modality routing (`ADR-0019`), WAL-before-POST durable job ledger, status polling, content-addressed local artifact storage, and Wallet Shield pre-authorization gate.
 - Voice & Notifications:
   - Read aloud uses the speech model chosen in Settings > Providers & Keys > Default models > Read aloud (a provider and model), or the system voice when none is chosen; it never guesses from the chat model's name. Synthesis enforces uncompressed WAV payloads, rejects empty or non-audio responses, updates `PassageItem` live Listen/Stop state via `voiceState`, falls back to system voice when `playWavBytes` fails, and sets Android `MediaPlayer` speech `AudioAttributes` with magic-byte file extensions. Core picks the provider's default voice for read aloud and live voice (`voice_or_default`, `crates/bistre-core/src/media/voice.rs`).
@@ -16,4 +16,4 @@ Every thread declares a universal `ThreadMode` (`act` | `plan`, `ADR-0023`; lega
     - Android runs `AndroidSpeechDictation` (`SpeechRecognizer` + `RecognitionListener`) silently behind `FloatingVoicePill` with `AndroidMicCapture` audio-provider fallback.
     - Linux hides the composer Mic button (`BistreDesktopHost.canDictate` returns `Platform.isWindows || Platform.isAndroid`) until native Linux dictation is implemented.
   - Notifications: Completion notifications work on desktop (honoring `playSound` on Windows tray balloons and `CalmChime` on desktop) and Android (`showNotification` with an audible completion channel and notification/sound settings), with `desktopNotifySound` defaulting to `true`.
-  - Live voice (`crates/bistre-core/src/media/live_voice.rs`) streams microphone audio via `waveIn` on Windows and `AndroidMicCapture` (`AudioRecord`) on Android for realtime dialects and falls back to a turn-based hands-free voice loop on non-realtime dialects. Live voice that cannot start the microphone ends with `diag.voice.mic_unavailable`; a failed session shows its diagnostic in words until End dismisses it, and the transcript names the speaker from the catalog (`voice_test.dart`). Dictation and Live Voice share `FloatingVoicePill` (`floating_voice_pill.dart`).
+  - Live voice (`crates/bistre-core/src/media/live_voice.rs`) streams microphone audio via `waveIn` on Windows and `AndroidMicCapture` (`AudioRecord`) on Android for realtime dialects and falls back to a turn-based hands-free voice loop on non-realtime dialects. Live voice that cannot start the microphone ends with `diag.voice.mic_unavailable`; a failed session shows its diagnostic in words until End dismisses it, and the transcript names the speaker from the catalog (`voice_playback_and_dictation_test.dart`). Dictation and Live Voice share `FloatingVoicePill` (`floating_voice_pill.dart`).

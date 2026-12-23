@@ -1,4 +1,4 @@
-# ADR-0020: Protocol Resilience, Unified Thinking and Tool Timeline, and Accurate TPS
+# ADR-0020: Protocol Resilience, Unified Thinking/Tool Timeline, Accurate TPS
 
 - Status: Accepted
 
@@ -15,11 +15,11 @@ Live usage across desktop and phone surfaces exposed five systemic gaps:
    - Generic HTTP 400 responses run only non-degrading compatibility heals (`SAFE_COMPAT_LADDER`).
    - Quality-affecting heals (dropping reasoning, dropping tools, stripping service tier, stripping ZDR, budget fallback) run only when the error body matches the rejected field, and emit specific amber notices (`notice.heal.*`).
    - Discovered endpoint/model wire quirks persist for 24 hours in `kv_meta` (`provider.cap_cache.v1`, bounded to 256 entries) and apply proactively on subsequent turns.
-2. Long decode, service tiers, and Batch API (`long_decode.rs`, `batch_jobs.rs`, `engine_batch.rs`):
+2. Long decode, service tiers, and Batch API (`long_decode.rs`):
    - Gemini client-side continuation loops (`MAX_CONTINUATION_HOPS = 16`) resend the frozen baseline payload with `continuationToken` / `continuation_token` and merge text, thinking, tools, grounding, and usage across hops, including under `store: false`.
    - Server-side `background: true` long decode with bounded SSE resume (`starting_after` / `last_event_id`) is strictly opt-in and disabled whenever `Private requests` (`store: false`) is active.
    - Interactive `ServiceTier` (`Auto`, `Standard`, `Flex`, `Priority`, `Fast`) and single-prompt async Batch API jobs (`/v1/batches`, `/v1/messages/batches`, `:batchGenerateContent`) are implemented in `bistre-core` and exposed over `EngineClient` and FFI.
-3. Accurate TPS and TTFT accounting (`tps_metrics.rs`, `engine_usage_models.dart`):
+3. Accurate TPS and TTFT accounting (`tps_metrics.rs`, `engine_usage.dart`):
    - Retry attempts reset the stream start clock.
    - `compute_tps_breakdown` excludes prompt prefill TTFT, subtracts server-side tool pauses and first-chunk tokens, guards against summarized/redacted reasoning inflation, and reconciles interrupted or uncounted streams with local BPE counts marked `usage_estimated`.
    - `UsageDetailsPill` separates `First response` from `First word` and switches between `Last request` and `Whole turn` on multi-step tool turns.

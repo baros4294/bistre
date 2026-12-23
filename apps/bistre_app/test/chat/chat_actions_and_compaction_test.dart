@@ -21,6 +21,8 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_fixtures.dart' show isNavRailVisible;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'prompt_library_guards_test_cases.dart';
+import 'reading_primitives_cases.dart';
 import 'slash_dispatch_and_fork_test_cases.dart';
 
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
@@ -644,5 +646,7 @@ void main() {
     },
   );
 
+  registerPromptLibraryGuardsTests();
   registerSlashDispatchAndForkTests();
+  registerReadingPrimitivesTests();
 }

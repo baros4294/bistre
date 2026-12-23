@@ -1,4 +1,4 @@
-# ADR-0014: Pure-Widgets Rich Studio Canvas (Tables, Math, Mermaid, Session Tree & Reasoning)
+# ADR-0014: Pure-Widgets Rich Studio Canvas (Tables, Math, Mermaid, Session Tree, Reasoning)
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
@@ -27,4 +27,4 @@ Modern AI workbenches must render rich structured outputs, GFM pipe tables, inli
 
 ## Consequences & Verification
 - Delivers zero-WebView, 60/120Hz rich rendering within Bistre's memory budgets while maintaining 100% pure-Widgets lint compliance.
-- Verified by `just lint-dart` (0 warnings across all 5 `bistre_lints` rules), `bistre_app_test.dart` (rich rendering & tool approval tests), and high-DPI PNG visual inspection via `just ui-gallery`.
+- Verified by `just lint-dart` (0 warnings across all 5 `bistre_lints` rules), `just test-flutter` (rich rendering & tool approval tests), and high-DPI PNG visual inspection via `just ui-gallery`.
