@@ -209,9 +209,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
     KeyEvent event,
     double rowExtent,
   ) {
-    if (entries.isEmpty || isImeComposing(_filterCtrl.value)) {
+    if (entries.isEmpty || isImeComposing(_filterCtrl.value))
       return KeyEventResult.ignored;
-    }
     final next = BistreListboxStep.nextIndex(
       event,
       currentIndex: _selectedRow,
@@ -294,26 +293,25 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              spacing: 4,
-                              children: [
-                                InkText.label(mapTitle, singleLine: true).exp,
-                                InkChip(
-                                  label: t(L10nKey.chatNavPromptsOnly),
-                                  tooltip: t(L10nKey.chatNavPromptsOnlyHint),
-                                  selected: _promptsOnly,
-                                  onSelected: () => setState(() {
-                                    _promptsOnly = !_promptsOnly;
-                                    _selectedRow = 0;
-                                  }),
-                                ),
-                                bistreCloseButton(
-                                  t(L10nKey.shellClose),
-                                  _hideMap,
-                                  size: 12,
-                                  dimension: 24,
-                                ),
-                              ],
+                            BistrePanelHeader(
+                              title: mapTitle,
+                              singleLine: true,
+                              badge: InkChip(
+                                label: t(L10nKey.chatNavPromptsOnly),
+                                tooltip: t(L10nKey.chatNavPromptsOnlyHint),
+                                selected: _promptsOnly,
+                                onSelected: () => setState(() {
+                                  _promptsOnly = !_promptsOnly;
+                                  _selectedRow = 0;
+                                }),
+                              ),
+                              trailing: bistreCloseButton(
+                                t(L10nKey.shellClose),
+                                _hideMap,
+                                size: 12,
+                                dimension: 24,
+                              ),
+                              trailingGap: 4,
                             ),
                             const SizedBox(height: 8),
                             QuillInput(

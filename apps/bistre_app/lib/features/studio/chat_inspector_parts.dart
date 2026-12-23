@@ -84,6 +84,7 @@ Widget buildInspectorDisclosure(
                 color: theme.inkPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                isHeader: true,
               ).exp,
               if (badge != null)
                 InkText.caption(
@@ -253,7 +254,10 @@ Widget buildInspectorActions(
         canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
         theme.inkSecondary,
       ),
-      InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
+      InkText.caption(
+        l10n.t(L10nKey.chatInspectorExportSection),
+        isHeader: true,
+      ),
       for (final fmt in ChatExportFormat.values)
         act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
       BistreTwoPressConfirmButton.labeled(
@@ -284,12 +288,12 @@ Widget buildInspectorProjectDropdown(
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
       BistreDropdown<String>(
         options: [
-          BistreDropdownOption<String>(
+          BistreDropdownOption(
             value: '',
             label: l10n.t(L10nKey.chatInspectorNoProject),
           ),
           for (final p in ctrl.projects)
-            BistreDropdownOption<String>(
+            BistreDropdownOption(
               value: p.id,
               label: p.name,
               leading: BistreUiIcon.folder.glyph(
