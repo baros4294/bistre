@@ -232,16 +232,13 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreUiIcon icon,
     Future<void> Function() action, [
     Map<String, Object?> confirmArgs = const {},
-  ]) {
-    final tr = BistreLocalizations.of(context).t;
-    return BistreTwoPressConfirmButton.labeled(
-      label: tr(labelKey),
-      confirmLabel: tr(confirmKey, confirmArgs),
-      icon: icon,
-      iconSize: 13,
-      onConfirmed: () => unawaited(action()),
-    );
-  }
+  ]) => BistreTwoPressConfirmButton.labeled(
+    label: BistreLocalizations.of(context).t(labelKey),
+    confirmLabel: BistreLocalizations.of(context).t(confirmKey, confirmArgs),
+    icon: icon,
+    iconSize: 13,
+    onConfirmed: () => unawaited(action()),
+  );
 
   @override
   Widget build(BuildContext context) {

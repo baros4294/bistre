@@ -42,18 +42,16 @@ class AssistantToolConfig {
     Object? webSearchEndpoint = _unset,
     Map<String, String>? toolPermissions,
     Object? workspaceRoot = _unset,
-  }) => AssistantToolConfig(
-    trustPreset: identical(trustPreset, _unset)
-        ? this.trustPreset
-        : trustPreset as String?,
-    webSearchEndpoint: identical(webSearchEndpoint, _unset)
-        ? this.webSearchEndpoint
-        : webSearchEndpoint as String?,
-    toolPermissions: toolPermissions ?? this.toolPermissions,
-    workspaceRoot: identical(workspaceRoot, _unset)
-        ? this.workspaceRoot
-        : workspaceRoot as String?,
-  );
+  }) {
+    String? pick(Object? v, String? cur) =>
+        identical(v, _unset) ? cur : v as String?;
+    return AssistantToolConfig(
+      trustPreset: pick(trustPreset, this.trustPreset),
+      webSearchEndpoint: pick(webSearchEndpoint, this.webSearchEndpoint),
+      toolPermissions: toolPermissions ?? this.toolPermissions,
+      workspaceRoot: pick(workspaceRoot, this.workspaceRoot),
+    );
+  }
 
   Map<String, Object?> toJson() => {
     if (trustPreset != null) 'trust_preset': trustPreset,
@@ -69,26 +67,16 @@ class AssistantToolConfig {
     if (raw == null || raw.trim().isEmpty) return empty;
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, Object?>) return empty;
-    final rawPerms = decoded['tool_permissions'];
-    final perms = <String, String>{};
-    if (rawPerms is Map) {
-      for (final entry in rawPerms.entries) {
-        if (entry.key is String && entry.value is String) {
-          perms[entry.key as String] = entry.value as String;
-        }
-      }
-    }
+    String? str(String k) => decoded[k] is String ? decoded[k] as String : null;
     return AssistantToolConfig(
-      trustPreset: decoded['trust_preset'] is String
-          ? decoded['trust_preset'] as String
-          : null,
-      webSearchEndpoint: decoded['web_search_endpoint'] is String
-          ? decoded['web_search_endpoint'] as String
-          : null,
-      toolPermissions: perms,
-      workspaceRoot: decoded['workspace_root'] is String
-          ? decoded['workspace_root'] as String
-          : null,
+      trustPreset: str('trust_preset'),
+      webSearchEndpoint: str('web_search_endpoint'),
+      toolPermissions: {
+        if (decoded['tool_permissions'] case final Map<Object?, Object?> m)
+          for (final MapEntry(:key, :value) in m.entries)
+            if (key is String && value is String) key: value,
+      },
+      workspaceRoot: str('workspace_root'),
     );
   }
 

@@ -342,7 +342,7 @@ async fn targeted_node_lookups_reject_missing_wrong_thread_and_wrong_role() -> T
     }
 
     let regen_err = engine
-        .regenerate_reply_guided(t1.id.clone(), u2.id.clone(), String::new())
+        .regenerate_reply_guided(t1.id.clone(), u2.id.clone(), String::new(), None, None)
         .await
         .err()
         .ok_or("expected wrong-thread regenerate error")?;
