@@ -45,7 +45,7 @@ class BistreModalDialog extends StatelessWidget {
   final String title, closeLabel, debugLabel;
   final Widget? titleWidget, headerTrailing, footer;
   final BistreUiIcon? icon;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
   final Widget child;
   final double maxWidth, closeIconSize;
   final double? maxHeight;

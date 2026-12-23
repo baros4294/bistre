@@ -1,3 +1,5 @@
+#[path = "agent/agent_memory_scope_tests.rs"]
+mod agent_memory_scope_tests;
 mod attachment_send_tests;
 mod continuation_tiers_tests;
 mod core_tests;
