@@ -312,6 +312,52 @@ jobs:
             exit 0
           fi
 
+          mutants_wf_file="${work_dir}/mutants.yml"
+          mutants_paths_file="${work_dir}/mutants-paths.json"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main" \
+            > "$mutants_wf_file"
+          python3 - "$mutants_wf_file" "$mutants_paths_file" <<'PY'
+          import json, pathlib, re, sys
+
+          wf_lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+          pr_paths = []
+          seen = set()
+          in_on = False
+          in_pr = False
+          in_paths = False
+          for line in wf_lines:
+              if not in_on:
+                  if re.match(r"^on:\s*(?:#.*)?$", line):
+                      in_on = True
+                  continue
+              if re.match(r"^[a-zA-Z0-9_-]+:", line):
+                  break
+              if re.match(r"^  pull_request:\s*(?:#.*)?$", line):
+                  in_pr = True
+                  continue
+              if in_pr and re.match(r"^  [a-zA-Z0-9_-]+:", line):
+                  break
+              if in_pr and re.match(r"^    paths:\s*(?:#.*)?$", line):
+                  in_paths = True
+                  continue
+              if in_paths:
+                  m = re.match(r'^      -\s+["\']?([^"\'#]+?)["\']?\s*(?:#.*)?$', line)
+                  if m:
+                      entry = m.group(1).strip()
+                      if entry and entry not in seen:
+                          seen.add(entry)
+                          pr_paths.append(entry)
+                  elif line.strip() and not line.strip().startswith("#"):
+                      break
+
+          if not pr_paths:
+              sys.exit("ERROR: failed to parse on.pull_request.paths from .github/workflows/mutants.yml on main")
+
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(pr_paths), encoding="utf-8")
+          print(f"Loaded {len(pr_paths)} mutants.yml PR trigger path(s) from main.")
+          PY
+
           while IFS= read -r number; do
             [ -z "$number" ] && continue
             set +e
@@ -565,20 +611,39 @@ jobs:
                 exit 0
               fi
 
-              mutants_required="$(jq -r '
-                [
-                  .[] | (.filename // ""), (.previous_filename // "")
-                ] | any(
-                  startswith("crates/bistre-storage/") or
-                  startswith("crates/bistre-crypto/") or
-                  . == "crates/bistre-ipc-client/src/framing.rs" or
-                  startswith("crates/bistre-core/src/platform/") or
-                  . == "crates/bistre-core/src/agent/agent_approvals.rs" or
-                  startswith("crates/bistre-core/src/ota/") or
-                  . == "crates/bistre-core/src/providers/wire_parse.rs" or
-                  . == "crates/bistre-core/src/providers/sse.rs"
-                )
-              ' "$files_file")"
+              mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<'PY'
+          import fnmatch, json, pathlib, sys
+
+          patterns = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          files = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          if not isinstance(patterns, list) or not patterns:
+              sys.exit("ERROR: empty mutants.yml trigger path list")
+          if not isinstance(files, list):
+              sys.exit("ERROR: malformed PR files JSON")
+
+          matched = False
+          for entry in files:
+              if not isinstance(entry, dict):
+                  continue
+              for key in ("filename", "previous_filename"):
+                  raw_path = entry.get(key)
+                  if not isinstance(raw_path, str) or not raw_path:
+                      continue
+                  norm_path = raw_path.lstrip("/")
+                  for pat in patterns:
+                      if not isinstance(pat, str) or not pat:
+                          continue
+                      if norm_path == pat or fnmatch.fnmatchcase(norm_path, pat):
+                          matched = True
+                          break
+                  if matched:
+                      break
+              if matched:
+                  break
+
+          print("true" if matched else "false")
+          PY
+              )"
               mutants_conclusion="$(gh api "repos/${REPO}/actions/workflows/mutants.yml/runs?head_sha=${head_sha}&event=pull_request&per_page=10" \
                 --jq '.workflow_runs | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
               echo "PR #${number} workflow mutants.yml on ${head_sha}: ${mutants_conclusion} (required=${mutants_required})"

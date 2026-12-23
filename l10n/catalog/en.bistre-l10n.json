@@ -1551,6 +1551,90 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.export.branch_scope": {
+      "message": "Branch scope",
+      "context": "Section label for selecting active branch vs all branches in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.confirm": {
+      "message": "Export",
+      "context": "Primary confirmation button in the Export conversation sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.content": {
+      "message": "Content",
+      "context": "Section label for optional thinking and tool output toggles in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format": {
+      "message": "Format",
+      "context": "Section label for choosing Markdown, HTML, or JSON in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format_html": {
+      "message": "HTML",
+      "context": "HTML export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_html_hint": {
+      "message": "Print / PDF",
+      "context": "Subtitle on the HTML export format tile",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.format_json": {
+      "message": "JSON",
+      "context": "JSON export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_markdown": {
+      "message": "Markdown",
+      "context": "Markdown export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.include_thinking": {
+      "message": "Include thinking",
+      "context": "Checkbox label to include model thinking blocks in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.include_tools": {
+      "message": "Include tool output",
+      "context": "Checkbox label to include tool output and tool calls in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.scope_active": {
+      "message": "Active branch",
+      "context": "Branch scope segment option to export only the active conversation branch",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.export.scope_all": {
+      "message": "All branches",
+      "context": "Branch scope segment option to export every branch in the conversation",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.find_match_count": {
       "message": "{current} of {total}",
       "context": "Active match index and total match count in the inline find bar",
@@ -5663,6 +5747,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "rewind.execute_error": {
+      "message": "Could not apply rewind",
+      "context": "Inline error title inside the rewind modal when applying the rewind fails",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "rewind.files_count": {
       "message": "{count} files",
       "context": "Changed file count label on a turn row in the rewind menu",
@@ -5680,6 +5771,20 @@
       "context": "Message when selecting a turn that did not modify workspace files",
       "tone": "calm_editorial",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "rewind.preview_error": {
+      "message": "Could not load rewind preview",
+      "context": "Inline error title inside the rewind modal when loading the file diff preview fails",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.preview_loading": {
+      "message": "Loading file changes…",
+      "context": "Status label shown above the progress bar while loading rewind diff preview",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "rewind.restore_both": {
@@ -5701,6 +5806,13 @@
       "context": "Rewind action that rewinds the chat branch without touching workspace files",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.submitting": {
+      "message": "Applying rewind…",
+      "context": "Progress status shown in the rewind action bar while executing a restore",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "rewind.title": {

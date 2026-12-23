@@ -63,6 +63,11 @@ pub(crate) enum ScriptedBody {
     Hang,
     /// The headers and these bytes are sent, then the connection stays open (a stalled stream).
     PartialThenHang(Vec<u8>),
+    /// Sends headers and `sent`, notifies `on_sent`, then stalls with the connection open.
+    PartialNotifyThenHang {
+        sent: Vec<u8>,
+        on_sent: std::sync::Arc<tokio::sync::Notify>,
+    },
 }
 
 /// One scripted HTTP response.
@@ -125,6 +130,22 @@ impl Scripted {
     /// Adds one response header.
     pub(crate) fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// Signals `ready` immediately after writing and flushing the scripted prefix.
+    pub(crate) fn notify_on_sent(mut self, ready: std::sync::Arc<tokio::sync::Notify>) -> Self {
+        match self.body {
+            ScriptedBody::PartialThenHang(sent)
+            | ScriptedBody::Full(sent)
+            | ScriptedBody::PartialNotifyThenHang { sent, .. } => {
+                self.body = ScriptedBody::PartialNotifyThenHang {
+                    sent,
+                    on_sent: ready,
+                };
+            }
+            ScriptedBody::Truncated { .. } | ScriptedBody::Hang => {}
+        }
         self
     }
 
@@ -251,6 +272,14 @@ async fn serve_one(
             sock.write_all(head.as_bytes()).await?;
             sock.write_all(&sent).await?;
             sock.flush().await?;
+            std::future::pending::<()>().await;
+        }
+        ScriptedBody::PartialNotifyThenHang { sent, on_sent } => {
+            head.push_str("Connection: close\r\n\r\n");
+            sock.write_all(head.as_bytes()).await?;
+            sock.write_all(&sent).await?;
+            sock.flush().await?;
+            on_sent.notify_one();
             std::future::pending::<()>().await;
         }
     }
@@ -392,6 +421,85 @@ pub(crate) fn prompt_rule_breaks(prompt: &str) -> Vec<String> {
             .map(|v| format!("vague: {v}")),
     );
     breaks
+}
+
+pub(crate) async fn stream_once_with_delta(
+    script: Vec<Scripted>,
+    on_delta: impl FnMut(&str) + Send,
+) -> Result<
+    (
+        bistre_protocol::BistreResult<crate::providers::StreamOutcome>,
+        usize,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let server = MockServer::start(script).await?;
+    let http = crate::providers::build_http_client()?;
+    let profile = provider(
+        ProviderDialect::CustomOpenAi,
+        &format!("{}/v1", server.base()),
+    );
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let res = crate::providers::stream_completion(
+        &http,
+        &profile,
+        &keys(&["k"]),
+        "m",
+        "",
+        &user_turn("hello"),
+        bistre_protocol::GenerationParams::default(),
+        true,
+        &cancel,
+        on_delta,
+    )
+    .await;
+    Ok((res, server.finish().await.len()))
+}
+
+/// Polls until `pid` is no longer running (or is a zombie), returning `false` on timeout.
+pub(crate) async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        #[cfg(target_os = "linux")]
+        let alive = process_is_alive(pid);
+        #[cfg(not(target_os = "linux"))]
+        let alive = process_is_alive(pid).await;
+        if !alive {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn process_is_alive(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    stat.rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .is_some_and(|state| state != "Z" && state != "X")
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+async fn process_is_alive(pid: u32) -> bool {
+    let mut cmd = crate::platform::process_util::no_window_command("kill");
+    cmd.args(["-0", &pid.to_string()]);
+    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+        .await
+        .is_ok_and(|out| out.status.success())
+}
+
+#[cfg(windows)]
+async fn process_is_alive(pid: u32) -> bool {
+    let mut cmd = crate::platform::process_util::no_window_command("tasklist");
+    cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+        .await
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")))
 }
 
 #[cfg(test)]

@@ -15,9 +15,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'settings_error_banner.dart';
-import 'settings_helpers.dart' show SettingsHoverTile;
+import 'settings_helpers.dart' show buildSettingsHoverTile;
 import 'settings_mobile.dart';
-import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
@@ -312,7 +312,8 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         primary: false,
         padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
-          SettingsSearchField(
+          buildSettingsSearchField(
+            l10n,
             controller: _query,
             focusNode: _focus,
             placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
@@ -388,7 +389,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     String label,
     bool selected,
     VoidCallback onTap,
-  ) => SettingsHoverTile(
+  ) => buildSettingsHoverTile(
     label: label,
     selected: selected,
     borderRadius: BistreRadius.card,

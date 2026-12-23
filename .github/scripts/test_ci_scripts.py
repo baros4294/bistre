@@ -1144,6 +1144,127 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
                     self.assertTrue(verdict.startswith("REJECT:"), msg=f"{uninspectable}: {verdict}")
 
+    def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:end].splitlines())
+
+    def test_stitch_automerge_derives_mutants_paths_from_main_workflow(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/checkout", wf)
+        self.assertNotIn('startswith("crates/bistre-storage/")', wf)
+        self.assertIn('Accept: application/vnd.github.raw+json', wf)
+        self.assertIn('repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main', wf)
+
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        manifest_targets = [
+            line.strip()
+            for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual(len(manifest_targets), 26)
+        expected_required = set(manifest_targets) | {
+            "crates/bistre-crypto/src/pipe_identity.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
+            ".github/mutants-targets.txt",
+            ".github/workflows/mutants.yml",
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            paths_json = tmp / "mutants-paths.json"
+            parse_proc = subprocess.run(
+                [sys.executable, "-c", parser_src, str(REPO_ROOT / ".github" / "workflows" / "mutants.yml"), str(paths_json)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Loaded", parse_proc.stdout)
+            parsed_paths = json.loads(paths_json.read_text(encoding="utf-8"))
+            self.assertEqual(set(parsed_paths), expected_required)
+
+            def run_matcher(files: list[dict], patterns_file: pathlib.Path = paths_json) -> str:
+                files_json = tmp / "files.json"
+                files_json.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+                proc = subprocess.run(
+                    [sys.executable, "-c", matcher_src, str(patterns_file), str(files_json)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return proc.stdout.strip()
+
+            for path in sorted(expected_required):
+                with self.subTest(required_path=path):
+                    self.assertEqual(run_matcher([{"filename": path}]), "true")
+
+            self.assertEqual(
+                run_matcher([{"filename": "crates/bistre-crypto/src/fs_confinement_win32.rs"}]),
+                "true",
+            )
+            self.assertEqual(
+                run_matcher([{"filename": "docs/renamed.rs", "previous_filename": manifest_targets[0]}]),
+                "true",
+            )
+            for non_manifest in (
+                "crates/bistre-storage/src/prompt_repo.rs",
+                "crates/bistre-core/src/platform/desktop_helpers.rs",
+                "crates/bistre-core/src/platform/process_util_tests.rs",
+            ):
+                with self.subTest(non_manifest=non_manifest):
+                    self.assertEqual(run_matcher([{"filename": non_manifest}]), "false")
+
+            glob_paths = tmp / "glob-paths.json"
+            glob_paths.write_text(json.dumps(["crates/bistre-storage/*.rs"]), encoding="utf-8", newline="\n")
+            self.assertEqual(run_matcher([{"filename": "crates/bistre-storage/src/lib.rs"}], glob_paths), "true")
+
+    def test_stitch_automerge_mutants_parser_and_matcher_fail_closed(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            for label, payload in (
+                ("empty", ""),
+                ("no_paths", "name: Mutants\non:\n  pull_request:\n    branches: ['main']\n"),
+                ("unparseable", "<html>502 Bad Gateway</html>\n"),
+            ):
+                with self.subTest(payload=label):
+                    wf_file = tmp / f"{label}.yml"
+                    out_file = tmp / f"{label}.json"
+                    wf_file.write_text(payload, encoding="utf-8", newline="\n")
+                    proc = subprocess.run(
+                        [sys.executable, "-c", parser_src, str(wf_file), str(out_file)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertFalse(out_file.exists())
+
+            empty_patterns = tmp / "empty-patterns.json"
+            empty_patterns.write_text("[]\n", encoding="utf-8", newline="\n")
+            files_json = tmp / "files.json"
+            files_json.write_text(json.dumps([{"filename": "README.md"}]), encoding="utf-8", newline="\n")
+            match_proc = subprocess.run(
+                [sys.executable, "-c", matcher_src, str(empty_patterns), str(files_json)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(match_proc.returncode, 0)
+
     def test_automerge_workflows_use_job_level_concurrency_and_strict_actor_branch_filters(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"
         stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
@@ -1331,6 +1452,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
                 gh_stub = bin_dir / "gh"
                 gh_stub.write_text(
                     "#!/usr/bin/env python3\n"
@@ -1342,7 +1467,21 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "if args[:2] == ['api', 'graphql']:\n"
                     "    sys.stdout.write(open(os.path.join(td, 'gql.json'), encoding='utf-8').read())\n"
                     "elif args[0] == 'api':\n"
-                    "    ep = args[1]\n"
+                    "    api_args = args[1:]\n"
+                    "    i = 0\n"
+                    "    ep = ''\n"
+                    "    while i < len(api_args):\n"
+                    "        if api_args[i] in ('-H', '--header', '--jq', '-f', '-F'):\n"
+                    "            i += 2\n"
+                    "            continue\n"
+                    "        if api_args[i].startswith('-'):\n"
+                    "            i += 1\n"
+                    "            continue\n"
+                    "        ep = api_args[i]\n"
+                    "        break\n"
+                    "    if '/contents/.github/workflows/mutants.yml?ref=main' in ep:\n"
+                    "        sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
                     "    sha105 = f'{105:040x}'\n"
                     "    if f'/commits/{sha101}/pulls' in ep:\n"
