@@ -205,7 +205,6 @@ class _McpServerRowState extends State<McpServerRow> {
           ),
           BistreTwoPressConfirmButton.icon(
             key: ValueKey<String>('mcp_remove_${s.id}'),
-            icon: BistreUiIcon.trash,
             semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
               'name': s.name,
             }),

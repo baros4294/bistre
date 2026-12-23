@@ -350,6 +350,8 @@ void main() {
           await t.tap(
             find.bySemanticsLabel(l10n.t(L10nKey.composerPromptsDelete)),
           );
+          await t.pump();
+          await t.tap(find.text(l10n.t(L10nKey.composerPromptsDeleteConfirm)));
           await pumpFrames(t, 4);
           expect(ctrl.toast.value?.key, L10nKey.toastPromptDeleted);
 
