@@ -520,10 +520,8 @@ mixin FolioSessionMixin on FolioControllerBase {
     String? threadId,
     L10nKey? toast,
   }) async {
-    final id = (threadId?.isNotEmpty ?? false)
-        ? threadId!
-        : threadStore.activeThread?.id;
-    if (id == null) return null;
+    final id = threadId ?? threadStore.activeThread?.id;
+    if (id == null || id.isEmpty) return null;
     return guardNullable<T>(() async {
       final result = await fn(id);
       await reloadSteering(id, toast: toast);

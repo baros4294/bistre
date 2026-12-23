@@ -270,10 +270,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       refreshRunsAndPower(),
       if (activeTid != null) reloadActiveNodes(activeTid),
       if (activeTid != null)
-        nonFatalVoid('reconnect_steering', () async {
-          final list = await gateway.listPendingSteering(activeTid);
-          if (!session.disposed) session.setPendingSteeringFor(activeTid, list);
-        }),
+        nonFatalVoid('reconnect_steering', () => reloadSteering(activeTid)),
     ]);
     notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }

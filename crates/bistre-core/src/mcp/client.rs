@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -234,10 +234,7 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
         detail.push_str(";reason=");
         detail.push_str(&msg);
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::McpRequestFailed,
-        detail,
-    ))
+    Err(crate::tool_spill::err_mcp(detail))
 }
 
 /// Parameters for one MCP `tools/call` invocation.
@@ -346,10 +343,7 @@ where
             break;
         };
         if round == MAX_MRTR_ROUNDS {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                "mcp_mrtr_limit",
-            ));
+            return Err(crate::tool_spill::err_mcp("mcp_mrtr_limit"));
         }
         let Some(answers) = responder(&mrtr.input_requests) else {
             break;
@@ -374,6 +368,9 @@ where
         req.data_dir,
     ))
 }
+
+#[cfg(test)]
+use bistre_protocol::DiagnosticKey;
 
 #[cfg(test)]
 #[path = "mcp_tests.rs"]

@@ -221,30 +221,26 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  /// Speech to text once; the words join the draft (never while an IME composes).
-  Future<void> _dictate() async {
-    final spoken = await widget.controller.dictateVoiceOnce();
-    if (spoken == null || !mounted || isImeComposing(_textController.value)) {
-      return;
-    }
-    final cur = _textController.text;
-    final next = cur.trim().isEmpty ? spoken : '$cur $spoken';
-    _textController.setTextCollapsed(next);
-    _handleTextChanged(next);
-  }
-
-  Future<void> _pullQueuedToComposer({String? steeringId}) async {
-    final pulled = await widget.controller.pullSteeringMessageToComposer(
-      steeringId: steeringId,
-    );
-    if (pulled == null || !mounted || isImeComposing(_textController.value)) {
+  void _appendDraft(String? text, String sep, {bool focus = false}) {
+    if (text == null || !mounted || isImeComposing(_textController.value)) {
       return;
     }
     final cur = _textController.text.trimRight();
-    final next = cur.isEmpty ? pulled.content : '$cur\n\n${pulled.content}';
+    final next = cur.isEmpty ? text : '$cur$sep$text';
     _textController.setTextCollapsed(next);
     _handleTextChanged(next);
-    widget.focusNode.requestFocus();
+    if (focus) widget.focusNode.requestFocus();
+  }
+
+  /// Speech to text once; the words join the draft (never while an IME composes).
+  Future<void> _dictate() async =>
+      _appendDraft(await widget.controller.dictateVoiceOnce(), ' ');
+
+  Future<void> _pullQueuedToComposer({String? steeringId}) async {
+    final msg = await widget.controller.pullSteeringMessageToComposer(
+      steeringId: steeringId,
+    );
+    _appendDraft(msg?.content, '\n\n', focus: true);
   }
 
   void _onKeyboardContentInserted(KeyboardInsertedContent content) {
@@ -261,12 +257,11 @@ class _FolioComposerState extends State<FolioComposer> {
 
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => buildComposerTriggerItems(
     prefix: _triggerPrefix,
     query: _triggerQuery,
     l10n: l10n,
-    ctrl: ctrl,
+    ctrl: widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -295,7 +290,7 @@ class _FolioComposerState extends State<FolioComposer> {
       if (isImeComposing(_textController.value) ||
           _imeGuard.recentlyEndedComposing())
         return;
-      final items = _buildTriggerItems(l10n, widget.controller);
+      final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -352,7 +347,7 @@ class _FolioComposerState extends State<FolioComposer> {
       }
       return KeyEventResult.ignored;
     }
-    final items = _buildTriggerItems(l10n, ctrl);
+    final items = _buildTriggerItems(l10n);
     if (items.isEmpty) return KeyEventResult.ignored;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
@@ -412,7 +407,7 @@ class _FolioComposerState extends State<FolioComposer> {
       ListenableBuilder(
         listenable: widget.controller.catalog,
         builder: (context, _) {
-          final items = _buildTriggerItems(l10n, widget.controller);
+          final items = _buildTriggerItems(l10n);
           if (items.isEmpty) return const SizedBox.shrink();
           return Column(
             mainAxisSize: MainAxisSize.min,
