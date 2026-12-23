@@ -10,6 +10,7 @@ Stack conventions live in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, 
 - Lint / Static Analysis: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
 - Unified Deterministic Gate: `just check-fast` (quick static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Accessibility Check: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
+- Merge / Goldens: `stitch-automerge.yml` serializes `behind_by == 0` merges (1/sweep); sync goldens via `sync-goldens.yml` `workflow_dispatch`
 - Stack Extension: `docs/STACK.md` (load when editing Rust, FFI, Flutter, CI, or docs)
 
 ## Core Invariants
