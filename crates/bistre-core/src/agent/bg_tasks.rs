@@ -8,7 +8,6 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -32,7 +31,10 @@ use crate::agent::bg_task_io::{
 };
 use crate::{
     events::{emit, note_write},
-    process_util::spawn_contained,
+    process_util::{
+        ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+        ContainedStdout, spawn_contained_with_stdio,
+    },
     providers::until_cancelled,
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
@@ -427,7 +429,7 @@ impl BackgroundTaskManager {
         is_daemon: bool,
         force_background: bool,
         started_at_ms: i64,
-        child_stdin: Option<tokio::process::ChildStdin>,
+        child_stdin: Option<ContainedStdin>,
     ) -> (
         Arc<Mutex<BackgroundTaskRecord>>,
         Arc<AtomicBool>,
@@ -703,13 +705,11 @@ impl BackgroundTaskManager {
 fn spawn_piped_shell_child(
     command: &str,
     root_path: &Path,
-) -> BistreResult<(tokio::process::Child, crate::process_util::ChildContainment)> {
+) -> BistreResult<(ContainedChild, ChildContainment)> {
     let (mut cmd, _shell) =
         crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    spawn_contained(&mut cmd).map_err(|_| crate::tool_spill::err_internal("bg_shell_spawn"))
+    spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
+        .map_err(|_| crate::tool_spill::err_internal("bg_shell_spawn"))
 }
 
 struct SupervisedResult {
@@ -794,10 +794,10 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
 fn spawn_task_supervisor(
     supervisors: &Mutex<tokio::task::JoinSet<()>>,
     sup_ctx: SupervisorContext,
-    child: tokio::process::Child,
-    containment: crate::process_util::ChildContainment,
-    child_stdout: Option<tokio::process::ChildStdout>,
-    child_stderr: Option<tokio::process::ChildStderr>,
+    child: ContainedChild,
+    containment: ChildContainment,
+    child_stdout: Option<ContainedStdout>,
+    child_stderr: Option<ContainedStderr>,
     kill_rx: oneshot::Receiver<()>,
 ) {
     let mut set = lock_or_recover(supervisors, "bg_task_supervisors");
@@ -826,10 +826,10 @@ fn spawn_task_supervisor(
     reason = "Supervisor owns child pipes, containment guard, kill channel, and event/storage sinks."
 )]
 async fn supervise_child(
-    mut child: tokio::process::Child,
-    containment: crate::process_util::ChildContainment,
-    stdout: Option<tokio::process::ChildStdout>,
-    stderr: Option<tokio::process::ChildStderr>,
+    mut child: ContainedChild,
+    containment: ChildContainment,
+    stdout: Option<ContainedStdout>,
+    stderr: Option<ContainedStderr>,
     mut kill_rx: oneshot::Receiver<()>,
     snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
     promoted: &Arc<AtomicBool>,

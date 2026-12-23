@@ -75,6 +75,7 @@ class PassageItem extends StatefulWidget {
     this.turnGroup,
     this.onRewindCheckpoint,
     this.isSpeaking = false,
+    this.speakingNodeIdListenable,
     this.onSpeak,
     this.isExcluded = false,
     this.onToggleExcluded,
@@ -92,6 +93,7 @@ class PassageItem extends StatefulWidget {
   final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
   final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
   final bool isSpeaking, isExcluded;
+  final ValueNotifier<String?>? speakingNodeIdListenable;
   final VoidCallback onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
   final VoidCallback? onToggleContextPin,
@@ -787,16 +789,13 @@ class _PassageItemState extends State<PassageItem>
             size: 14,
             color: copiedFeedback ? theme.accentBrass : null,
           ),
-          ?_actionBtn(
-            widget.isSpeaking ? BistreUiIcon.stop : BistreUiIcon.volume,
-            widget.isSpeaking
-                ? L10nKey.chatActionStop
-                : L10nKey.chatActionListen,
-            widget.onSpeak,
-            size: 14,
-            active: widget.isSpeaking,
-            color: widget.isSpeaking ? theme.accentWax : null,
-          ),
+          if (widget.onSpeak case final onSpeak?)
+            buildPassageSpeakButton(
+              widget.node.id,
+              widget.isSpeaking,
+              widget.speakingNodeIdListenable,
+              onSpeak,
+            ),
           if (widget.onRegenerate case final regenerate?)
             ?_actionBtn(
               _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,

@@ -7,7 +7,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    process::Stdio,
     sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -22,7 +21,8 @@ use tokio::{
 
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
-    ChildContainment, apply_user_env_overlay, no_window_command, spawn_contained,
+    ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+    ContainedStdout, apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
 
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
@@ -40,7 +40,7 @@ pub(crate) fn stdio_err(detail: &str) -> BistreError {
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
 
 struct ChildState {
-    child: tokio::process::Child,
+    child: ContainedChild,
     containment: ChildContainment,
 }
 
@@ -103,7 +103,7 @@ impl Drop for StdioTransport {
     }
 }
 
-fn spawn_stderr_drain(mut stderr: tokio::process::ChildStderr) {
+fn spawn_stderr_drain(mut stderr: ContainedStderr) {
     tokio::spawn(async move {
         let mut chunk = [0_u8; 4096];
         while let Ok(n) = stderr.read(&mut chunk).await {
@@ -126,12 +126,10 @@ impl StdioTransport {
         crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
         apply_user_env_overlay(&mut cmd, resolved_env);
-        cmd.args(&server.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.args(&server.args);
         let (mut child, containment) =
-            spawn_contained(&mut cmd).map_err(|_| stdio_err("mcp_stdio_spawn"))?;
+            spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
+                .map_err(|_| stdio_err("mcp_stdio_spawn"))?;
         let stdin = child
             .stdin
             .take()
@@ -304,7 +302,7 @@ impl StdioTransport {
 }
 
 async fn run_writer_task(
-    mut stdin: tokio::process::ChildStdin,
+    mut stdin: ContainedStdin,
     mut rx: mpsc::Receiver<WriterCmd>,
     close_writer: Arc<Notify>,
     shared: Arc<SharedTransport>,
@@ -339,7 +337,7 @@ async fn run_writer_task(
 }
 
 async fn run_reader_task(
-    mut stdout: BufReader<tokio::process::ChildStdout>,
+    mut stdout: BufReader<ContainedStdout>,
     writer_tx: mpsc::Sender<WriterCmd>,
     shared: Arc<SharedTransport>,
 ) {

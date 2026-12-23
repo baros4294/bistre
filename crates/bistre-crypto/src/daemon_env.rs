@@ -2,8 +2,6 @@
 //! `bistre-daemon` launches (shared by `containment::spawn_detached_daemon`).
 
 use std::ffi::{OsStr, OsString};
-#[cfg(windows)]
-use std::path::Path;
 
 use crate::env_scrub::{SCRUBBED_ENV_SUFFIXES, SCRUBBED_EXACT_ENV_VARS};
 
@@ -34,88 +32,52 @@ pub(crate) fn scrubbed_daemon_env() -> Vec<(OsString, OsString)> {
     pairs
 }
 
-#[cfg(windows)]
-pub(crate) fn quote_windows_arg(arg: &OsStr, out: &mut Vec<u16>) {
-    use std::os::windows::ffi::OsStrExt;
-    let units: Vec<u16> = arg.encode_wide().collect();
-    let needs_quotes = units.is_empty()
-        || units
-            .iter()
-            .any(|&u| u == u16::from(b' ') || u == u16::from(b'\t') || u == u16::from(b'"'));
-    if !needs_quotes {
-        out.extend_from_slice(&units);
-        return;
-    }
-    out.push(u16::from(b'"'));
-    let mut backslashes = 0_usize;
-    for &u in &units {
-        if u == u16::from(b'\\') {
-            backslashes += 1;
-        } else if u == u16::from(b'"') {
-            for _ in 0..=(backslashes * 2) {
-                out.push(u16::from(b'\\'));
-            }
-            out.push(u16::from(b'"'));
-            backslashes = 0;
-        } else {
-            for _ in 0..backslashes {
-                out.push(u16::from(b'\\'));
-            }
-            backslashes = 0;
-            out.push(u);
-        }
-    }
-    for _ in 0..(backslashes * 2) {
-        out.push(u16::from(b'\\'));
-    }
-    out.push(u16::from(b'"'));
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn os_to_cstring(s: &OsStr) -> std::io::Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(s.as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "argument contains NUL"))
 }
 
-#[cfg(windows)]
-pub(crate) fn build_windows_cmdline(exe: &Path, data_dir: &Path) -> std::io::Result<Vec<u16>> {
-    let mut cmdline = Vec::new();
-    for (idx, arg) in [
-        exe.as_os_str(),
-        OsStr::new("--active-scoped"),
-        OsStr::new("--data-dir"),
-        data_dir.as_os_str(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if idx > 0 {
-            cmdline.push(u16::from(b' '));
-        }
-        quote_windows_arg(arg, &mut cmdline);
-    }
-    if cmdline.contains(&0) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "daemon command line contains NUL",
-        ));
-    }
-    cmdline.push(0);
-    Ok(cmdline)
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn build_unix_daemon_env() -> Vec<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    scrubbed_daemon_env()
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let mut kv = Vec::with_capacity(k.as_bytes().len() + 1 + v.as_bytes().len());
+            kv.extend_from_slice(k.as_bytes());
+            kv.push(b'=');
+            kv.extend_from_slice(v.as_bytes());
+            match std::ffi::CString::new(kv) {
+                Ok(c) => Some(c),
+                Err(_) => None,
+            }
+        })
+        .collect()
 }
 
-#[cfg(windows)]
-pub(crate) fn build_windows_env_block() -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    let mut block = Vec::new();
-    for (k, v) in scrubbed_daemon_env() {
-        if k.encode_wide().any(|u| u == 0) || v.encode_wide().any(|u| u == 0) {
-            continue;
-        }
-        block.extend(k.encode_wide());
-        block.push(u16::from(b'='));
-        block.extend(v.encode_wide());
-        block.push(0);
-    }
-    if block.is_empty() {
-        block.push(0);
-    }
-    block.push(0);
-    block
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn cstr_ptrs(items: &[std::ffi::CString]) -> Vec<*mut libc::c_char> {
+    items
+        .iter()
+        .map(|s| s.as_ptr().cast_mut())
+        .chain(core::iter::once(core::ptr::null_mut()))
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub(crate) fn build_unix_detached_argv(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<(Vec<std::ffi::CString>, std::ffi::CString)> {
+    let args = vec![
+        os_to_cstring(exe.as_os_str())?,
+        os_to_cstring(OsStr::new("--active-scoped"))?,
+        os_to_cstring(OsStr::new("--data-dir"))?,
+        os_to_cstring(data_dir.as_os_str())?,
+    ];
+    Ok((args, os_to_cstring(OsStr::new("/dev/null"))?))
 }
 
 #[cfg(test)]
@@ -134,13 +96,5 @@ mod tests {
             "BISTRE_VAULT_PASSPHRASE"
         )));
         assert!(!should_scrub_daemon_env(OsStr::new("PATH")));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_arg_quoting_handles_spaces_and_trailing_slashes() {
-        let mut buf = Vec::new();
-        quote_windows_arg(OsStr::new(r"C:\My Folder\dir\"), &mut buf);
-        assert_eq!(String::from_utf16_lossy(&buf), r#""C:\My Folder\dir\\""#);
     }
 }
