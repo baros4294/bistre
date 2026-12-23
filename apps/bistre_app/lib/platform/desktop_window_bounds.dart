@@ -1,14 +1,10 @@
 import 'dart:convert';
 
-int? _optInt(Map<Object?, Object?> m, String k) => (m[k] as num?)?.toInt();
-bool _inRange(int? v, int lo, [int? hi]) =>
-    v != null && v >= lo && (hi == null || v <= hi);
-
-T? _tryDecodeJson<T>(String raw, T? Function(Object?) parse) {
+Object? _tryDecodeJson(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return null;
   try {
-    return parse(jsonDecode(trimmed));
+    return jsonDecode(trimmed);
   } on FormatException {
     return null;
   }
@@ -27,7 +23,7 @@ class DesktopWindowBounds {
   final int x, y, width, height;
   final bool maximized;
 
-  Map<String, Object?> toHostMap() => {
+  Map<String, Object?> toHostMap() => <String, Object?>{
     'x': x,
     'y': y,
     'width': width,
@@ -39,22 +35,23 @@ class DesktopWindowBounds {
 
   static DesktopWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final x = _optInt(raw, 'x'), y = _optInt(raw, 'y');
-    final w = _optInt(raw, 'width'), h = _optInt(raw, 'height');
-    if (x == null || y == null || !_inRange(w, 720) || !_inRange(h, 520)) {
-      return null;
-    }
+    final x = (raw['x'] as num?)?.toInt();
+    final y = (raw['y'] as num?)?.toInt();
+    final width = (raw['width'] as num?)?.toInt();
+    final height = (raw['height'] as num?)?.toInt();
+    if (x == null || y == null || width == null || height == null) return null;
+    if (width < 720 || height < 520) return null;
     return DesktopWindowBounds(
       x: x,
       y: y,
-      width: w!,
-      height: h!,
+      width: width,
+      height: height,
       maximized: raw['maximized'] as bool? ?? false,
     );
   }
 
   static DesktopWindowBounds? tryParseJson(String raw) =>
-      _tryDecodeJson(raw, tryParseMap);
+      tryParseMap(_tryDecodeJson(raw));
 }
 
 /// Persisted floating Quick Ask mini-window bounds.
@@ -76,7 +73,7 @@ class QuickAskWindowBounds {
 
   String toJsonString() => jsonEncode(toHostMap());
 
-  Map<String, Object?> toHostMap() => {
+  Map<String, Object?> toHostMap() => <String, Object?>{
     if (x != null) 'x': x,
     if (y != null) 'y': y,
     'width': width,
@@ -85,21 +82,22 @@ class QuickAskWindowBounds {
 
   static QuickAskWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final (w, h) = (_optInt(raw, 'width'), _optInt(raw, 'height'));
-    if (!_inRange(w, minWidth, maxWidth) ||
-        !_inRange(h, minHeight, maxHeight)) {
+    final w = (raw['width'] as num?)?.toInt();
+    final h = (raw['height'] as num?)?.toInt();
+    if (w == null || h == null) return null;
+    if (w < minWidth || h < minHeight || w > maxWidth || h > maxHeight) {
       return null;
     }
     return QuickAskWindowBounds(
-      x: _optInt(raw, 'x'),
-      y: _optInt(raw, 'y'),
-      width: w!,
-      height: h!,
+      x: (raw['x'] as num?)?.toInt(),
+      y: (raw['y'] as num?)?.toInt(),
+      width: w,
+      height: h,
     );
   }
 
   static QuickAskWindowBounds? tryParseJson(String raw) =>
-      _tryDecodeJson(raw, tryParseMap);
+      tryParseMap(_tryDecodeJson(raw));
 
   @override
   bool operator ==(Object other) =>

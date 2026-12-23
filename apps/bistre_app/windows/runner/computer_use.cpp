@@ -245,74 +245,74 @@ void SendMouseMoveAbs(int64_t x, int64_t y) {
 
 }  // namespace
 
+ScreenCaptureResult CapturePrimaryScreenPngBase64() {
+  ScreenCaptureResult res;
+  res.sw = GetSystemMetrics(SM_CXSCREEN);
+  res.sh = GetSystemMetrics(SM_CYSCREEN);
+  if (res.sw <= 0 || res.sh <= 0) {
+    res.error = "Unable to read primary display bounds.";
+    return res;
+  }
+  const auto [dw, dh] = ComputeScaledDims(res.sw, res.sh);
+  res.dw = dw;
+  res.dh = dh;
+  ScopedScreenDc screen_dc(GetDC(nullptr));
+  if (screen_dc.dc == nullptr) {
+    res.error = "Unable to acquire display device context.";
+    return res;
+  }
+  ScopedMemDc mem_dc(CreateCompatibleDC(screen_dc.dc));
+  if (mem_dc.dc == nullptr) {
+    res.error = "Unable to allocate compatible device context.";
+    return res;
+  }
+  ScopedBitmap hbmp(CreateCompatibleBitmap(screen_dc.dc, dw, dh));
+  if (hbmp.bmp == nullptr) {
+    res.error = "Unable to allocate screenshot bitmap.";
+    return res;
+  }
+  {
+    ScopedSelectObject selected(mem_dc.dc, hbmp.bmp);
+    if (!selected.valid()) {
+      res.error = "Unable to select screenshot bitmap.";
+      return res;
+    }
+    SetStretchBltMode(mem_dc.dc, HALFTONE);
+    SetBrushOrgEx(mem_dc.dc, 0, 0, nullptr);
+    if (!StretchBlt(mem_dc.dc, 0, 0, dw, dh, screen_dc.dc, 0, 0, res.sw, res.sh, SRCCOPY)) {
+      res.error = "Unable to copy screen pixels.";
+      return res;
+    }
+    selected.Restore();
+    res.image_base64 = EncodeHBitmapPngBase64(hbmp.bmp);
+  }
+  if (res.image_base64.empty()) {
+    res.error = "Failed to encode PNG screenshot.";
+    return res;
+  }
+  res.ok = true;
+  return res;
+}
+
 flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& args) {
   flutter::EncodableMap out;
   const std::string action = GetStrArg(args, "action");
   if (action == "screenshot") {
-    const int sw = GetSystemMetrics(SM_CXSCREEN);
-    const int sh = GetSystemMetrics(SM_CYSCREEN);
-    if (sw <= 0 || sh <= 0) {
+    const ScreenCaptureResult captured = CapturePrimaryScreenPngBase64();
+    if (!captured.ok) {
       out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] =
-          flutter::EncodableValue("Unable to read primary display bounds.");
-      return out;
-    }
-    const auto [dw, dh] = ComputeScaledDims(sw, sh);
-    ScopedScreenDc screen_dc(GetDC(nullptr));
-    if (screen_dc.dc == nullptr) {
-      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] =
-          flutter::EncodableValue("Unable to acquire display device context.");
-      return out;
-    }
-    ScopedMemDc mem_dc(CreateCompatibleDC(screen_dc.dc));
-    if (mem_dc.dc == nullptr) {
-      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] =
-          flutter::EncodableValue("Unable to allocate compatible device context.");
-      return out;
-    }
-    ScopedBitmap hbmp(CreateCompatibleBitmap(screen_dc.dc, dw, dh));
-    if (hbmp.bmp == nullptr) {
-      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] =
-          flutter::EncodableValue("Unable to allocate screenshot bitmap.");
-      return out;
-    }
-    std::string b64;
-    {
-      ScopedSelectObject selected(mem_dc.dc, hbmp.bmp);
-      if (!selected.valid()) {
-        out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-        out[flutter::EncodableValue("outputText")] =
-            flutter::EncodableValue("Unable to select screenshot bitmap.");
-        return out;
-      }
-      SetStretchBltMode(mem_dc.dc, HALFTONE);
-      SetBrushOrgEx(mem_dc.dc, 0, 0, nullptr);
-      if (!StretchBlt(mem_dc.dc, 0, 0, dw, dh, screen_dc.dc, 0, 0, sw, sh, SRCCOPY)) {
-        out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-        out[flutter::EncodableValue("outputText")] =
-            flutter::EncodableValue("Unable to copy screen pixels.");
-        return out;
-      }
-      selected.Restore();
-      b64 = EncodeHBitmapPngBase64(hbmp.bmp);
-    }
-    if (b64.empty()) {
-      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] =
-          flutter::EncodableValue("Failed to encode PNG screenshot.");
+      out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(captured.error);
       return out;
     }
     {
       std::lock_guard<std::mutex> lock(g_scale_mutex);
-      g_last_scale = {sw, sh, dw, dh};
+      g_last_scale = {captured.sw, captured.sh, captured.dw, captured.dh};
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
-    out[flutter::EncodableValue("outputText")] =
-        flutter::EncodableValue("Captured " + std::to_string(dw) + "x" + std::to_string(dh) + " screenshot.");
-    out[flutter::EncodableValue("imageBase64")] = flutter::EncodableValue(b64);
+    out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(
+        "Captured " + std::to_string(captured.dw) + "x" + std::to_string(captured.dh) +
+        " screenshot.");
+    out[flutter::EncodableValue("imageBase64")] = flutter::EncodableValue(captured.image_base64);
     return out;
   }
 

@@ -73,9 +73,8 @@ class BistreDesktopHost {
     for (final l in List<VoidCallback>.of(ls)) l();
   }
 
-  static void _notify<T>(Set<void Function(T)> ls, T v) {
-    for (final l in List<void Function(T)>.of(ls)) l(v);
-  }
+  static void _notify<T>(Set<void Function(T)> listeners, T value) =>
+      List<void Function(T)>.of(listeners).forEach((l) => l(value));
 
   static Future<void> _handleHostCall(MethodCall call) async {
     switch (call.method) {
@@ -99,8 +98,9 @@ class BistreDesktopHost {
           _notify(_micPcmListeners, b64);
         }
       case 'onWindowBoundsChanged':
-        final bounds = DesktopWindowBounds.tryParseMap(call.arguments);
-        if (bounds != null) _notify(_windowBoundsListeners, bounds);
+        if (DesktopWindowBounds.tryParseMap(call.arguments) case final b?) {
+          _notify(_windowBoundsListeners, b);
+        }
       default:
         if (!BistreAndroidHostCallbacks.handleHostCall(call)) {
           BistreQuickAskHost.handleHostCall(call);
@@ -662,7 +662,8 @@ class BistreDesktopHost {
       : null;
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
+    if (!_isDesktop) return;
+    await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
