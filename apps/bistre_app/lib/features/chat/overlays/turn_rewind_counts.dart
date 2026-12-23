@@ -13,8 +13,6 @@ int get debugRewindPreviewCount => _debugRewindPreviewCount;
 
 typedef RewindTurnEntry = ({EngineNode turn, String summary, int fileCount});
 
-enum RewindBodySlot { turnsHeading, emptyTurns, divider, loading, noFiles }
-
 String _preview(String content) {
   _debugRewindPreviewCount++;
   return plainPreview(content);
@@ -37,30 +35,6 @@ List<RewindTurnEntry> buildRewindTurnEntries(
         (turn: n, summary: _preview(n.content), fileCount: counts[n.id] ?? 0),
   ];
 }
-
-/// Builds the flat virtualized item list for `TurnRewindOverlay`.
-List<Object> buildRewindBodyItems(
-  bool checkpointMode,
-  List<RewindTurnEntry> turns,
-  bool loading,
-  List<EngineRewindFilePreview> files,
-) => [
-  if (!checkpointMode) ...[
-    if (turns.isEmpty)
-      RewindBodySlot.emptyTurns
-    else ...[
-      RewindBodySlot.turnsHeading,
-      ...turns,
-    ],
-    RewindBodySlot.divider,
-  ],
-  if (loading)
-    RewindBodySlot.loading
-  else if (files.isEmpty)
-    RewindBodySlot.noFiles
-  else
-    ...files,
-];
 
 /// Precomputes unique affected file counts for each visible user turn in `O(N + C)`.
 Map<String, int> precomputeTurnFileCounts({
