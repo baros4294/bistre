@@ -181,26 +181,39 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
 -> Result<(), Box<dyn std::error::Error>> {
     let scratch = tempfile::tempdir()?;
     let marker = scratch.path().join("leaked.txt");
+    let pid_file = scratch.path().join("grandchild.pid");
     let shell = preferred_shell();
-    // The shell starts a grandchild that writes the marker ~3 s later unless the tree dies.
+    // The shell starts a grandchild that records its PID, then sleeps before writing `marker`.
     let script = match shell {
         ShellKind::Pwsh | ShellKind::PowerShell => format!(
-            "cmd /C \"ping -n 4 127.0.0.1 >NUL & echo leaked> {}\"",
-            marker.display()
+            "$p = Start-Process -FilePath cmd.exe -ArgumentList '/C','ping -n 30 127.0.0.1 >NUL & echo leaked> \"{}\"' -PassThru -WindowStyle Hidden; [System.IO.File]::WriteAllText('{}', $p.Id.ToString()); $p.WaitForExit()",
+            marker.display(),
+            pid_file.display(),
         ),
         ShellKind::Cmd => format!(
-            "cmd /C ping -n 4 127.0.0.1 ^>NUL ^& echo leaked^> {}",
-            marker.display()
+            "powershell -NoProfile -Command \"[System.IO.File]::WriteAllText('{}', $PID.ToString()); Start-Sleep -Seconds 30; [System.IO.File]::WriteAllText('{}', 'leaked')\"",
+            pid_file.display(),
+            marker.display(),
         ),
-        ShellKind::Sh => format!("sh -c 'sleep 3; echo leaked > {}'", marker.display()),
+        ShellKind::Sh => format!(
+            "sh -c 'echo $$ > \"{}\"; sleep 30; echo leaked > \"{}\"'",
+            pid_file.display(),
+            marker.display(),
+        ),
     };
-    let timed_out = run_bounded(
-        shell_command(shell, &script, scratch.path()),
-        Duration::from_millis(1500),
-    )
-    .await;
+    let timeout = if cfg!(windows) {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_millis(1500)
+    };
+    let timed_out = run_bounded(shell_command(shell, &script, scratch.path()), timeout).await;
     assert!(timed_out.is_err());
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let grandchild_pid: u32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
+    assert!(
+        crate::tests::test_support::wait_for_process_exit(grandchild_pid, Duration::from_secs(2))
+            .await,
+        "grandchild process {grandchild_pid} outlived the timed-out shell"
+    );
     assert!(
         std::fs::symlink_metadata(&marker).is_err(),
         "a grandchild outlived the timed-out shell"

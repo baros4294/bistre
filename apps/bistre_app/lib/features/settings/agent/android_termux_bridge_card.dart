@@ -122,7 +122,7 @@ List<Widget> buildAndroidPowerSettingsRows(
   FolioController ctrl,
   BistreLocalizationController l10n,
 ) => <Widget>[
-  SettingsToggleRow(
+  settingsToggleRow(
     anchorKey: 'agent.android_keep_ready',
     label: l10n.t(L10nKey.settingsSleepAndroidKeepReady),
     description: l10n.t(L10nKey.settingsSleepAndroidKeepReadyDesc),

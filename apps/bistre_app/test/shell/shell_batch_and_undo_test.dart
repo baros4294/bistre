@@ -515,11 +515,17 @@ void main() {
           final actionsLabel = s.t(L10nKey.shellHeaderChatActions);
           expect(_headerSem(actionsLabel), findsOneWidget);
           await tapSettled(t, _headerSem(actionsLabel));
+          final expectPromotedInMenu = layout == ShellLayout.phone
+              ? findsOneWidget
+              : findsNothing;
           expect(
             find.text(s.t(L10nKey.shellHeaderSearchMessages)),
-            findsOneWidget,
+            expectPromotedInMenu,
           );
-          expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+          expect(
+            find.text(s.t(L10nKey.chatInspectorTitle)),
+            expectPromotedInMenu,
+          );
           expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
           expect(t.takeException(), isNull);
         });
