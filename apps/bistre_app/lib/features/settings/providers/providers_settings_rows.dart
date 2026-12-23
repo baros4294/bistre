@@ -368,7 +368,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
               L10nKey.providerFieldName,
               L10nKey.providerFieldNamePlaceholder,
             ),
-            SettingsDropdownRow(
+            settingsDropdownRow(
               dropdownKey: const ValueKey('provider_add_format_dropdown'),
               label: l10n.t(L10nKey.settingsProviderApiFormat),
               selected: _dialect,
@@ -444,7 +444,7 @@ List<Widget> buildProviderFooterActions({
   required VoidCallback onDeleteConfirmed,
 }) => <Widget>[
   if (provider.hasApiKey)
-    SettingsToggleRow(
+    settingsToggleRow(
       label: l10n.t(L10nKey.providerShareWithKey),
       description: l10n.t(L10nKey.providerShareWithKeyHint),
       value: shareWithKey,
