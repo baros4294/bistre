@@ -178,23 +178,14 @@ pub(crate) fn list_threads_on(
     conn: &Connection,
     workspace_id: Option<&str>,
 ) -> BistreResult<Vec<ThreadSummary>> {
-    if let Some(ws_id) = workspace_id {
-        crate::query_all(
-            conn,
-            &format!(
-                "{THREAD_SELECT} WHERE workspace_id = ?1 ORDER BY is_pinned DESC, updated_at_ms DESC"
-            ),
-            [ws_id],
-            map_thread_row,
-        )
-    } else {
-        crate::query_all(
-            conn,
-            &format!("{THREAD_SELECT} ORDER BY is_pinned DESC, updated_at_ms DESC"),
-            [],
-            map_thread_row,
-        )
-    }
+    crate::query_all(
+        conn,
+        &format!(
+            "{THREAD_SELECT} WHERE (?1 IS NULL OR workspace_id = ?1) ORDER BY is_pinned DESC, updated_at_ms DESC"
+        ),
+        [workspace_id],
+        map_thread_row,
+    )
 }
 
 pub(crate) fn list_nodes_window_on(
