@@ -201,7 +201,6 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
       builder: (context, _) {
         final blocked = _sync.busy || ctrl.hasAnyActiveRun;
         return BistreActionBar(
-          breakpoint: 520,
           secondary: [
             btn(L10nKey.settingsStorageBackupDb, widget.onBackup),
             if (_pendingRestorePath case final restorePath?) ...[

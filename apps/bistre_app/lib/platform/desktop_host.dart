@@ -128,10 +128,9 @@ class BistreDesktopHost {
 
   static void ensureChannelHandler() => _ensureChannelHandler();
 
-  static bool get _isSupportedHost =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
   static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
   static bool get _isWinOrAndroid => Platform.isWindows || Platform.isAndroid;
+  static bool get _isSupportedHost => _isDesktop || Platform.isAndroid;
 
   static void _ensureChannelHandler() {
     // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
