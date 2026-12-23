@@ -460,8 +460,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   );
 
   Widget _milliSliderRow(
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
+    BistreLocalizationController l10n, {
     String? anchorKey,
     required L10nKey labelKey,
     required int? milli,
@@ -479,7 +478,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           ? val.toStringAsFixed(2)
           : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
       value: milli != null,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       onChanged: (on) => setState(() => onChanged(on ? defaultMilli : null)),
       bottom: milli != null
           ? BistreSlider(
@@ -629,7 +628,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (!widget.inlineModal) ...[
               _milliSliderRow(
                 l10n,
-                ctrl,
                 anchorKey: 'assistants.temperature',
                 labelKey: L10nKey.settingsAssistantsTemperature,
                 milli: _temperatureMilli,
@@ -653,7 +651,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
               _milliSliderRow(
                 l10n,
-                ctrl,
                 anchorKey: 'assistants.top_p',
                 labelKey: L10nKey.settingsAssistantsTopP,
                 milli: _topPMilli,

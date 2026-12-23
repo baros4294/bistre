@@ -134,25 +134,16 @@ class _PassageItemState extends State<PassageItem>
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
   bool _pickerMounted = false;
-  ({FolioOverlayController ctrl, LayerLink link, GlobalKey key})? _headerPicker,
-      _phonePicker;
+  PickerAnchorSlot? _headerPicker, _phonePicker;
 
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
 
-  ({FolioOverlayController ctrl, LayerLink link, GlobalKey key}) _pickerSlot(
-    bool phone,
-  ) => phone
-      ? (_phonePicker ??= (
-          ctrl: FolioOverlayController(),
-          link: LayerLink(),
-          key: GlobalKey(),
-        ))
-      : (_headerPicker ??= (
-          ctrl: FolioOverlayController(),
-          link: LayerLink(),
-          key: GlobalKey(),
-        ));
+  static PickerAnchorSlot _makeSlot() =>
+      (ctrl: FolioOverlayController(), link: LayerLink(), key: GlobalKey());
+
+  PickerAnchorSlot _pickerSlot(bool phone) =>
+      phone ? (_phonePicker ??= _makeSlot()) : (_headerPicker ??= _makeSlot());
 
   void _showModelPicker(bool phone) {
     final slot = _pickerSlot(phone);
@@ -806,9 +797,7 @@ class _PassageItemState extends State<PassageItem>
             if (_pickerMounted)
               regenerateWithModelTrigger(
                 controller: widget.controller!,
-                overlayController: _pickerSlot(phone).ctrl,
-                link: _pickerSlot(phone).link,
-                anchorKey: _pickerSlot(phone).key,
+                slot: _pickerSlot(phone),
                 onModelSelected: _handleRegenerateWithModel,
               )
             else

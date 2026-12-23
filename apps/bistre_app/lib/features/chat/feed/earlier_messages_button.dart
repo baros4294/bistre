@@ -39,22 +39,26 @@ PassageActionBtn passageActionBuilder(BistreLocalizationController l10n) =>
             onPressed: onPressed,
           );
 
+typedef PickerAnchorSlot = ({
+  FolioOverlayController ctrl,
+  LayerLink link,
+  GlobalKey key,
+});
+
 /// Inline trigger next to Regenerate that anchors [ModelPickerPopover] to a message.
 Widget regenerateWithModelTrigger({
   required FolioController controller,
-  required FolioOverlayController overlayController,
-  required LayerLink link,
-  required GlobalKey anchorKey,
+  required PickerAnchorSlot slot,
   required void Function(String providerId, String modelId) onModelSelected,
 }) => anchoredPopoverTrigger(
-  targetKey: anchorKey,
-  controller: overlayController,
-  link: link,
+  targetKey: slot.key,
+  controller: slot.ctrl,
+  link: slot.link,
   overlayBuilder: (_) => ModelPickerPopover(
     controller: controller,
-    link: link,
-    anchorKey: anchorKey,
-    onDismiss: overlayController.hide,
+    link: slot.link,
+    anchorKey: slot.key,
+    onDismiss: slot.ctrl.hide,
     onModelSelected: onModelSelected,
   ),
   builder: (context, open) => BistreIconButton(
@@ -65,7 +69,7 @@ Widget regenerateWithModelTrigger({
     expanded: open,
     semanticsLabel: BistreLocalizations.of(context)
         .t(L10nKey.chatActionRegenerateWithModel),
-    onPressed: overlayController.toggle,
+    onPressed: slot.ctrl.toggle,
   ),
 );
 

@@ -22,6 +22,7 @@ import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
     show
+        PickerAnchorSlot,
         buildPassageBranchPager,
         buildPassageMenuEntries,
         buildPassageMoreActions,
