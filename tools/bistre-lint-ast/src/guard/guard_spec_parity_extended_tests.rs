@@ -377,3 +377,68 @@ fn doc_indexes_verifies_bare_dart_and_rs_filenames_in_specs_and_adrs() -> Result
     rm_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn extended_parity_supports_mutants_target_manifest_mode() -> Result<(), String> {
+    let tmp = make_tmp_dir("mutants_manifest")?;
+    let files = seed_extended_fixture(&tmp)?;
+    atomic_write_bytes(
+        &tmp.join(".github/mutants-targets.txt"),
+        b"# targets\ncrates/bistre-storage/src/lib.rs\ncrates/bistre-core/src/providers/sse.rs\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".github/workflows/mutants.yml"),
+        concat!(
+            "on:\n",
+            "  pull_request:\n",
+            "    paths:\n",
+            "      - \".github/mutants-targets.txt\"\n",
+            "      - \".github/workflows/mutants.yml\"\n",
+            "      - \"crates/bistre-storage/src/lib.rs\"\n",
+            "      - \"crates/bistre-core/src/providers/sse.rs\"\n",
+            "jobs:\n",
+            "  cargo-mutants-windows:\n",
+            "    runs-on: windows-2025\n",
+        )
+        .as_bytes(),
+    )?;
+    atomic_write_bytes(
+        &tmp.join("CONTRIBUTING.md"),
+        concat!(
+            "### Local Mutation Testing\n",
+            "Uses `.github/mutants-targets.txt` and `cargo-mutants-windows`.\n",
+        )
+        .as_bytes(),
+    )?;
+
+    let mut findings = Vec::new();
+    check_spec_parity(&tmp, &files, &mut findings);
+    assert!(
+        findings.is_empty(),
+        "expected zero findings in manifest mode, got: {findings:?}"
+    );
+
+    atomic_write_bytes(
+        &tmp.join("CONTRIBUTING.md"),
+        b"### Local Mutation Testing\nUses `cargo-mutants-windows`.\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join(".github/mutants-targets.txt"),
+        b"crates/bistre-storage/src/lib.rs\ncrates/bistre-core/src/providers/missing.rs\n",
+    )?;
+    let mut drift_findings = Vec::new();
+    check_spec_parity(&tmp, &files, &mut drift_findings);
+    assert!(
+        drift_findings
+            .iter()
+            .any(|f| f.file == "CONTRIBUTING.md" && f.message.contains("mutants-targets.txt"))
+    );
+    assert!(
+        drift_findings
+            .iter()
+            .any(|f| f.file == ".github/workflows/mutants.yml" && f.message.contains("missing.rs"))
+    );
+
+    rm_dir(&tmp);
+    Ok(())
+}

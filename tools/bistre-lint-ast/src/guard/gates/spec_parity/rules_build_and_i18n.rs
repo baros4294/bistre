@@ -18,6 +18,7 @@ const CARGO_TOML_PATH: &str = "Cargo.toml";
 
 const HARDCODED_LINT_SRC: &str = "tools/bistre_lints/lib/src/forbid_hardcoded_ui_strings.dart";
 const MUTANTS_WORKFLOW_SRC: &str = ".github/workflows/mutants.yml";
+const MUTANTS_TARGETS_SRC: &str = ".github/mutants-targets.txt";
 
 const L10N_CATALOGS: &[&str] = &[
     "l10n/catalog/en.bistre-l10n.json",
@@ -144,20 +145,57 @@ fn check_contributing_mutants(docs: &mut DocCache<'_>, findings: &mut Vec<Findin
         return;
     }
     let line = find_line_containing(&contrib, "### Local Mutation Testing").unwrap_or(1);
-    for raw_path in &pr_paths {
-        let normalized = raw_path.trim_end_matches("/**");
-        if !contrib.contains(normalized) {
+    if pr_paths.iter().any(|p| p == MUTANTS_TARGETS_SRC) {
+        if !contrib.contains(MUTANTS_TARGETS_SRC) {
             push_err(
                 CONTRIBUTING_PATH,
                 line,
                 format!(
-                    "CONTRIBUTING.md omits PR mutation path `{normalized}` configured in `{MUTANTS_WORKFLOW_SRC}`."
+                    "CONTRIBUTING.md omits `{MUTANTS_TARGETS_SRC}` manifest configured in `{MUTANTS_WORKFLOW_SRC}`."
                 ),
                 format!(
-                    "Add `{normalized}` to the Local Mutation Testing section in CONTRIBUTING.md."
+                    "Reference `{MUTANTS_TARGETS_SRC}` in the Local Mutation Testing section of CONTRIBUTING.md."
                 ),
                 findings,
             );
+        }
+        if let Some(manifest) = docs.get_owned(MUTANTS_TARGETS_SRC) {
+            for raw_line in manifest.lines() {
+                let target = raw_line.trim();
+                if target.is_empty() || target.starts_with('#') {
+                    continue;
+                }
+                if !pr_paths.iter().any(|p| p == target) {
+                    push_err(
+                        MUTANTS_WORKFLOW_SRC,
+                        1,
+                        format!(
+                            "`{MUTANTS_WORKFLOW_SRC}` on.pull_request.paths omits manifest target `{target}` from `{MUTANTS_TARGETS_SRC}`."
+                        ),
+                        format!(
+                            "Add `{target}` to `{MUTANTS_WORKFLOW_SRC}` on.pull_request.paths."
+                        ),
+                        findings,
+                    );
+                }
+            }
+        }
+    } else {
+        for raw_path in &pr_paths {
+            let normalized = raw_path.trim_end_matches("/**");
+            if !contrib.contains(normalized) {
+                push_err(
+                    CONTRIBUTING_PATH,
+                    line,
+                    format!(
+                        "CONTRIBUTING.md omits PR mutation path `{normalized}` configured in `{MUTANTS_WORKFLOW_SRC}`."
+                    ),
+                    format!(
+                        "Add `{normalized}` to the Local Mutation Testing section in CONTRIBUTING.md."
+                    ),
+                    findings,
+                );
+            }
         }
     }
     if yaml_has_job(&wf_text, "cargo-mutants-windows") && !contrib.contains("cargo-mutants-windows")
