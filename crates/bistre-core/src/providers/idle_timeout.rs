@@ -191,21 +191,21 @@ mod tests {
         std.on_thinking_delta(t1);
         assert_eq!(std.phase(), IdlePhase::InThinking);
         assert_eq!(std.current_budget(), IDLE_IN_THINKING);
-        assert_eq!(std.deadline(), t1 + Duration::from_secs(240));
+        assert_eq!(std.deadline(), t1 + Duration::from_mins(4));
 
         let t2 = t1 + Duration::from_secs(50);
         std.on_visible_delta(t2);
         assert_eq!(std.phase(), IdlePhase::InVisibleText);
         assert_eq!(std.current_budget(), IDLE_IN_VISIBLE_TEXT);
-        assert_eq!(std.deadline(), t2 + Duration::from_secs(120));
+        assert_eq!(std.deadline(), t2 + Duration::from_mins(2));
 
         // Interleaved thinking switches back from visible text to thinking cleanly.
         let t3 = t2 + Duration::from_secs(30);
         std.on_thinking_delta(t3);
         assert_eq!(std.phase(), IdlePhase::InThinking);
-        assert_eq!(std.deadline(), t3 + Duration::from_secs(240));
+        assert_eq!(std.deadline(), t3 + Duration::from_mins(4));
         assert!(!std.is_expired(t3 + Duration::from_secs(239)));
-        assert!(std.is_expired(t3 + Duration::from_secs(240)));
+        assert!(std.is_expired(t3 + Duration::from_mins(4)));
     }
 
     #[tokio::test(start_paused = true)]
