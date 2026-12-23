@@ -2,11 +2,13 @@ name: Stitch auto-merge
 
 # Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI), periodic schedule fallback,
 # and manual workflow_dispatch:
-# Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
-# API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
-# v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—and requires
-# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA before
-# squash-merging, deleting its branch, and dispatching CI on main.
+# Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API—
+# refusing forks, drafts, non-Stitch PRs, third-party commits, and do-not-merge/hold/wip labels
+# fail-closed. Version bumps in Cargo.toml or apps/bistre_app/pubspec.yaml are allowed only for
+# metadata-only release PRs touching the strict release allowlist with matching, strictly
+# increasing SemVer 2.0.0 versions in both manifests and a matching `## v<version>` section in
+# CHANGELOG.md—and requires `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
+# exact head SHA before squash-merging, deleting its branch, and dispatching CI on main.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
     workflows: ["CI"]
@@ -181,7 +183,6 @@ jobs:
               prs.extend(n for n in nodes if isinstance(n, dict))
 
           blocked_labels = {"do-not-merge", "hold", "wip"}
-          release_re = re.compile(r"(?i)(?:\bv?2\.7(?:\.\d+)?\b|\brelease\s+v?\d+\.\d+)")
           bot_email_re = re.compile(r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE)
           allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
           if owner:
@@ -262,10 +263,6 @@ jobs:
                   for lbl in ((pr.get("labels") or {}).get("nodes") or [])
               }
               if labels & blocked_labels:
-                  continue
-              title = str(pr.get("title") or "")
-              head_ref = str(pr.get("headRefName") or "")
-              if release_re.search(title) or release_re.search(head_ref):
                   continue
               if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
                   continue
@@ -418,13 +415,6 @@ jobs:
                   print(f"REJECT:blocked label '{lname}'")
                   sys.exit(0)
 
-          title = str(pr.get("title") or "")
-          head_ref = str((pr.get("head") or {}).get("ref") or "")
-          release_re = re.compile(r"(?i)(?:\bv?2\.7(?:\.\d+)?\b|\brelease\s+v?\d+\.\d+)")
-          if release_re.search(title) or release_re.search(head_ref):
-              print("REJECT:release or v2.7 PR requires manual merge")
-              sys.exit(0)
-
           if not isinstance(commits, list) or not commits:
               print("REJECT:pull request has no commits")
               sys.exit(0)
@@ -440,22 +430,165 @@ jobs:
           if not isinstance(files, list) or not files:
               print("REJECT:pull request has no changed files")
               sys.exit(0)
+
           version_files = {"Cargo.toml", "apps/bistre_app/pubspec.yaml"}
           version_line_re = re.compile(r"^[+-]\s*version\s*[:=]")
+          files_by_name = {}
+          has_version_edit = False
           for f in files:
               fname = str((f or {}).get("filename") or "")
-              if fname not in version_files:
+              prev_fname = str((f or {}).get("previous_filename") or "")
+              if fname:
+                  files_by_name[fname] = f
+              if fname not in version_files and prev_fname not in version_files:
                   continue
               patch = (f or {}).get("patch")
               if not isinstance(patch, str) or not patch:
-                  print(f"REJECT:uninspectable version file '{fname}'")
+                  print(f"REJECT:uninspectable version file '{fname or prev_fname}'")
                   sys.exit(0)
-              for ln in patch.splitlines():
-                  if version_line_re.match(ln):
-                      print(f"REJECT:version bump in '{fname}' requires manual merge")
-                      sys.exit(0)
+              if any(version_line_re.match(ln) for ln in patch.splitlines()):
+                  has_version_edit = True
 
-          print(f"ALLOW:verified Stitch PR ({len(files)} file(s))")
+          if not has_version_edit:
+              print(f"ALLOW:verified Stitch PR ({len(files)} file(s))")
+              sys.exit(0)
+
+          release_allowlist = {
+              "Cargo.toml",
+              "Cargo.lock",
+              "apps/bistre_app/pubspec.yaml",
+              "CHANGELOG.md",
+              "README.md",
+              "packaging/windows/bistre.iss",
+              "packaging/linux/dev.bistre.bistre_app.metainfo.xml",
+          }
+
+          def is_allowed_release_path(path):
+              if path in release_allowlist:
+                  return True
+              if not path.startswith("docs/") or not path.endswith(".md") or "\\" in path:
+                  return False
+              parts = path.split("/")
+              if any(not part or part in (".", "..") for part in parts):
+                  return False
+              return parts[-1] != ".md"
+
+          for f in files:
+              fname = str((f or {}).get("filename") or "")
+              prev_fname = str((f or {}).get("previous_filename") or "")
+              if not is_allowed_release_path(fname):
+                  print(f"REJECT:release PR modifies disallowed file '{fname}'")
+                  sys.exit(0)
+              if prev_fname and not is_allowed_release_path(prev_fname):
+                  print(f"REJECT:release PR renames disallowed file '{prev_fname}'")
+                  sys.exit(0)
+
+          semver_re = re.compile(
+              r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$"
+          )
+
+          def parse_semver(text):
+              m = semver_re.match(text.strip())
+              if not m:
+                  return None
+              pre = m.group(4)
+              pre_parts = None
+              if pre is not None:
+                  pre_parts = pre.split(".")
+                  for ident in pre_parts:
+                      if len(ident) > 1 and ident.startswith("0") and ident.isdigit():
+                          return None
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3)), pre_parts)
+
+          def compare_semver(a, b):
+              if a[:3] != b[:3]:
+                  return -1 if a[:3] < b[:3] else 1
+              a_pre, b_pre = a[3], b[3]
+              if a_pre == b_pre:
+                  return 0
+              if a_pre is None:
+                  return 1
+              if b_pre is None:
+                  return -1
+              for ai, bi in zip(a_pre, b_pre):
+                  if ai == bi:
+                      continue
+                  a_num = ai.isdigit()
+                  b_num = bi.isdigit()
+                  if a_num and b_num:
+                      return -1 if int(ai) < int(bi) else 1
+                  if a_num:
+                      return -1
+                  if b_num:
+                      return 1
+                  return -1 if ai < bi else 1
+              if len(a_pre) != len(b_pre):
+                  return -1 if len(a_pre) < len(b_pre) else 1
+              return 0
+
+          manifest_patterns = {
+              "Cargo.toml": re.compile(r'^([+-])\s*version\s*=\s*"([^"]+)"\s*(?:#.*)?$'),
+              "apps/bistre_app/pubspec.yaml": re.compile(
+                  r"^([+-])\s*version\s*:\s*([^\s#+]+)(?:\+(\d+))?\s*(?:#.*)?$"
+              ),
+          }
+
+          manifest_bumps = {}
+          for mpath, pattern in manifest_patterns.items():
+              entry = files_by_name.get(mpath)
+              if entry is None:
+                  print(f"REJECT:release PR missing version manifest '{mpath}'")
+                  sys.exit(0)
+              patch = entry.get("patch")
+              if not isinstance(patch, str) or not patch:
+                  print(f"REJECT:uninspectable version file '{mpath}'")
+                  sys.exit(0)
+              removed, added = [], []
+              for ln in patch.splitlines():
+                  if not version_line_re.match(ln):
+                      continue
+                  m = pattern.match(ln)
+                  if not m:
+                      print(f"REJECT:invalid version line in '{mpath}'")
+                      sys.exit(0)
+                  if m.group(1) == "-":
+                      removed.append(m.group(2))
+                  else:
+                      added.append(m.group(2))
+              if len(removed) != 1 or len(added) != 1:
+                  print(f"REJECT:expected single version bump in '{mpath}'")
+                  sys.exit(0)
+              old_raw, new_raw = removed[0], added[0]
+              old_ver = parse_semver(old_raw)
+              new_ver = parse_semver(new_raw)
+              if old_ver is None or new_ver is None:
+                  print(f"REJECT:invalid SemVer in '{mpath}' ('{old_raw}' -> '{new_raw}')")
+                  sys.exit(0)
+              if compare_semver(new_ver, old_ver) <= 0:
+                  print(f"REJECT:version in '{mpath}' does not increase ('{old_raw}' -> '{new_raw}')")
+                  sys.exit(0)
+              manifest_bumps[mpath] = new_raw
+
+          cargo_ver = manifest_bumps["Cargo.toml"]
+          pubspec_ver = manifest_bumps["apps/bistre_app/pubspec.yaml"]
+          if cargo_ver != pubspec_ver:
+              print(f"REJECT:version mismatch between Cargo.toml ({cargo_ver}) and pubspec.yaml ({pubspec_ver})")
+              sys.exit(0)
+
+          changelog_entry = files_by_name.get("CHANGELOG.md")
+          if changelog_entry is None:
+              print("REJECT:release PR missing CHANGELOG.md update")
+              sys.exit(0)
+          changelog_patch = changelog_entry.get("patch")
+          if not isinstance(changelog_patch, str) or not changelog_patch:
+              print("REJECT:uninspectable release file 'CHANGELOG.md'")
+              sys.exit(0)
+          heading_re = re.compile(rf"^\+##\s+v{re.escape(cargo_ver)}\s*$")
+          if not any(heading_re.match(ln) for ln in changelog_patch.splitlines()):
+              print(f"REJECT:CHANGELOG.md missing added '## v{cargo_ver}' heading")
+              sys.exit(0)
+
+          print(f"ALLOW:verified Stitch release PR (v{cargo_ver}, {len(files)} file(s))")
           PY
               )"
               echo "PR #${number} eligibility verdict: ${verdict}"

@@ -22,12 +22,8 @@ use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let raw: i64 = crate::query_one(
-        conn,
-        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-        [],
-        |row| row.get(0),
-    )?;
+    let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
+    let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
     Ok(u64::try_from(raw).unwrap_or(0))
 }
 
@@ -138,7 +134,7 @@ impl EventReplayRing {
         }
         Some(
             ring.iter()
-                .filter(|r| r.cursor > after_cursor)
+                .filter(|rec| rec.cursor > after_cursor)
                 .take(limit)
                 .cloned()
                 .collect(),
@@ -247,31 +243,37 @@ impl StorageHandle {
                     logged_events,
                 ))
             })?;
-            if let Some(last) = logged_events.last() {
-                latest_cursor.fetch_max(last.cursor, Ordering::Release);
-            }
             for rec in logged_events {
+                latest_cursor.fetch_max(rec.cursor, Ordering::Release);
                 event_ring.push(rec);
             }
             Ok(batch)
         })
     }
 
-    /// Replays live events strictly newer than `after_cursor` without ever emitting
-    /// content-stripped audit records as live state transitions.
-    ///
-    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
-    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
-    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
-    pub fn replay_live_events_after(
+    /// Serves full unstripped live events from the bounded in-memory ring buffer when
+    /// `after_cursor` is covered, or returns `None` on ring miss so async callers can offload
+    /// [`Self::replay_persisted_events_after`] to a blocking worker.
+    #[must_use]
+    pub fn try_replay_live_events_from_ring(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> Option<Vec<CursorEventRecord>> {
+        self.event_ring.read_after(
+            after_cursor,
+            usize::try_from(limit.clamp(1, 500)).unwrap_or(500),
+        )
+    }
+
+    /// Synchronous SQLite fallback for [`Self::replay_live_events_after`] when the in-memory
+    /// ring misses (e.g., after daemon restart). Omits stripped content-bearing events and
+    /// emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_persisted_events_after(
         &self,
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
-        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
-        if let Some(full) = self.event_ring.read_after(after_cursor, capped) {
-            return Ok(full);
-        }
         let persisted = self.read_engine_events_after(after_cursor, limit)?;
         let mut out = Vec::with_capacity(persisted.len());
         let mut skipped_max = 0_u64;
@@ -294,6 +296,24 @@ impl StorageHandle {
             });
         }
         Ok(out)
+    }
+
+    /// Replays live events strictly newer than `after_cursor` without ever emitting
+    /// content-stripped audit records as live state transitions.
+    ///
+    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
+    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
+    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_live_events_after(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> BistreResult<Vec<CursorEventRecord>> {
+        self.try_replay_live_events_from_ring(after_cursor, limit)
+            .map_or_else(
+                || self.replay_persisted_events_after(after_cursor, limit),
+                Ok,
+            )
     }
 }
 
@@ -380,12 +400,11 @@ pub(crate) fn hydrate_runs_chunks_batch(
             if let Some(&idx) = by_id.get(run_id.as_str())
                 && let Some(run) = runs.get_mut(idx)
             {
-                let dst = if kind == "thinking" {
-                    &mut run.partial_thinking_buffer
+                if kind == "thinking" {
+                    run.partial_thinking_buffer.push_str(&payload);
                 } else {
-                    &mut run.partial_text_buffer
-                };
-                dst.push_str(&payload);
+                    run.partial_text_buffer.push_str(&payload);
+                }
             }
         }
     }
