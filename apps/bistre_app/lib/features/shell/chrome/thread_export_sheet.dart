@@ -110,17 +110,6 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     children: [InkText.caption(title, isHeader: true), ...kids],
   );
 
-  void _confirm(BistreLocalizationController l10n) {
-    widget.onClose();
-    _format.run(
-      l10n,
-      widget.controller,
-      branchScope: _branchScope,
-      includeThinking: _includeThinking,
-      includeTools: _includeTools,
-    );
-  }
-
   Widget _buildFooter(BistreLocalizationController l10n) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -140,27 +129,61 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
             key: const ValueKey('thread_export_confirm'),
             label: l10n.t(L10nKey.chatExportConfirm),
             primary: true,
-            onPressed: () => _confirm(l10n),
+            onPressed: () {
+              widget.onClose();
+              _format.run(
+                l10n,
+                widget.controller,
+                branchScope: _branchScope,
+                includeThinking: _includeThinking,
+                includeTools: _includeTools,
+              );
+            },
           ),
         ],
       ),
     ],
   );
 
+  Widget _formatSection(
+    BistreThemeData t,
+    BistreLocalizationController l10n,
+    bool stacked,
+  ) {
+    Widget item(ChatExportFormat f, L10nKey k, String sub) {
+      final w = _tile(t, f, l10n.t(k), sub);
+      return stacked ? w : w.exp;
+    }
+
+    return _sec(l10n.t(L10nKey.chatExportFormat), [
+      Flex(
+        direction: stacked ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: stacked
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.center,
+        spacing: BistreSpacing.s8,
+        children: [
+          item(
+            ChatExportFormat.markdown,
+            L10nKey.chatExportFormatMarkdown,
+            '.md',
+          ),
+          item(
+            ChatExportFormat.html,
+            L10nKey.chatExportFormatHtml,
+            l10n.t(L10nKey.chatExportFormatHtmlHint),
+          ),
+          item(ChatExportFormat.json, L10nKey.chatExportFormatJson, '.json'),
+        ],
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final stacked =
         isPhoneWidth(context) || textScaleOf(context) >= kHeaderStackTextScale;
-    final formats = [
-      (ChatExportFormat.markdown, L10nKey.chatExportFormatMarkdown, '.md'),
-      (
-        ChatExportFormat.html,
-        L10nKey.chatExportFormatHtml,
-        l10n.t(L10nKey.chatExportFormatHtmlHint),
-      ),
-      (ChatExportFormat.json, L10nKey.chatExportFormatJson, '.json'),
-    ];
     return BistreModalDialog(
       key: const ValueKey('thread_export_sheet'),
       title: l10n.t(L10nKey.chatInspectorExportSection),
@@ -176,21 +199,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: BistreSpacing.s16,
           children: [
-            _sec(l10n.t(L10nKey.chatExportFormat), [
-              Flex(
-                direction: stacked ? Axis.vertical : Axis.horizontal,
-                crossAxisAlignment: stacked
-                    ? CrossAxisAlignment.stretch
-                    : CrossAxisAlignment.center,
-                spacing: BistreSpacing.s8,
-                children: [
-                  for (final (f, k, sub) in formats)
-                    stacked
-                        ? _tile(t, f, l10n.t(k), sub)
-                        : _tile(t, f, l10n.t(k), sub).exp,
-                ],
-              ),
-            ]),
+            _formatSection(t, l10n, stacked),
             _sec(l10n.t(L10nKey.chatExportBranchScope), [
               BistreSegmentedControl<String>(
                 expand: true,
@@ -198,30 +207,32 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
                 selected: _branchScope,
                 onSelected: (v) => setState(() => _branchScope = v),
                 options: [
-                  for (final (v, k) in [
-                    ('active_branch', L10nKey.chatExportScopeActive),
-                    ('all_branches', L10nKey.chatExportScopeAll),
-                  ])
-                    BistreSegmentedOption(value: v, label: l10n.t(k)),
+                  BistreSegmentedOption(
+                    value: 'active_branch',
+                    label: l10n.t(L10nKey.chatExportScopeActive),
+                  ),
+                  BistreSegmentedOption(
+                    value: 'all_branches',
+                    label: l10n.t(L10nKey.chatExportScopeAll),
+                  ),
                 ],
               ),
             ]),
             _sec(l10n.t(L10nKey.chatExportContent), [
-              for (final (k, lbl, on, fn) in [
-                (
-                  'export_include_thinking',
-                  L10nKey.chatExportIncludeThinking,
-                  _includeThinking,
-                  () => setState(() => _includeThinking = !_includeThinking),
-                ),
-                (
-                  'export_include_tools',
-                  L10nKey.chatExportIncludeTools,
-                  _includeTools,
-                  () => setState(() => _includeTools = !_includeTools),
-                ),
-              ])
-                _checkRow(t, k, l10n.t(lbl), on, fn),
+              _checkRow(
+                t,
+                'export_include_thinking',
+                l10n.t(L10nKey.chatExportIncludeThinking),
+                _includeThinking,
+                () => setState(() => _includeThinking = !_includeThinking),
+              ),
+              _checkRow(
+                t,
+                'export_include_tools',
+                l10n.t(L10nKey.chatExportIncludeTools),
+                _includeTools,
+                () => setState(() => _includeTools = !_includeTools),
+              ),
             ], BistreSpacing.s4),
           ],
         ),

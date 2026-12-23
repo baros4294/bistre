@@ -131,6 +131,10 @@ pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'st
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    Wake,
+    VerifyFts5Integrity {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
         mark_clean: bool,
@@ -154,8 +158,8 @@ pub struct StorageHandle {
     post_boot: post_boot::PostBootState,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
-    /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
-    fts_secure_delete: bool,
+    /// Shared FTS5 health, `secure-delete` status, and coalesced online repair coordinator.
+    fts_repair: maintenance::fts_repair::FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
@@ -213,6 +217,8 @@ impl StorageHandle {
         // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
+        let fts_repair =
+            maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
@@ -220,6 +226,7 @@ impl StorageHandle {
             &writer_conn,
             &db_path,
             fts_secure_delete,
+            Some(&fts_repair),
             None,
             Some(&has_pre_migration_backups),
         )?;
@@ -229,7 +236,7 @@ impl StorageHandle {
 
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
         let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_secure_delete,
+            fts_repair: fts_repair.clone(),
             clean_shutdown_active: startup.clean_shutdown_active,
         };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
@@ -249,8 +256,10 @@ impl StorageHandle {
             writer_tx.clone(),
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
+            fts_repair.clone(),
         );
 
+        let fts_stale = Arc::clone(&fts_repair.fts_stale);
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -259,8 +268,8 @@ impl StorageHandle {
             latest_cursor,
             event_ring,
             post_boot,
-            fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
-            fts_secure_delete,
+            fts_stale,
+            fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
             has_pre_migration_backups,
@@ -364,8 +373,7 @@ impl StorageHandle {
 
     /// Returns live WAL and count diagnostics.
     pub fn health(&self) -> BistreResult<StorageHealth> {
-        let conn = self.open_reader()?;
-        health_on(&conn)
+        health_on(&*self.open_reader()?)
     }
 
     /// Returns the filesystem path of the SQLite database file.
@@ -380,43 +388,34 @@ impl StorageHandle {
 
     /// Computes total on-disk bytes consumed by the SQLite DB plus WAL/SHM sidecar files.
     pub fn storage_file_size_bytes(&self) -> u64 {
-        let mut total = std::fs::metadata(&self.db_path).map_or(0, |m| m.len());
-        let wal = append_os_suffix(&self.db_path, "-wal");
-        let shm = append_os_suffix(&self.db_path, "-shm");
-        total = total.saturating_add(std::fs::metadata(wal).map_or(0, |m| m.len()));
-        total = total.saturating_add(std::fs::metadata(shm).map_or(0, |m| m.len()));
-        total
+        ["", "-wal", "-shm"].into_iter().fold(0_u64, |acc, s| {
+            acc.saturating_add(
+                std::fs::metadata(append_os_suffix(&self.db_path, s)).map_or(0, |m| m.len()),
+            )
+        })
     }
 
     /// Upserts a persistent unsent draft for `thread_id`.
     pub fn save_draft(&self, thread_id: String, text: String) -> BistreResult<DraftRecord> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO drafts (thread_id, text, updated_at_ms)
-                 VALUES (?1, ?2, ?3)
-                 ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
+            thread_repo::exec_cached(
+                conn,
+                "INSERT INTO drafts (thread_id, text, updated_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
                 params![thread_id, text, now],
-            )
-            .map_err(map_sqlite_err)?;
-            Ok(DraftRecord {
-                thread_id,
-                text,
-                updated_at_ms: now,
-            })
+            )?;
+            Ok(DraftRecord { thread_id, text, updated_at_ms: now })
         })
     }
 
     /// Loads the persisted unsent draft for `thread_id`, if present.
     pub fn load_draft(&self, thread_id: &str) -> BistreResult<Option<DraftRecord>> {
-        let conn = self.open_reader()?;
-        load_draft_on(&conn, thread_id)
+        load_draft_on(&*self.open_reader()?, thread_id)
     }
 
     /// Loads persisted application settings from `kv_meta`, returning defaults when absent.
     pub fn load_settings(&self) -> BistreResult<AppSettings> {
-        let conn = self.open_reader()?;
-        load_settings_on(&conn)
+        load_settings_on(&*self.open_reader()?)
     }
 
     /// Saves validated application settings atomically in `kv_meta`.
@@ -433,8 +432,7 @@ impl StorageHandle {
 
     /// Reads an arbitrary JSON/text metadata value from `kv_meta`.
     pub fn get_kv_meta(&self, key: &str) -> BistreResult<Option<String>> {
-        let conn = self.open_reader()?;
-        let val = get_kv_meta_on(&conn, key)?;
+        let val = get_kv_meta_on(&*self.open_reader()?, key)?;
         Ok(val.map(|v| rewrite_relocatable_kv(key, v, self.data_dir(), false)))
     }
 
@@ -565,43 +563,37 @@ where
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    match val.map(u32::try_from) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(_)) | None => None,
-    }
+    val.and_then(|v| match u32::try_from(v) {
+        Ok(n) => Some(n),
+        Err(_) => None,
+    })
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
-    let mode_raw: String = row.get(3)?;
-    let pinned_int: i64 = row.get(6)?;
-    let temp: Option<i64> = row.get(11)?;
-    let max_tok: Option<i64> = row.get(12)?;
-    let top_p: Option<i64> = row.get(13)?;
     Ok(ThreadSummary {
         id: row.get(0)?,
         workspace_id: row.get(1)?,
         title: row.get(2)?,
-        mode: ThreadMode::parse(&mode_raw),
+        mode: ThreadMode::parse(&row.get::<_, String>(3)?),
         topic: row.get(4)?,
         assistant_id: row.get(5)?,
-        is_pinned: pinned_int != 0,
+        is_pinned: row.get::<_, i64>(6)? != 0,
         active_head_node_id: row.get(7)?,
         provider_id_override: row.get(8)?,
         model_id_override: row.get(9)?,
         system_prompt_override: row.get(10)?,
-        temperature_milli: opt_i64_to_u32(temp),
-        max_output_tokens: opt_i64_to_u32(max_tok),
-        top_p_milli: opt_i64_to_u32(top_p),
+        temperature_milli: opt_i64_to_u32(row.get(11)?),
+        max_output_tokens: opt_i64_to_u32(row.get(12)?),
+        top_p_milli: opt_i64_to_u32(row.get(13)?),
         created_at_ms: row.get(14)?,
         updated_at_ms: row.get(15)?,
     })
 }
 
 fn now_unix_ms() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
-        Err(_) => 0,
-    }
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn maybe_reopen_writer(conn: &mut Connection, err: &BistreError, db_path: &Path) {

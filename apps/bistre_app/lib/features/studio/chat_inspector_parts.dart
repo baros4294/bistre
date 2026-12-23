@@ -15,42 +15,6 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 
-/// Slider row inside [ChatInspectorDrawer] supporting local preview and single-shot commit.
-Widget buildInspectorSliderRow(
-  BistreThemeData theme, {
-  required String label,
-  required String displayValue,
-  required double value,
-  required double min,
-  required double max,
-  required double step,
-  required bool unset,
-  required String unsetLabel,
-  required ValueChanged<double> onChanged,
-  ValueChanged<double>? onChangeEnd,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    Row(
-      children: [
-        InkText.caption(label, color: theme.inkSecondary).exp,
-        InkText.caption(displayValue, color: theme.accentBrass),
-      ],
-    ),
-    BistreSlider(
-      value: value,
-      min: min,
-      max: max,
-      step: step,
-      semanticsLabel: label,
-      unset: unset,
-      valueLabel: unset ? unsetLabel : null,
-      onChanged: onChanged,
-      onChangeEnd: onChangeEnd,
-    ),
-  ],
-);
-
 /// Collapsible disclosure section inside [ChatInspectorDrawer] with optional brass badge.
 Widget buildInspectorDisclosure(
   BistreThemeData theme, {
@@ -102,9 +66,7 @@ Widget buildInspectorDisclosure(
 Widget _buildUsageReadout(
   BistreThemeData theme,
   BistreLocalizationController l10n,
-  int totalIn,
-  int totalOut,
-  int totalMicros,
+  (int, int, int) u,
 ) => FolioSurface(
   tone: FolioTone.canvas,
   padding: const EdgeInsetsDirectional.all(10),
@@ -114,14 +76,11 @@ Widget _buildUsageReadout(
     spacing: 2,
     children: [
       InkText.caption(
-        l10n.t(L10nKey.chatTokensMeta, {'input': totalIn, 'output': totalOut}),
+        l10n.t(L10nKey.chatTokensMeta, {'input': u.$1, 'output': u.$2}),
         color: theme.inkSecondary,
       ),
-      if (totalMicros > 0)
-        InkText.label(
-          formatLocalizedUsd(l10n, totalMicros),
-          color: theme.accentBrass,
-        ),
+      if (u.$3 > 0)
+        InkText.label(formatLocalizedUsd(l10n, u.$3), color: theme.accentBrass),
     ],
   ),
 );
@@ -138,67 +97,67 @@ Widget buildInspectorUsageSpend(
   required VoidCallback onLimitChanged,
   required VoidCallback onApplyLimit,
   required VoidCallback onRemoveLimit,
-}) {
-  final (totalIn, totalOut, totalMicros) = usage;
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      InkText.caption(
-        l10n.t(L10nKey.chatInspectorUsageSpendLimit),
-        isHeader: true,
-      ),
-      if (totalIn > 0 || totalOut > 0)
-        _buildUsageReadout(theme, l10n, totalIn, totalOut, totalMicros),
-      InkText.caption(
-        l10n.t(L10nKey.settingsBudgetChatLimit),
-        color: theme.inkSecondary,
-      ),
-      LayoutBuilder(
-        builder: (_, constraints) => Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: limitInvalid
-              ? WrapCrossAlignment.start
-              : WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: math.min(
-                constraints.maxWidth,
-                hasActiveLimit ? 112.0 : 164.0,
-              ),
-              child: QuillInput(
-                controller: limitCtrl,
-                focusNode: limitFocus,
-                placeholder: l10n.t(L10nKey.placeholderAmountUsd),
-                semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
-                errorText: limitInvalid
-                    ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
-                    : null,
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                onChanged: (_) => onLimitChanged(),
-                onSubmitted: onApplyLimit,
-              ),
-            ),
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-              compact: true,
-              onPressed: onApplyLimit,
-            ),
-            if (hasActiveLimit)
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsProfileAvatarClear),
-                compact: true,
-                onPressed: onRemoveLimit,
-              ),
-          ],
-        ),
-      ),
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    InkText.caption(
+      l10n.t(L10nKey.chatInspectorUsageSpendLimit),
+      isHeader: true,
+    ),
+    if (usage.$1 > 0 || usage.$2 > 0) ...[
+      const SizedBox(height: 8),
+      _buildUsageReadout(theme, l10n, usage),
     ],
-  );
-}
+    const SizedBox(height: 10),
+    InkText.caption(
+      l10n.t(L10nKey.settingsBudgetChatLimit),
+      color: theme.inkSecondary,
+    ),
+    const SizedBox(height: 6),
+    LayoutBuilder(
+      builder: (_, constraints) => Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: limitInvalid
+            ? WrapCrossAlignment.start
+            : WrapCrossAlignment.center,
+        children: [
+          SizedBox(
+            width: math.min(
+              constraints.maxWidth,
+              hasActiveLimit ? 112.0 : 164.0,
+            ),
+            child: QuillInput(
+              controller: limitCtrl,
+              focusNode: limitFocus,
+              placeholder: l10n.t(L10nKey.placeholderAmountUsd),
+              semanticsLabel: l10n.t(L10nKey.settingsBudgetChatLimit),
+              errorText: limitInvalid
+                  ? l10n.t(L10nKey.settingsBudgetInvalidAmount)
+                  : null,
+              maxLines: 1,
+              compact: true,
+              submitOnEnter: false,
+              onChanged: (_) => onLimitChanged(),
+              onSubmitted: onApplyLimit,
+            ),
+          ),
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+            compact: true,
+            onPressed: onApplyLimit,
+          ),
+          if (hasActiveLimit)
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsProfileAvatarClear),
+              compact: true,
+              onPressed: onRemoveLimit,
+            ),
+        ],
+      ),
+    ),
+  ],
+);
 
 /// Maintenance actions grouped inside the collapsible `Conversation actions` disclosure.
 Widget buildInspectorActions(
@@ -208,13 +167,12 @@ Widget buildInspectorActions(
 ) {
   final canMutate =
       !controller.isStreaming && controller.visibleBranchNodes.isNotEmpty;
-  Widget act(L10nKey k, BistreUiIcon icon, VoidCallback? fn, [Color? color]) =>
-      EngravedButton(
-        label: l10n.t(k),
-        compact: true,
-        leading: icon.glyph(13, color ?? theme.inkPrimary),
-        onPressed: fn,
-      );
+  Widget act(L10nKey k, BistreUiIcon icon, VoidCallback? fn) => EngravedButton(
+    label: l10n.t(k),
+    compact: true,
+    leading: icon.glyph(13, theme.inkSecondary),
+    onPressed: fn,
+  );
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 8,
@@ -225,13 +183,11 @@ Widget buildInspectorActions(
         !controller.isStreaming && controller.visibleBranchNodes.length > 4
             ? () => unawaited(controller.compactActiveThread())
             : null,
-        theme.inkSecondary,
       ),
       act(
         L10nKey.chatInspectorSummarizeNewChat,
         BistreUiIcon.newChat,
         canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-        theme.inkSecondary,
       ),
       BistreTwoPressConfirmButton.labeled(
         key: ValueKey<String?>(controller.activeThread?.id),

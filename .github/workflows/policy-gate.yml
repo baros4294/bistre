@@ -8,7 +8,7 @@ name: Policy Gate (Lane 2)
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; API-only policy check
     workflows: ["CI"]
-    types: [requested, completed]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:

@@ -71,18 +71,13 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
         l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller, tabs = ctrl.openTabs;
     final filtered = _filterTabs(tabs, ctrl), activeId = ctrl.activeThread?.id;
-    final activeStreamingCount = tabs
-        .where((t) => ctrl.isThreadStreaming(t.id))
-        .length;
-    final media = MediaQuery.sizeOf(context), scale = textScaleOf(context);
-    final compact = !widget.isWide;
+    final streaming = tabs.where((t) => ctrl.isThreadStreaming(t.id)).length;
+    final media = MediaQuery.sizeOf(context),
+        scale = textScaleOf(context),
+        compact = !widget.isWide;
     final sheetRadius = compact
-        ? const BorderRadiusDirectional.only(
-            topStart: Radius.circular(18),
-            topEnd: Radius.circular(18),
-          )
+        ? const BorderRadiusDirectional.vertical(top: Radius.circular(18))
         : BorderRadiusDirectional.circular(12);
-
     final modalMaxW = compact
         ? media.width
         : (media.width * 0.92).clamp(280.0, 860.0);
@@ -92,11 +87,10 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
       for (var i = 0; i < filtered.length; i += columns)
         filtered.sublist(i, (i + columns).clamp(0, filtered.length)),
     ];
-
     final headingParts = <String>[
       l10n.t(L10nKey.shellTabsOpenHeading, {'count': tabs.length}),
-      if (activeStreamingCount > 0)
-        l10n.t(L10nKey.shellTabsActiveCount, {'count': activeStreamingCount}),
+      if (streaming > 0)
+        l10n.t(L10nKey.shellTabsActiveCount, {'count': streaming}),
     ];
     final newTabButton = EngravedButton(
       label: l10n.t(L10nKey.shellTabsNewTab),

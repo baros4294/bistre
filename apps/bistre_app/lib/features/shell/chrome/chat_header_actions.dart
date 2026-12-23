@@ -249,11 +249,7 @@ class ChatHeaderActions extends StatelessWidget {
               controller.toggleStudioPane,
               active: controller.studioPaneOpen,
               trailing: badge.count > 0
-                  ? _studioBadgePill(
-                      BistreTheme.of(context),
-                      badge.count,
-                      badge.attention,
-                    )
+                  ? _studioBadgePill(context, badge)
                   : null,
             ),
             _menuDivider,
@@ -334,14 +330,19 @@ class ChatHeaderActions extends StatelessWidget {
         : Row(mainAxisSize: MainAxisSize.min, children: items);
   }
 
-  Widget _studioBadgePill(BistreThemeData theme, int count, bool attention) =>
-      bistrePanel(
-        attention ? theme.statusWarn : theme.accentBrass,
-        radius: BistreRadius.chip,
-        child: BistreSpacing.xy(5, 1).pad(
-          InkText.caption('$count', color: theme.onAccentWax, singleLine: true),
-        ),
-      );
+  Widget _studioBadgePill(
+    BuildContext context,
+    ({int count, bool attention}) b,
+  ) {
+    final t = BistreTheme.of(context);
+    return bistrePanel(
+      b.attention ? t.statusWarn : t.accentBrass,
+      radius: BistreRadius.chip,
+      child: BistreSpacing.xy(5, 1).pad(
+        InkText.caption('${b.count}', color: t.onAccentWax, singleLine: true),
+      ),
+    );
+  }
 
   Widget _buildStudioButton(
     BuildContext context,
@@ -374,13 +375,7 @@ class ChatHeaderActions extends StatelessWidget {
                 top: 1,
                 end: 1,
                 child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: _studioBadgePill(
-                      BistreTheme.of(context),
-                      b.count,
-                      b.attention,
-                    ),
-                  ),
+                  child: ExcludeSemantics(child: _studioBadgePill(context, b)),
                 ),
               ),
             ],

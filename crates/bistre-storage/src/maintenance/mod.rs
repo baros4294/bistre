@@ -3,6 +3,7 @@
 pub(crate) mod backup;
 pub(crate) mod export;
 pub(crate) mod forensic_scrub;
+pub(crate) mod fts_repair;
 pub(crate) mod post_boot;
 pub(crate) mod restore;
 
@@ -56,8 +57,11 @@ impl StorageHandle {
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
     /// online Backup API through a quiesce-aware pooled reader (`R2-S4`).
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
-        let conn = self.open_reader()?;
-        vacuum_into_atomic(&conn, dest_path, DiagnosticKey::ExportFailed)
+        vacuum_into_atomic(
+            &*self.open_reader()?,
+            dest_path,
+            DiagnosticKey::ExportFailed,
+        )
     }
 
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
@@ -69,17 +73,25 @@ impl StorageHandle {
         self.post_boot.cancel_and_join();
         let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
+        self.fts_repair.clear_deadline();
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let db_path = self.db_path.clone();
         let scrub_deadline = Arc::clone(&self.forensic_scrub_deadline);
+        let fts_repair = self.fts_repair.clone();
         let swapped = self.write_conn_slot(move |writer_conn| {
             *lock_or_recover(&scrub_deadline, "forensic_scrub_deadline") = None;
+            fts_repair.clear_deadline();
             restore::swap_live_database(writer_conn, &db_path, staged)
         })?;
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.fts_repair
+            .set_secure_delete_status(swapped.fts_secure_delete);
+        if swapped.fts_stale {
+            self.schedule_fts_repair();
+        }
         self.event_ring.clear();
         Ok(restore::build_restore_result(&swapped))
     }
