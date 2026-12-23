@@ -525,11 +525,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       1 => '◦',
       _ => '▪',
     };
-    final markerStyle = BistreTypography.labelStrong(
-      theme.accentBrass,
-      config: theme.typography,
-    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
-
     return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -542,7 +537,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               item,
               ordered: list.ordered,
               bulletGlyph: bulletGlyph,
-              markerStyle: markerStyle,
               inQuote: inQuote,
               listDepth: listDepth,
               tight: list.tight,
@@ -558,7 +552,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     MdListItem item, {
     required bool ordered,
     required String bulletGlyph,
-    required TextStyle markerStyle,
     required bool inQuote,
     required int listDepth,
     required bool tight,
@@ -567,10 +560,12 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         ? TaskCheckbox(checked: item.checked!)
         : BistreSpacing.only(e: 6)
               .pad(
-                Text(
+                InkText(
                   ordered ? item.marker : bulletGlyph,
-                  style: markerStyle,
+                  role: InkTextRole.labelStrong,
+                  color: theme.accentBrass,
                   textAlign: ordered ? TextAlign.end : TextAlign.start,
+                  tabularFigures: true,
                 ),
               )
               .constrain(minWidth: widget.compact ? 16 : 20);

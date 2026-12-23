@@ -46,7 +46,12 @@ Widget buildInspectorDisclosure(
               isHeader: true,
             ).exp,
             if (badge != null)
-              InkText.caption(badge, color: theme.accentBrass, maxLines: 1),
+              InkText.caption(
+                badge,
+                color: theme.accentBrass,
+                maxLines: 1,
+                tabularFigures: true,
+              ),
             (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
               12,
               theme.inkMuted,
@@ -78,9 +83,14 @@ Widget _buildUsageReadout(
       InkText.caption(
         l10n.t(L10nKey.chatTokensMeta, {'input': u.$1, 'output': u.$2}),
         color: theme.inkSecondary,
+        tabularFigures: true,
       ),
       if (u.$3 > 0)
-        InkText.label(formatLocalizedUsd(l10n, u.$3), color: theme.accentBrass),
+        InkText.label(
+          formatLocalizedUsd(l10n, u.$3),
+          color: theme.accentBrass,
+          tabularFigures: true,
+        ),
     ],
   ),
 );

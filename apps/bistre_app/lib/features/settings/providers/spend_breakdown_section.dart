@@ -218,6 +218,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               key: const ValueKey('spend_breakdown_total_badge'),
               label: totalLabel,
               status: badgeStatus,
+              tabularFigures: true,
             ),
           ]),
           wrap(spread: true, [
@@ -276,6 +277,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             trailing: InkText.compact(
               formatLocalizedUsd(_l, rows[i].$4),
               color: _t.inkPrimary,
+              tabularFigures: true,
             ),
           ),
         ],
@@ -363,6 +365,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
                     ? iso(first)
                     : _l.joinMeta([iso(first), iso(last)]),
                 color: _t.inkMuted,
+                tabularFigures: true,
               ),
             ],
           ),
@@ -430,6 +433,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
                 status: isUnlimited || !warn
                     ? WaxSealStatus.ok
                     : WaxSealStatus.error,
+                tabularFigures: true,
               ),
             ],
           ),
