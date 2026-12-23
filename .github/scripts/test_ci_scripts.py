@@ -1911,7 +1911,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         step_marker = "      - name: Run Android Kotlin unit tests\n"
-        next_step = "      - name: Publish Android arm64 summary\n"
+        next_step = "\n      - name: "
         step_block = ci_yml.split(step_marker, 1)[1].split(next_step, 1)[0]
         self.assertNotIn("with-download-retry.sh", step_block)
         self.assertIn("MavenArtifactFetcher", step_block)
@@ -2007,8 +2007,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             REPO_ROOT / "apps" / "bistre_app" / "android" / "gradle" / "verification-metadata.xml"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", root_gradle)
-        self.assertIn('includeModule("org.robolectric", "android-all-instrumented")', root_gradle)
+        google_mirror = "https://maven-central.storage-download.googleapis.com/maven2"
+        self.assertIn(google_mirror, root_gradle)
+        self.assertLess(root_gradle.index(google_mirror), root_gradle.index("mavenCentral"))
+        self.assertNotIn('excludeGroup("org.robolectric")', root_gradle)
         self.assertIn("stageRobolectricSdks", app_gradle)
         self.assertIn('"robolectric.dependency.dir"', app_gradle)
         self.assertIn('"robolectric.offline"', app_gradle)
