@@ -36,7 +36,6 @@ Load at most 1-2 matching `SKILL.md` files on demand.
 | Bug diagnosis, test failure, perf regression | `.agents/skills/debug/SKILL.md` | Greenfield feature with no failing behavior |
 | Test authoring, assertion audit, pre-merge check | `.agents/skills/verify-test/SKILL.md` | Initial scoping before any code change |
 | UI layout, styling, full-stack architecture, ADR | `.agents/skills/fullstack-architect/SKILL.md` | Trivial single-file doc edit |
-| Spec, harness, security lead, major PR audit | `.agents/skills/open-peer-review/SKILL.md` | Routine single-file typo or doc tweak |
 
 ## Specification Index
 
