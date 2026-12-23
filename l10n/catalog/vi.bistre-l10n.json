@@ -10524,6 +10524,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "shell.selection.quote": {
+      "message": "Trích dẫn",
+      "context": "Custom text selection toolbar quote action",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "shell.selection.select_all": {
       "message": "Chọn tất cả",
       "context": "Custom text selection toolbar select-all action",

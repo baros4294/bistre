@@ -19,7 +19,6 @@ Widget buildPromptPresetsRow(
   TextEditingController prompt,
 ) {
   final l10n = BistreLocalizations.of(context);
-  final presets = controller.promptPresets;
   return Wrap(
     spacing: BistreSpacing.s8,
     runSpacing: BistreSpacing.s8,
@@ -37,7 +36,7 @@ Widget buildPromptPresetsRow(
               : () => unawaited(controller.savePromptPreset(prompt.text)),
         ),
       ),
-      for (final p in presets)
+      for (final p in controller.promptPresets)
         Wrap(
           spacing: 2,
           runSpacing: 4,

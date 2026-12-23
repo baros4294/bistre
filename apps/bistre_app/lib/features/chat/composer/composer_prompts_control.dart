@@ -22,8 +22,6 @@ import '../../shell/controller/folio_controller.dart';
 import 'prompt_library_ops.dart';
 import 'prompt_template_variables.dart';
 
-const int _kMaxPromptImportBytes = 2 * 1024 * 1024;
-
 /// Composer prompt library button opening an anchored quick-picker popover.
 class ComposerPromptsControl extends StatefulWidget {
   const ComposerPromptsControl({
@@ -88,7 +86,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     if (chosen == null || chosen.isEmpty) return;
     try {
       await ctrl.importPromptTemplatesJson(
-        await readFileStringCapped(File(chosen), _kMaxPromptImportBytes),
+        await readFileStringCapped(File(chosen), 2 * 1024 * 1024),
       );
     } catch (e) {
       ctrl.noteNonFatal('prompt_import_file', e);
@@ -199,7 +197,29 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         _buildPromptList(context, l10n, filtered, allUser.isEmpty).flexible,
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s8),
-        _buildFooter(l10n, draft),
+        Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _compactBtn(
+              'composer_prompts_save_draft_btn',
+              l10n.t(L10nKey.composerPromptsSaveDraft),
+              draft.isEmpty ? null : () => _openEditor(initialBody: draft),
+            ),
+            _compactBtn(
+              'composer_prompts_import_btn',
+              l10n.t(L10nKey.composerPromptsImport),
+              () => unawaited(_importJson()),
+            ),
+            _compactBtn(
+              'composer_prompts_export_btn',
+              l10n.t(L10nKey.composerPromptsExport),
+              () => unawaited(_exportJson()),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -237,30 +257,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     );
   }
 
-  Widget _buildFooter(BistreLocalizationController l10n, String draft) => Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      _compactBtn(
-        'composer_prompts_save_draft_btn',
-        l10n.t(L10nKey.composerPromptsSaveDraft),
-        draft.isEmpty ? null : () => _openEditor(initialBody: draft),
-      ),
-      _compactBtn(
-        'composer_prompts_import_btn',
-        l10n.t(L10nKey.composerPromptsImport),
-        () => unawaited(_importJson()),
-      ),
-      _compactBtn(
-        'composer_prompts_export_btn',
-        l10n.t(L10nKey.composerPromptsExport),
-        () => unawaited(_exportJson()),
-      ),
-    ],
-  );
-
   Widget _buildPromptList(
     BuildContext context,
     BistreLocalizationController l10n,
@@ -286,19 +282,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       ),
     );
   }
-
-  Widget _rowAction(
-    BistreLocalizationController l10n,
-    BistreUiIcon icon,
-    L10nKey labelKey,
-    VoidCallback onTap,
-  ) => BistreIconButton(
-    icon: icon,
-    size: 12,
-    dimension: 26,
-    semanticsLabel: l10n.t(labelKey),
-    onPressed: onTap,
-  );
 
   Widget _buildRow(
     BuildContext context,
@@ -368,16 +351,22 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     EnginePromptTemplate p,
   ) {
     final c = widget.controller;
+    Widget act(BistreUiIcon icon, L10nKey k, VoidCallback onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 26,
+          semanticsLabel: l10n.t(k),
+          onPressed: onTap,
+        );
     return [
-      _rowAction(
-        l10n,
+      act(
         BistreUiIcon.copy,
         L10nKey.composerPromptsDuplicate,
         () => unawaited(c.duplicatePromptTemplate(p)),
       ),
       if (p.isBuiltin)
-        _rowAction(
-          l10n,
+        act(
           p.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
           p.isHidden
               ? L10nKey.composerPromptsUnhide
@@ -386,8 +375,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               unawaited(c.setPromptTemplateHidden(p.id, isHidden: !p.isHidden)),
         )
       else ...[
-        _rowAction(
-          l10n,
+        act(
           BistreUiIcon.edit,
           L10nKey.composerPromptsEdit,
           () => _openEditor(editing: p),
