@@ -11,43 +11,71 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, RestoreDatabaseResult,
-    format_exported_thread_json, format_thread_html, format_thread_markdown, lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, RestoreDatabaseResult,
+    ThreadSummary, format_thread_export, lock_or_recover,
 };
 
 use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
 use backup::vacuum_into_atomic;
 
+pub use bistre_protocol::{ExportBranchScope, ThreadExportOptions};
+
 impl StorageHandle {
+    fn fetch_export_nodes(
+        &self,
+        thread: &ThreadSummary,
+        options: ThreadExportOptions,
+        default_all_branches: bool,
+    ) -> BistreResult<Vec<NodeRecord>> {
+        if options.use_all_branches(default_all_branches) {
+            return self.list_nodes(&thread.id);
+        }
+        match thread.active_head_node_id.as_deref() {
+            Some(head) => match self.list_branch(&thread.id, head)? {
+                branch if !branch.is_empty() => Ok(branch),
+                _ => self.list_nodes(&thread.id),
+            },
+            None => self.list_nodes(&thread.id),
+        }
+    }
+
     /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
     /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys (`A-070`).
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
+        self.export_thread_with_options(thread_id, format, ThreadExportOptions::default())
+    }
+
+    /// Exports a conversation thread with explicit branch scope and thinking/tool filters.
+    pub fn export_thread_with_options(
+        &self,
+        thread_id: &str,
+        format: &str,
+        options: ThreadExportOptions,
+    ) -> BistreResult<String> {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        if format.eq_ignore_ascii_case("json") {
-            let nodes = self.list_nodes(thread_id)?;
-            return format_exported_thread_json(thread, nodes, now_unix_ms());
-        }
-        let nodes = match thread.active_head_node_id.as_deref() {
-            Some(head) => match self.list_branch(&thread.id, head)? {
-                b if !b.is_empty() => b,
-                _ => self.list_nodes(&thread.id)?,
-            },
-            None => self.list_nodes(&thread.id)?,
-        };
-        if format.eq_ignore_ascii_case("html") {
-            let locale = match self.load_settings() {
-                Ok(settings) => HtmlExportLocale::from_locale(&settings.locale),
+        let nodes =
+            self.fetch_export_nodes(&thread, options, format.eq_ignore_ascii_case("json"))?;
+        let locale = format.eq_ignore_ascii_case("html").then(|| {
+            let tag = match self.load_settings() {
+                Ok(settings) => settings.locale,
                 Err(err) => {
                     tracing::warn!(%err, "failed to load settings for HTML export; defaulting to en");
-                    HtmlExportLocale::from_locale("en")
+                    "en".to_owned()
                 }
             };
-            return Ok(format_thread_html(&thread, nodes, &locale));
-        }
-        Ok(format_thread_markdown(&thread, nodes))
+            HtmlExportLocale::from_locale(&tag)
+        });
+        format_thread_export(
+            thread,
+            nodes,
+            format,
+            options,
+            locale.as_ref(),
+            now_unix_ms(),
+        )
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's

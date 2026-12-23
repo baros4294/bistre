@@ -1,6 +1,10 @@
 use std::borrow::Cow;
 
-use bistre_protocol::{AppSettings, HtmlExportLocale, NodeRole, ThreadMode, format_thread_html};
+use bistre_protocol::export::format_thread_html;
+use bistre_protocol::{
+    AppSettings, HtmlExportLocale, NodeRole, ThreadExportOptions, ThreadMode,
+    sanitize_portable_meta,
+};
 use tempfile::tempdir;
 
 use crate::StorageHandle;
@@ -165,7 +169,13 @@ fn html_export_escapes_custom_locale_tags_fallback_titles_and_role_labels() -> T
             Cow::Borrowed("Summary"),
         ],
     };
-    let html = format_thread_html(&thread, db.list_nodes(&tid)?, &custom);
+    let html = format_thread_html(
+        &thread,
+        db.list_nodes(&tid)?,
+        ThreadExportOptions::default(),
+        &custom,
+        sanitize_portable_meta,
+    );
     assert!(html.contains(r#"<html lang="en&quot; onmouseover=&quot;alert(1)" dir="ltr">"#));
     assert!(html.contains("<title>&lt;script&gt;alert(&#39;title&#39;)&lt;/script&gt;</title>"));
     assert!(html.contains("<h1>&lt;script&gt;alert(&#39;title&#39;)&lt;/script&gt;</h1>"));

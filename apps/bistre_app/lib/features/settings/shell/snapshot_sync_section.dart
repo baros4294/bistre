@@ -367,7 +367,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
         ),
         if (_backend != 'disabled') ...[
           _buildFields(cfg),
-          SettingsToggleRow(
+          settingsToggleRow(
             label: _l.t(L10nKey.settingsSyncRememberPassphrase),
             value: _rememberPassphrase,
             reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -376,7 +376,7 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               _dirty = true;
             }),
           ),
-          SettingsToggleRow(
+          settingsToggleRow(
             label: _l.t(L10nKey.settingsSyncIncludeProviders),
             description: _l.t(L10nKey.settingsSyncIncludeProvidersHint),
             value: _includeProviders,

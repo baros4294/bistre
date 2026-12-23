@@ -31,9 +31,11 @@ pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
 };
+pub mod export;
+pub use export::{ExportBranchScope, ThreadExportOptions};
 pub mod export_format;
 pub use export_format::{
-    format_exported_thread_json, format_thread_html, format_thread_markdown, sanitize_portable_meta,
+    format_exported_thread_json, format_thread_export, sanitize_portable_meta,
 };
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};

@@ -8,6 +8,7 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/desktop_host.dart';
 import '../../chat/composer/prompt_library_ops.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
@@ -424,4 +425,30 @@ mixin FolioLibraryMixin on FolioControllerBase {
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);
   }
+
+  Future<void> copyPictureOf(ComposerAttachment attachment) async {
+    final ok = await runNonFatal(
+      'copy_picture',
+      () => BistreDesktopHost.copyPicture(attachment.path),
+      false,
+    );
+    showToast(
+      ok ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
+      tone: ok ? ToastTone.ok : ToastTone.error,
+    );
+  }
+
+  Future<void> stopPlayback() => BistreDesktopHost.stopAudioPlayback();
+
+  Future<void> openDataFolder() async {
+    final dir = catalog.storageStats?.dataDir ?? '';
+    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
+  }
+
+  Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
+      guardControllerBoolToast(
+        this,
+        () => gateway.backupDatabase(destPath),
+        notifySuccess ? L10nKey.toastBackupSaved : null,
+      );
 }

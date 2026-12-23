@@ -1,9 +1,11 @@
-//! Pure portable metadata sanitization and branch-aware thread export formatting
-//! (v2 portable JSON, Markdown, and self-contained print-ready HTML5).
+//! Pure portable metadata sanitization and v2 portable JSON thread export formatting.
 
+use crate::export::{
+    ThreadExportOptions, filter_export_nodes, filter_portable_meta_json, format_thread_html,
+    format_thread_markdown,
+};
 use crate::{
-    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, NodeRole,
-    ThreadSummary, escape_html,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, ThreadSummary,
 };
 
 /// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).
@@ -19,8 +21,6 @@ const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
     "interaction_id",
     "provider_response_id",
 ];
-
-const HTML_STYLES: &str = ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1.25rem;background:#faf7f2;color:#261c15;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;font-size:15px;line-height:1.65}main.transcript{max-width:820px;margin:0 auto}header.doc-header{border-bottom:1px solid #dfd4c6;padding-bottom:1rem;margin-bottom:1.5rem}header.doc-header h1{margin:0 0 .35rem;font-size:1.6rem;line-height:1.25;color:#1f1610}.doc-meta{font-size:.85rem;color:#6b5a4d;display:flex;flex-wrap:wrap;gap:.75rem}article.message{background:#fffdf9;border:1px solid #e6dccf;border-radius:10px;padding:1rem 1.2rem;margin-bottom:1rem}article.message.role-user{background:#f5eee4;border-color:#dfd1bf}article.message.role-system,article.message.role-summary{background:#f6f3ee;border-style:dashed}header.msg-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem .75rem;margin-bottom:.6rem;font-size:.82rem;color:#6b5a4d}.role{margin:0;font-size:inherit;font-weight:700;color:#8b5014}article.message.role-user .role{color:#3d2c1e}.model,time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem}.model{background:#efe6da;color:#4b3828;padding:.1rem .45rem;border-radius:4px}time{margin-inline-start:auto}.msg-body{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}@media print{@page{margin:16mm}body{background:#fff;color:#000;padding:0;font-size:11pt;line-height:1.5}main.transcript{max-width:none}article.message,article.message.role-user,article.message.role-system,article.message.role-summary{background:#fff;border-color:#ccc;box-shadow:none;break-inside:avoid-page}header.msg-header{break-after:avoid;color:#333}.role{color:#000}.model{background:#f2f2f2;color:#222;border:1px solid #d0d0d0}}";
 
 fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Value>, depth: u8) {
     for volatile in VOLATILE_PORTABLE_META_KEYS {
@@ -105,113 +105,43 @@ pub fn format_exported_thread_json(
         .map_err(|_| BistreError::new(DiagnosticKey::ExportFailed))
 }
 
-struct Turn(NodeRole, Option<String>, Option<String>, String);
-
-fn collect_turns(thread: &ThreadSummary, nodes: Vec<NodeRecord>) -> Vec<Turn> {
-    nodes
-        .into_iter()
-        .filter(|n| !(n.role == NodeRole::Assistant && n.content.trim().is_empty()))
-        .map(|n| {
-            Turn(
-                n.role,
-                extract_model_id(&n, thread),
-                format_utc_iso(n.created_at_ms),
-                n.content.trim().to_owned(),
-            )
-        })
-        .collect()
-}
-
-/// Formats a conversation thread and its resolved branch nodes as Markdown.
-#[must_use]
-pub fn format_thread_markdown(t: &ThreadSummary, nodes: Vec<NodeRecord>) -> String {
-    let en = HtmlExportLocale::from_locale("en");
-    let mut md = format!("# {}\n\n", t.title);
-    for Turn(role, model, ts, body) in collect_turns(t, nodes) {
-        md.extend(["## ", en.role_label(role)]);
-        for part in [model.as_deref(), ts.as_deref()].into_iter().flatten() {
-            md.extend([" · ", part]);
-        }
-        md.extend(["\n\n", &body, "\n\n---\n\n"]);
-    }
-    md
-}
-
-/// Formats a conversation thread and its resolved branch nodes as self-contained HTML5.
-#[must_use]
-pub fn format_thread_html(
-    t: &ThreadSummary,
+/// Dispatches thread export formatting for JSON, HTML, and Markdown with `ThreadExportOptions`.
+pub fn format_thread_export(
+    thread: ThreadSummary,
     nodes: Vec<NodeRecord>,
-    locale: &HtmlExportLocale,
-) -> String {
-    let title = escape_html(trim_non_empty(Some(&t.title)).unwrap_or(&locale.untitled_title));
-    let (lang, dir) = (escape_html(&locale.lang), escape_html(locale.dir));
-    let mut html = format!(
-        "<!DOCTYPE html>\n<html lang=\"{lang}\" dir=\"{dir}\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>{HTML_STYLES}</style>\n</head>\n<body>\n<main class=\"transcript\">\n<header class=\"doc-header\">\n<h1>{title}</h1>\n"
-    );
-    let (doc_model, doc_ts) = (
-        trim_non_empty(t.model_id_override.as_deref()),
-        format_utc_iso(t.updated_at_ms),
-    );
-    if doc_model.is_some() || doc_ts.is_some() {
-        html.push_str("<div class=\"doc-meta\">");
-        append_meta_html(&mut html, doc_model, doc_ts.as_deref());
-        html.push_str("</div>\n");
-    }
-    html.push_str("</header>\n");
-    for Turn(role, model, ts, body) in collect_turns(t, nodes) {
-        let label = escape_html(locale.role_label(role));
-        html.extend([
-            "<article class=\"message role-",
-            HtmlExportLocale::role_slug(role),
-            "\">\n<header class=\"msg-header\">\n<h2 class=\"role\">",
-            &label,
-            "</h2>",
-        ]);
-        append_meta_html(&mut html, model.as_deref(), ts.as_deref());
-        html.extend([
-            "\n</header>\n<div class=\"msg-body\">",
-            &escape_html(&body),
-            "</div>\n</article>\n",
-        ]);
-    }
-    html.push_str("</main>\n</body>\n</html>\n");
-    html
-}
-
-fn append_meta_html(out: &mut String, model: Option<&str>, ts: Option<&str>) {
-    if let Some(m) = model {
-        out.extend(["<span class=\"model\">", &escape_html(m), "</span>"]);
-    }
-    if let Some(t) = ts {
-        out.extend(["<time datetime=\"", t, "\">", t, "</time>"]);
-    }
-}
-
-fn trim_non_empty(raw: Option<&str>) -> Option<&str> {
-    raw.map(str::trim).filter(|s| !s.is_empty())
-}
-
-fn extract_model_id(node: &NodeRecord, thread: &ThreadSummary) -> Option<String> {
-    if let Some(clean) = sanitize_portable_meta(node.provider_meta_json.as_deref())
-        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&clean)
-        && let Some(val) = ["model_id", "model"]
+    format: &str,
+    options: ThreadExportOptions,
+    locale: Option<&HtmlExportLocale>,
+    exported_at_ms: i64,
+) -> BistreResult<String> {
+    if format.eq_ignore_ascii_case("json") {
+        let filtered = filter_export_nodes(nodes, options)
             .into_iter()
-            .find_map(|k| trim_non_empty(map.get(k).and_then(serde_json::Value::as_str)))
-    {
-        return Some(val.to_owned());
+            .map(|mut node| {
+                if !options.include_thinking || !options.include_tools {
+                    let clean = sanitize_portable_meta(node.provider_meta_json.as_deref());
+                    node.provider_meta_json = filter_portable_meta_json(clean, options);
+                }
+                node
+            })
+            .collect();
+        return format_exported_thread_json(thread, filtered, exported_at_ms);
     }
-    (node.role == NodeRole::Assistant)
-        .then(|| trim_non_empty(thread.model_id_override.as_deref()).map(str::to_owned))
-        .flatten()
-}
-
-fn format_utc_iso(ms: i64) -> Option<String> {
-    (ms > 0).then(|| {
-        let secs = ms.div_euclid(1_000);
-        let (days, sod) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-        let (hour, minute, second) = (sod / 3_600, (sod % 3_600) / 60, sod % 60);
-        let (year, month, day) = crate::civil_date::civil_from_days(days);
-        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
-    })
+    if format.eq_ignore_ascii_case("html") {
+        let fallback = HtmlExportLocale::from_locale("en");
+        let resolved = locale.unwrap_or(&fallback);
+        return Ok(format_thread_html(
+            &thread,
+            nodes,
+            options,
+            resolved,
+            sanitize_portable_meta,
+        ));
+    }
+    Ok(format_thread_markdown(
+        &thread,
+        nodes,
+        options,
+        sanitize_portable_meta,
+    ))
 }
