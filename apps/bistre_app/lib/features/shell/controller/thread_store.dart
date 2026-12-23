@@ -96,7 +96,7 @@ class ThreadStore extends ChangeNotifier {
   int threadGeneration = 0, branchGeneration = 0, threadExtrasVersion = 0;
   String? switchingToThreadId;
 
-  /// Bumped whenever a thread's committed nodes or branch changes (`A-094` split pane sync).
+  /// Bumped whenever a thread's committed nodes or branch changes ( split pane sync).
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
       ValueNotifier<({String threadId, int rev})>((threadId: '', rev: 0));
   int _liveRevSeq = 0;
@@ -430,7 +430,7 @@ class ThreadStore extends ChangeNotifier {
     return current.id;
   }
 
-  /// Walks the active (latest) linear branch of [allNodes] without mixing sibling branches (`A-094`).
+  /// Walks the active (latest) linear branch of [allNodes] without mixing sibling branches.
   static List<EngineNode> activeBranchOf(
     List<EngineNode> allNodes, {
     bool hasEarlier = false,

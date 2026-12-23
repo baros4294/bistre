@@ -73,7 +73,7 @@ fn only_a_newer_or_reinstall_receipt_is_pending() -> TestResult {
 #[test]
 fn unsigned_or_tampered_staged_receipt_and_payload_fail_closed() -> TestResult {
     let dir = tempfile::tempdir()?;
-    // 1. Unsigned staged.json must never be trusted before privileged install (`A-031`).
+    // 1. Unsigned staged.json must never be trusted before privileged install.
     stage_with_manifest(dir.path(), "2.0.0", false, INSTALL_PAYLOAD, "", "")?;
     let unsigned = verify_staged_artifact(
         dir.path(),
@@ -118,7 +118,7 @@ fn unsigned_or_tampered_staged_receipt_and_payload_fail_closed() -> TestResult {
     assert_eq!(verified.receipt.version, "2.0.0");
     drop(verified);
 
-    // 4. Tampered payload after staging is rejected (`A-031`).
+    // 4. Tampered payload after staging is rejected.
     bistre_protocol::atomic_write_bytes_private(&payload, b"tampered-bin")?;
     let err = verify_staged_artifact(
         dir.path(),

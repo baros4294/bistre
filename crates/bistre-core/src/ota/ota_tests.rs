@@ -1,4 +1,4 @@
-//! Unit tests for `ota/updater.rs`, `ota/semver_util.rs`, and signed manifest expiry (`A-104`, `D5-8`).
+//! Unit tests for `ota/updater.rs`, `ota/semver_util.rs`, and signed manifest expiry (`D5-8`).
 
 use bistre_crypto::Sha256Stream;
 
@@ -34,14 +34,14 @@ RURCGXoOUYgzzcMv2mmnGzE0Y+tp123HnE7p+Ec7onNeRFzl5yRPWrI3NBHR6noqDT4icYHwgiohwVlY
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
 +FD5QJiWuqTqkhjXmcD9rHZyNVUoVbgJCbGYGO4z7PUbP1gt40egSlviGg70MWhjaTPuHLU3LA47WHZn3h7lDA==\n";
 
-/// A validly signed manifest whose `expires_at_unix_ms` is in the past (`A-104`).
+/// A validly signed manifest whose `expires_at_unix_ms` is in the past.
 const FIXTURE_MANIFEST_EXPIRED: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"Expired manifest","expires_at_unix_ms":1000000000000,"targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 const FIXTURE_SIG_EXPIRED: &str = "untrusted comment: bistre test fixture\n\
 RURCGXoOUYgzzSYLvpw23Lw5W8siZsOggSVz99uYPyNaIO/hrdBop7VnEHbgSTNO87TqeDmh4++pGhm6fV+0aQHKQEAxxvE1tQo=\n\
 trusted comment: timestamp:0\tfile:manifest.json\tprehashed\n\
 AOTacrYDUUWF57798cnL0o/hCgs7ZnajHvJ9D9BsksTaBCuW7pzsPdKRXtkE7HZFgQRc7K0AwkMZVgMg+Ha4DQ==\n";
 
-/// A validly signed manifest missing `expires_at_unix_ms` (`A-104`).
+/// A validly signed manifest missing `expires_at_unix_ms`.
 const FIXTURE_MANIFEST_NO_EXPIRY: &str = r#"{"format":2,"semver":"99.0.0","track":"track_b","release_notes":"No expiry field","targets":{"windows-x64":{"url":"https://example.invalid/bistre-v99.0.0-windows-x64-setup.exe","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size_bytes":1024}}}"#;
 const FIXTURE_SIG_NO_EXPIRY: &str = "untrusted comment: bistre test fixture\n\
 RURCGXoOUYgzzZVq/+64ApeCGNoRPHhtvPg/cDlbkRnXsMPnTgBTsSSiZB+aG5WL3NcAHogfvumGMgR7txnvcY4cmA3/30TwTQ4=\n\
@@ -161,7 +161,7 @@ async fn staging_refuses_not_newer_and_enforces_guards_across_all_tracks() -> Te
             "{version}"
         );
     }
-    // Flatpak and active_runs guards must apply across ALL tracks (including track_a) (`A-104`).
+    // Flatpak and active_runs guards must apply across ALL tracks (including track_a).
     for track in ["track_a", "track_b"] {
         let flatpak = sample_verified(
             "2.0.0",

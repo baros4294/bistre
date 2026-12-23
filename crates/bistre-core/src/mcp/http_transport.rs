@@ -1,7 +1,7 @@
 //! Lazy HTTP transport and wire framing for MCP servers: shares `PublicWebTransport` for remote
 //! hosts (public IPs only, redirects refused), initializes the loopback client on first local call,
 //! builds fail-closed headers, streams incremental `text/event-stream` replies, and enforces
-//! bounded post-decompression reads (`D2-4`, `A-030`, `A-135`).
+//! bounded post-decompression reads (`D2-4`).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -117,7 +117,7 @@ impl McpHttpTransport {
     }
 
     /// SSRF-hardened form-encoded `POST` (OAuth 2.1 token refresh), failing closed on
-    /// redirects and post-decompression truncation (`A-001`, `A-135`).
+    /// redirects and post-decompression truncation.
     pub(super) async fn post_form_strict(
         &self,
         url: &str,
@@ -310,7 +310,7 @@ pub(super) async fn read_http_body_bounded(
     }
 }
 
-/// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`, `A-135`),
+/// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`),
 /// returning as soon as `expected_id` arrives under per-chunk idle timeout and hard byte cap.
 pub(super) async fn stream_mcp_sse_response(
     mut resp: reqwest::Response,
@@ -379,7 +379,7 @@ fn inspect_sse_event(
     None
 }
 
-/// Validates an MCP HTTP URL (`A-030`): rejects embedded credentials, scoped zones, and private
+/// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private
 /// RFC1918 addresses. Loopback is allowed only when `allow_loopback` is true (never remote registry).
 pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> BistreResult<Url> {
     let parsed = crate::net::parse_http_url_without_credentials(
