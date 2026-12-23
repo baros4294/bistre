@@ -393,10 +393,7 @@ pub(crate) fn resolve_indeterminate_run(
         .get_agent_run(run_id)?
         .ok_or_else(|| bistre_protocol::BistreError::new(DiagnosticKey::StorageNotFound))?;
     if run.status != RunStatus::IndeterminateHalt {
-        return Err(bistre_protocol::BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "run_not_indeterminate",
-        ));
+        return Err(crate::tool_spill::err_invalid("run_not_indeterminate"));
     }
     let settings = storage.load_settings().map_err(|err| {
         bistre_protocol::BistreError::with_detail(

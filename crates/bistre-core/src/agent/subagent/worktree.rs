@@ -56,10 +56,7 @@ pub(super) fn wt_err(detail: &str) -> BistreError {
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "workspace_root_missing",
-        ));
+        return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
     }
     bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())

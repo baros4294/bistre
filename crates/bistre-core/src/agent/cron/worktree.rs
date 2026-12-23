@@ -73,12 +73,8 @@ pub fn load_registered_cron_worktrees(
     else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "cron_worktrees_registry_corrupt",
-        )
-    })
+    serde_json::from_str(&raw)
+        .map_err(|_| crate::tool_spill::err_invalid("cron_worktrees_registry_corrupt"))
 }
 
 /// Persists the cron worktrees registry to SQLite `kv_meta["cron.worktrees"]`.
@@ -107,15 +103,10 @@ pub fn register_cron_worktree(
 }
 
 fn prepare_cron_worktree_dirs_sync(source_root: &Path, cron_root: &Path) -> BistreResult<bool> {
-    let src_meta = std::fs::symlink_metadata(source_root).map_err(|_| {
-        BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "cron_workspace_root_missing",
-        )
-    })?;
+    let src_meta = std::fs::symlink_metadata(source_root)
+        .map_err(|_| crate::tool_spill::err_not_found("cron_workspace_root_missing"))?;
     if src_meta.is_symlink() || !src_meta.is_dir() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
+        return Err(crate::tool_spill::err_not_found(
             "cron_workspace_root_invalid",
         ));
     }
@@ -167,10 +158,7 @@ async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> Bist
         crate::off_worker::blocking(move || Ok(verify_dir_created_sync(&target_verify))).await?;
     if !out.status.success() || !created {
         cleanup_partial_worktree_dir(target_dir.to_path_buf()).await;
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "cron_worktree_git_failed",
-        ));
+        return Err(crate::tool_spill::err_internal("cron_worktree_git_failed"));
     }
     Ok(())
 }
