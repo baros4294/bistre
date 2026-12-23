@@ -15,7 +15,7 @@ import '../theme/bistre_theme.dart';
 class BistreTwoPressConfirmButton extends StatefulWidget {
   const BistreTwoPressConfirmButton.icon({
     super.key,
-    required this.icon,
+    this.icon = BistreUiIcon.trash,
     required this.semanticsLabel,
     required this.confirmLabel,
     required this.onConfirmed,
@@ -92,12 +92,12 @@ class _BistreTwoPressConfirmButtonState
   void _onGlobalPointer(PointerEvent event) {
     if (!_armed || event is! PointerDownEvent) return;
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) {
-      _disarm();
-      return;
-    }
-    final local = box.globalToLocal(event.position);
-    if (!box.paintBounds.inflate(8).contains(local)) {
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        !box.paintBounds
+            .inflate(8)
+            .contains(box.globalToLocal(event.position))) {
       _disarm();
     }
   }
@@ -121,11 +121,8 @@ class _BistreTwoPressConfirmButtonState
   void _disarm() {
     _clearArm();
     if (!_armed) return;
-    if (mounted) {
-      setState(() => _armed = false);
-    } else {
-      _armed = false;
-    }
+    _armed = false;
+    if (mounted) setState(() {});
   }
 
   void _handlePress() {
