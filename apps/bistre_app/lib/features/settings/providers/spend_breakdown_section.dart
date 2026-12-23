@@ -134,7 +134,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
         );
         await File(destPath).writeAsString(payload, flush: true);
       },
-      okKey: L10nKey.toastExported,
+      okKey: L10nKey.toastLedgerExported,
     );
   }
 
