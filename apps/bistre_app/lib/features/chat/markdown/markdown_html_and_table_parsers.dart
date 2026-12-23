@@ -20,22 +20,8 @@ final class MdHtmlScanState {
 }
 
 final RegExp _kHtmlOpenTag = RegExp(r'<([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)');
-const Set<String> _kVoidHtmlTags = <String>{
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-};
+const String _kVoidHtmlTags =
+    '|area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|';
 
 /// Returns true when [line] starts an HTML comment or block tag at `cols <= 3`.
 bool startsHtmlBlockLine(MdScannedLine line) {
@@ -66,6 +52,19 @@ bool startsHtmlBlockLine(MdScannedLine line) {
   return _parseGenericHtmlTag(env, startIndex, tag, state);
 }
 
+(int, int) _scanBalancedHtmlTag(MdBlockEnv env, int startIndex, String tag) {
+  var i = startIndex, nesting = 0;
+  while (i < env.lines.length) {
+    final text = env.lines[i].text;
+    env.work?.steps += text.length + 1;
+    nesting += _countHtmlTag(text, tag, closing: false);
+    nesting -= _countHtmlTag(text, tag, closing: true);
+    i++;
+    if (nesting <= 0) break;
+  }
+  return (i, nesting);
+}
+
 (MdSpanBlock, int) _parseGenericHtmlTag(
   MdBlockEnv env,
   int startIndex,
@@ -74,26 +73,14 @@ bool startsHtmlBlockLine(MdScannedLine line) {
 ) {
   final lines = env.lines;
   final selfClosed =
-      _kVoidHtmlTags.contains(tag) ||
+      _kVoidHtmlTags.contains('|$tag|') ||
       lines[startIndex].text.trimRight().endsWith('/>');
-  var i = startIndex;
-  var nesting = 0;
-  if (selfClosed) {
-    i = startIndex + 1;
-  } else if (htmlState.unclosedGenericTags.contains(tag)) {
-    i = lines.length;
-    nesting = 1;
-  } else {
-    while (i < lines.length) {
-      final text = lines[i].text;
-      env.work?.steps += text.length + 1;
-      nesting += _countHtmlOpenTag(text, tag);
-      nesting -= _countHtmlCloseTag(text, tag);
-      i++;
-      if (nesting <= 0) break;
-    }
-    if (nesting > 0) htmlState.unclosedGenericTags.add(tag);
-  }
+  final (i, nesting) = selfClosed
+      ? (startIndex + 1, 0)
+      : htmlState.unclosedGenericTags.contains(tag)
+      ? (lines.length, 1)
+      : _scanBalancedHtmlTag(env, startIndex, tag);
+  if (!selfClosed && nesting > 0) htmlState.unclosedGenericTags.add(tag);
   final closed = selfClosed || nesting <= 0;
   return internMdSpan(
     env,
@@ -143,26 +130,11 @@ bool startsHtmlBlockLine(MdScannedLine line) {
   MdHtmlScanState htmlState,
 ) {
   final lines = env.lines;
-  var i = startIndex;
-  var nesting = 0;
-  final collected = <String>[];
-  if (htmlState.noDetailsClose) {
-    for (; i < lines.length; i++) {
-      collected.add(lines[i].text);
-    }
-    nesting = 1;
-  } else {
-    while (i < lines.length) {
-      final text = lines[i].text;
-      env.work?.steps += text.length + 1;
-      nesting += _countHtmlOpenTag(text, 'details');
-      collected.add(text);
-      nesting -= _countHtmlCloseTag(text, 'details');
-      i++;
-      if (nesting <= 0) break;
-    }
-    if (nesting > 0) htmlState.noDetailsClose = true;
-  }
+  final (i, nesting) = htmlState.noDetailsClose
+      ? (lines.length, 1)
+      : _scanBalancedHtmlTag(env, startIndex, 'details');
+  if (nesting > 0) htmlState.noDetailsClose = true;
+  final collected = [for (var k = startIndex; k < i; k++) lines[k].text];
   final closed = nesting <= 0;
   return internMdSpan(
     env,
@@ -197,11 +169,16 @@ String _stripOuterDetailsTags(String joined) {
 }
 
 (String, String) _extractDetailsSummary(String body) {
-  final openStart = _indexOfOpenTag(body, 'summary', 0);
+  final openStart = _indexOfHtmlTag(body, 'summary', 0, closing: false);
   if (openStart < 0) return ('', body);
   final openEnd = body.indexOf('>', openStart + 8);
   if (openEnd < 0) return ('', body);
-  final closeStart = _indexOfCloseTag(body, 'summary', openEnd + 1);
+  final closeStart = _indexOfHtmlTag(
+    body,
+    'summary',
+    openEnd + 1,
+    closing: true,
+  );
   if (closeStart < 0) return ('', body);
   final closeEnd = body.indexOf('>', closeStart + 9);
   if (closeEnd < 0) return ('', body);
@@ -212,48 +189,31 @@ String _stripOuterDetailsTags(String joined) {
   return (summary, rest);
 }
 
-int _countHtmlOpenTag(String text, String lowerTag) {
-  var count = 0;
-  var pos = 0;
+int _countHtmlTag(String text, String lowerTag, {required bool closing}) {
+  var count = 0, pos = 0;
+  final advance = lowerTag.length + (closing ? 2 : 1);
   while (pos < text.length) {
-    final idx = _indexOfOpenTag(text, lowerTag, pos);
+    final idx = _indexOfHtmlTag(text, lowerTag, pos, closing: closing);
     if (idx < 0) break;
     count++;
-    pos = idx + lowerTag.length + 1;
+    pos = idx + advance;
   }
   return count;
 }
 
-int _countHtmlCloseTag(String text, String lowerTag) {
-  var count = 0;
-  var pos = 0;
-  while (pos < text.length) {
-    final idx = _indexOfCloseTag(text, lowerTag, pos);
-    if (idx < 0) break;
-    count++;
-    pos = idx + lowerTag.length + 2;
-  }
-  return count;
-}
-
-int _indexOfOpenTag(String text, String lowerTag, int from) {
+int _indexOfHtmlTag(
+  String text,
+  String lowerTag,
+  int from, {
+  required bool closing,
+}) {
+  final needle = closing ? '</' : '<';
   var pos = from;
   while (pos < text.length) {
-    final idx = text.indexOf('<', pos);
+    final idx = text.indexOf(needle, pos);
     if (idx < 0) return -1;
-    if (_matchesTagAt(text, idx, lowerTag, closing: false)) return idx;
-    pos = idx + 1;
-  }
-  return -1;
-}
-
-int _indexOfCloseTag(String text, String lowerTag, int from) {
-  var pos = from;
-  while (pos < text.length) {
-    final idx = text.indexOf('</', pos);
-    if (idx < 0) return -1;
-    if (_matchesTagAt(text, idx, lowerTag, closing: true)) return idx;
-    pos = idx + 2;
+    if (_matchesTagAt(text, idx, lowerTag, closing: closing)) return idx;
+    pos = idx + needle.length;
   }
   return -1;
 }
