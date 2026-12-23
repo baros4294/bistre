@@ -110,18 +110,16 @@ mixin FolioMediaMixin on FolioControllerBase {
   }
 
   Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (await _loadCachedModelsEntry(providerId) && !session.disposed) {
+    if (await _loadCachedModelsEntry(providerId) && !session.disposed)
       notify(StoreMask.catalog);
-    }
   }
 
   Future<bool> _loadCachedModelsEntry(String providerId) async {
     if (catalog.modelsByProvider.containsKey(providerId)) return false;
     return runNonFatal('cached_models_load', () async {
       final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
-      if (raw == null || raw.trim().isEmpty) return false;
-      final dec = jsonDecode(raw);
-      if (dec is! Map<String, Object?> ||
+      final dec = decodeKvJsonMap(raw);
+      if (dec == null ||
           dec['v'] != _kCachedModelsFormatVersion ||
           dec['models'] is! List<Object?>)
         return false;
@@ -131,11 +129,10 @@ mixin FolioMediaMixin on FolioControllerBase {
             if (rawId.trim() case final id when id.isNotEmpty)
               EngineProviderModel(
                 id: id,
-                displayName:
-                    item['displayName'] is String &&
-                        (item['displayName']! as String).trim().isNotEmpty
-                    ? (item['displayName']! as String).trim()
-                    : id,
+                displayName: switch ((item['displayName'] as String?)?.trim()) {
+                  final dn? when dn.isNotEmpty => dn,
+                  _ => id,
+                },
               ),
       ];
       if (list.isEmpty || session.disposed) return false;
@@ -240,9 +237,8 @@ mixin FolioMediaMixin on FolioControllerBase {
     catalog.assistants = assts;
     catalog.projects = projs;
     prefs.uiPrefs = const UiDisplayPrefs();
-    if (rawUi != null && rawUi.trim().isNotEmpty) {
+    if (rawUi != null && rawUi.trim().isNotEmpty)
       prefs.applyUiPrefsJson(rawUi, (e) => noteNonFatal('ui_prefs_reload', e));
-    }
     await loadExtendedKvPrefs();
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();
@@ -389,8 +385,7 @@ mixin FolioMediaMixin on FolioControllerBase {
         ),
       );
     }
-    if (clean.isNotEmpty &&
-        _normalizePreset(prefs.settings.trustPreset) == 'off') {
+    if (needTrust) {
       await updateSettings(
         prefs.settings.copyWith(trustPreset: 'guided_craft'),
         quiet: true,
@@ -462,9 +457,8 @@ mixin FolioMediaMixin on FolioControllerBase {
       done: done,
       isActive: () => session.chatState.dictationSeq == seq,
       onCleared: () {
-        if (session.chatState.dictationFallbackCompleter == done) {
+        if (session.chatState.dictationFallbackCompleter == done)
           session.chatState.dictationFallbackCompleter = null;
-        }
       },
     );
     if (rawPcm == null) {
@@ -518,27 +512,26 @@ mixin FolioMediaMixin on FolioControllerBase {
         switch (text.substring(_kDictateStatusPrefix.length)) {
           case 'mic_unavailable':
             if (!media.dictatingActive) return null;
-            if (BistreDesktopHost.canCaptureMic) {
+            if (BistreDesktopHost.canCaptureMic)
               return await _captureAndTranscribeFallback(seq);
-            }
             showToast(
               L10nKey.voiceDictateMicUnavailable,
               tone: ToastTone.error,
             );
           case 'cancelled':
-            if (!session.chatState.dictationPaused) {
+            if (!session.chatState.dictationPaused)
               showToast(L10nKey.voiceDictateCancelled);
-            }
           default:
             showToast(L10nKey.voiceDictateNoSpeech);
         }
         return null;
       }
-      if (text.isNotEmpty) return text;
-      if (!session.chatState.dictationPaused) {
-        showToast(L10nKey.voiceDictateNoSpeech);
+      if (text.isEmpty) {
+        if (!session.chatState.dictationPaused)
+          showToast(L10nKey.voiceDictateNoSpeech);
+        return null;
       }
-      return null;
+      return text;
     } finally {
       if (session.chatState.dictationSeq == seq) {
         media.dictatingActive = false;
@@ -591,9 +584,8 @@ mixin FolioMediaMixin on FolioControllerBase {
   ) async {
     if (_ttsEpoch != epoch || session.disposed) return;
     final spoke = await BistreDesktopHost.speakTextAloud(plain);
-    if (!spoke && _ttsEpoch == epoch && media.speakingNodeId == nodeId) {
+    if (!spoke && _ttsEpoch == epoch && media.speakingNodeId == nodeId)
       showToast(L10nKey.toastReadAloudUnavailable);
-    }
   }
 
   Future<void> speakAssistantMessage(String nodeId, String text) async {
@@ -612,8 +604,12 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wav.isNotEmpty &&
-            await BistreDesktopHost.playWavBytes(wav, waitForCompletion: true))
+            await BistreDesktopHost.playWavBytes(
+              wav,
+              waitForCompletion: true,
+            )) {
           return;
+        }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
     } catch (e) {
@@ -635,9 +631,8 @@ mixin FolioMediaMixin on FolioControllerBase {
   Future<void> toggleLiveVoiceSession() async {
     if (media.liveVoiceConnecting) return;
     if (media.liveVoiceSessionId != null) return stopLiveVoice();
-    if (media.dictatingActive || session.chatState.dictationPaused) {
+    if (media.dictatingActive || session.chatState.dictationPaused)
       await stopDictation();
-    }
     final provider = activeProvider;
     final model = activeModelId.trim();
     if (provider == null || model.isEmpty) {
@@ -688,20 +683,20 @@ mixin FolioMediaMixin on FolioControllerBase {
       }
       if (!micStarted) {
         await stopLiveVoice();
-        _setLiveVoiceError('diag.voice.mic_unavailable');
+        media
+          ..liveVoiceState = 'error'
+          ..liveVoiceError = 'diag.voice.mic_unavailable';
       }
     } catch (e) {
-      _setLiveVoiceError(FolioControllerBase.extractDiagKey(e));
+      media
+        ..liveVoiceSessionId = null
+        ..liveVoiceState = 'error'
+        ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
     } finally {
       media.liveVoiceConnecting = false;
       _notifyVoiceControls();
     }
   }
-
-  void _setLiveVoiceError(String key) => media
-    ..liveVoiceSessionId = null
-    ..liveVoiceState = 'error'
-    ..liveVoiceError = key;
 
   Future<void> runHandsFreeVoiceTurn() async {
     if (media.liveVoiceSessionId != 'hands_free') return;
@@ -740,9 +735,8 @@ mixin FolioMediaMixin on FolioControllerBase {
       ..liveVoiceState = 'idle'
       ..liveVoiceError = null;
     _setLiveVoiceTranscript('', isUser: false);
-    if (pendingFallback != null && !pendingFallback.isCompleted) {
+    if (pendingFallback != null && !pendingFallback.isCompleted)
       pendingFallback.complete(false);
-    }
     if (wasHandsFree) await BistreDesktopHost.stopVoiceDictation();
     BistreDesktopHost.detachMicPcmListener();
     await BistreDesktopHost.stopMicCapture();
@@ -766,11 +760,10 @@ mixin FolioMediaMixin on FolioControllerBase {
       unawaited(BistreDesktopHost.stopAudioPlayback());
       media.liveVoiceState = 'listening';
     } else if (event.state == 'error' || event.state == 'closed') {
-      if (event.state == 'error') {
+      if (event.state == 'error')
         media.liveVoiceError = FolioControllerBase.extractDiagKey(
           event.detail ?? '',
         );
-      }
       media.liveVoiceSessionId = null;
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());

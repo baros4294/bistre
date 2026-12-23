@@ -16,6 +16,22 @@ const REPLAY_PAGE: u32 = 200;
 /// runs stand now (the app reloads its chats from storage anyway).
 pub(crate) const MAX_REPLAY_EVENTS: u64 = 2_000;
 
+/// Events that may be persisted to `engine_events_log` via `emit_logged` or storage commits.
+/// All other variants are streamed-only and never advance the log cursor.
+const fn may_be_persisted(event: &EngineEvent) -> bool {
+    matches!(
+        event,
+        EngineEvent::RunStarted { .. }
+            | EngineEvent::RunFinished { .. }
+            | EngineEvent::RunStateChanged { .. }
+            | EngineEvent::ToolApprovalRequested { .. }
+            | EngineEvent::SteeringQueueChanged { .. }
+            | EngineEvent::NodeCommitted { .. }
+            | EngineEvent::DiagnosticRaised { .. }
+            | EngineEvent::GoalUpdated { .. }
+    )
+}
+
 pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Send>(
     engine: &dyn EngineClient,
     stream: S,
@@ -42,6 +58,9 @@ async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
     cursor: &mut u64,
     event: EngineEvent,
 ) -> BistreResult<()> {
+    if engine.latest_event_cursor().await? <= *cursor {
+        return send(writer, daemon_epoch, *cursor, Some(event)).await;
+    }
     let logged = engine.replay_events_after(*cursor, REPLAY_PAGE).await?;
     let stripped = event.without_content();
     let mut live_event = Some(event);
@@ -91,7 +110,7 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
     loop {
         tokio::select! {
             recv = rx.recv() => match recv {
-                Ok(event) if event.is_streamed_only() => {
+                Ok(event) if !may_be_persisted(&event) => {
                     send(&mut writer, daemon_epoch, cursor, Some(event)).await?;
                 }
                 Ok(event) => {

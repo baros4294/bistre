@@ -357,21 +357,22 @@ mixin FrbSearchRpcMixin {
         role != null ||
         createdAfterMs != null ||
         createdBeforeMs != null;
-    final raw = await frbRpcRaw(
+    final params = <Object?>[
+      query,
+      threadId,
+      limit,
+      if (filtered)
+        <String, Object?>{
+          'workspace_id': workspaceId,
+          'role': role,
+          'created_after_ms': createdAfterMs,
+          'created_before_ms': createdBeforeMs,
+        },
+    ];
+    return frbRpcList(
       filtered ? 'search_nodes_filtered' : 'search_nodes',
-      [
-        query,
-        threadId,
-        limit,
-        if (filtered)
-          <String, Object?>{
-            'workspace_id': workspaceId,
-            'role': role,
-            'created_after_ms': createdAfterMs,
-            'created_before_ms': createdBeforeMs,
-          },
-      ],
+      EngineSearchHit.fromJson,
+      params,
     );
-    return jsonMapList(raw, EngineSearchHit.fromJson);
   }
 }
