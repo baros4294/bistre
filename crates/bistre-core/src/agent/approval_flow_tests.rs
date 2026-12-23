@@ -387,7 +387,7 @@ async fn an_approval_waits_without_a_time_limit_and_ends_on_cancel() {
     let wait = wait_for_decision(rx, &cancel, &wake);
     tokio::pin!(wait);
     assert!(
-        tokio::time::timeout(Duration::from_secs(60), &mut wait)
+        tokio::time::timeout(Duration::from_mins(1), &mut wait)
             .await
             .is_err()
     );
