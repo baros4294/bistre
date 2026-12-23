@@ -21,7 +21,7 @@ import '../shell/controller/folio_controller.dart';
 /// Compact always-on-top Quick Ask mini-window workspace:
 /// - Model selector pill, new chat button, pin toggle, and Open in main window handoff
 /// - Live streaming reply feed backed by [FolioController] and `bistre-core`
-/// - Explicit-click clipboard attach (text, image, or file) — never auto-reads clipboard
+/// - Explicit-click clipboard attach (text, image, or file); never auto-reads clipboard
 /// - Dismisses on Escape when unpinned
 class QuickAskScreen extends StatefulWidget {
   const QuickAskScreen({

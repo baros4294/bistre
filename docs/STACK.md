@@ -31,7 +31,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 ## 5. Prompts, Copy, Code Hygiene
 
 - Prompts the app sends are code: one bullet, one job; name the concrete failure to stop; ship prompt changes with a test on recorded output.
-- Writing: plain, specific words; zero filler or marketing slop words (`just guard`); UI copy is plain everyday language per locale (`just i18n-check`).
+- Writing: plain, specific words; no em dashes (U+2014), minimal markdown (plain prose and flat lists over decorative formatting), and zero filler or marketing slop words (`just guard`); UI copy is plain everyday language per locale (`just i18n-check`).
 - Comments (3-part rule):
   - Explain why, invariants, ordering constraints, units/bounds, or `SAFETY:` proofs; never restate what the signature or next line already shows.
   - Skip `///` doc comments on self-explanatory helpers and fields where the name and types say everything.
