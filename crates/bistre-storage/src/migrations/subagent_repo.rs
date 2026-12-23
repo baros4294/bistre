@@ -96,8 +96,8 @@ impl StorageHandle {
                 conn,
                 "INSERT INTO subagent_transcript_nodes (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![insert.id, insert.sub_run_id, insert.thread_id, insert.role.as_str(), insert.content, insert.provider_meta_json, insert.created_at_ms],
-            )?;
-            Ok(())
+            )
+            .map(|_| ())
         })?;
         Ok(node)
     }
@@ -107,9 +107,8 @@ impl StorageHandle {
         &self,
         sub_run_id: &str,
     ) -> BistreResult<Vec<SubagentTranscriptNode>> {
-        let conn = self.open_reader()?;
         query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid ASC",
             [sub_run_id],
             map_transcript_row,
@@ -124,16 +123,17 @@ impl StorageHandle {
         delivery_mode: &str,
         content: String,
     ) -> BistreResult<SubagentMailboxMessage> {
-        if !matches!(sender, "user" | "parent") {
+        let invalid = if !matches!(sender, "user" | "parent") {
+            Some("invalid_mailbox_sender")
+        } else if !matches!(delivery_mode, "next_step" | "interrupt" | "continue") {
+            Some("invalid_mailbox_delivery_mode")
+        } else {
+            None
+        };
+        if let Some(detail) = invalid {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
-                "invalid_mailbox_sender",
-            ));
-        }
-        if !matches!(delivery_mode, "next_step" | "interrupt" | "continue") {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_mailbox_delivery_mode",
+                detail,
             ));
         }
         let sender_owned = sender.to_owned();
@@ -149,18 +149,8 @@ impl StorageHandle {
             )?;
             exec_cached(
                 tx,
-                "INSERT INTO subagent_mailbox
-                     (id, sub_run_id, seq, sender, delivery_mode, content, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    id,
-                    sub_run_id,
-                    next_seq,
-                    sender_owned,
-                    mode_owned,
-                    content,
-                    created_at
-                ],
+                "INSERT INTO subagent_mailbox (id, sub_run_id, seq, sender, delivery_mode, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, sub_run_id, next_seq, sender_owned, mode_owned, content, created_at],
             )?;
             Ok(SubagentMailboxMessage {
                 id,
@@ -210,9 +200,8 @@ impl StorageHandle {
         sub_run_id: &str,
         only_unconsumed: bool,
     ) -> BistreResult<Vec<SubagentMailboxMessage>> {
-        let conn = self.open_reader()?;
         query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, sub_run_id, seq, sender, delivery_mode, content, created_at, consumed_at, consumed_by_step FROM subagent_mailbox WHERE sub_run_id = ?1 AND (?2 = 0 OR consumed_at IS NULL) ORDER BY seq ASC",
             params![sub_run_id, i64::from(only_unconsumed)],
             map_mailbox_row,
@@ -231,17 +220,16 @@ impl StorageHandle {
                 conn,
                 "UPDATE subagent_transcript_nodes SET provider_meta_json = ?2 WHERE rowid = (SELECT rowid FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid DESC LIMIT 1)",
                 params![sub_run_id, provider_meta_json],
-            )?;
-            Ok(())
+            )
+            .map(|_| ())
         })
     }
 
     /// Lists all `worktree_path` values belonging to active, stopped, or conflict-preserved runs
     /// without any row cap so worktree GC never prunes protected worktrees.
     pub fn list_protected_worktree_paths(&self) -> BistreResult<Vec<String>> {
-        let conn = self.open_reader()?;
         query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'conflict_preserved')",
             [],
             |row| row.get(0),

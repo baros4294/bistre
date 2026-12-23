@@ -8,21 +8,15 @@ use bistre_protocol::{
 };
 use std::sync::atomic::Ordering;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use uuid::Uuid;
 
 use crate::harness_recovery::map_agent_run_row;
-use crate::{StorageHandle, map_sqlite_err, now_unix_ms};
+use crate::{StorageHandle, map_sqlite_err, now_unix_ms, thread_repo::exec_cached};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-const AGENT_RUN_SELECT: &str =
-    "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps,
-    unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms,
-    partial_text_buffer, partial_thinking_buffer, cost_micros, error_key,
-    created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason,
-    base_commit_sha, conflict_diff, profile_name
-    FROM agent_runs";
+const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
 const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -48,25 +42,7 @@ pub fn spill_step_output(output_json: String) -> (String, Option<Vec<u8>>) {
     (inline, Some(output_json.into_bytes()))
 }
 
-pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = "\
-CREATE TABLE IF NOT EXISTS agent_runs (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_run_id TEXT, root_node_id TEXT, mode TEXT NOT NULL DEFAULT 'chat', status TEXT NOT NULL DEFAULT 'running', step_index INTEGER NOT NULL DEFAULT 0, max_steps INTEGER NOT NULL DEFAULT 40, unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify', worktree_path TEXT, retry_after_ms INTEGER, last_heartbeat_ms INTEGER NOT NULL, partial_text_buffer TEXT NOT NULL DEFAULT '', partial_thinking_buffer TEXT NOT NULL DEFAULT '', cost_micros INTEGER NOT NULL DEFAULT 0, error_key TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC);
-CREATE TABLE IF NOT EXISTS run_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, kind TEXT NOT NULL, tool_name TEXT NOT NULL DEFAULT '', risk_tier INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', input_json TEXT NOT NULL DEFAULT '{}', output_json TEXT NOT NULL DEFAULT '{}', duration_ms INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, completed_at_ms INTEGER, FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx ON run_steps (run_id, step_index ASC, created_at_ms ASC);
-CREATE TABLE IF NOT EXISTS steering_queue (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, content TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status ON steering_queue (thread_id, status, created_at_ms ASC);
-CREATE TABLE IF NOT EXISTS workspace_checkpoints (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, file_path TEXT NOT NULL, before_blake3 TEXT NOT NULL, after_blake3 TEXT NOT NULL DEFAULT '', pre_image_blob BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread ON workspace_checkpoints (thread_id, created_at_ms DESC);
-CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, node_id TEXT, kind TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, byte_len INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_rel_path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
-CREATE INDEX IF NOT EXISTS idx_attachments_thread_node ON attachments (thread_id, node_id, created_at_ms ASC);
-CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'global', scope_id TEXT NOT NULL DEFAULT '', key TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, pinned INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC);
-CREATE TABLE IF NOT EXISTS cron_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace_id TEXT NOT NULL, assistant_id TEXT NOT NULL, schedule_expr TEXT NOT NULL, prompt TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'code', unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue', use_worktree INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, next_run_ms INTEGER NOT NULL DEFAULT 0, last_run_id TEXT, last_status TEXT NOT NULL DEFAULT 'idle');
-CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next ON cron_jobs (enabled, next_run_ms ASC);
-CREATE TABLE IF NOT EXISTS engine_events_log (cursor INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, event_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread ON engine_events_log (thread_id, cursor ASC);
-";
+pub(crate) const SCHEMA_V6_EXPAND_SQL: &str = "CREATE TABLE IF NOT EXISTS agent_runs (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, parent_run_id TEXT, root_node_id TEXT, mode TEXT NOT NULL DEFAULT 'chat', status TEXT NOT NULL DEFAULT 'running', step_index INTEGER NOT NULL DEFAULT 0, max_steps INTEGER NOT NULL DEFAULT 40, unattended_policy TEXT NOT NULL DEFAULT 'pause_and_notify', worktree_path TEXT, retry_after_ms INTEGER, last_heartbeat_ms INTEGER NOT NULL, partial_text_buffer TEXT NOT NULL DEFAULT '', partial_thinking_buffer TEXT NOT NULL DEFAULT '', cost_micros INTEGER NOT NULL DEFAULT 0, error_key TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, updated_at_ms DESC); CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC); CREATE TABLE IF NOT EXISTS run_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_index INTEGER NOT NULL, kind TEXT NOT NULL, tool_name TEXT NOT NULL DEFAULT '', risk_tier INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', input_json TEXT NOT NULL DEFAULT '{}', output_json TEXT NOT NULL DEFAULT '{}', duration_ms INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, completed_at_ms INTEGER, FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_run_steps_run_idx ON run_steps (run_id, step_index ASC, created_at_ms ASC); CREATE TABLE IF NOT EXISTS steering_queue (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, content TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_steering_queue_thread_status ON steering_queue (thread_id, status, created_at_ms ASC); CREATE TABLE IF NOT EXISTS workspace_checkpoints (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, file_path TEXT NOT NULL, before_blake3 TEXT NOT NULL, after_blake3 TEXT NOT NULL DEFAULT '', pre_image_blob BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_workspace_checkpoints_thread ON workspace_checkpoints (thread_id, created_at_ms DESC); CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, node_id TEXT, kind TEXT NOT NULL, filename TEXT NOT NULL, mime_type TEXT NOT NULL, byte_len INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_rel_path TEXT NOT NULL, extracted_text TEXT NOT NULL DEFAULT '', created_at_ms INTEGER NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE); CREATE INDEX IF NOT EXISTS idx_attachments_thread_node ON attachments (thread_id, node_id, created_at_ms ASC); CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'global', scope_id TEXT NOT NULL DEFAULT '', key TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, pinned INTEGER NOT NULL DEFAULT 0, updated_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_memory_entries_scope_pinned ON memory_entries (scope, scope_id, pinned DESC, updated_at_ms DESC); CREATE TABLE IF NOT EXISTS cron_jobs (id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace_id TEXT NOT NULL, assistant_id TEXT NOT NULL, schedule_expr TEXT NOT NULL, prompt TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'code', unattended_policy TEXT NOT NULL DEFAULT 'deny_tier2_and_continue', use_worktree INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, next_run_ms INTEGER NOT NULL DEFAULT 0, last_run_id TEXT, last_status TEXT NOT NULL DEFAULT 'idle'); CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled_next ON cron_jobs (enabled, next_run_ms ASC); CREATE TABLE IF NOT EXISTS engine_events_log (cursor INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, event_json TEXT NOT NULL, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_engine_events_log_thread ON engine_events_log (thread_id, cursor ASC);";
 
 /// Input parameters for creating a durable `agent_runs` record.
 #[derive(Debug, Clone)]
@@ -106,35 +82,14 @@ impl StorageHandle {
     pub fn create_agent_run(&self, input: CreateAgentRunParams) -> BistreResult<AgentRunRecord> {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
-        let max_steps = if input.max_steps == 0 {
-            0
-        } else {
-            input.max_steps.clamp(1, 500)
-        };
+        let max_steps = input.max_steps.min(500);
 
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO agent_runs (
-                    id, thread_id, parent_run_id, root_node_id, mode, status,
-                    step_index, max_steps, unattended_policy, worktree_path,
-                    retry_after_ms, last_heartbeat_ms, partial_text_buffer,
-                    partial_thinking_buffer, cost_micros, error_key,
-                    created_at_ms, updated_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, NULL, ?10, '', '', 0, NULL, ?10, ?10)",
-                params![
-                    id,
-                    input.thread_id,
-                    input.parent_run_id,
-                    input.root_node_id,
-                    input.mode.as_str(),
-                    RunStatus::Running.as_str(),
-                    i64::from(max_steps),
-                    input.unattended_policy.as_str(),
-                    input.worktree_path,
-                    now
-                ],
-            )
-            .map_err(map_sqlite_err)?;
+            exec_cached(
+                conn,
+                "INSERT INTO agent_runs (id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, NULL, ?10, '', '', 0, NULL, ?10, ?10)",
+                params![id, input.thread_id, input.parent_run_id, input.root_node_id, input.mode.as_str(), RunStatus::Running.as_str(), i64::from(max_steps), input.unattended_policy.as_str(), input.worktree_path, now],
+            )?;
 
             Ok(AgentRunRecord {
                 id,
@@ -201,15 +156,13 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = tx
-                .query_row(
-                    &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                    [&run_id],
-                    map_agent_run_row,
-                )
-                .optional()
-                .map_err(map_sqlite_err)?
-                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = crate::query_opt(
+                tx,
+                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
+                [&run_id],
+                map_agent_run_row,
+            )?
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
                 || patch.status.is_some_and(|st| {
@@ -256,23 +209,19 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let sql = match (thread_id.is_some(), only_active) {
-            (true, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (true, false) => format!(
-                "{AGENT_RUN_SELECT} WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2"
-            ),
-            (false, true) => format!(
-                "{AGENT_RUN_SELECT} WHERE {ACTIVE_RUN_STATUS_SQL} ORDER BY updated_at_ms DESC LIMIT ?1"
-            ),
-            (false, false) => {
-                format!("{AGENT_RUN_SELECT} ORDER BY updated_at_ms DESC LIMIT ?1")
-            }
+        let where_sql = match (thread_id.is_some(), only_active) {
+            (true, true) => format!("WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL}"),
+            (true, false) => "WHERE thread_id = ?1".to_owned(),
+            (false, true) => format!("WHERE {ACTIVE_RUN_STATUS_SQL}"),
+            (false, false) => String::new(),
         };
         let mut runs = if let Some(tid) = thread_id {
+            let sql =
+                format!("{AGENT_RUN_SELECT} {where_sql} ORDER BY updated_at_ms DESC LIMIT ?2");
             crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
         } else {
+            let sql =
+                format!("{AGENT_RUN_SELECT} {where_sql} ORDER BY updated_at_ms DESC LIMIT ?1");
             crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
         };
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
@@ -283,14 +232,11 @@ impl StorageHandle {
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
         let now = now_unix_ms();
         self.write(move |conn| {
-            let changed = conn
-                .execute(
-                    "UPDATE agent_runs
-                     SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1
-                     WHERE status IN ('running', 'backoff_wait')",
-                    [now],
-                )
-                .map_err(map_sqlite_err)?;
+            let changed = exec_cached(
+                conn,
+                "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')",
+                [now],
+            )?;
             Ok(u32::try_from(changed).unwrap_or(u32::MAX))
         })
     }
@@ -361,13 +307,9 @@ impl StorageHandle {
 
     /// Lists all steps for an `agent_runs` execution in order.
     pub fn list_run_steps(&self, run_id: &str) -> BistreResult<Vec<RunStepRecord>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
-            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key,
-                    status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms
-             FROM run_steps WHERE run_id = ?1
-             ORDER BY step_index ASC, created_at_ms ASC",
+            &*self.open_reader()?,
+            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE run_id = ?1 ORDER BY step_index ASC, created_at_ms ASC",
             [run_id],
             map_run_step_row,
         )
@@ -391,12 +333,11 @@ impl StorageHandle {
         let id = Uuid::now_v7().to_string();
         let now = now_unix_ms();
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+            exec_cached(
+                conn,
+                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
                 params![id, thread_id, run_id, clean, attachments_json, now],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             Ok(SteeringMessage {
                 id,
                 thread_id,
@@ -411,8 +352,7 @@ impl StorageHandle {
 
     /// Lists pending steering messages for a thread in FIFO order.
     pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
-        let conn = self.open_reader()?;
-        list_pending_steering_on(&conn, thread_id)
+        list_pending_steering_on(&*self.open_reader()?, thread_id)
     }
 
     /// Atomically pops all pending steering messages for a thread and marks them `injected`.
@@ -420,12 +360,11 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let mut items = list_pending_steering_on(tx, &thread_id)?;
             if !items.is_empty() {
-                tx.execute(
-                    "UPDATE steering_queue SET status = 'injected'
-                     WHERE thread_id = ?1 AND status = 'pending'",
+                exec_cached(
+                    tx,
+                    "UPDATE steering_queue SET status = 'injected' WHERE thread_id = ?1 AND status = 'pending'",
                     [&thread_id],
-                )
-                .map_err(map_sqlite_err)?;
+                )?;
                 for item in &mut items {
                     "injected".clone_into(&mut item.status);
                 }
@@ -437,12 +376,12 @@ impl StorageHandle {
     /// Cancels and removes a pending steering message before it is injected.
     pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
         self.write(move |conn| {
-            conn.execute(
+            exec_cached(
+                conn,
                 "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1",
                 [&steering_id],
             )
-            .map_err(map_sqlite_err)?;
-            Ok(())
+            .map(|_| ())
         })
     }
 
@@ -487,24 +426,19 @@ impl StorageHandle {
         let batch_size = i64::try_from(capped).unwrap_or(500);
         let mut scan_after = i64::try_from(after_cursor).unwrap_or(i64::MAX);
         let mut stmt = conn
-            .prepare_cached(
-                "SELECT cursor, thread_id, event_json, created_at_ms
-                 FROM engine_events_log
-                 WHERE cursor > ?1
-                 ORDER BY cursor ASC
-                 LIMIT ?2",
-            )
+            .prepare_cached("SELECT cursor, thread_id, event_json, created_at_ms FROM engine_events_log WHERE cursor > ?1 ORDER BY cursor ASC LIMIT ?2")
             .map_err(map_sqlite_err)?;
 
         let mut out = Vec::with_capacity(capped);
         while out.len() < capped {
             let rows = stmt
                 .query_map(params![scan_after, batch_size], |row| {
-                    let cursor_raw: i64 = row.get(0)?;
-                    let thread_id: Option<String> = row.get(1)?;
-                    let event_json: String = row.get(2)?;
-                    let created_at_ms: i64 = row.get(3)?;
-                    Ok((cursor_raw, thread_id, event_json, created_at_ms))
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
                 })
                 .map_err(map_sqlite_err)?;
 
@@ -527,11 +461,7 @@ impl StorageHandle {
                         }
                     }
                     Err(err) => {
-                        tracing::warn!(
-                            cursor = cursor_raw,
-                            error = %err,
-                            "skipping corrupt engine_events_log row"
-                        );
+                        tracing::warn!(cursor = cursor_raw, error = %err, "skipping corrupt engine_events_log row");
                     }
                 }
             }
@@ -575,8 +505,7 @@ pub(crate) fn list_pending_steering_on(
 ) -> BistreResult<Vec<SteeringMessage>> {
     crate::query_all(
         conn,
-        "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms
-         FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC",
+        "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC",
         [thread_id],
         map_steering_row,
     )

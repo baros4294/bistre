@@ -113,13 +113,18 @@ pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> B
 }
 
 fn apply_v2_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    for (col, def) in [
-        ("is_pinned", "INTEGER NOT NULL DEFAULT 0"),
-        ("topic", "TEXT NOT NULL DEFAULT 'general'"),
-        ("assistant_id", "TEXT NOT NULL DEFAULT 'bistre_archivist'"),
-    ] {
-        add_column_if_missing(tx, "threads", col, def)?;
-    }
+    add_columns(
+        tx,
+        &[
+            ("threads", "is_pinned", "INTEGER NOT NULL DEFAULT 0"),
+            ("threads", "topic", "TEXT NOT NULL DEFAULT 'general'"),
+            (
+                "threads",
+                "assistant_id",
+                "TEXT NOT NULL DEFAULT 'bistre_archivist'",
+            ),
+        ],
+    )?;
     apply_batch_tx(tx, "v1_to_v2", SCHEMA_V2_EXPAND_SQL)
 }
 
@@ -128,8 +133,7 @@ fn apply_v2_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
 fn apply_v4_cleanup_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     let legacy_exists: bool = query_one(
         tx,
-        "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1
-            AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'))",
+        "SELECT EXISTS(SELECT 1 FROM assistants WHERE is_builtin = 1 AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'))",
         [],
         |r| r.get(0),
     )?;
@@ -137,43 +141,30 @@ fn apply_v4_cleanup_tx(tx: &Transaction<'_>) -> BistreResult<()> {
         let now = now_unix_ms();
         exec_cached(
             tx,
-            "INSERT OR IGNORE INTO assistants
-                 (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
-             VALUES (?1, 'Default', '', '', 'chat', 'DF', 1,
-                 COALESCE((SELECT created_at_ms FROM assistants WHERE id = 'bistre_archivist' LIMIT 1), ?2))",
+            "INSERT OR IGNORE INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, COALESCE((SELECT created_at_ms FROM assistants WHERE id = 'bistre_archivist' LIMIT 1), ?2))",
             params![DEFAULT_ASSISTANT_ID, now],
         )?;
     }
     exec_cached(
         tx,
-        "UPDATE threads SET assistant_id = ?1
-         WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+        "UPDATE threads SET assistant_id = ?1 WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
         [DEFAULT_ASSISTANT_ID],
     )?;
-    if durability::query_exists(
-        tx,
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        "cron_jobs",
-    )? {
+    if durability::fts_table_exists(tx, "cron_jobs")? {
         exec_cached(
             tx,
-            "UPDATE cron_jobs SET assistant_id = ?1
-             WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+            "UPDATE cron_jobs SET assistant_id = ?1 WHERE assistant_id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
             [DEFAULT_ASSISTANT_ID],
         )?;
     }
     exec_cached(
         tx,
-        "DELETE FROM assistants
-         WHERE is_builtin = 1
-           AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
+        "DELETE FROM assistants WHERE is_builtin = 1 AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
         [],
     )?;
     exec_cached(
         tx,
-        "UPDATE threads SET title = 'New chat'
-         WHERE title = 'First Folio'
-           AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id)",
+        "UPDATE threads SET title = 'New chat' WHERE title = 'First Folio' AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id)",
         [],
     )
     .map(|_| ())
@@ -241,12 +232,8 @@ fn apply_v5_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     ];
     add_columns(tx, &alters)?;
     add_columns(tx, &WALLET_V5_COLUMNS)?;
-    tx.execute_batch(
-        "UPDATE providers SET icon_slug = 'openai' WHERE dialect = 'openai' AND icon_slug = '';
-         UPDATE providers SET icon_slug = 'gemini' WHERE dialect = 'google_gemini' AND icon_slug = '';
-         UPDATE providers SET icon_slug = 'anthropic' WHERE dialect = 'anthropic' AND icon_slug = '';",
-    )
-    .map_err(map_sqlite_err)
+    tx.execute_batch("UPDATE providers SET icon_slug = 'openai' WHERE dialect = 'openai' AND icon_slug = ''; UPDATE providers SET icon_slug = 'gemini' WHERE dialect = 'google_gemini' AND icon_slug = ''; UPDATE providers SET icon_slug = 'anthropic' WHERE dialect = 'anthropic' AND icon_slug = '';")
+        .map_err(map_sqlite_err)
 }
 
 /// v12 -> v13 (additive, N-1 readable): repairs databases upgraded past v5 before
@@ -267,8 +254,7 @@ pub(crate) fn table_has_column(conn: &Connection, table: &str, column: &str) -> 
 pub(crate) fn ensure_default_workspace(conn: &Connection) -> BistreResult<()> {
     exec_cached(
         conn,
-        "INSERT OR IGNORE INTO workspaces (id, name, root_path, created_at_ms)
-         VALUES (?1, ?2, NULL, ?3)",
+        "INSERT OR IGNORE INTO workspaces (id, name, root_path, created_at_ms) VALUES (?1, ?2, NULL, ?3)",
         params![DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME, now_unix_ms()],
     )
     .map(|_| ())
@@ -276,14 +262,12 @@ pub(crate) fn ensure_default_workspace(conn: &Connection) -> BistreResult<()> {
 
 /// Seeds a single neutral Default assistant strictly when a fresh install has zero assistants.
 pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResult<()> {
-    let existing_count: i64 = query_one(conn, "SELECT COUNT(*) FROM assistants", [], |r| r.get(0))?;
-    if existing_count > 0 {
+    if query_one::<i64, _, _>(conn, "SELECT COUNT(*) FROM assistants", [], |r| r.get(0))? > 0 {
         return Ok(());
     }
     exec_cached(
         conn,
-        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms)
-         VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
+        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
         params![DEFAULT_ASSISTANT_ID, now_unix_ms()],
     )
     .map(|_| ())
@@ -332,29 +316,17 @@ fn seed_group_once(
     first_ts: i64,
     group: &[StarterProvider],
 ) -> BistreResult<()> {
-    if durability::query_exists(
-        conn,
-        "SELECT EXISTS(SELECT 1 FROM kv_meta WHERE key = ?1)",
-        seeded_key,
-    )? {
+    if crate::boot_snapshot::get_kv_meta_on(conn, seeded_key)?.is_some() {
         return Ok(());
     }
     for (ts, (id, name, dialect, base_url, icon)) in (first_ts..).zip(group) {
         exec_cached(
             conn,
-            "INSERT OR IGNORE INTO providers (id, name, dialect, base_url, default_model, key_hint,
-                                              is_enabled, is_builtin, use_server_state_cache,
-                                              icon_slug, custom_icon_path, created_at_ms, updated_at_ms)
-             VALUES (?1, ?2, ?3, ?4, '', '', 1, 1, 0, ?5, '', ?6, ?6)",
+            "INSERT OR IGNORE INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, '', '', 1, 1, 0, ?5, '', ?6, ?6)",
             params![id, name, dialect.as_str(), base_url, icon, ts],
         )?;
     }
-    exec_cached(
-        conn,
-        "INSERT OR REPLACE INTO kv_meta (key, value) VALUES (?1, '1')",
-        [seeded_key],
-    )
-    .map(|_| ())
+    crate::boot_snapshot::set_kv_meta_on(conn, seeded_key, "1")
 }
 
 /// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` (`A-121`) so stats writes
@@ -381,10 +353,6 @@ pub(crate) const SCHEMA_V9_PERF_INDEXES_SQL: &str = "CREATE INDEX IF NOT EXISTS 
 /// - `nodes(parent_id)` serves the foreign-key child lookup every node delete runs, so a
 ///   long chat deletes in linear time; `agent_runs(thread_id)` serves the chat delete cascade.
 pub(crate) const SCHEMA_V10_PRIVACY_AND_PARENT_SQL: &str = "DELETE FROM engine_events_log; DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads)); DELETE FROM agent_runs WHERE thread_id NOT IN (SELECT id FROM threads); CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes (parent_id); CREATE INDEX IF NOT EXISTS idx_agent_runs_thread ON agent_runs (thread_id);";
-
-/// Every FTS trigger (word, trigram, and CJK delete). Dropped together when an index is corrupt
-/// and recreated together by `rebuild_stale_search_index`.
-pub(crate) const SEARCH_TRIGGERS_SQL: &str = "CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_ad AFTER DELETE ON nodes BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); END; CREATE TRIGGER IF NOT EXISTS nodes_tri_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts_tri(nodes_fts_tri, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts_tri(rowid, content) VALUES (new.rowid, new.content); END; CREATE TRIGGER IF NOT EXISTS nodes_cjk_ad AFTER DELETE ON nodes BEGIN DELETE FROM nodes_fts_cjk WHERE rowid = old.rowid; END;";
 
 /// Drops every FTS trigger (corruption recovery).
 pub(crate) const DROP_SEARCH_TRIGGERS_SQL: &str = "DROP TRIGGER IF EXISTS nodes_ai; DROP TRIGGER IF EXISTS nodes_ad; DROP TRIGGER IF EXISTS nodes_au; DROP TRIGGER IF EXISTS nodes_tri_ai; DROP TRIGGER IF EXISTS nodes_tri_ad; DROP TRIGGER IF EXISTS nodes_tri_au; DROP TRIGGER IF EXISTS nodes_cjk_ad; DROP TRIGGER IF EXISTS memory_entries_ai; DROP TRIGGER IF EXISTS memory_entries_ad; DROP TRIGGER IF EXISTS memory_entries_au;";

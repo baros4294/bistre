@@ -414,3 +414,7 @@ pub(crate) struct LiveVoiceSessionConfig {
     pub allow_insecure_http: bool,
     pub billing: Option<super::stt_billing::LiveVoiceBilling>,
 }
+
+#[cfg(test)]
+#[path = "../tests/proptests/live_voice_ws_proptest.rs"]
+mod proptests;
