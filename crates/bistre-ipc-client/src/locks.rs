@@ -1,5 +1,5 @@
 //! Cross-process `StartupLock` (`daemon.start.lock`), `WriterLock` (`daemon.lock`),
-//! version-mismatch settling (`A-082`), and `bundled_daemon_exe` discovery.
+//! version-mismatch settling, and `bundled_daemon_exe` discovery.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,7 +56,7 @@ pub(crate) fn emit_sequenced_event(
 pub const DAEMON_START_WAIT: Duration = Duration::from_secs(10);
 
 /// Cross-process startup lock (`daemon.start.lock`) serializing cold-start daemon launches so
-/// concurrent windows never race `WriterLock` (`A-083`).
+/// concurrent windows never race `WriterLock`.
 #[derive(Debug)]
 pub struct StartupLock {
     _file: std::fs::File,
@@ -196,7 +196,7 @@ pub fn detached_daemon_relauncher(exe: PathBuf, data_dir: PathBuf) -> DaemonRela
     })
 }
 
-/// Single-connection startup probe combining liveness, ordered protocol/semver settling (`A-082`),
+/// Single-connection startup probe combining liveness, ordered protocol/semver settling,
 /// and initial health fetch: returns `Ok(Some(health))` when a compatible daemon is already running,
 /// `Ok(None)` when absent or after an older daemon releases `daemon.lock`, or an error when a newer
 /// or unparseable daemon blocks replacement.

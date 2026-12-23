@@ -254,7 +254,7 @@ pub fn evict_remote_file_cache(
     }
 }
 
-/// Removes all cached remote file references for `data_dir` in memory and on disk (`A-071`).
+/// Removes all cached remote file references for `data_dir` in memory and on disk.
 pub(crate) fn clear_remote_file_cache(data_dir: &Path) {
     lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache").remove(&cache_dir_key(data_dir));
     crate::forensic_cleanup::remove_file_if_present(&cache_file_path(data_dir), "remote_cache");
@@ -580,7 +580,7 @@ pub fn resolve_blob_path(data_dir: &Path, att: &StoredAttachment) -> Option<Path
     Some(data_dir.join("attachments").join(rest))
 }
 
-/// Reads bounded attachment bytes from `<data_dir>/attachments/` via a single descriptor (`A-124`).
+/// Reads bounded attachment bytes from `<data_dir>/attachments/` via a single descriptor.
 pub fn read_attachment_bytes(
     data_dir: &Path,
     att: &StoredAttachment,

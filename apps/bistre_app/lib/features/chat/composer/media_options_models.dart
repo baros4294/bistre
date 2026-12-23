@@ -20,7 +20,6 @@ bool? _optBool(Object? v) => v is bool ? v : null;
 Map<String, Object?> _subMap(Object? v) =>
     v is Map<String, Object?> ? v : const {};
 
-/// Returns true when [v] is a finite, strictly positive floating-point number.
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
 
 /// User-selected image generation options (`settings.media_options.image`).
