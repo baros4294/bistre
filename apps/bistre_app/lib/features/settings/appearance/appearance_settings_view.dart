@@ -435,6 +435,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             label: tr(L10nKey.settingsAppearanceAccent),
             bottom: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
                 Wrap(
                   spacing: 8,
@@ -452,7 +453,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -573,12 +573,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
         onPressed: () => setState(() => _moreDisplayOpen = !_moreDisplayOpen),
         child: BistreSpacing.xy(4, 10).pad(
           Row(
+            spacing: BistreSpacing.s8,
             children: [
               (_moreDisplayOpen
                       ? BistreUiIcon.chevronDown
                       : BistreUiIcon.chevronEnd)
                   .glyph(13, theme.inkMuted),
-              const SizedBox(width: BistreSpacing.s8),
               InkText.label(
                 tr(L10nKey.settingsAppearanceMoreOptions),
                 color: theme.inkSecondary,
