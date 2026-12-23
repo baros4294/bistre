@@ -754,7 +754,7 @@ where
             allowed_tool_names: allowed_tool_names.as_ref(),
             cancel_flag,
         };
-        crate::long_decode::finish_stream_with_resumes_and_hops(
+        crate::long_decode::finish_resumable_stream(
             &bg_ctx,
             &gem_ctx,
             can_bg_resume,

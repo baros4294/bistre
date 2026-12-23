@@ -191,7 +191,7 @@ pub(crate) fn build_invariant_breakdown(
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<InvariantBreakdown> {
     use crate::{context::cost, engine::engine_queries, engine_runs, provider_prefs};
-    let (thread, assistant) = engine_queries::get_thread_and_assistant(storage, thread_id)?;
+    let (thread, assistant) = engine_queries::load_thread_context(storage, thread_id)?;
     let (settings, asst) = (storage.load_settings()?, assistant.as_ref());
     let base_prompt = thread
         .system_prompt_override
@@ -385,7 +385,7 @@ impl crate::InProcessEngine {
         };
         let settings = self.storage.load_settings()?;
         let (thread, assistant) =
-            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
+            crate::engine::engine_queries::load_thread_context(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);

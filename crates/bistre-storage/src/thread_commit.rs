@@ -38,10 +38,7 @@ pub(crate) fn verify_parent_belongs_to_thread(
     Ok(())
 }
 
-pub(crate) fn insert_node_and_advance_head(
-    tx: &Transaction<'_>,
-    node: &NodeRecord,
-) -> BistreResult<()> {
+pub(crate) fn append_thread_node(tx: &Transaction<'_>, node: &NodeRecord) -> BistreResult<()> {
     verify_parent_belongs_to_thread(tx, &node.thread_id, node.parent_id.as_deref())?;
     exec_cached(
         tx,
@@ -263,7 +260,7 @@ fn persist_turn_node(
             return Ok(node);
         }
     }
-    insert_node_and_advance_head(tx, &node)?;
+    append_thread_node(tx, &node)?;
     Ok(node)
 }
 

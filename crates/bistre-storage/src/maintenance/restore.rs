@@ -70,10 +70,7 @@ pub(crate) struct SwappedRestoreState {
 
 /// Copies `src_path` into a private sibling temp file, verifies SQLite format, Bistre schema,
 /// integrity, and runs additive migrations if the backup is from an older schema version.
-pub(crate) fn stage_and_validate_backup(
-    src_path: &Path,
-    target_db_path: &Path,
-) -> BistreResult<StagedRestore> {
+pub(crate) fn stage_backup(src_path: &Path, target_db_path: &Path) -> BistreResult<StagedRestore> {
     let meta = std::fs::symlink_metadata(src_path).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => BistreError::new(DiagnosticKey::StorageNotFound),
         _ => io_err("restore_stat_source"),

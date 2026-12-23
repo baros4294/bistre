@@ -64,7 +64,7 @@ flutter build apk --config-only --release --target-platform android-arm64
 
 Keep it LF and review the diff. AGP's `aapt2` jar differs per OS: a refresh on Windows writes only the `-windows.jar` entry, so keep or update the `-linux.jar` entry CI needs (checked against Google Maven's published `.sha256`).
 
-## Versions and Releases
+## Releases
 The app version lives in `Cargo.toml` (`[workspace.package] version`, reported as `CORE_VERSION`) and `apps/bistre_app/pubspec.yaml` (`X.Y.Z+build`, the Windows resource and Android `versionCode`); `just guard` keeps them equal and `just version` prints it. When preparing a release, run `just bump X.Y.Z` (or `just bump patch|minor|major`), update `CHANGELOG.md`, and merge into `main`. Once CI passes on `main` for a raised version, `.github/workflows/release-tag.yml` tags `v<version>` and triggers `.github/workflows/release.yml`, which refuses any tag differing from the built version (Spec 10).
 
 ## CI at a Glance
