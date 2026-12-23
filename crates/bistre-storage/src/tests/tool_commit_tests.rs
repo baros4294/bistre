@@ -563,20 +563,21 @@ fn recover_interrupted_runs_prunes_event_log_strictly_above_retention() -> TestR
     );
     assert!(exists(&storage, 0)?);
 
-    // At cursor == MAX_RETAINED_EVENT_LOG_ROWS + 1 (4097, off 128 cadence), recovery prunes <= 1 only.
+    // At cursor == MAX_RETAINED_EVENT_LOG_ROWS + 128 (4224, on 128 cadence), recovery prunes <= 128 only.
     setup_thread_and_run(&storage)?;
     storage.write(move |conn| {
-        seed(conn, 1).map_err(crate::durability::map_sqlite_err)?;
-        seed(conn, 2).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, 128).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, 129).map_err(crate::durability::map_sqlite_err)?;
+        seed(conn, MAX_RETAINED_EVENT_LOG_ROWS + 127).map_err(crate::durability::map_sqlite_err)?;
         Ok(())
     })?;
     let batch_above_cap = storage.recover_interrupted_runs_atomic(&[])?;
     assert_eq!(batch_above_cap.recovered_runs.len(), 1);
     assert_eq!(
         storage.latest_event_cursor()?,
-        u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 1)?
+        u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 128)?
     );
-    assert!(!exists(&storage, 1)?);
-    assert!(exists(&storage, 2)?);
+    assert!(!exists(&storage, 128)?);
+    assert!(exists(&storage, 129)?);
     Ok(())
 }
