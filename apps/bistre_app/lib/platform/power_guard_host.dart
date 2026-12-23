@@ -71,21 +71,19 @@ class AndroidAccessibilityStatus {
 
 /// Thin platform-channel shim coordinating Android `specialUse` FGS, universal AOSP power checks,
 /// Accessibility Phone use setup, and optional Termux command execution. Safe no-op on desktop/tests.
-class BistrePowerGuardHost {
-  const BistrePowerGuardHost._();
-
+abstract final class BistrePowerGuardHost {
   static const _powerChannel = MethodChannel(
     AndroidHostContract.powerGuardChannel,
   );
   static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
   static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
-  static bool get isAndroid => Platform.isAndroid;
+  @visibleForTesting
+  static bool? isAndroidOverride;
+  static bool get isAndroid => isAndroidOverride ?? Platform.isAndroid;
 
-  static void attachPowerEventListener(
-    void Function(String eventKind) onEvent,
-  ) {
-    if (!Platform.isAndroid) return;
+  static void attachPowerEventListener(void Function(String) onEvent) {
+    if (!isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
       if (call.arguments
           case {AndroidHostContract.powerEventKeyEvent: final String kind}
@@ -97,7 +95,7 @@ class BistrePowerGuardHost {
   }
 
   static void detachPowerEventListener() {
-    if (!Platform.isAndroid) return;
+    if (!isAndroid) return;
     _powerChannel.setMethodCallHandler(null);
   }
 
@@ -107,7 +105,7 @@ class BistrePowerGuardHost {
     T fallback, [
     Map<String, Object?>? args,
     bool? isAndroidOverride,
-  ]) => !(isAndroidOverride ?? Platform.isAndroid)
+  ]) => !(isAndroidOverride ?? isAndroid)
       ? Future<T>.value(fallback)
       : invokeHostChannel<T>(ch, method, fallback, args: args);
 
@@ -118,8 +116,11 @@ class BistrePowerGuardHost {
     bool? ov,
   ]) => _invoke<Map<Object?, Object?>?>(ch, m, null, a, ov);
 
-  static Future<bool> _invokeBool(MethodChannel ch, String m) =>
-      _invoke<bool>(ch, m, false);
+  static Future<bool> _invokeBool(
+    MethodChannel ch,
+    String m, [
+    Map<String, Object?>? a,
+  ]) => _invoke<bool>(ch, m, false, a);
 
   static Future<AndroidPowerState> _invokePowerState(
     String m, [
@@ -150,19 +151,14 @@ class BistrePowerGuardHost {
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');
-
   static Future<AndroidPowerState> getAndroidPowerState() =>
       _invokePowerState('getPowerState');
-
   static Future<AndroidPowerState> requestIgnoreBatteryOptimizations() =>
       _invokePowerState('requestIgnoreBatteryOptimizations');
-
   static Future<AndroidPowerState> requestNotificationPermission() =>
       _invokePowerState('requestNotificationPermission');
-
   static Future<bool> openAndroidAppSettings() =>
       _invokeBool(_powerChannel, 'openAppSettings');
-
   static Future<AndroidTermuxStatus> getTermuxStatus() async =>
       _decodeTermuxStatus(await _invokeMap(_termuxChannel, 'getStatus'));
 
@@ -202,9 +198,8 @@ class BistrePowerGuardHost {
     @visibleForTesting bool? isAndroidOverride,
   }) async {
     String tr(L10nKey k) => translateKey?.call(k) ?? k.key;
-    ({bool ok, String outputText}) fail(String msg) =>
-        (ok: false, outputText: msg);
-    if (!(isAndroidOverride ?? Platform.isAndroid)) {
+    ({bool ok, String outputText}) fail(String m) => (ok: false, outputText: m);
+    if (!(isAndroidOverride ?? isAndroid)) {
       return fail(tr(L10nKey.hostTermuxAndroidOnly));
     }
     try {

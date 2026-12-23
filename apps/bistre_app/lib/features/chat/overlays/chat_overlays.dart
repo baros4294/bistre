@@ -33,96 +33,104 @@ class PinnedRepliesModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final pinned = controller.pinnedNodes, media = MediaQuery.sizeOf(context);
     return BistreModalDialog(
       title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: onClose,
+      showDivider: true,
       maxWidth: (media.width * 0.92).clamp(280.0, 560.0),
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
-      child: bistreColumn([
-        const FolioDivider(),
-        if (pinned.isEmpty)
-          BistreSpacing.xy(0, BistreSpacing.s24).pad(
-            InkText.compact(
-              l10n.t(L10nKey.chatPinnedEmpty),
-              color: theme.inkMuted,
-            ).centered,
-          )
-        else
-          ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.separated(
-              shrinkWrap: pinned.length <= 6,
-              itemCount: pinned.length,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: BistreSpacing.s8),
-              itemBuilder: (_, index) =>
-                  _pinnedCard(theme, l10n, pinned[index]),
+      child: pinned.isEmpty
+          ? BistreSpacing.xy(0, BistreSpacing.s24).pad(
+              Center(
+                heightFactor: 1,
+                child: InkText.compact(
+                  l10n.t(L10nKey.chatPinnedEmpty),
+                  color: t.inkMuted,
+                ),
+              ),
+            )
+          : ScrollEdgeFade(
+              fadeColor: t.bgElevated,
+              child: ListView.separated(
+                shrinkWrap: pinned.length <= 6,
+                itemCount: pinned.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: BistreSpacing.s8),
+                itemBuilder: (_, i) => _pinnedCard(t, l10n, pinned[i]),
+              ),
             ),
-          ).flexible,
-      ], spacing: BistreSpacing.s12),
     );
   }
 
   Widget _pinnedCard(
-    BistreThemeData theme,
+    BistreThemeData t,
     BistreLocalizationController l10n,
     EngineNode node,
-  ) {
-    final roleLabel = l10n.t(
-      node.role == 'user' ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
-    );
-    Widget btn(L10nKey key, VoidCallback onPressed) =>
-        EngravedButton(label: l10n.t(key), compact: true, onPressed: onPressed);
-    return FolioSurface(
-      borderRadius: 10,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s4,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: BistreSpacing.s4,
-            runSpacing: BistreSpacing.s4,
-            children: [
-              InkText.label(roleLabel, color: theme.accentBrass),
-              Wrap(
-                spacing: BistreSpacing.s4,
-                runSpacing: BistreSpacing.s4,
-                children: [
-                  btn(L10nKey.chatPinnedShow, () {
-                    onClose();
-                    unawaited(controller.revealNode(node.threadId, node.id));
-                  }),
-                  btn(
+  ) => FolioSurface(
+    borderRadius: 10,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s4,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: BistreSpacing.s4,
+          runSpacing: BistreSpacing.s4,
+          children: [
+            InkText.label(
+              l10n.t(
+                node.role == 'user'
+                    ? L10nKey.shellRoleUser
+                    : L10nKey.shellRoleAssistant,
+              ),
+              color: t.accentBrass,
+            ),
+            Wrap(
+              spacing: BistreSpacing.s4,
+              runSpacing: BistreSpacing.s4,
+              children: [
+                for (final (k, fn) in [
+                  (
+                    L10nKey.chatPinnedShow,
+                    () {
+                      onClose();
+                      unawaited(controller.revealNode(node.threadId, node.id));
+                    },
+                  ),
+                  (
                     L10nKey.chatActionCopy,
                     () => unawaited(controller.copyText(node.content)),
                   ),
-                  btn(
+                  (
                     L10nKey.chatUnpinReply,
                     () => unawaited(controller.togglePinNode(node.id)),
                   ),
-                ],
-              ),
-            ],
-          ),
-          OwnDirection(
-            text: node.content.trim(),
-            child: InkText.compact(
-              node.content.trim(),
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
+                ])
+                  EngravedButton(
+                    label: l10n.t(k),
+                    compact: true,
+                    onPressed: fn,
+                  ),
+              ],
             ),
+          ],
+        ),
+        OwnDirection(
+          text: node.content.trim(),
+          child: InkText.compact(
+            node.content.trim(),
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 /// Modal displaying extracted web source citations and collapsible raw turn metadata JSON.
@@ -173,21 +181,23 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final sources = c.groundingFor(widget.node.id),
         pretty = _prettyMeta(),
         media = MediaQuery.sizeOf(context);
-    return _overlayModalFrame(
-      theme,
-      _l,
+    return BistreModalDialog(
       icon: BistreUiIcon.info,
       title: _l.t(L10nKey.chatTurnDetails),
-      trailing: EngravedButton(
+      singleLineTitle: false,
+      headerTrailing: EngravedButton(
         label: _l.t(L10nKey.chatActionCopy),
         compact: true,
         onPressed: () => unawaited(c.copyText(pretty)),
       ),
+      closeLabel: _l.t(L10nKey.shellClose),
       onClose: widget.onClose,
+      showDivider: true,
       reduceMotionOverride: c.reduceMotionOverride,
       maxWidth: (media.width * 0.92).clamp(280.0, 620.0),
       maxHeight: media.height * 0.78,
-      body: ScrollEdgeFade.singleChild(
+      closeIconSize: 15,
+      child: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -411,21 +421,21 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
           EngravedButton(label: _l.t(k), compact: true, icon: i, onPressed: cb),
     ];
 
-    return _overlayModalFrame(
-      _t,
-      _l,
+    return BistreModalDialog(
       icon: BistreUiIcon.paperclip,
       title: att.name,
-      singleLineTitle: true,
       subtitle: _l.joinMeta([att.mimeType, _l.fileSize(att.sizeBytes)]),
+      closeLabel: _l.t(L10nKey.shellClose),
       onClose: widget.onClose,
+      showDivider: true,
       reduceMotionOverride: widget.reduceMotionOverride,
       maxWidth: (media.width * 0.92).clamp(280.0, 720.0),
       maxHeight: media.height * 0.82,
-      body: _body(),
+      closeIconSize: 15,
       footer: btns.isEmpty
           ? null
           : Wrap(spacing: 8, runSpacing: 8, children: btns),
+      child: _body(),
     );
   }
 
@@ -476,92 +486,47 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   Widget _note(String message) =>
       BistreSpacing.symV(16).pad(InkText.compact(message, color: _t.inkMuted));
 
-  Widget _textPanel(String text, {required bool cut}) => bistreColumn([
-    Stack(
-      children: [
-        ScrollEdgeFade.singleChild(
-          fadeColor: _t.bgElevated,
-          child: FolioSurface(
-            borderRadius: 8,
-            child: BistreSelectableRegion(
-              child: InkText(text, role: InkTextRole.codeBlock),
+  Widget _textPanel(String text, {required bool cut}) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Stack(
+        children: [
+          ScrollEdgeFade.singleChild(
+            fadeColor: _t.bgElevated,
+            child: FolioSurface(
+              borderRadius: 8,
+              child: BistreSelectableRegion(
+                child: InkText(text, role: InkTextRole.codeBlock),
+              ),
             ),
           ),
-        ),
-        PositionedDirectional(
-          top: 4,
-          end: 4,
-          child: BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 14,
-            semanticsLabel: _l.t(L10nKey.chatActionCopy),
-            onPressed: () => unawaited(
-              Clipboard.setData(ClipboardData(text: text))
-                  .then((_) => widget.onCopied?.call()),
+          PositionedDirectional(
+            top: 4,
+            end: 4,
+            child: BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 14,
+              semanticsLabel: _l.t(L10nKey.chatActionCopy),
+              onPressed: () => unawaited(
+                Clipboard.setData(ClipboardData(text: text))
+                    .then((_) => widget.onCopied?.call()),
+              ),
             ),
           ),
+        ],
+      ).flexible,
+      if (cut)
+        BistreSpacing.only(t: 8).pad(
+          InkText.caption(
+            _l.t(L10nKey.viewerTextCut, {
+              'size': _l.fileSize(kMaxViewerTextBytes),
+            }),
+          ),
         ),
-      ],
-    ).flexible,
-    if (cut)
-      BistreSpacing.only(t: 8).pad(
-        InkText.caption(
-          _l.t(L10nKey.viewerTextCut, {
-            'size': _l.fileSize(kMaxViewerTextBytes),
-          }),
-        ),
-      ),
-  ]);
+    ],
+  );
 }
 
 /// Longest side an attachment preview is decoded at.
 const int kMaxPreviewDecodePx = 2560;
-
-Widget _overlayModalFrame(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required BistreUiIcon icon,
-  required String title,
-  String? subtitle,
-  bool singleLineTitle = false,
-  Widget? trailing,
-  required VoidCallback onClose,
-  required bool reduceMotionOverride,
-  required double maxWidth,
-  required double maxHeight,
-  required Widget body,
-  Widget? footer,
-}) => FolioModalBackdrop(
-  onDismiss: onClose,
-  reduceMotionOverride: reduceMotionOverride,
-  child: GestureDetector(
-    excludeFromSemantics: true,
-    onTap: () {},
-    child: FolioSurface(
-      tone: FolioTone.elevated,
-      borderRadius: 12,
-      padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-      boxShadow: theme.floatingShadow,
-      child: bistreColumn([
-        BistrePanelHeader(
-          title: title,
-          role: InkTextRole.titleMedium,
-          singleLine: singleLineTitle,
-          subtitle: subtitle,
-          leading: BistreIcon.accent(icon),
-          badge: trailing,
-          trailing: bistreCloseButton(
-            l10n.t(L10nKey.shellClose),
-            onClose,
-            size: 15,
-            dimension: 34,
-          ),
-          trailingGap: trailing == null ? 0 : BistreSpacing.s4,
-        ),
-        const FolioDivider(),
-        body.flexible,
-        ?footer,
-      ], spacing: BistreSpacing.s12),
-    ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
-  ),
-);

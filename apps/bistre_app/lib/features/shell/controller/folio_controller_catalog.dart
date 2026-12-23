@@ -483,18 +483,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
       attachment.mimeType.startsWith('image/') &&
       attachment.mimeType != 'image/svg+xml';
 
-  Future<void> copyPictureOf(ComposerAttachment attachment) async {
-    final ok = await runNonFatal(
-      'copy_picture',
-      () => BistreDesktopHost.copyPicture(attachment.path),
-      false,
-    );
-    showToast(
-      ok ? L10nKey.toastCopied : L10nKey.viewerCopyFailed,
-      tone: ok ? ToastTone.ok : ToastTone.error,
-    );
-  }
-
   Future<void> saveCopyOf(ComposerAttachment attachment, String title) async {
     final ext = _extensionOf(attachment.name);
     await saveFileWithOutcome(
@@ -535,20 +523,6 @@ mixin FolioCatalogMixin on FolioControllerBase {
     media.playingAttachment = null;
     if (attachment != null) unawaited(openInAppOf(attachment));
   }
-
-  Future<void> stopPlayback() => BistreDesktopHost.stopAudioPlayback();
-
-  Future<void> openDataFolder() async {
-    final dir = catalog.storageStats?.dataDir ?? '';
-    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
-  }
-
-  Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>
-      guardControllerBoolToast(
-        this,
-        () => gateway.backupDatabase(destPath),
-        notifySuccess ? L10nKey.toastBackupSaved : null,
-      );
 
   Future<void> saveFileWithOutcome({
     required String title,
@@ -604,13 +578,24 @@ mixin FolioCatalogMixin on FolioControllerBase {
     );
   }
 
-  Future<String?> exportActiveThread(String format) async {
+  Future<String?> exportActiveThread(
+    String format, {
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
+  }) async {
     final tid = threadStore.activeThread?.id;
     return tid == null
         ? null
         : guardNullable(
             () async => sanitizePortableExport(
-              await gateway.exportThread(threadId: tid, format: format),
+              await gateway.exportThread(
+                threadId: tid,
+                format: format,
+                branchScope: branchScope,
+                includeThinking: includeThinking,
+                includeTools: includeTools,
+              ),
               format,
             ),
           );
@@ -631,8 +616,16 @@ mixin FolioCatalogMixin on FolioControllerBase {
     String format, {
     required String saveTitle,
     String? filterLabel,
+    String? branchScope,
+    bool? includeThinking,
+    bool? includeTools,
   }) async {
-    final content = await exportActiveThread(format);
+    final content = await exportActiveThread(
+      format,
+      branchScope: branchScope,
+      includeThinking: includeThinking,
+      includeTools: includeTools,
+    );
     if (content == null) return;
     final ext = exportFileExtension(format);
     if (!BistreDesktopHost.canSaveFiles) {

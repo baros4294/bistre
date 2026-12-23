@@ -9,7 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 export 'settings_master_detail.dart'
-    show SettingsOptionTile, buildSettingsEntityList;
+    show buildSettingsEntityList, buildSettingsOptionTile;
 
 /// Back button + title header shared by Settings sub-pages.
 class SettingsSubpageHeader extends StatelessWidget {
@@ -74,78 +74,56 @@ List<BistreSegmentedOption<T>> settingsSegmentedOptions<T>(
 ];
 
 /// Standard Settings row pairing a label/description with a [BistreSwitch].
-class SettingsToggleRow extends StatelessWidget {
-  const SettingsToggleRow({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.reduceMotionOverride,
-    required this.onChanged,
-    this.description,
-    this.enabled = true,
-    this.bottom,
-    this.anchorKey,
-  });
-
-  final String label;
-  final String? description, anchorKey;
-  final bool value, enabled, reduceMotionOverride;
-  final ValueChanged<bool> onChanged;
-  final Widget? bottom;
-
-  @override
-  Widget build(BuildContext context) => BistreSettingRow(
-    label: label,
-    description: description,
-    bottom: bottom,
-    anchorKey: anchorKey,
-    trailing: BistreSwitch(
-      value: value,
-      enabled: enabled,
-      semanticsLabel: label,
-      reduceMotionOverride: reduceMotionOverride,
-      onChanged: onChanged,
-    ),
-  );
-}
+Widget settingsToggleRow({
+  Key? key,
+  required String label,
+  required bool value,
+  required bool reduceMotionOverride,
+  required ValueChanged<bool> onChanged,
+  String? description,
+  bool enabled = true,
+  Widget? bottom,
+  String? anchorKey,
+}) => BistreSettingRow(
+  key: key,
+  label: label,
+  description: description,
+  bottom: bottom,
+  anchorKey: anchorKey,
+  trailing: BistreSwitch(
+    value: value,
+    enabled: enabled,
+    semanticsLabel: label,
+    reduceMotionOverride: reduceMotionOverride,
+    onChanged: onChanged,
+  ),
+);
 
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
-class SettingsDropdownRow<T> extends StatelessWidget {
-  const SettingsDropdownRow({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.options,
-    required this.onSelected,
-    this.dropdownKey,
-    this.description,
-    this.bottom,
-    this.anchorKey,
-  });
-
-  final String label;
-  final String? description, anchorKey;
-  final Key? dropdownKey;
-  final T selected;
-  final List<BistreDropdownOption<T>> options;
-  final ValueChanged<T> onSelected;
-  final Widget? bottom;
-
-  @override
-  Widget build(BuildContext context) => BistreSettingRow(
-    label: label,
-    description: description,
-    bottom: bottom,
-    anchorKey: anchorKey,
-    trailing: BistreDropdown<T>(
-      key: dropdownKey,
-      semanticsLabel: label,
-      selected: selected,
-      onSelected: onSelected,
-      options: options,
-    ),
-  );
-}
+Widget settingsDropdownRow<T>({
+  Key? key,
+  required String label,
+  required T selected,
+  required List<BistreDropdownOption<T>> options,
+  required ValueChanged<T> onSelected,
+  Key? dropdownKey,
+  String? description,
+  Widget? bottom,
+  String? anchorKey,
+}) => BistreSettingRow(
+  key: key,
+  label: label,
+  description: description,
+  bottom: bottom,
+  anchorKey: anchorKey,
+  trailing: BistreDropdown<T>(
+    key: dropdownKey,
+    semanticsLabel: label,
+    selected: selected,
+    onSelected: onSelected,
+    options: options,
+  ),
+);
 
 /// Caption-labeled [QuillInput] column shared by multi-field Settings forms.
 class SettingsLabeledInput extends StatelessWidget {
@@ -405,44 +383,29 @@ class SettingsInputRow extends StatelessWidget {
 }
 
 /// Compact single-line search [QuillInput] with an inline clear button when non-empty.
-class SettingsSearchField extends StatelessWidget {
-  const SettingsSearchField({
-    super.key,
-    this.fieldKey,
-    required this.controller,
-    required this.focusNode,
-    required this.placeholder,
-    required this.onChanged,
-    this.onSubmitted,
-  });
-
-  final Key? fieldKey;
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final String placeholder;
-  final VoidCallback onChanged;
-  final VoidCallback? onSubmitted;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    return QuillInput(
-      key: fieldKey,
-      controller: controller,
-      focusNode: focusNode,
-      placeholder: placeholder,
-      semanticsLabel: placeholder,
-      maxLines: 1,
-      compact: true,
-      submitOnEnter: false,
-      onChanged: (_) => onChanged(),
-      onSubmitted: onSubmitted ?? () {},
-      trailing: controller.text.isEmpty
-          ? null
-          : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
-              controller.clear();
-              onChanged();
-            }, size: 12),
-    );
-  }
-}
+Widget buildSettingsSearchField(
+  BistreLocalizationController l10n, {
+  Key? fieldKey,
+  required TextEditingController controller,
+  required FocusNode focusNode,
+  required String placeholder,
+  required VoidCallback onChanged,
+  VoidCallback? onSubmitted,
+}) => QuillInput(
+  key: fieldKey,
+  controller: controller,
+  focusNode: focusNode,
+  placeholder: placeholder,
+  semanticsLabel: placeholder,
+  maxLines: 1,
+  compact: true,
+  submitOnEnter: false,
+  onChanged: (_) => onChanged(),
+  onSubmitted: onSubmitted ?? () {},
+  trailing: controller.text.isEmpty
+      ? null
+      : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
+          controller.clear();
+          onChanged();
+        }, size: 12),
+);

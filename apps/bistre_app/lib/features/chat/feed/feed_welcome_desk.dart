@@ -11,36 +11,32 @@ import 'provider_quick_setup_card.dart';
 
 /// Quiet empty-chat desk resting gently above the centered composer, or the inline
 /// quick-setup card shown when no provider is configured yet.
-class FolioWelcomeDesk extends StatelessWidget {
-  const FolioWelcomeDesk({
-    super.key,
-    required this.scrollController,
-    required this.controller,
-  });
-
-  final ScrollController scrollController;
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final isPhone = isPhoneWidth(context);
-    final needsSetup = !controller.hasConfiguredProvider;
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        controller: scrollController,
-        padding: BistreSpacing.steb(
-          0,
-          needsSetup
-              ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
-              : (isPhone ? BistreSpacing.s16 : BistreSpacing.s24),
-          0,
-          BistreSpacing.s24,
-        ),
-        child:
-            ReadingColumn(
-                  child: bistreColumn([
+Widget buildFolioWelcomeDesk(
+  BuildContext context, {
+  required ScrollController scrollController,
+  required FolioController controller,
+}) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final isPhone = isPhoneWidth(context);
+  final needsSetup = !controller.hasConfiguredProvider;
+  return LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      controller: scrollController,
+      padding: BistreSpacing.steb(
+        0,
+        needsSetup
+            ? (isPhone ? BistreSpacing.s16 : BistreSpacing.s32)
+            : (isPhone ? BistreSpacing.s16 : BistreSpacing.s24),
+        0,
+        BistreSpacing.s24,
+      ),
+      child:
+          ReadingColumn(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: BistreSpacing.s24,
+                  children: [
                     DecoratedBox(
                       decoration: rubricMark(theme),
                       child: BistreSpacing.steb(
@@ -56,20 +52,20 @@ class FolioWelcomeDesk extends StatelessWidget {
                         onOpenProviders: () =>
                             controller.openSettings(SettingsTab.providers),
                       ),
-                  ], spacing: BistreSpacing.s24),
-                )
-                .align(
-                  needsSetup
-                      ? AlignmentDirectional.topCenter
-                      : AlignmentDirectional.bottomCenter,
-                )
-                .constrain(
-                  minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
-                    0.0,
-                    double.infinity,
-                  ),
+                  ],
                 ),
-      ),
-    );
-  }
+              )
+              .align(
+                needsSetup
+                    ? AlignmentDirectional.topCenter
+                    : AlignmentDirectional.bottomCenter,
+              )
+              .constrain(
+                minHeight: (constraints.maxHeight - BistreSpacing.s32).clamp(
+                  0.0,
+                  double.infinity,
+                ),
+              ),
+    ),
+  );
 }

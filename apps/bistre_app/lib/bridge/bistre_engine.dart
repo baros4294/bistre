@@ -512,11 +512,6 @@ class FrbBistreEngineGateway
   @override
   Future<bool> dataWipePending() => _bool('data_wipe_pending');
   @override
-  Future<String> exportThread({
-    required String threadId,
-    required String format,
-  }) => _str('export_thread', [threadId, format]);
-  @override
   Future<bool> cancelActiveRun(String id) => _bool('cancel_active_run', [id]);
   @override
   Future<bool> retryRunNow(String id) => _bool('retry_run_now', [id]);

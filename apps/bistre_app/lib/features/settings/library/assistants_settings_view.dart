@@ -475,7 +475,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   }) {
     final val = (milli ?? defaultMilli) / 1000.0;
     final label = l10n.t(labelKey);
-    return SettingsToggleRow(
+    return settingsToggleRow(
       anchorKey: anchorKey,
       label: label,
       description: milli != null
@@ -603,13 +603,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsOptionTile(
+                  buildSettingsOptionTile(
+                    context,
                     label: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
                     selected: _defaultProviderId.isEmpty,
                     onTap: () => setState(() => _defaultProviderId = ''),
                   ),
                   for (final p in ctrl.providers)
-                    SettingsOptionTile(
+                    buildSettingsOptionTile(
+                      context,
                       label: p.name,
                       leading: providerLabIcon(p, size: 15),
                       selected: _defaultProviderId == p.id,
