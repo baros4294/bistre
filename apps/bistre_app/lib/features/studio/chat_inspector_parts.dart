@@ -64,30 +64,31 @@ Widget buildInspectorDisclosure(
 }) => Column(
   crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
-    BistreInteractive(
-      semanticsLabel: badge != null ? '$label, $badge' : label,
-      expanded: open,
-      onTap: onToggle,
-      builder: (_, hovered, _) => bistrePanel(
-        hovered ? theme.hoverTint : null,
-        radius: BistreRadius.control,
-        child: BistreSpacing.xy(4, 8).pad(
-          Row(
-            spacing: 6,
-            children: [
-              InkText.label(
-                label,
-                color: theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ).exp,
-              if (badge != null)
-                InkText.caption(badge, color: theme.accentBrass, maxLines: 1),
-              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-                12,
-                theme.inkMuted,
-              ),
-            ],
+    Semantics(
+      header: true,
+      child: BistreInteractive(
+        semanticsLabel: badge != null ? '$label, $badge' : label,
+        expanded: open,
+        onTap: onToggle,
+        builder: (_, hovered, _) => bistrePanel(
+          hovered ? theme.hoverTint : null,
+          radius: BistreRadius.control,
+          child: BistreSpacing.xy(4, 8).pad(
+            Row(
+              spacing: 6,
+              children: [
+                InkText.label(
+                  label,
+                  color: theme.inkPrimary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (badge != null)
+                  InkText.caption(badge, color: theme.accentBrass, maxLines: 1),
+                (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                    .glyph(12, theme.inkMuted),
+              ],
+            ),
           ),
         ),
       ),
@@ -242,7 +243,10 @@ Widget buildInspectorActions(
         canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
         theme.inkSecondary,
       ),
-      InkText.caption(l10n.t(L10nKey.chatInspectorExportSection)),
+      InkText.caption(
+        l10n.t(L10nKey.chatInspectorExportSection),
+        isHeader: true,
+      ),
       for (final fmt in ChatExportFormat.values)
         act(fmt.inspectorKey, fmt.icon, () => fmt.run(l10n, controller)),
       BistreTwoPressConfirmButton.labeled(
@@ -273,12 +277,12 @@ Widget buildInspectorProjectDropdown(
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
       BistreDropdown<String>(
         options: [
-          BistreDropdownOption<String>(
+          BistreDropdownOption(
             value: '',
             label: l10n.t(L10nKey.chatInspectorNoProject),
           ),
           for (final p in ctrl.projects)
-            BistreDropdownOption<String>(
+            BistreDropdownOption(
               value: p.id,
               label: p.name,
               leading: BistreUiIcon.folder.glyph(

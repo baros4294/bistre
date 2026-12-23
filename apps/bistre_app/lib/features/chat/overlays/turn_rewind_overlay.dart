@@ -297,7 +297,11 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   ) => switch (item) {
     RewindBodySlot.turnsHeading => _padB(
       8,
-      InkText.label(l.t(L10nKey.rewindTurnsHeading), color: t.inkSecondary),
+      InkText.label(
+        l.t(L10nKey.rewindTurnsHeading),
+        color: t.inkSecondary,
+        isHeader: true,
+      ),
     ),
     RewindBodySlot.emptyTurns => _body(
       l.t(L10nKey.rewindEmptyTurns),
