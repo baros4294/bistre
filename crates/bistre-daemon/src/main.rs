@@ -52,23 +52,50 @@ struct DaemonCli {
     seed_synthetic: u32,
 }
 
-/// Hard cap on synthetic chats a perf seed may create.
-const MAX_SYNTHETIC_CHATS: u32 = 1000;
+/// Shared deadline-aware shutdown budget distinguishing urgent Windows session logoff
+/// (`WM_ENDSESSION`, 4s) from normal `--stop` and OS signals.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShutdownBudget {
+    deadline: std::time::Instant,
+    wal_reserve: Duration,
+}
 
-const CLI_HELP: &str = concat!(
-    " - resident background engine for Bistre\n\n",
-    "Usage: bistre-daemon [OPTIONS]\n\n",
-    "Options:\n",
-    "  --data-dir <PATH>       Override daemon data directory\n",
-    "  --active-scoped         Exit once idle with no active runs or cron jobs\n",
-    "  --health-check          Print JSON health snapshot and exit\n",
-    "  --stop                  Request graceful shutdown of a running daemon\n",
-    "  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n",
-    "  -V, --version           Print version and exit\n",
-    "  -h, --help              Print this help and exit\n\n",
-    "Env: RUST_LOG (log filter), LOCALAPPDATA / XDG_DATA_HOME (default data dir)\n",
-    "Example: bistre-daemon --health-check --data-dir /tmp/bistre-data",
-);
+#[cfg(any(windows, test))]
+pub(crate) const WIN32_ENDSESSION_BUDGET: Duration = Duration::from_secs(4);
+pub(crate) const NORMAL_WAL_RESERVE: Duration = Duration::from_secs(2);
+
+impl ShutdownBudget {
+    pub(crate) fn normal() -> Self {
+        Self::with_total(IPC_DRAIN_GRACE + NORMAL_WAL_RESERVE, NORMAL_WAL_RESERVE)
+    }
+    #[cfg(any(windows, test))]
+    pub(crate) fn urgent_windows_session() -> Self {
+        Self::with_total(WIN32_ENDSESSION_BUDGET, NORMAL_WAL_RESERVE)
+    }
+    pub(crate) fn with_total(total: Duration, wal_reserve: Duration) -> Self {
+        Self {
+            deadline: std::time::Instant::now() + total,
+            wal_reserve,
+        }
+    }
+    pub(crate) fn remaining(self) -> Duration {
+        self.deadline
+            .saturating_duration_since(std::time::Instant::now())
+    }
+    pub(crate) fn ipc_drain_timeout(self) -> Duration {
+        self.remaining()
+            .saturating_sub(self.wal_reserve)
+            .min(IPC_DRAIN_GRACE)
+    }
+    pub(crate) fn ipc_task_timeout(self) -> Duration {
+        let cap = self.remaining().saturating_sub(self.wal_reserve / 2);
+        self.ipc_drain_timeout()
+            .saturating_add(Duration::from_millis(250))
+            .min(cap)
+    }
+}
+
+const CLI_HELP: &str = " - resident background engine for Bistre\n\nUsage: bistre-daemon [OPTIONS]\n\nOptions:\n  --data-dir <PATH>       Override daemon data directory\n  --active-scoped         Exit once idle with no active runs or cron jobs\n  --health-check          Print JSON health snapshot and exit\n  --stop                  Request graceful shutdown of a running daemon\n  --seed-synthetic <N>    Seed up to 1000 synthetic chats (perf harness)\n  -V, --version           Print version and exit\n  -h, --help              Print this help and exit\n\nEnv: RUST_LOG (log filter), LOCALAPPDATA / XDG_DATA_HOME (default data dir)\nExample: bistre-daemon --health-check --data-dir /tmp/bistre-data";
 
 #[expect(clippy::print_stdout, reason = "CLI help, version, and health.")]
 fn cli_out(text: &str) -> ExitCode {
@@ -99,7 +126,7 @@ fn parse_cli() -> Result<DaemonCli, ExitCode> {
                 if let Some(Ok(s)) = args.next().map(std::ffi::OsString::into_string)
                     && let Ok(n) = s.parse::<u32>()
                 {
-                    cli.seed_synthetic = n.min(MAX_SYNTHETIC_CHATS);
+                    cli.seed_synthetic = n.min(1000);
                 }
             }
             Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
@@ -121,13 +148,14 @@ fn parse_cli() -> Result<DaemonCli, ExitCode> {
     Ok(cli)
 }
 
-/// Seeds `count` synthetic chats (6 alternating turns each) for the repeatable perf harness.
 fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()> {
     let storage = engine.storage();
     for i in 0..count {
         let title = format!("Synthetic chat {i:03}");
-        let thread = storage.create_thread(None, &title, ThreadMode::Act, None, None)?;
-        let mut parent: Option<String> = None;
+        let tid = storage
+            .create_thread(None, &title, ThreadMode::Act, None, None)?
+            .id;
+        let mut parent = None;
         for turn in 0..6_u32 {
             let (role, body) = if turn % 2 == 0 {
                 let q = format!("Question {turn} for chat {i}: how should we keep the WAL small?");
@@ -138,24 +166,15 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
                 );
                 (NodeRole::Assistant, a)
             };
-            let node = storage.append_node(thread.id.clone(), parent, role, body, None)?;
+            let node = storage.append_node(tid.clone(), parent, role, body, None)?;
             parent = Some(node.id);
         }
     }
     Ok(())
 }
 
-async fn run_health_check_and_exit(engine: &InProcessEngine) -> ExitCode {
-    match engine.health().await {
-        Ok(snap) => serde_json::to_string(&snap).map_or(ExitCode::SUCCESS, |json| cli_out(&json)),
-        Err(err) => {
-            tracing::error!(diagnostic = %err, "health check failed");
-            ExitCode::FAILURE
-        }
-    }
-}
-
 fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHandle<()> {
+    use tokio::sync::broadcast::error::RecvError;
     let mut power_rx = engine.power_coordinator().subscribe();
     tokio::spawn(async move {
         loop {
@@ -164,19 +183,13 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
                     let eng = Arc::clone(&engine);
                     match tokio::task::spawn_blocking(move || eng.reconcile_power_event(evt)).await
                     {
-                        Ok(Ok(_reconciled)) => {}
-                        Ok(Err(err)) => {
-                            tracing::warn!(key = err.key.as_key(), "power event handling failed");
-                        }
-                        Err(err) => {
-                            tracing::warn!(error = %err, "power event blocking task failed");
-                        }
+                        Ok(Ok(_)) => {}
+                        Ok(Err(e)) => tracing::warn!(key = e.key.as_key(), "power event failed"),
+                        Err(e) => tracing::warn!(error = %e, "power event blocking task failed"),
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "power event listener lagged");
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(RecvError::Lagged(skipped)) => tracing::warn!(skipped, "power listener lagged"),
+                Err(RecvError::Closed) => break,
             }
         }
     })
@@ -231,13 +244,11 @@ async fn bootstrap_daemon(
 
 async fn wait_for_os_shutdown_signal() {
     #[cfg(windows)]
-    {
-        shutdown_win32::wait_for_windows_console_signal().await;
-    }
+    shutdown_win32::wait_for_windows_console_signal().await;
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        async fn wait_sig(kind: SignalKind, name: &str) {
+        let wait_sig = |kind, name: &'static str| async move {
             match signal(kind) {
                 Ok(mut s) => {
                     if s.recv().await.is_some() {
@@ -251,17 +262,15 @@ async fn wait_for_os_shutdown_signal() {
                     std::future::pending::<()>().await;
                 }
             }
-        }
+        };
         tokio::select! {
             () = wait_sig(SignalKind::terminate(), "SIGTERM") => {}
             () = wait_sig(SignalKind::interrupt(), "SIGINT") => {}
         }
     }
     #[cfg(not(any(windows, unix)))]
-    {
-        if tokio::signal::ctrl_c().await.is_err() {
-            tracing::warn!("ctrl_c handler unavailable");
-        }
+    if tokio::signal::ctrl_c().await.is_err() {
+        tracing::warn!("ctrl_c handler unavailable");
     }
 }
 
@@ -289,20 +298,20 @@ async fn main() -> ExitCode {
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
         let seeded = tokio::task::spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_and_unlock(&engine, lock).await;
-        return match seeded {
-            Ok(Ok(())) => ExitCode::SUCCESS,
-            Ok(Err(err)) => {
-                tracing::error!(diagnostic = %err, "synthetic seed failed");
-                ExitCode::FAILURE
-            }
+        if matches!(seeded, Ok(Ok(()))) {
+            return ExitCode::SUCCESS;
+        }
+        tracing::error!("synthetic seed failed");
+        return ExitCode::FAILURE;
+    }
+    if cli.health_check {
+        let outcome = match engine.health().await {
+            Ok(snap) => serde_json::to_string(&snap).map_or(ExitCode::SUCCESS, |j| cli_out(&j)),
             Err(err) => {
-                tracing::error!(error = %err, "synthetic seed task failed");
+                tracing::error!(diagnostic = %err, "health check failed");
                 ExitCode::FAILURE
             }
         };
-    }
-    if cli.health_check {
-        let outcome = run_health_check_and_exit(&engine).await;
         shutdown_and_unlock(&engine, lock).await;
         return outcome;
     }
@@ -340,7 +349,7 @@ async fn spawn_resident_tasks(
         Arc::clone(engine),
         Arc::clone(&apps),
         Arc::clone(shutdown_tx),
-        ipc_stop_tx.subscribe(),
+        shutdown_tx.subscribe(),
         Arc::new(tray_active_tx),
     );
     #[cfg(not(target_os = "linux"))]
@@ -349,7 +358,7 @@ async fn spawn_resident_tasks(
     let hotkey_task = hotkey_linux::spawn_linux_hotkey_task(
         Arc::clone(engine),
         Arc::clone(&apps),
-        ipc_stop_tx.subscribe(),
+        shutdown_tx.subscribe(),
     );
     let idle_task = spawn_housekeeping_task(
         Arc::clone(engine),
@@ -361,7 +370,7 @@ async fn spawn_resident_tasks(
     );
     #[cfg(target_os = "linux")]
     let sleep_task =
-        power_linux::spawn_linux_sleep_watcher(engine.power_coordinator(), ipc_stop_tx.subscribe());
+        power_linux::spawn_linux_sleep_watcher(engine.power_coordinator(), shutdown_tx.subscribe());
     ResidentTasks {
         ipc_stop_tx,
         ipc_task,
@@ -390,15 +399,15 @@ async fn run_resident_daemon(
     #[cfg(windows)]
     let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     #[cfg(windows)]
-    let _win32_session =
-        power_win32::Win32SessionShutdownWatcher::spawn(Arc::clone(&shutdown_tx), drain_done_rx);
-
-    tracing::info!(
-        data_dir = %cli.data_dir.display(),
-        endpoint = %endpoint,
-        active_scoped = cli.active_scoped,
-        "bistre-daemon ready"
+    let (urgent_budget_tx, urgent_budget_rx) = watch::channel::<Option<ShutdownBudget>>(None);
+    #[cfg(windows)]
+    let _win32_session = power_win32::Win32SessionShutdownWatcher::spawn(
+        Arc::clone(&shutdown_tx),
+        urgent_budget_tx,
+        drain_done_rx,
     );
+
+    tracing::info!(data_dir = %cli.data_dir.display(), %endpoint, active_scoped = cli.active_scoped, "bistre-daemon ready");
 
     tokio::select! {
         () = wait_for_os_shutdown_signal() => {
@@ -412,12 +421,21 @@ async fn run_resident_daemon(
         }
     }
 
+    shutdown_tx.send_replace(true);
+    #[cfg(windows)]
+    let budget = urgent_budget_rx
+        .borrow()
+        .unwrap_or_else(ShutdownBudget::normal);
+    #[cfg(not(windows))]
+    let budget = ShutdownBudget::normal();
+
     drain_and_shutdown_daemon(
         #[cfg(unix)]
         &endpoint,
         &engine,
         lock,
         tasks,
+        budget,
     )
     .await;
     #[cfg(windows)]
@@ -428,7 +446,7 @@ async fn run_resident_daemon(
 }
 
 struct ResidentTasks {
-    ipc_stop_tx: watch::Sender<bool>,
+    ipc_stop_tx: watch::Sender<Option<ShutdownBudget>>,
     ipc_task: tokio::task::JoinHandle<()>,
     idle_task: tokio::task::JoinHandle<()>,
     power_task: tokio::task::JoinHandle<()>,
@@ -441,14 +459,15 @@ async fn drain_and_shutdown_daemon(
     engine: &InProcessEngine,
     lock: WriterLock,
     tasks: ResidentTasks,
+    budget: ShutdownBudget,
 ) {
-    // Signal listener and Linux background tasks to stop while draining in-flight RPCs (`D5-5`).
-    tasks.ipc_stop_tx.send_replace(true);
-    if tokio::time::timeout(IPC_DRAIN_GRACE + Duration::from_secs(1), tasks.ipc_task)
+    // Signal listener to stop and drain in-flight RPCs within the active shutdown budget (`D5-5`).
+    tasks.ipc_stop_tx.send_replace(Some(budget));
+    if tokio::time::timeout(budget.ipc_task_timeout(), tasks.ipc_task)
         .await
         .is_err()
     {
-        tracing::warn!("IPC server drain exceeded grace window");
+        tracing::warn!("IPC server drain exceeded shutdown budget");
     }
 
     #[cfg(target_os = "linux")]
@@ -467,13 +486,10 @@ async fn drain_and_shutdown_daemon(
     shutdown_and_unlock(engine, lock).await;
 }
 
-/// Checkpoints the engine, then releases the single-instance lock, logging (never hiding) a
-/// failed checkpoint.
-async fn shutdown_and_unlock(engine: &InProcessEngine, lock: WriterLock) {
+async fn shutdown_and_unlock(engine: &InProcessEngine, _lock: WriterLock) {
     if let Err(err) = engine.shutdown().await {
         tracing::warn!(key = err.key.as_key(), "engine shutdown checkpoint failed");
     }
-    drop(lock);
 }
 
 fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
@@ -486,21 +502,4 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) async fn race_stop<T>(
-    stop: &mut watch::Receiver<bool>,
-    fut: impl Future<Output = T>,
-) -> Option<T> {
-    if *stop.borrow() {
-        return None;
-    }
-    tokio::select! {
-        biased;
-        res = stop.wait_for(|&stopped| stopped) => {
-            if res.is_err() {
-                tracing::debug!("daemon stop channel closed");
-            }
-            None
-        }
-        val = fut => Some(val),
-    }
-}
+pub(crate) use ipc_server::race_stop;
