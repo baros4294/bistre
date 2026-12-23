@@ -64,7 +64,7 @@ impl InProcessEngine {
         if trimmed.is_empty() && stored_attachments.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
-        let turn = self.prepare_thread_turn(&thread_id)?;
+        let turn = self.prepare_thread_turn(&thread_id, (None, None))?;
 
         let meta_json = if stored_attachments.is_empty() {
             Some(crate::goal::human_turn_meta())

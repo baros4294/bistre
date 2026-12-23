@@ -153,9 +153,8 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
     catalog.assistants = assts;
     catalog.projects = projs;
     prefs.uiPrefs = const UiDisplayPrefs();
-    if (rawUi != null && rawUi.trim().isNotEmpty) {
+    if (rawUi != null && rawUi.trim().isNotEmpty)
       prefs.applyUiPrefsJson(rawUi, (e) => noteNonFatal('ui_prefs_reload', e));
-    }
     await loadExtendedKvPrefs();
     await loadModelPickerPrefs(force: true);
     await loadAgentWorkspaceConfig();
@@ -303,8 +302,7 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
         ),
       );
     }
-    if (clean.isNotEmpty &&
-        _normalizePreset(prefs.settings.trustPreset) == 'off') {
+    if (needTrust) {
       await updateSettings(
         prefs.settings.copyWith(trustPreset: 'guided_craft'),
         quiet: true,
@@ -376,9 +374,8 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
       done: done,
       isActive: () => session.chatState.dictationSeq == seq,
       onCleared: () {
-        if (session.chatState.dictationFallbackCompleter == done) {
+        if (session.chatState.dictationFallbackCompleter == done)
           session.chatState.dictationFallbackCompleter = null;
-        }
       },
     );
     if (rawPcm == null) {
@@ -432,26 +429,23 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
         switch (text.substring(_kDictateStatusPrefix.length)) {
           case 'mic_unavailable':
             if (!media.dictatingActive) return null;
-            if (BistreDesktopHost.canCaptureMic) {
+            if (BistreDesktopHost.canCaptureMic)
               return await _captureAndTranscribeFallback(seq);
-            }
             showToast(
               L10nKey.voiceDictateMicUnavailable,
               tone: ToastTone.error,
             );
           case 'cancelled':
-            if (!session.chatState.dictationPaused) {
+            if (!session.chatState.dictationPaused)
               showToast(L10nKey.voiceDictateCancelled);
-            }
           default:
             showToast(L10nKey.voiceDictateNoSpeech);
         }
         return null;
       }
       if (text.isEmpty) {
-        if (!session.chatState.dictationPaused) {
+        if (!session.chatState.dictationPaused)
           showToast(L10nKey.voiceDictateNoSpeech);
-        }
         return null;
       }
       return text;
@@ -507,9 +501,8 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
   ) async {
     if (_ttsEpoch != epoch || session.disposed) return;
     final spoke = await BistreDesktopHost.speakTextAloud(plain);
-    if (!spoke && _ttsEpoch == epoch && media.speakingNodeId == nodeId) {
+    if (!spoke && _ttsEpoch == epoch && media.speakingNodeId == nodeId)
       showToast(L10nKey.toastReadAloudUnavailable);
-    }
   }
 
   Future<void> speakAssistantMessage(String nodeId, String text) async {
@@ -555,9 +548,8 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
   Future<void> toggleLiveVoiceSession() async {
     if (media.liveVoiceConnecting) return;
     if (media.liveVoiceSessionId != null) return stopLiveVoice();
-    if (media.dictatingActive || session.chatState.dictationPaused) {
+    if (media.dictatingActive || session.chatState.dictationPaused)
       await stopDictation();
-    }
     final provider = activeProvider;
     final model = activeModelId.trim();
     if (provider == null || model.isEmpty) {
@@ -660,9 +652,8 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
       ..liveVoiceState = 'idle'
       ..liveVoiceError = null;
     _setLiveVoiceTranscript('', isUser: false);
-    if (pendingFallback != null && !pendingFallback.isCompleted) {
+    if (pendingFallback != null && !pendingFallback.isCompleted)
       pendingFallback.complete(false);
-    }
     if (wasHandsFree) await BistreDesktopHost.stopVoiceDictation();
     BistreDesktopHost.detachMicPcmListener();
     await BistreDesktopHost.stopMicCapture();
@@ -686,11 +677,10 @@ mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
       unawaited(BistreDesktopHost.stopAudioPlayback());
       media.liveVoiceState = 'listening';
     } else if (event.state == 'error' || event.state == 'closed') {
-      if (event.state == 'error') {
+      if (event.state == 'error')
         media.liveVoiceError = FolioControllerBase.extractDiagKey(
           event.detail ?? '',
         );
-      }
       media.liveVoiceSessionId = null;
       BistreDesktopHost.detachMicPcmListener();
       unawaited(BistreDesktopHost.stopMicCapture());

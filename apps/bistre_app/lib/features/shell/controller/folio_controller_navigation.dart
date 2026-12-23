@@ -25,9 +25,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> ensureSystemFontsLoaded() async {
     if (prefs.systemFontsLoaded || prefs.loadingSystemFonts) return;
     prefs.loadingSystemFonts = true;
-    prefs.systemFonts = await BistreFontManager.discoverSystemFonts();
-    prefs.systemFontsLoaded = true;
-    prefs.loadingSystemFonts = false;
+    prefs
+      ..systemFonts = await BistreFontManager.discoverSystemFonts()
+      ..systemFontsLoaded = true
+      ..loadingSystemFonts = false;
     if (!session.disposed) notify(StoreMask.prefs);
   }
 
@@ -124,18 +125,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
       for (final spec in ShortcutActionSpec.defaults)
         spec.id: spec.defaultCombo,
     };
-    final raw = prefs.settings.customShortcutsJson.trim();
-    if (raw.isNotEmpty) {
-      try {
-        if (jsonDecode(raw) case final Map<String, Object?> decoded) {
-          for (final MapEntry(:key, :value) in decoded.entries) {
-            if (value is String && value.trim().isNotEmpty) {
-              result[key] = value.trim();
-            }
-          }
+    if (tryDecodeJsonMap(prefs.settings.customShortcutsJson) case final m?) {
+      for (final kv in m.entries) {
+        if (kv.value is String && (kv.value! as String).trim().isNotEmpty) {
+          result[kv.key] = (kv.value! as String).trim();
         }
-      } on FormatException {
-        // Fallback safely to defaults.
       }
     }
     return result;
@@ -229,14 +223,9 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   // --- Navigation & Layout Controls ---
 
-  void _syncSidebarOpen(bool open) {
-    prefs.sidebarOpen = open;
-    sidebarOpenNotifier.value = open;
-  }
-
   void toggleSidebar() {
     final nextOpen = !prefs.sidebarOpen;
-    _syncSidebarOpen(nextOpen);
+    prefs.sidebarOpen = sidebarOpenNotifier.value = nextOpen;
     if (session.bootState != BootState.ready) return;
     // Wait until after the 240 ms sidebar slide settles before issuing the quiet SQLite write.
     unawaited(
@@ -263,9 +252,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   void toggleInspector() => _toggleSideDock(studio: false);
 
-  void openStudioPane() {
-    if (!prefs.studioPaneOpen) toggleStudioPane();
-  }
+  void openStudioPane() => prefs.studioPaneOpen ? null : toggleStudioPane();
 
   void toggleStudioPane() => _toggleSideDock(studio: true);
 
@@ -475,8 +462,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     final base = prefs.pendingQuietSettings ?? prevSettings;
     final next = patch(base);
     final seq = ++prefs.settingsSeq;
-    prefs.settings = next;
-    _syncSidebarOpen(next.sidebarOpen);
+    _applyLocalSettings(next);
     if (next.locale != prevLocale) await onLocaleSynced?.call(next.locale);
     if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
@@ -516,6 +502,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
       applySettingsPatch((_) => next, quiet: quiet);
 
+  void _applyLocalSettings(EngineSettings s) {
+    prefs.settings = s;
+    prefs.sidebarOpen = sidebarOpenNotifier.value = s.sidebarOpen;
+  }
+
   Future<bool> _enqueueSettingsPersist(
     int seq,
     EngineSettings next, {
@@ -539,8 +530,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
         if (prevSettings != null &&
             !session.disposed &&
             seq == prefs.settingsSeq) {
-          prefs.settings = prevSettings;
-          _syncSidebarOpen(prevSettings.sidebarOpen);
+          _applyLocalSettings(prevSettings);
         }
         failControllerWithToast(this, e);
         return false;

@@ -11,7 +11,6 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
-import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw, jsonMapList;
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
@@ -33,6 +32,7 @@ typedef _J = Map<String, Object?>;
 class FrbBistreEngineGateway
     with
         FrbSyncRpcMixin,
+        FrbSpendRpcMixin,
         FrbPromptRpcMixin,
         FrbModelCatalogRpcMixin,
         FrbSearchRpcMixin,
@@ -46,26 +46,24 @@ class FrbBistreEngineGateway
   final ExternalLibrary? _externalLibrary;
   bool _libInitialized = false;
 
-  Future<void> _void(String m, [List<Object?> p = const []]) => frbRpcRaw(m, p);
-  Future<bool> _bool(String m, [List<Object?> p = const []]) async =>
-      (await frbRpcRaw(m, p))! as bool;
-  Future<int> _int(String m, [List<Object?> p = const []]) async =>
-      ((await frbRpcRaw(m, p))! as num).toInt();
-  Future<int?> _optInt(String m, [List<Object?> p = const []]) async =>
-      ((await frbRpcRaw(m, p)) as num?)?.toInt();
-  Future<String> _str(String m, [List<Object?> p = const []]) async =>
-      (await frbRpcRaw(m, p))! as String;
+  Future<void> _void(String m, [List<Object?> p = const []]) =>
+      frbRpcJson(m, p);
+  Future<bool> _bool(String m, [List<Object?> p = const []]) =>
+      frbRpcBool(m, p);
+  Future<int> _int(String m, [List<Object?> p = const []]) => frbRpcInt(m, p);
+  Future<String> _str(String m, [List<Object?> p = const []]) =>
+      frbRpcStr(m, p);
   Future<String?> _optStr(String m, [List<Object?> p = const []]) async =>
-      (await frbRpcRaw(m, p)) as String?;
+      (await frbRpcJson(m, p)) as String?;
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
-      ((await frbRpcRaw(m, p))! as List<Object?>).cast<String>();
+      ((await frbRpcJson(m, p))! as List<Object?>).cast<String>();
   Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
       frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => switch (await frbRpcRaw(m, p)) {
+  ]) async => switch (await frbRpcJson(m, p)) {
     final _J v => f(v),
     _ => null,
   };
@@ -73,7 +71,7 @@ class FrbBistreEngineGateway
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => jsonMapList(await frbRpcRaw(m, p), f);
+  ]) => frbRpcList(m, f, p);
 
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);
@@ -494,7 +492,15 @@ class FrbBistreEngineGateway
     required String threadId,
     required String userNodeId,
     required String guidance,
-  }) => _str('regenerate_reply_guided', [threadId, userNodeId, guidance]);
+    String? providerId,
+    String? modelId,
+  }) => _str('regenerate_reply_guided', [
+    threadId,
+    userNodeId,
+    guidance,
+    providerId,
+    modelId,
+  ]);
   @override
   Future<int> exportChatsZip(String p) => _int('export_chats_zip', [p]);
   @override
@@ -521,31 +527,13 @@ class FrbBistreEngineGateway
       _void('save_draft', [id, text]);
   @override
   Future<String?> loadDraft(String id) async =>
-      ((await frbRpcRaw('load_draft', [id])) as Map?)?['text'] as String?;
+      ((await frbRpcJson('load_draft', [id])) as Map?)?['text'] as String?;
 
   @override
   Future<EngineSettings> loadSettings() => _settings('load_settings');
   @override
   Future<EngineSettings> saveSettings(EngineSettings s) =>
       _settings('save_settings', [s.toJson()]);
-  @override
-  Future<int> getWalletDailySpendMicros() => _int('wallet_daily_spend_micros');
-  @override
-  Future<List<EnginePurposeUsage>> getWalletUsageByPurpose(DateTime s) => _list(
-    'wallet_usage_by_purpose',
-    EnginePurposeUsage.fromJson,
-    [s.toUtc().millisecondsSinceEpoch],
-  );
-  @override
-  Future<EngineWalletSpendBreakdown> getWalletSpendBreakdown(DateTime? s) =>
-      _obj('wallet_spend_breakdown', EngineWalletSpendBreakdown.fromJson, [
-        s?.toUtc().millisecondsSinceEpoch ?? 0,
-      ]);
-  @override
-  Future<String> exportWalletLedger(DateTime? s, String format) => _str(
-    'export_wallet_ledger',
-    [s?.toUtc().millisecondsSinceEpoch ?? 0, format],
-  );
   @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       _obj('check_for_updates', EngineUpdateCheck.fromJson, [feedUrlOverride]);
@@ -557,7 +545,7 @@ class FrbBistreEngineGateway
   Future<String?> pendingUpdateVersion() => _optStr('pending_update_version');
   @override
   Future<String> installStagedUpdate() async =>
-      ((await frbRpcRaw('install_staged_update'))! as Map)['android_apk_path']
+      ((await frbRpcJson('install_staged_update'))! as Map)['android_apk_path']
           as String? ??
       '';
 
@@ -612,8 +600,9 @@ class FrbBistreEngineGateway
   @override
   Future<void> refreshPrices() => _void('refresh_prices');
   @override
-  Future<int?> modelContextTokens(String providerId, String model) =>
-      _optInt('model_context_tokens', [providerId, model]);
+  Future<int?> modelContextTokens(String providerId, String model) async =>
+      ((await frbRpcJson('model_context_tokens', [providerId, model])) as num?)
+          ?.toInt();
   @override
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,
@@ -652,7 +641,7 @@ class FrbBistreEngineGateway
   @override
   Future<List<EngineGroundingSource>> listThreadGrounding(String tid) async => [
     for (final r
-        in ((await frbRpcRaw('list_thread_grounding', [tid]))! as List)
+        in ((await frbRpcJson('list_thread_grounding', [tid]))! as List)
             .whereType<_J>())
       for (final s in (r['sources'] as List? ?? const []).whereType<_J>())
         EngineGroundingSource(

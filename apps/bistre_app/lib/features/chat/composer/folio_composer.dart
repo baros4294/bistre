@@ -265,10 +265,8 @@ class _FolioComposerState extends State<FolioComposer> {
 
   void _clearTriggerMenu() {
     if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
-    setState(() {
-      _triggerPrefix = _triggerQuery = '';
-      _triggerSelectedIndex = 0;
-    });
+    setState(() => _triggerPrefix = _triggerQuery = '');
+    _triggerSelectedIndex = 0;
   }
 
   Future<void> _submit({bool fromSendButton = false}) async {

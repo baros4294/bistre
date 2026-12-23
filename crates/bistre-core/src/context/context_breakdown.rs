@@ -387,7 +387,7 @@ impl crate::InProcessEngine {
         let (thread, assistant) =
             crate::engine::engine_queries::load_thread_context(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
-            self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
+            self.resolve_execution_target(&settings, &thread, assistant.as_ref(), (None, None))?;
         let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);
         let spoken = adv.speaking(&provider);
         let prices = self.pricing.snapshot();
