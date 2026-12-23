@@ -70,7 +70,7 @@ Widget _buildUsageReadout(
 ) => FolioSurface(
   tone: FolioTone.canvas,
   padding: const EdgeInsetsDirectional.all(10),
-  borderRadius: 9,
+  borderRadius: BistreRadius.r8,
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 2,

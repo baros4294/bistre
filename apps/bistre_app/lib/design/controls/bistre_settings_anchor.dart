@@ -403,50 +403,43 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       reduceMotionOverride: scope?.reduceMotionOverride ?? false,
     );
 
-    if (!active) return KeyedSubtree(key: _targetKey, child: widget.child);
-
-    if (reduceMotion) {
-      return KeyedSubtree(
-        key: _targetKey,
-        child: DecoratedBox(
-          key: ValueKey('setting_highlight_static_${widget.anchorKey}'),
-          decoration: bistreBox(
-            color: theme.accentBrass.withValues(
-              alpha: theme.isDark ? 0.16 : 0.11,
-            ),
-            radius: widget.borderRadius,
-            borderColor: theme.accentBrass,
-            borderWidth: 1.5,
-          ),
-          child: widget.child,
-        ),
-      );
-    }
+    Widget highlight(
+      String kind,
+      double fillAlpha,
+      double borderAlpha,
+      Widget? child,
+    ) => DecoratedBox(
+      key: ValueKey('setting_highlight_${kind}_${widget.anchorKey}'),
+      decoration: bistreBox(
+        color: theme.accentBrass.withValues(alpha: fillAlpha),
+        radius: widget.borderRadius,
+        borderColor: theme.accentBrass.withValues(alpha: borderAlpha),
+        borderWidth: 1.5,
+      ),
+      child: child,
+    );
 
     return KeyedSubtree(
       key: _targetKey,
-      child: AnimatedBuilder(
-        animation: _pulseCtrl,
-        child: widget.child,
-        builder: (context, child) {
-          final t = _pulseCtrl.value;
-          // Brief brass pulse peak then settle into a warm brass tint.
-          final peak = math.sin(t * math.pi);
-          final baseAlpha = theme.isDark ? 0.18 : 0.14;
-          final alpha = (baseAlpha + peak * 0.12).clamp(0.0, 0.35);
-          return DecoratedBox(
-            key: ValueKey('setting_highlight_pulse_${widget.anchorKey}'),
-            decoration: BoxDecoration(
-              color: theme.accentBrass.withValues(alpha: alpha),
-              borderRadius: widget.borderRadius,
-              border: BorderDirectional(
-                start: BorderSide(color: theme.accentBrass, width: 2.5),
-              ),
+      child: !active
+          ? widget.child
+          : reduceMotion
+          ? highlight('static', theme.isDark ? 0.16 : 0.11, 1.0, widget.child)
+          : AnimatedBuilder(
+              animation: _pulseCtrl,
+              child: widget.child,
+              builder: (context, child) {
+                // Brief brass pulse peak then settle into a warm brass tint.
+                final peak = math.sin(_pulseCtrl.value * math.pi);
+                final baseAlpha = theme.isDark ? 0.18 : 0.14;
+                return highlight(
+                  'pulse',
+                  (baseAlpha + peak * 0.12).clamp(0.0, 0.35),
+                  (0.45 + peak * 0.45).clamp(0.0, 1.0),
+                  child,
+                );
+              },
             ),
-            child: child,
-          );
-        },
-      ),
     );
   }
 }

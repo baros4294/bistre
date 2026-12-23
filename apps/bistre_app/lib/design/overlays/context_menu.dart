@@ -178,7 +178,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
               child: FolioSurface(
                 tone: FolioTone.elevated,
                 padding: const EdgeInsetsDirectional.all(6),
-                borderRadius: 10,
                 boxShadow: theme.floatingShadow,
                 child: ScrollEdgeFade(
                   child: contextMenuEntryList(
@@ -240,7 +239,7 @@ class _MenuAt extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints.loose(constraints.biggest)
-          .deflate(const EdgeInsets.all(_margin));
+          .deflate(BistreSpacing.xy(_margin, _margin).resolve(textDirection));
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -310,7 +309,7 @@ class ContextMenuRow extends StatelessWidget {
           color: enabled && (hovered || focused)
               ? theme.hoverTint
               : theme.hoverTint.withValues(alpha: 0),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BistreRadius.chip,
           border: menuFocusBorder(theme, focused: focused),
         ),
         child: BistreSpacing.xy(10, 4)

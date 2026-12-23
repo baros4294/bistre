@@ -63,7 +63,7 @@ class FloatingVoicePill extends StatelessWidget {
 
     return FolioSurface(
       tone: FolioTone.elevated,
-      borderRadius: 22,
+      borderRadius: BistreRadius.pill,
       padding: BistreSpacing.steb(12, 5, 6, 5),
       boxShadow: theme.floatingShadow,
       child: Row(
@@ -269,7 +269,7 @@ class JumpToLatestPill extends StatelessWidget {
       reduceMotionOverride: reduceMotionOverride,
       child: FolioSurface(
         tone: FolioTone.elevated,
-        borderRadius: 999,
+        borderRadius: BistreRadius.pill,
         padding: EdgeInsetsDirectional.zero,
         boxShadow: theme.floatingShadow,
         child: BistreIconButton(

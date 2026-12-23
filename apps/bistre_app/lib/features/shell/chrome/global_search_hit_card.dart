@@ -93,7 +93,7 @@ class PaletteModalFrame extends StatelessWidget {
                   child: FolioSurface(
                     tone: FolioTone.elevated,
                     padding: EdgeInsetsDirectional.zero,
-                    borderRadius: 14,
+                    borderRadius: BistreRadius.r14,
                     child: bistreColumn([
                       _buildSearchHeader(),
                       const FolioDivider(),

@@ -80,7 +80,7 @@ class AppearancePreviewCard extends StatelessWidget {
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: const EdgeInsetsDirectional.all(20),
-      borderRadius: 14,
+      borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

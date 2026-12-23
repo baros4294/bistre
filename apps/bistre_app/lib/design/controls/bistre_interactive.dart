@@ -80,7 +80,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       content = DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: bistreBox(
-          radius: BorderRadius.circular(widget.focusBorderRadius),
+          radius: BistreRadius.circular(widget.focusBorderRadius),
           borderColor: theme.accentBrass,
           borderWidth: 2,
         ),
@@ -145,7 +145,7 @@ class PressableArea extends StatelessWidget {
     this.label,
     required this.onPressed,
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.borderRadius = BistreRadius.control,
     this.expanded,
     this.selected,
     this.link = false,

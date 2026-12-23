@@ -131,7 +131,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       },
       child: bistrePanel(
         theme.bgElevated,
-        radius: BorderRadius.circular(10),
+        radius: BistreRadius.card,
         border: theme.borderHairline,
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
         child: bistreColumn([
@@ -217,10 +217,12 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
             : highlighted
             ? theme.hoverTint
             : null,
-        radius: BorderRadius.circular(7),
+        radius: BistreRadius.chip,
         border: highlighted
             ? theme.accentBrass
-            : (selected ? theme.accentWax : null),
+            : selected
+            ? theme.accentWax
+            : null,
         borderWidth: highlighted ? 2 : 1,
         padding: BistreSpacing.xy(10, 7),
         child: Row(
