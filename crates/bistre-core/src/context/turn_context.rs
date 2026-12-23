@@ -729,7 +729,7 @@ pub(crate) async fn try_run_media_route(
     keys: &crate::KeyRing,
     model: &str,
     model_rates: Option<crate::registry::ModelRates>,
-) -> Option<bool> {
+) -> Option<(bool, bool)> {
     let rates = model_rates?;
     let route = crate::media_gen::MediaRoute::of(provider.dialect, Some(&rates))?;
     let turn = crate::media_gen::MediaTurn {
@@ -748,7 +748,7 @@ pub(crate) async fn try_run_media_route(
     let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
     let disposition = crate::continuation::RunDisposition::classify(cancelled, failed_key, None);
     finish_run(storage, events_tx, thread_id, run_id, &disposition, 0, cost);
-    Some(cancelled)
+    Some((cancelled, disposition.is_failed()))
 }
 
 #[cfg(test)]
