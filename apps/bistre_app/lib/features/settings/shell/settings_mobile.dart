@@ -172,9 +172,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
     final rootHeading = Row(
       mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
+      spacing: BistreSpacing.s8,
       children: [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
-        const SizedBox(width: BistreSpacing.s8),
         SettingsPageHeader(
           title: l10n.t(L10nKey.settingsTitle),
           role: InkTextRole.titleMedium,
@@ -349,9 +349,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     BistreLocalizationController l10n,
     (SettingsTab, L10nKey, BistreUiIcon) entry,
   ) => Row(
+    spacing: BistreSpacing.s8,
     children: [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
-      const SizedBox(width: BistreSpacing.s8),
       SettingsPageHeader(
         title: l10n.t(entry.$2),
         role: InkTextRole.labelStrong,

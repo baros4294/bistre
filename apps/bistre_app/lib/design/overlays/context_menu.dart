@@ -270,6 +270,7 @@ class ContextMenuRow extends StatelessWidget {
     required this.label,
     required this.onSelected,
     this.shortcut = '',
+    this.trailing,
     this.active = false,
     this.destructive = false,
     this.autofocus = false,
@@ -277,6 +278,7 @@ class ContextMenuRow extends StatelessWidget {
 
   final BistreUiIcon icon;
   final String label, shortcut;
+  final Widget? trailing;
   final VoidCallback? onSelected;
   final bool active, destructive, autofocus;
 
@@ -325,6 +327,10 @@ class ContextMenuRow extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ).exp,
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
                   if (shortcut.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     InkText.caption(

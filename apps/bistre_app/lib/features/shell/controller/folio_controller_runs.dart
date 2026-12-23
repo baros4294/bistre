@@ -5,9 +5,12 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
+import '../../subagents/subagent_models.dart'
+    show hasActiveThreadSubagentActivity, isSubagentToolRef;
 import 'folio_controller_base.dart';
 import 'folio_controller_models.dart';
-import 'session_store.dart' show BackgroundTurnBuffer;
+import 'session_store.dart'
+    show BackgroundTurnBuffer, SessionStore, approvalSummary;
 import 'thread_store.dart' show ThreadStore;
 
 mixin FolioRunsMixin on FolioControllerBase {
@@ -186,10 +189,73 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
+  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
     await refreshRunsAndPower();
+  }
+
+  /// Whether the active thread shows delegated subagent runs, tool rows, or wakeup notes.
+  bool activeThreadHasSubagentActivity() =>
+      hasActiveThreadSubagentActivity(this);
+
+  @override
+  void onToolActivityEvent(BistreEvent event) {
+    final (tid, runId, tool, force) = switch (event) {
+      ToolApprovalRequestedEvent()
+          when !session.isToolActivityTerminal(
+            event.threadId,
+            event.runId,
+            event.callId,
+          ) =>
+        (() {
+          recordToolActivity(
+            SessionStore.entryFromApproval(
+              event,
+              approvalSummary(event.toolName, event.argumentsJson),
+            ),
+          );
+          return (event.threadId, event.runId, event.toolName, true);
+        })(),
+      ToolExecutionUpdatedEvent() => (() {
+        if (event.status != 'awaiting_approval') {
+          session.markApprovalResolved(event.runId, event.callId);
+        }
+        recordToolActivity(SessionStore.entryFromExecution(event));
+        if (event.threadId == threadStore.activeThread?.id &&
+            (event.checkpointId?.isNotEmpty ?? false)) {
+          unawaited(refreshCheckpoints());
+        }
+        return (
+          event.threadId,
+          event.runId,
+          event.toolName,
+          event.status != 'running',
+        );
+      })(),
+      _ => (null, null, null, false),
+    };
+    if (tid == threadStore.activeThread?.id &&
+        runId != null &&
+        tool != null &&
+        (isSubagentToolRef(tool.toLowerCase()) ||
+            session.isSubagentRun(runId))) {
+      maybeEnsureSubagentRunsLoaded(forceRefresh: force);
+    }
+  }
+
+  @override
+  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false}) {
+    if (session.disposed) return;
+    if (forceRefresh) {
+      session.fullAgentRunsLoaded = true;
+      unawaited(refreshRunsAndPower());
+      return;
+    }
+    if (!session.fullAgentRunsLoaded && activeThreadHasSubagentActivity()) {
+      unawaited(ensureAgentRunsLoaded());
+    }
   }
 
   /// Full active-thread, live-run, steering, and approval reconciliation after an IPC

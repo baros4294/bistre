@@ -214,9 +214,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                     bottom: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
                         _buildDailyLimitInput(context, l10n),
-                        const SizedBox(height: 10),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
