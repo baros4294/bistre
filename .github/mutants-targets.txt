@@ -1,0 +1,43 @@
+# Shared security-critical mutation testing target manifest.
+# Consumed by `.github/workflows/mutants.yml` for both diff-scoped PR runs
+# and sharded nightly `cargo-mutants` runs.
+#
+# Rules:
+# - One repo-relative Rust file path per line under `crates/`.
+# - Keep files grouped by crate so contiguous nightly shards minimize rebuilds.
+# - Every path listed here must exist on disk and appear in
+#   `.github/workflows/mutants.yml` `on.pull_request.paths` (enforced by CI).
+
+# bistre-storage
+crates/bistre-storage/src/schema.rs
+crates/bistre-storage/src/lib.rs
+crates/bistre-storage/src/durability.rs
+crates/bistre-storage/src/search.rs
+crates/bistre-storage/src/harness_recovery.rs
+crates/bistre-storage/src/maintenance/restore.rs
+
+# bistre-crypto
+crates/bistre-crypto/src/lib.rs
+crates/bistre-crypto/src/fs_confinement.rs
+crates/bistre-crypto/src/snapshot_cipher.rs
+
+# bistre-ipc-client
+crates/bistre-ipc-client/src/framing.rs
+
+# bistre-core
+crates/bistre-core/src/ota/ota_manifest.rs
+crates/bistre-core/src/ota/ota_verify.rs
+crates/bistre-core/src/providers/wire_parse.rs
+crates/bistre-core/src/providers/sse.rs
+crates/bistre-core/src/platform/ssrf.rs
+crates/bistre-core/src/platform/path_policy.rs
+crates/bistre-core/src/platform/archive_validate.rs
+crates/bistre-core/src/agent/agent_approvals.rs
+crates/bistre-core/src/agent/shell_prefix_allowlist.rs
+crates/bistre-core/src/agent/cron.rs
+crates/bistre-core/src/agent/cron/schedule.rs
+crates/bistre-core/src/agent/cron/tz.rs
+crates/bistre-core/src/media/live_voice_ws.rs
+crates/bistre-core/src/sync/archive.rs
+crates/bistre-core/src/mcp/sanitize.rs
+crates/bistre-core/src/catalog/settings_import_guard.rs

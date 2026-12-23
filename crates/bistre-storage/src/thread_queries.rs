@@ -43,15 +43,13 @@ impl StorageHandle {
         thread_id: &str,
         limit: u32,
     ) -> BistreResult<Vec<CheckpointMetadata>> {
-        let conn = self.open_reader()?;
-        list_checkpoints_metadata_on(&conn, thread_id, limit)
+        list_checkpoints_metadata_on(&*self.open_reader()?, thread_id, limit)
     }
 
     /// Loads only the raw pre-image bytes for one checkpoint when Rewind is invoked.
     pub fn get_checkpoint_blob(&self, checkpoint_id: &str) -> BistreResult<Option<Vec<u8>>> {
-        let conn = self.open_reader()?;
         crate::query_opt(
-            &conn,
+            &*self.open_reader()?,
             "SELECT pre_image_blob FROM workspace_checkpoints WHERE id = ?1",
             [checkpoint_id],
             |row| row.get(0),
@@ -61,8 +59,7 @@ impl StorageHandle {
     /// Returns every viewed thread with a finished, non-cancelled run whose latest node revision
     /// exceeds `kv_meta['thread.last_viewed_rev:<thread_id>']` in one batched SQL query.
     pub fn list_unread_done_summary(&self) -> BistreResult<Vec<UnreadDoneEntry>> {
-        let conn = self.open_reader()?;
-        crate::query_all(&conn, UNREAD_DONE_SUMMARY_SQL, [], |row| {
+        crate::query_all(&*self.open_reader()?, UNREAD_DONE_SUMMARY_SQL, [], |row| {
             Ok(UnreadDoneEntry {
                 thread_id: row.get(0)?,
                 latest_rev: row.get(1)?,
@@ -128,17 +125,15 @@ impl StorageHandle {
 
     /// Lists lightweight tree outline entries (omitting full content and metadata) (`A-076`).
     pub fn list_tree_outline(&self, thread_id: &str) -> BistreResult<Vec<TreeOutlineNode>> {
-        let conn = self.open_reader()?;
         crate::query_all(
-            &conn,
+            &*self.open_reader()?,
             "SELECT id, parent_id, role, substr(content, 1, 200), created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC",
             [thread_id],
             |row| {
-                let role_raw: String = row.get(2)?;
                 Ok(TreeOutlineNode {
                     id: row.get(0)?,
                     parent_id: row.get(1)?,
-                    role: NodeRole::parse(&role_raw),
+                    role: NodeRole::parse(&row.get::<_, String>(2)?),
                     preview: row.get(3)?,
                     created_at_ms: row.get(4)?,
                 })
@@ -305,11 +300,8 @@ pub(crate) fn collect_non_empty_strings<C: FromIterator<String>>(
     conn: &Connection,
     sql: &str,
 ) -> BistreResult<C> {
-    Ok(
-        crate::query_all(conn, sql, [], |row| row.get::<_, String>(0))?
-            .into_iter()
-            .collect(),
-    )
+    crate::query_all(conn, sql, [], |row| row.get::<_, String>(0))
+        .map(|rows| rows.into_iter().collect())
 }
 
 fn collect_live_refs_in_snapshot(conn: &Connection) -> BistreResult<LiveStorageRefSnapshot> {

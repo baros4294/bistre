@@ -50,6 +50,7 @@ class AccentSwatchPill extends StatelessWidget {
           padding: BistreSpacing.steb(10, 6, 10, 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 7,
             children: [
               Container(
                 width: 12,
@@ -59,7 +60,6 @@ class AccentSwatchPill extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 7),
               InkText.caption(
                 label,
                 singleLine: true,
@@ -118,99 +118,88 @@ class AppearancePreviewCard extends StatelessWidget {
 }
 
 /// Searchable font picker list for bundled and installed system fonts.
-class AppearanceFontPickerList extends StatelessWidget {
-  const AppearanceFontPickerList({
-    super.key,
-    required this.fonts,
-    required this.filterCtrl,
-    required this.filterFocus,
-    required this.filter,
-    required this.selectedFamily,
-    required this.onFilterChanged,
-    required this.onReset,
-    required this.onBrowse,
-    required this.onPickFont,
-  });
-
-  final List<LocalFontEntry> fonts;
-  final TextEditingController filterCtrl;
-  final FocusNode filterFocus;
-  final String filter, selectedFamily;
-  final ValueChanged<String> onFilterChanged;
-  final VoidCallback onReset, onBrowse;
-  final ValueChanged<LocalFontEntry> onPickFont;
-
-  Widget _sectionLabel(String text, Color color, {double top = 2}) =>
+Widget buildAppearanceFontPickerList(
+  BuildContext context, {
+  required List<LocalFontEntry> fonts,
+  required TextEditingController filterCtrl,
+  required FocusNode filterFocus,
+  required String filter,
+  required String selectedFamily,
+  required ValueChanged<String> onFilterChanged,
+  required VoidCallback onReset,
+  required VoidCallback onBrowse,
+  required ValueChanged<LocalFontEntry> onPickFont,
+}) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  Widget sectionLabel(String text, Color color, {double top = 2}) =>
       BistreSpacing.steb(6, top, 6, 4).pad(InkText.caption(text, color: color));
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final visible = filter.isEmpty
-        ? fonts
-        : fonts
-              .where((f) => f.familyName.toLowerCase().contains(filter))
-              .toList(growable: false);
-    final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsInputActionBar(
-          controller: filterCtrl,
-          focusNode: filterFocus,
-          placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
-          actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
-          onChanged: onFilterChanged,
-          onSubmit: () {},
-          onAction: onBrowse,
+  final visible = filter.isEmpty
+      ? fonts
+      : fonts
+            .where((f) => f.familyName.toLowerCase().contains(filter))
+            .toList(growable: false);
+  final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      SettingsInputActionBar(
+        controller: filterCtrl,
+        focusNode: filterFocus,
+        placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
+        actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
+        onChanged: onFilterChanged,
+        onSubmit: () {},
+        onAction: onBrowse,
+      ),
+      SizedBox(
+        height: math.min(
+          204.0,
+          math.max(72.0, count * 34.0 * textScaleOf(context)),
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: (count * 34.0 * textScaleOf(context)).clamp(72.0, 204.0),
-          child: ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.builder(
-              itemCount: count,
-              itemBuilder: (_, i) {
-                Widget tile(String label, bool sel, VoidCallback onTap) =>
-                    TapTargetExpander(
-                      minSize: minTapTarget,
-                      child: SettingsOptionTile(
-                        label: label,
-                        selected: sel,
-                        minHeight: 32,
-                        onTap: onTap,
-                      ),
-                    );
-                return switch (i) {
-                  0 => _sectionLabel(
-                    l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                    theme.accentBrass,
-                  ),
-                  1 => tile(
-                    l10n.t(L10nKey.settingsAppearanceFontDefault),
-                    selectedFamily.isEmpty,
-                    onReset,
-                  ),
-                  2 => _sectionLabel(
-                    l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                    theme.inkMuted,
-                    top: 8,
-                  ),
-                  _ => tile(
-                    visible[i - 3].familyName,
-                    selectedFamily == visible[i - 3].familyName,
-                    () => onPickFont(visible[i - 3]),
-                  ),
-                };
-              },
-            ),
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.builder(
+            itemCount: count,
+            itemBuilder: (_, i) {
+              Widget tile(String label, bool sel, VoidCallback onTap) =>
+                  TapTargetExpander(
+                    minSize: minTapTarget,
+                    child: SettingsOptionTile(
+                      label: label,
+                      selected: sel,
+                      minHeight: 32,
+                      onTap: onTap,
+                    ),
+                  );
+              return switch (i) {
+                0 => sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                  theme.accentBrass,
+                ),
+                1 => tile(
+                  l10n.t(L10nKey.settingsAppearanceFontDefault),
+                  selectedFamily.isEmpty,
+                  onReset,
+                ),
+                2 => sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                  theme.inkMuted,
+                  top: 8,
+                ),
+                _ => tile(
+                  visible[i - 3].familyName,
+                  selectedFamily == visible[i - 3].familyName,
+                  () => onPickFont(visible[i - 3]),
+                ),
+              };
+            },
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 /// Visual gallery of the color theme presets.
@@ -299,6 +288,7 @@ Widget _themePreviewCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
+            spacing: 6,
             children: [
               ClipRRect(
                 borderRadius: BistreRadius.chip,
@@ -308,24 +298,29 @@ Widget _themePreviewCard(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(width: 24, color: preview.bgSurface),
+                        SizedBox(
+                          width: 24,
+                          child: ColoredBox(color: preview.bgSurface),
+                        ),
                         (const EdgeInsetsDirectional.all(8).pad(
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
+                            spacing: 5,
                             children: [
                               InkText.label(
                                 sampleAa,
                                 color: preview.inkPrimary,
                                 singleLine: true,
                               ),
-                              const SizedBox(height: 5),
-                              Container(
+                              SizedBox(
                                 width: 40,
                                 height: 4,
-                                decoration: bistreBox(
-                                  color: preview.accentWax,
-                                  radius: BistreRadius.full,
+                                child: DecoratedBox(
+                                  decoration: bistreBox(
+                                    color: preview.accentWax,
+                                    radius: BistreRadius.full,
+                                  ),
                                 ),
                               ),
                             ],
@@ -336,7 +331,6 @@ Widget _themePreviewCard(
                   ).constrain(minHeight: 56),
                 ),
               ),
-              const SizedBox(height: 6),
               BistreSpacing.sym(2).pad(
                 InkText.caption(
                   label,

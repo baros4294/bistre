@@ -230,56 +230,54 @@ void registerQuickAskTests() {
   );
 
   testWidgets(
-    'QuickAskAttachmentChip wraps remove control in TapTargetExpander(minTapTarget) and adjacent chips hit-test cleanly',
+    'buildQuickAskAttachmentChip wraps remove control in TapTargetExpander(minTapTarget) and adjacent chips hit-test cleanly',
     (tester) async {
       final handle = tester.ensureSemantics();
       try {
         final removed = <String>[];
         await pumpFresh(
           tester,
-          Center(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                QuickAskAttachmentChip(
-                  name: 'first.png',
-                  onRemove: () => removed.add('first.png'),
+          Builder(
+            builder: (context) {
+              final theme = BistreTheme.of(context);
+              return Center(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    buildQuickAskAttachmentChip(
+                      theme,
+                      name: 'first.png',
+                      onRemove: () => removed.add('first.png'),
+                    ),
+                    buildQuickAskAttachmentChip(
+                      theme,
+                      name: 'second.png',
+                      onRemove: () => removed.add('second.png'),
+                    ),
+                  ],
                 ),
-                QuickAskAttachmentChip(
-                  name: 'second.png',
-                  onRemove: () => removed.add('second.png'),
-                ),
-              ],
-            ),
+              );
+            },
           ),
           size: const Size(420, 120),
         );
 
-        final expanders = find.descendant(
-          of: find.byType(QuickAskAttachmentChip),
-          matching: find.byType(TapTargetExpander),
-        );
+        final expanders = find.byType(TapTargetExpander);
         expect(expanders, findsNWidgets(2));
         for (final exp in tester.widgetList<TapTargetExpander>(expanders)) {
           expect(exp.minSize, minTapTarget);
           expect(exp.minSize, greaterThanOrEqualTo(24.0));
         }
 
-        final firstClose = find.descendant(
-          of: find.byType(QuickAskAttachmentChip).first,
-          matching: find.byType(BistreInteractive),
-        );
-        final secondClose = find.descendant(
-          of: find.byType(QuickAskAttachmentChip).last,
-          matching: find.byType(BistreInteractive),
-        );
+        final closeButtons = find.byType(BistreInteractive);
+        expect(closeButtons, findsNWidgets(2));
         final firstBounds = tester.getSemantics(expanders.first).rect;
         expect(firstBounds.width, greaterThanOrEqualTo(minTapTarget));
         expect(firstBounds.height, greaterThanOrEqualTo(minTapTarget));
 
-        final firstCenter = tester.getCenter(firstClose);
-        final secondCenter = tester.getCenter(secondClose);
+        final firstCenter = tester.getCenter(closeButtons.first);
+        final secondCenter = tester.getCenter(closeButtons.last);
         expect(
           (secondCenter - firstCenter).distance,
           greaterThanOrEqualTo(24.0),
@@ -302,19 +300,22 @@ void registerQuickAskTests() {
   );
 
   testWidgets(
-    'QuickAskAttachmentChip expands hit area to 48 dp on touch platforms',
+    'buildQuickAskAttachmentChip expands hit area to 48 dp on touch platforms',
     (tester) async {
       final handle = tester.ensureSemantics();
       try {
         await pumpFresh(
           tester,
-          QuickAskAttachmentChip(name: 'photo.png', onRemove: () {}),
+          Builder(
+            builder: (context) => buildQuickAskAttachmentChip(
+              BistreTheme.of(context),
+              name: 'photo.png',
+              onRemove: () {},
+            ),
+          ),
           size: const Size(320, 120),
         );
-        final expander = find.descendant(
-          of: find.byType(QuickAskAttachmentChip),
-          matching: find.byType(TapTargetExpander),
-        );
+        final expander = find.byType(TapTargetExpander);
         expect(tester.widget<TapTargetExpander>(expander).minSize, 48.0);
         final bounds = tester.getSemantics(expander).rect;
         expect(bounds.width, greaterThanOrEqualTo(48.0));

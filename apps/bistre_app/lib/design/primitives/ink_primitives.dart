@@ -53,12 +53,7 @@ class BistreScaffold extends StatelessWidget {
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const FolioDivider(),
-                Expanded(child: body),
-                footer,
-              ],
+              children: [header, const FolioDivider(), body.exp, footer],
             ),
           ),
     );
@@ -412,15 +407,13 @@ class WaxSealBadge extends StatelessWidget {
         child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: BistreSpacing.s8,
             children: [
               CustomPaint(
                 size: const Size.square(10),
                 painter: SealGlyphPainter(color: accent, status: status),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              Flexible(
-                child: InkText.caption(label, color: accent, singleLine: true),
-              ),
+              InkText.caption(label, color: accent, singleLine: true).flexible,
             ],
           ),
         ),
@@ -659,10 +652,7 @@ class _QuillInputState extends State<QuillInput>
         ? editorStack
         : Row(
             spacing: BistreSpacing.s4,
-            children: [
-              Expanded(child: wrapEditor(editorStack)),
-              trailing,
-            ],
+            children: [wrapEditor(editorStack).exp, trailing],
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
