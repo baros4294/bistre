@@ -169,7 +169,7 @@
     ".github/scripts/install-rust.sh": "4069c4a4a0b32aa2387a8fb2c975c43148122470bb0c8ae504a195b7e95ff3de",
     ".github/scripts/provision-android-sdk.sh": "d78203c32c25906cdbbdc80fedd557b07204090697ebe971e1fda40f0ff0a2c6",
     ".github/scripts/render_release_notes.py": "305d652a1b70f566786bec3d54f0c19f806c3e9144d73794c816259d2cd70bf1",
-    ".github/scripts/test_ci_scripts.py": "bc6aa374da637f390b80111aa46c8300298958d6b5f56bf4ab893ab9d0601e94",
+    ".github/scripts/test_ci_scripts.py": "fc60e096094d8c2d07c92251f2573f9c1d72ad8d617aadc8058a8fd82f478550",
     ".github/scripts/verify-android-apk.sh": "d66fceb34b89e3dd7517d35abeb27a860a1c9e0582fda5fab98feae9d2b5f00c",
     ".github/scripts/verify_release_manifest.py": "d3f99512562ea6813924d3615b1c1bb5fd190aa00d8d54cde5acd722d517b4ae",
     ".github/scripts/with-download-retry.sh": "5c04089b1561df66c399f5a95dca2d945db4adaf696c30e8ec17aef677fb5a55",
