@@ -1,4 +1,4 @@
-# ADR-0020: Protocol Resilience, Unified Thinking and Tool Timeline, and Accurate TPS
+# ADR-0020: Protocol Resilience, Unified Thinking/Tool Timeline, Accurate TPS
 
 - Status: Accepted
 
