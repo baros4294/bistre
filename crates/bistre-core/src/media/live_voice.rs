@@ -266,19 +266,7 @@ pub(crate) fn build_live_setup_frame(
         } else {
             format!("models/{model}")
         };
-        let mut setup = json!({
-            "model": clean_model,
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": { "voiceName": voice_name }
-                    }
-                }
-            },
-            "inputAudioTranscription": {},
-            "outputAudioTranscription": {}
-        });
+        let mut setup = json!({ "model": clean_model, "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } }, "inputAudioTranscription": {}, "outputAudioTranscription": {} });
         if !system_prompt.trim().is_empty()
             && let Some(obj) = setup.as_object_mut()
         {
@@ -289,24 +277,7 @@ pub(crate) fn build_live_setup_frame(
         }
         json!({ "setup": setup }).to_string()
     } else {
-        json!({
-            "type": "session.update",
-            "session": {
-                "type": "realtime",
-                "instructions": system_prompt,
-                "output_modalities": ["audio"],
-                "audio": {
-                    "input": {
-                        "format": { "type": "audio/pcm", "rate": 24_000 }
-                    },
-                    "output": {
-                        "format": { "type": "audio/pcm", "rate": 24_000 },
-                        "voice": voice_name
-                    }
-                }
-            }
-        })
-        .to_string()
+        json!({ "type": "session.update", "session": { "type": "realtime", "instructions": system_prompt, "output_modalities": ["audio"], "audio": { "input": { "format": { "type": "audio/pcm", "rate": 24_000 } }, "output": { "format": { "type": "audio/pcm", "rate": 24_000 }, "voice": voice_name } } } }).to_string()
     }
 }
 
@@ -319,23 +290,11 @@ pub(crate) fn build_live_audio_payload(
         .decode(pcm16_16k_base64.trim())
         .map_err(|_| crate::tool_spill::err_invalid("live_pcm_b64"))?;
     let payload = if dialect == ProviderDialect::GoogleGemini {
-        json!({
-            "realtimeInput": {
-                "mediaChunks": [{
-                    "mimeType": "audio/pcm;rate=16000",
-                    "data": pcm16_16k_base64.trim()
-                }]
-            }
-        })
-        .to_string()
+        json!({ "realtimeInput": { "mediaChunks": [{ "mimeType": "audio/pcm;rate=16000", "data": pcm16_16k_base64.trim() }] } }).to_string()
     } else {
         let resampled = resample_pcm16_16k_to_24k(&raw_16k);
         let b64_24k = base64::engine::general_purpose::STANDARD.encode(resampled);
-        json!({
-            "type": "input_audio_buffer.append",
-            "audio": b64_24k
-        })
-        .to_string()
+        json!({ "type": "input_audio_buffer.append", "audio": b64_24k }).to_string()
     };
     Ok((payload, raw_16k.len()))
 }

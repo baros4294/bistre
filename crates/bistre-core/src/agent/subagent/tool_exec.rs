@@ -47,17 +47,14 @@ pub(crate) fn settle_helper_reservation(
         .map(|t| crate::compaction::estimate_tokens_for_model(t, Some(model)))
         .fold(0_u64, u64::saturating_add);
     let (usage, _) = crate::wallet::billable_usage(&res.usage, estimated_input, counted);
-    let catalog_rates = helper
+    let rates = helper
         .services
         .pricing
         .snapshot()
         .lookup(&crate::registry::CatalogScope::of(provider), model);
-    let cost = crate::providers::estimate_cost_micros(
-        provider,
-        adv.resolve_rates(model, catalog_rates),
-        &usage,
-    )
-    .unwrap_or(MoneyMicros::ZERO);
+    let cost =
+        crate::providers::estimate_cost_micros(provider, adv.resolve_rates(model, rates), &usage)
+            .unwrap_or(MoneyMicros::ZERO);
     let status = if res.cancelled {
         "cancelled"
     } else {
@@ -82,7 +79,7 @@ pub(crate) async fn stream_with_combined_cancel(
     stop_scope: &ChildStopScope<'_>,
     remaining: Duration,
 ) -> BistreResult<crate::wire_stream::StreamOutcome> {
-    let (parent_c, child_c, combined_c) = (
+    let (pc, cc, comb) = (
         Arc::clone(helper.ctx.cancel_flag),
         Arc::clone(stop_scope.stop),
         Arc::clone(&stop_scope.combined),
@@ -104,10 +101,10 @@ pub(crate) async fn stream_with_combined_cancel(
         |_| {},
     );
     let poll = async move {
-        while !parent_c.load(Ordering::SeqCst) && !child_c.load(Ordering::SeqCst) {
+        while !pc.load(Ordering::SeqCst) && !cc.load(Ordering::SeqCst) {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        combined_c.store(true, Ordering::SeqCst);
+        comb.store(true, Ordering::SeqCst);
     };
     tokio::select! {
         res = stream_fut => res,
@@ -151,7 +148,7 @@ pub(crate) async fn execute_subagent_tool_call(
     if name == "shell" {
         return execute_subagent_shell(helper, &args).await;
     }
-    let (storage, ledger, roots, data_dir) = (
+    let (st, ledger, roots, dir) = (
         Arc::clone(helper.storage),
         Arc::clone(&helper.services.read_ledger),
         helper.tools.workspace_roots.clone(),
@@ -164,13 +161,13 @@ pub(crate) async fn execute_subagent_tool_call(
     );
     crate::off_worker::blocking(move || {
         let run = crate::agent_context::WorkspaceToolRun {
-            storage: &storage,
+            storage: &st,
             read_ledger: &ledger,
             roots: &roots,
             thread_id: &scope,
             run_id: sub_rid.as_deref(),
             node_id: None,
-            data_dir: Some(&data_dir),
+            data_dir: Some(&dir),
         };
         crate::agent_context::run_workspace_file_tool(&run, &owned_name, &args)
     })
@@ -194,9 +191,14 @@ async fn execute_subagent_shell(
         .get("timeout_secs")
         .and_then(Value::as_u64)
         .unwrap_or(60);
-    let sched = &helper.services.subagent_scheduler;
     let _permit = if crate::agent::subagent::AdaptiveScheduler::is_heavy_build_command(cmd) {
-        Some(sched.acquire_build_permit().await)
+        Some(
+            helper
+                .services
+                .subagent_scheduler
+                .acquire_build_permit()
+                .await,
+        )
     } else {
         None
     };

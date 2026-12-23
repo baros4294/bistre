@@ -82,13 +82,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(text_step("user_input", &txt));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
-                        out.push(json!({
-                            "type": "function_result",
-                            "call_id": wire_id,
-                            "name": res.name,
-                            "is_error": res.is_error,
-                            "result": node.content,
-                        }));
+                        out.push(json!({ "type": "function_result", "call_id": wire_id, "name": res.name, "is_error": res.is_error, "result": node.content }));
                         let media = encode_gemini_interactions_atts(
                             data_dir,
                             gemini_uris,
@@ -134,16 +128,16 @@ fn push_gemini_interactions_assistant_steps(
                 && !sig.is_empty()
             {
                 emitted_sigs.insert(sig.clone());
-                let mut thought_obj = serde_json::Map::new();
-                thought_obj.insert("type".to_owned(), json!("thought"));
-                if !text.trim().is_empty() {
-                    thought_obj.insert(
+                let mut thought = json!({ "type": "thought", "signature": sig });
+                if !text.trim().is_empty()
+                    && let Some(obj) = thought.as_object_mut()
+                {
+                    obj.insert(
                         "summary".to_owned(),
                         json!([{ "type": "text", "text": text }]),
                     );
                 }
-                thought_obj.insert("signature".to_owned(), json!(sig));
-                out.push(Value::Object(thought_obj));
+                out.push(thought);
             }
         }
     }
@@ -172,12 +166,7 @@ fn push_gemini_interactions_assistant_steps(
                         out.push(json!({ "type": "thought", "signature": sig }));
                     }
                 }
-                out.push(json!({
-                    "type": "function_call",
-                    "id": wire_id,
-                    "name": call.name,
-                    "arguments": args_val,
-                }));
+                out.push(json!({ "type": "function_call", "id": wire_id, "name": call.name, "arguments": args_val }));
             }
         }
     }
@@ -252,10 +241,7 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
         if let Some(role) = cur_role.take()
             && !cur_parts.is_empty()
         {
-            turns.push(json!({
-                "role": role,
-                "content": core::mem::take(cur_parts),
-            }));
+            turns.push(json!({ "role": role, "content": core::mem::take(cur_parts) }));
         }
     };
     for item in input.drain(..) {
@@ -349,9 +335,8 @@ fn push_gemini_calls(
                 crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS,
                 |ctx| gemini_function_call_signature(call, meta.origin.as_ref(), ctx, stale),
             );
-            let mut part = json!({
-                "functionCall": { "id": wire_id, "name": call.name, "args": args_val },
-            });
+            let mut part =
+                json!({ "functionCall": { "id": wire_id, "name": call.name, "args": args_val } });
             if first_call || sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS {
                 set_json_str(&mut part, "thoughtSignature", sig.to_owned());
             }
@@ -436,7 +421,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
         match node.role {
             NodeRole::System => {}
             NodeRole::User | NodeRole::CompactionSummary => {
-                if crate::goal::is_goal_reminder(node)
+                if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
                     && let Some(parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
@@ -492,11 +477,9 @@ fn build_gemini_generate_assistant_turn(
                 ReasoningBlock::GeminiThought {
                     text,
                     signature: Some(sig),
-                } => parts.push(json!({
-                    "thought": true,
-                    "text": text,
-                    "thoughtSignature": sig,
-                })),
+                } => {
+                    parts.push(json!({ "thought": true, "text": text, "thoughtSignature": sig }));
+                }
                 ReasoningBlock::GeminiTextSignature { signature } => {
                     text_sig = Some(signature);
                 }
@@ -547,16 +530,9 @@ fn append_gemini_tool_response<S: std::hash::BuildHasher>(
     let (Some(res), Some(wire_id)) = (meta.tool_result.as_ref(), prep.ids.result(idx)) else {
         return;
     };
-    let mut parts = vec![json!({
-        "functionResponse": {
-            "id": wire_id,
-            "name": res.name,
-            "response": {
-                "output": node.content,
-                "is_error": res.is_error,
-            }
-        }
-    })];
+    let mut parts = vec![
+        json!({ "functionResponse": { "id": wire_id, "name": res.name, "response": { "output": node.content, "is_error": res.is_error } } }),
+    ];
     parts.extend(encode_gemini_generate_atts(
         data_dir,
         gemini_uris,
@@ -634,11 +610,7 @@ pub(crate) fn gemini_generate_content_tools(
                 .get("parameters")
                 .cloned()
                 .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-            Some(json!({
-                "name": name,
-                "description": description,
-                "parameters": parameters,
-            }))
+            Some(json!({ "name": name, "description": description, "parameters": parameters }))
         })
         .collect();
     if !decls.is_empty() {

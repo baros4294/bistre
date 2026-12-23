@@ -682,18 +682,8 @@ fn commit_reply(
         system_hash: String::new(),
         tools_hash: String::new(),
     };
-    let meta = json!({
-        "provider_id": turn.provider.id,
-        "provider_name": turn.provider.name,
-        "icon_slug": turn.provider.icon_slug,
-        "model_id": turn.model,
-        "cost_micros": cost.as_micros(),
-        "cost_known": cost_known,
-        "request_id": format!("{}:media:0", turn.run_id),
-        "run_id": turn.run_id,
-        "origin": origin,
-        "attachments": attachments,
-    });
+    let req_id = format!("{}:media:0", turn.run_id);
+    let meta = json!({ "provider_id": turn.provider.id, "provider_name": turn.provider.name, "icon_slug": turn.provider.icon_slug, "model_id": turn.model, "cost_micros": cost.as_micros(), "cost_known": cost_known, "request_id": req_id, "run_id": turn.run_id, "origin": origin, "attachments": attachments });
     let node = turn.storage.append_node(
         turn.thread_id.to_owned(),
         Some(turn.parent_id.to_owned()),

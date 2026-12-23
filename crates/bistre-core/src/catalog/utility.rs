@@ -718,19 +718,7 @@ impl InProcessEngine {
         if out.text.is_empty() {
             return Err(crate::tool_spill::err_provider("empty_translation"));
         }
-        let meta = serde_json::json!({
-            "provider_id": out.provider.id,
-            "provider_name": out.provider.name,
-            "icon_slug": out.provider.icon_slug,
-            "model_id": out.model_id,
-            "input_tokens": out.usage.input_tokens,
-            "output_tokens": out.usage.output_tokens,
-            "cost_micros": out.usage.estimated_cost_micros.as_micros(),
-            "cost_known": out.cost_known,
-            "translated_from": source.id,
-            "target_language": lang,
-        })
-        .to_string();
+        let meta = serde_json::json!({ "provider_id": out.provider.id, "provider_name": out.provider.name, "icon_slug": out.provider.icon_slug, "model_id": out.model_id, "input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cost_micros": out.usage.estimated_cost_micros.as_micros(), "cost_known": out.cost_known, "translated_from": source.id, "target_language": lang }).to_string();
         let node = self.storage.append_node(
             thread_id.to_owned(),
             source.parent_id,

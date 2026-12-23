@@ -429,13 +429,7 @@ impl VideoApi {
             frames
                 .iter()
                 .zip(["first_frame", "last_frame"])
-                .map(|(url, role)| {
-                    json!({
-                        "type": "image_url",
-                        "image_url": { "url": url },
-                        role_key: role,
-                    })
-                })
+                .map(|(url, role)| json!({ "type": "image_url", "image_url": { "url": url }, role_key: role }))
                 .collect()
         };
         match self {

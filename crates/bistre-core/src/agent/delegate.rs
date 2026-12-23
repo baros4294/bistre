@@ -273,64 +273,7 @@ fn delegate_tool_output(
     )
     .with_duration(started)
 }
-struct BgHelperJob {
-    env: SubagentResumeEnv,
-    cfg: HelperConfig,
-    use_worktree: bool,
-    thread_id: String,
-    parent_run_id: String,
-    sub_run_id: Option<String>,
-    label: String,
-    index: usize,
-    task: String,
-    subagent_guard: crate::bg_tasks::AsyncSubagentGuard,
-}
 
-async fn run_background_helper_task(job: BgHelperJob) {
-    let h_started = Instant::now();
-    let e = &job.env;
-    let h_ctx = HelperContext {
-        provider: &e.provider,
-        keys: &e.keys,
-        model: &e.model,
-        cancel_flag: &e.parent_cancel_flag,
-    };
-    let ids = (
-        job.thread_id.as_str(),
-        job.parent_run_id.as_str(),
-        job.sub_run_id.as_deref(),
-        job.index + 1,
-        job.use_worktree,
-        job.task.as_str(),
-    );
-    let (outcome, status_override) = run_worktree_helper_task(
-        &e.storage,
-        &e.services,
-        &e.events_tx,
-        &h_ctx,
-        (e.catalog.clone(), job.cfg),
-        ids,
-    )
-    .await;
-    let p_cancel = e.parent_cancel_flag.load(Ordering::SeqCst);
-    let (status, summary) = finish_helper_run_record(
-        &e.storage,
-        &e.events_tx,
-        job.sub_run_id.as_deref(),
-        &outcome.result,
-        p_cancel,
-        outcome.child_stopped,
-        status_override,
-        outcome.total_cost,
-    );
-    let wakeup_id = job
-        .sub_run_id
-        .unwrap_or_else(|| format!("helper_{}", job.index + 1));
-    job.subagent_guard
-        .finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
-            wakeup_id, job.label, status, h_started, summary,
-        ));
-}
 fn launch_background_helpers(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -350,34 +293,65 @@ fn launch_background_helpers(
         catalog: spec.tools,
         parent_cancel_flag: Arc::clone(ctx.cancel_flag),
     };
+    let lim = (
+        spec.caps.max_steps,
+        spec.caps.spawn_depth,
+        Some(spec.profile.name.as_str()),
+    );
     let mut lines = Vec::with_capacity(spec.tasks.len());
     for (index, task) in spec.tasks.into_iter().enumerate() {
         // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
-        let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
-        let lim = (
-            spec.caps.max_steps,
-            spec.caps.spawn_depth,
-            Some(spec.profile.name.as_str()),
-        );
-        let sub_run_id =
+        let guard = services.bg_tasks.track_async_subagent_start(thread_id);
+        let sub_id =
             start_helper_run_record(storage, events_tx, (thread_id, run_id, &task), lim, None);
-        let title: String = task.chars().take(72).collect();
-        let display_id = sub_run_id
+        let label: String = task.chars().take(72).collect();
+        let display_id = sub_id
             .clone()
             .unwrap_or_else(|| format!("helper_{}", index + 1));
-        tokio::spawn(run_background_helper_task(BgHelperJob {
-            env: base_env.clone(),
-            cfg: spec.cfg.clone(),
-            use_worktree: spec.use_worktree,
-            thread_id: thread_id.to_owned(),
-            parent_run_id: run_id.to_owned(),
-            sub_run_id,
-            label: title.clone(),
-            index,
-            task,
-            subagent_guard,
-        }));
-        lines.push(format!("- {display_id} ({title})"));
+        lines.push(format!("- {display_id} ({label})"));
+        let (env, cfg, use_wt) = (base_env.clone(), spec.cfg.clone(), spec.use_worktree);
+        let (tid, pid) = (thread_id.to_owned(), run_id.to_owned());
+        tokio::spawn(async move {
+            let h_started = Instant::now();
+            let h_ctx = HelperContext {
+                provider: &env.provider,
+                keys: &env.keys,
+                model: &env.model,
+                cancel_flag: &env.parent_cancel_flag,
+            };
+            let ids = (
+                tid.as_str(),
+                pid.as_str(),
+                sub_id.as_deref(),
+                index + 1,
+                use_wt,
+                task.as_str(),
+            );
+            let (out, ov) = run_worktree_helper_task(
+                &env.storage,
+                &env.services,
+                &env.events_tx,
+                &h_ctx,
+                (env.catalog.clone(), cfg),
+                ids,
+            )
+            .await;
+            let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
+            let (st, summary) = finish_helper_run_record(
+                &env.storage,
+                &env.events_tx,
+                sub_id.as_deref(),
+                &out.result,
+                p_cancel,
+                out.child_stopped,
+                ov,
+                out.total_cost,
+            );
+            let wid = sub_id.unwrap_or_else(|| format!("helper_{}", index + 1));
+            guard.finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
+                wid, label, st, h_started, summary,
+            ));
+        });
     }
     delegate_tool_output(
         true,
@@ -397,20 +371,18 @@ pub(crate) fn start_helper_run_record(
     limits_and_profile: (u32, u32, Option<&str>),
     worktree: Option<(String, Option<String>)>,
 ) -> Option<String> {
-    let (thread_id, parent_run_id, task) = ids_and_task;
-    let (max_steps, spawn_depth, profile_name) = limits_and_profile;
-    let (worktree_path, base_commit_sha) =
-        worktree.map_or((None, None), |(wt, sha)| (Some(wt), sha));
-    let created = storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread_id.to_owned(),
-        parent_run_id: Some(parent_run_id.to_owned()),
+    let ((tid, pid, task), (max_steps, spawn_depth, profile_name)) =
+        (ids_and_task, limits_and_profile);
+    let (wt_path, base_sha) = worktree.map_or((None, None), |(wt, sha)| (Some(wt), sha));
+    let mut run = match storage.create_agent_run(CreateAgentRunParams {
+        thread_id: tid.to_owned(),
+        parent_run_id: Some(pid.to_owned()),
         root_node_id: None,
         mode: ThreadMode::Act,
         max_steps,
         unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
-        worktree_path: worktree_path.clone(),
-    });
-    let mut run = match created {
+        worktree_path: wt_path.clone(),
+    }) {
         Ok(run) => run,
         Err(err) => {
             tracing::debug!(key = err.key.as_key(), "helper run record skipped");
@@ -423,9 +395,9 @@ pub(crate) fn start_helper_run_record(
         spawn_depth: Some(spawn_depth),
         sub_run_id: Some(Some(id.clone())),
         profile_name: Some(profile_name.map(str::to_owned)),
-        worktree_owner: worktree_path.as_ref().map(|_| Some("subagent".to_owned())),
-        worktree_path: worktree_path.map(Some),
-        base_commit_sha: base_commit_sha.map(Some),
+        worktree_owner: wt_path.as_ref().map(|_| Some("subagent".to_owned())),
+        worktree_path: wt_path.map(Some),
+        base_commit_sha: base_sha.map(Some),
         ..AgentRunUpdate::default()
     };
     if let Some(updated) = note_write(
@@ -465,54 +437,50 @@ pub(crate) fn finish_helper_run_record(
             None
         }
     });
+    let sum = |prefix: &str| match res {
+        Ok(s) => cap_subagent_summary(s),
+        Err(err) => format!("{prefix}: {err}"),
+    };
     let (bg_status, run_status, summary_text, err_key) = if status_override
         == Some(R::ConflictPreserved)
         || existing == Some(R::ConflictPreserved)
     {
-        let summary = match res {
-            Ok(s) => cap_subagent_summary(s),
-            Err(err) => format!("Conflict preserved: {err}"),
-        };
-        (B::Completed, R::ConflictPreserved, summary, None)
+        (
+            B::Completed,
+            R::ConflictPreserved,
+            sum("Conflict preserved"),
+            None,
+        )
     } else if child_stopped || existing == Some(R::Stopped) {
         (B::Killed, R::Stopped, "Stopped".to_owned(), None)
-    } else if let Some(override_status) = status_override {
-        let summary = match res {
-            Ok(s) => cap_subagent_summary(s),
-            Err(err) => format!("Helper finished: {err}"),
-        };
-        (B::Completed, override_status, summary, None)
+    } else if let Some(ov) = status_override {
+        (B::Completed, ov, sum("Helper finished"), None)
     } else {
         match res {
             Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
-            Err(err) if parent_cancelled => (
+            Err(e) if parent_cancelled => (
                 B::Killed,
                 R::Cancelled,
-                format!("Cancelled: {err}"),
-                Some(err.key.as_key().to_owned()),
+                format!("Cancelled: {e}"),
+                Some(e.key.as_key().to_owned()),
             ),
-            Err(err) => (
+            Err(e) => (
                 B::Failed,
                 R::Failed,
-                format!("Helper failed: {err}"),
-                Some(err.key.as_key().to_owned()),
+                format!("Helper failed: {e}"),
+                Some(e.key.as_key().to_owned()),
             ),
         }
     };
     if let Some(id) = sub_run_id {
-        persist_run_state(
-            storage,
-            events_tx,
-            id,
-            AgentRunUpdate {
-                status: Some(run_status),
-                partial_text_buffer: Some(summary_text.clone()),
-                cost_micros: Some(cost_micros),
-                error_key: Some(err_key),
-                ..AgentRunUpdate::default()
-            },
-            "finalize_helper_run",
-        );
+        let patch = AgentRunUpdate {
+            status: Some(run_status),
+            partial_text_buffer: Some(summary_text.clone()),
+            cost_micros: Some(cost_micros),
+            error_key: Some(err_key),
+            ..AgentRunUpdate::default()
+        };
+        persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
     }
     (bg_status, summary_text)
 }

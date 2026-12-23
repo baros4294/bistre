@@ -142,15 +142,17 @@ impl Helper<'_> {
     fn persist_reconciled_stop(
         &self,
         history: &mut Vec<NodeRecord>,
-        partial_tool_output: Option<&str>,
-        step_index: u32,
+        partial: Option<&str>,
+        step: u32,
     ) {
-        let before_len = history.len();
-        let before_meta = history.last().and_then(|n| n.provider_meta_json.clone());
-        crate::agent::subagent::reconcile_stopped_transcript(history, partial_tool_output);
+        let (before_len, before_meta) = (
+            history.len(),
+            history.last().and_then(|n| n.provider_meta_json.clone()),
+        );
+        crate::agent::subagent::reconcile_stopped_transcript(history, partial);
         if history.len() > before_len {
             for node in history.get(before_len..).unwrap_or_default() {
-                self.persist_transcript_node(node, step_index);
+                self.persist_transcript_node(node, step);
             }
         } else if let Some(sub_id) = self.sub_run_id
             && let Some(last) = history.last()
@@ -237,17 +239,19 @@ impl Helper<'_> {
         let (step, max_steps, remaining) = step_budget;
         let (provider, model) = (self.ctx.provider, self.ctx.model);
         self.prepare_step(history, step, *total_cost);
+        let (st, svc) = (self.storage, self.services);
         let (reservation, est_in) = if *is_local {
             (None, 0)
         } else {
+            let prompt = crate::turn_context::PromptBudget::Prompt(&self.cfg.system_prompt);
             let (r, e) = crate::engine_runs::reserve_paid_request(
-                self.storage,
-                self.services,
+                st,
+                svc,
                 self.thread_id,
                 provider,
                 adv,
                 model,
-                crate::turn_context::PromptBudget::Prompt(&self.cfg.system_prompt),
+                prompt,
                 history,
                 bistre_protocol::SpendPurpose::Helper,
             )
@@ -255,20 +259,17 @@ impl Helper<'_> {
             (Some(r), e)
         };
         if step + 1 == max_steps {
-            history.push(self.node(
-                NodeRole::User,
-                "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.".to_owned(),
-                None,
-            ));
+            let fin = "Final step: do not call any more tools. Reply now with your concise factual summary naming exact file paths and line numbers.";
+            history.push(self.node(NodeRole::User, fin.to_owned(), None));
         }
-        let cache_seed = format!("{}:subagent:{}", self.thread_id, stop_scope.scope);
+        let seed = format!("{}:subagent:{}", self.thread_id, stop_scope.scope);
         let replay_ctx = ReplayContext::new(
             provider.dialect,
             &provider.id,
             model,
             &self.cfg.system_prompt,
             tools_canonical,
-            Some(&cache_seed),
+            Some(&seed),
         );
         let options = StreamRequestOptions {
             replay_ctx: Some(&replay_ctx),
@@ -306,12 +307,12 @@ impl Helper<'_> {
         start_step: u32,
         total_cost: &mut MoneyMicros,
     ) -> BistreResult<String> {
-        let provider = self.ctx.provider;
+        let p = self.ctx.provider;
         let step_env = (
-            crate::provider_prefs::load_provider_advanced(self.storage, &provider.id),
-            crate::provider_prefs::load_provider_overrides(self.storage, &provider.id)?,
-            crate::net::is_loopback_url(&provider.base_url),
-            self.tools.wire_tools_for_dialect(provider.dialect),
+            crate::provider_prefs::load_provider_advanced(self.storage, &p.id),
+            crate::provider_prefs::load_provider_overrides(self.storage, &p.id)?,
+            crate::net::is_loopback_url(&p.base_url),
+            self.tools.wire_tools_for_dialect(p.dialect),
             self.tools.canonical_json(),
         );
         let max_steps = self.cfg.max_steps.max(start_step.saturating_add(1));
@@ -322,7 +323,7 @@ impl Helper<'_> {
                 self.persist_reconciled_stop(history, None, step);
                 return Err(cancelled());
             }
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 self.persist_reconciled_stop(history, None, step);
                 return Err(crate::tool_spill::err_step_limit("helper_deadline"));
             };
@@ -332,7 +333,7 @@ impl Helper<'_> {
                     &step_env,
                     stop_scope,
                     history,
-                    (step, max_steps, remaining),
+                    (step, max_steps, rem),
                     total_cost,
                 )
                 .await?;
@@ -383,9 +384,9 @@ impl Helper<'_> {
                     Ok(out) => (out.output_text, !out.ok),
                     Err(err) => (format!("Error: {}", err.key.as_key()), true),
                 };
-            let data_dir = &self.services.data_dir;
+            let dir = &self.services.data_dir;
             let text = crate::tools::tool_spill::spill_off_worker(
-                data_dir,
+                dir,
                 self.thread_id,
                 &call.call_id,
                 &raw_text,

@@ -139,28 +139,27 @@ pub(crate) fn reconcile_stopped_transcript(
 
     if let Some(partial) = partial_tool_output {
         let bounded: String = partial.chars().take(MAX_TOMBSTONE_OUTPUT_CHARS).collect();
-        let thread_id = last.thread_id.clone();
+        let tid = last.thread_id.clone();
         for call in calls {
-            let result_meta = json!({
-                "tool_result": {
-                    "call_id": call.get("call_id").and_then(Value::as_str).unwrap_or("stopped_call"),
-                    "name": call.get("name").and_then(Value::as_str).unwrap_or("tool"),
-                    "is_error": true,
-                    "status": "stopped_by_user",
-                    "media_attachments": []
-                }
-            });
+            let cid = call
+                .get("call_id")
+                .and_then(Value::as_str)
+                .unwrap_or("stopped_call");
+            let cname = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+            let rmeta = json!({ "tool_result": { "call_id": cid, "name": cname, "is_error": true, "status": "stopped_by_user", "media_attachments": [] } });
             let content = if bounded.is_empty() {
                 "[stopped_by_user]".to_owned()
             } else {
                 format!("[stopped_by_user]\n{bounded}")
             };
+            let ids = (uuid::Uuid::now_v7().to_string(), tid.as_str(), None);
+            let now = crate::engine_runs::utc_now_unix_ms();
             history.push(crate::events::make_node(
-                (uuid::Uuid::now_v7().to_string(), &thread_id, None),
+                ids,
                 NodeRole::Tool,
                 content,
-                Some(result_meta.to_string()),
-                crate::engine_runs::utc_now_unix_ms(),
+                Some(rmeta.to_string()),
+                now,
             ));
         }
     } else if let Some(obj) = meta.as_object_mut() {
@@ -326,7 +325,14 @@ impl ControlCtx<'_> {
             },
         )?;
         if matches!(self.actor, ControlActor::User) {
-            emit_user_control_wakeup(self.bg_tasks, &updated, "User stopped child subagent.");
+            let w = super::runtime::subagent_wakeup(
+                updated.id.clone(),
+                "subagent_control".to_owned(),
+                BackgroundTaskStatus::Killed,
+                std::time::Instant::now(),
+                "User stopped child subagent.".to_owned(),
+            );
+            self.bg_tasks.enqueue_external_wakeup(&updated.thread_id, w);
         }
         Ok(ok_result(
             updated,
@@ -411,19 +417,6 @@ fn trimmed_message(req: &SubagentControlRequest) -> Option<&str> {
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-}
-
-fn emit_user_control_wakeup(bg_tasks: &BackgroundTaskManager, run: &AgentRunRecord, summary: &str) {
-    bg_tasks.enqueue_external_wakeup(
-        &run.thread_id,
-        super::runtime::subagent_wakeup(
-            run.id.clone(),
-            "subagent_control".to_owned(),
-            BackgroundTaskStatus::Killed,
-            std::time::Instant::now(),
-            summary.to_owned(),
-        ),
-    );
 }
 
 /// Dispatches the parent-agent `subagent_control` tool call, attaching `SubagentResumeEnv` on Continue.

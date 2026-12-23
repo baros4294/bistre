@@ -189,13 +189,10 @@ pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     } else {
         "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
     };
-    json!({
-        "name": "computer_use",
-        "description": description,
-        "parameters": crate::tools::dispatch::parse_schema(&format!(
-            r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
-        ))
-    })
+    let schema = format!(
+        r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
+    );
+    json!({ "name": "computer_use", "description": description, "parameters": crate::tools::dispatch::parse_schema(&schema) })
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).
@@ -316,13 +313,8 @@ impl HostActionBroker {
             return Err(crate::tool_spill::err_invalid("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
-        let action_json = json!({
-            "action": "termux_shell",
-            "command": cmd,
-            "work_dir": work_dir.map(|p| p.to_string_lossy().into_owned()),
-            "timeout_secs": clamped_secs,
-        })
-        .to_string();
+        let wd = work_dir.map(|p| p.to_string_lossy().into_owned());
+        let action_json = json!({ "action": "termux_shell", "command": cmd, "work_dir": wd, "timeout_secs": clamped_secs }).to_string();
         let response = self
             .send_host_action(
                 events_tx,
@@ -418,34 +410,21 @@ pub(crate) fn append_transient_images(
             let mut parts =
                 vec![json!({ "type": "input_text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "input_image",
-                    "image_url": format!("data:image/png;base64,{b64}"),
-                }));
+                parts.push(json!({ "type": "input_image", "image_url": format!("data:image/png;base64,{b64}") }));
             }
             items.push(json!({ "role": "user", "content": parts }));
         }
         bistre_protocol::ProviderDialect::CustomOpenAi => {
             let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "image_url",
-                    "image_url": { "url": format!("data:image/png;base64,{b64}") },
-                }));
+                parts.push(json!({ "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{b64}") } }));
             }
             items.push(json!({ "role": "user", "content": parts }));
         }
         bistre_protocol::ProviderDialect::Anthropic => {
             let mut blocks = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                blocks.push(json!({
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": b64,
-                    },
-                }));
+                blocks.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": b64 } }));
             }
             if let Some(last) = items.last_mut()
                 && last.get("role").and_then(Value::as_str) == Some("user")
@@ -459,11 +438,7 @@ pub(crate) fn append_transient_images(
         bistre_protocol::ProviderDialect::GoogleGemini => {
             let mut parts = vec![json!({ "type": "text", "text": TRANSIENT_SCREENSHOT_LABEL })];
             for b64 in shots {
-                parts.push(json!({
-                    "type": "image",
-                    "data": b64,
-                    "mime_type": "image/png",
-                }));
+                parts.push(json!({ "type": "image", "data": b64, "mime_type": "image/png" }));
             }
             if let Some(last) = items.last_mut()
                 && last.get("type").and_then(Value::as_str) == Some("user_input")
@@ -489,9 +464,7 @@ pub(crate) fn append_transient_images_gemini_gc(contents: &mut Vec<Value>, shots
     }
     let mut parts = vec![json!({ "text": TRANSIENT_SCREENSHOT_LABEL })];
     for b64 in shots {
-        parts.push(json!({
-            "inlineData": { "mimeType": "image/png", "data": b64 },
-        }));
+        parts.push(json!({ "inlineData": { "mimeType": "image/png", "data": b64 } }));
     }
     if let Some(last) = contents.last_mut()
         && last.get("role").and_then(Value::as_str) == Some("user")

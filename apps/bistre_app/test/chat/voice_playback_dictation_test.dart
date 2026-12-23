@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
@@ -17,7 +18,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'slash_dispatch_fork_cases.dart';
 
 void main() {
   testWidgets(
@@ -383,5 +383,121 @@ void main() {
     },
   );
 
-  registerSlashDispatchAndForkTests();
+  testWidgets(
+    'read aloud uses speech model or system voice, strips Markdown, checks Live Voice host',
+    (tester) async {
+      final spoken = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method == 'speakTextAloud') {
+          spoken.add((call.arguments as Map)['text'] as String);
+          return false;
+        }
+        return call.method == 'stopAudioPlayback' ? true : null;
+      });
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        final p = ctrl.providers.first;
+        await ctrl.setActiveProviderAndModel(p.id, kTestTtsModel);
+        expect(
+          (ctrl.activeModelId, ctrl.readAloudModel),
+          (kTestTtsModel, null),
+        );
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.composerLiveVoicePill)),
+          (Platform.isWindows || Platform.isLinux)
+              ? findsWidgets
+              : findsNothing,
+        );
+        await ctrl.speakAssistantMessage('n1', '**Bold** and `code` reply');
+        if (Platform.isWindows || Platform.isAndroid)
+          expect(spoken, ['Bold and code reply']);
+        expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
+        ctrl.openSettings();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final sys = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
+        final drop = find.byKey(
+          const ValueKey<String>('default_models_speech_provider_dropdown'),
+        );
+        await scrollSettingsTo(tester, drop);
+        expect(
+          find.descendant(of: drop, matching: find.text(sys)),
+          findsOneWidget,
+        );
+        await ctrl.saveDefaultModels(
+          ctrl.defaultModels.copyWith(
+            speechProviderId: p.id,
+            speechModelId: 'speech-model',
+          ),
+        );
+        expect(
+          (ctrl.readAloudModel?.provider.id, ctrl.readAloudModel?.modelId),
+          (p.id, 'speech-model'),
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        await tester.tap(drop);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+        await tester.tap(find.descendant(of: menu, matching: find.text(sys)));
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(
+          (ctrl.readAloudModel, ctrl.defaultModels.speechModelId),
+          (null, ''),
+        );
+      });
+    },
+  );
+
+  testWidgets('live voice handles mic failure, transcript, and error key', (
+    t,
+  ) async {
+    var micStarts = false;
+    mockHostChannel(t, (c) => c.method == 'startMicCapture' ? micStarts : null);
+    await withShell(t, (s) async {
+      final c = s.controller;
+      await c.toggleLiveVoiceSession();
+      await t.pump();
+      expect(
+        (c.liveVoiceActive, c.liveVoiceError),
+        (false, 'diag.voice.mic_unavailable'),
+      );
+      expect(s.gateway.callsTo('stopLiveVoiceSession'), isNotEmpty);
+      await c.stopLiveVoice();
+      expect(c.liveVoiceError, isNull);
+      if (Platform.isWindows || Platform.isLinux) {
+        micStarts = true;
+        await c.toggleLiveVoiceSession();
+        await t.pump();
+        final sid = c.liveVoiceSessionId!;
+        s.gateway
+          ..emit(
+            LiveVoiceTranscriptEvent(
+              sessionId: sid,
+              role: 'user',
+              text: 'Hello there',
+              isFinal: true,
+            ),
+          )
+          ..emit(
+            LiveVoiceStateEvent(
+              sessionId: sid,
+              state: 'error',
+              detail: 'diag.provider.request_failed (live_ws_connect)',
+            ),
+          );
+        await t.pumpAndSettle();
+        expect(
+          (
+            c.liveVoiceTranscript,
+            c.liveVoiceTranscriptIsUser,
+            c.liveVoiceError,
+          ),
+          ('Hello there', true, 'diag.provider.request_failed'),
+        );
+        expect(
+          find.textContaining(s.l10n.tRawKey('diag.provider.request_failed')),
+          findsOneWidget,
+        );
+      }
+    });
+  });
 }

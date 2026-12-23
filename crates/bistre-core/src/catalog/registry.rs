@@ -233,6 +233,8 @@ pub(crate) struct ModelRates {
     pub tiers: Option<Box<TierRates>>,
 }
 
+pub(crate) use crate::context::turn_context::cache_metrics::effective_cache_ratio_permille;
+
 impl ModelRates {
     /// Fills fields this entry lacks from `other` (a later source or a prefix-less id).
     fn fill_gaps(&mut self, other: &Self) {

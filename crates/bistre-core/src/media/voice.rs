@@ -298,17 +298,7 @@ async fn synthesize_gemini_tts(
     let model_slug = clean_model.strip_prefix("models/").unwrap_or(clean_model);
     let root = ProviderDialect::GoogleGemini.api_root(base);
     let url = format!("{root}/v1beta/models/{model_slug}:generateContent");
-    let body = json!({
-        "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": { "voiceName": voice_name }
-                }
-            }
-        }
-    });
+    let body = json!({ "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }], "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } } });
     let raw_json = post_tts_with_rotation(
         http,
         &url,

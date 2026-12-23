@@ -29,10 +29,7 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
     let mut keys: Vec<&String> = deferred.keys().collect();
     keys.sort_unstable();
     let mut out = Vec::with_capacity(keys.len().saturating_add(1));
-    out.push(json!({
-        "type": ANTHROPIC_TOOL_SEARCH_BM25,
-        "name": "tool_search",
-    }));
+    out.push(json!({ "type": ANTHROPIC_TOOL_SEARCH_BM25, "name": "tool_search" }));
     for key in keys {
         if let Some(schema) = deferred.get(key) {
             let name = schema.get("name").and_then(Value::as_str).unwrap_or(key);
@@ -44,12 +41,7 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
                 .get("parameters")
                 .cloned()
                 .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-            out.push(json!({
-                "name": name,
-                "description": description,
-                "input_schema": input_schema,
-                "defer_loading": true,
-            }));
+            out.push(json!({ "name": name, "description": description, "input_schema": input_schema, "defer_loading": true }));
         }
     }
     out
@@ -83,12 +75,9 @@ pub(crate) fn dispatch_mcp_search(
         .take(MAX_SEARCH_RESULTS)
         .filter_map(|(name, score)| {
             let schema = catalog.deferred_mcp_schemas.get(name.as_str())?;
-            Some(json!({
-                "tool_name": name,
-                "score": format!("{score:.2}"),
-                "description": schema.get("description").and_then(Value::as_str).unwrap_or(""),
-                "parameters": schema.get("parameters").cloned().unwrap_or_else(|| json!({})),
-            }))
+            let desc = schema.get("description").and_then(Value::as_str).unwrap_or("");
+            let params = schema.get("parameters").cloned().unwrap_or_else(|| json!({}));
+            Some(json!({ "tool_name": name, "score": format!("{score:.2}"), "description": desc, "parameters": params }))
         })
         .collect();
 

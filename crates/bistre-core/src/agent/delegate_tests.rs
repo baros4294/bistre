@@ -122,6 +122,7 @@ fn test_catalog(ws: &Path, read_only: bool, trust_preset: TrustPreset) -> Active
         deferred_mcp_schemas: HashMap::new(),
         disabled_mcp_tools: Vec::new(),
         web_search_endpoint: None,
+        manifest_frozen: false,
     }
 }
 

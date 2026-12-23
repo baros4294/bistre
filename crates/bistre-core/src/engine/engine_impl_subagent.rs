@@ -214,17 +214,15 @@ impl InProcessEngine {
         sub_run_id: String,
     ) -> BistreResult<WorktreeConflictResult> {
         let (run, state) = self.resolve_subagent_worktree(&sub_run_id, true)?;
-        let unified_diff =
-            if let Some(saved) = run.conflict_diff.clone().filter(|d| !d.trim().is_empty()) {
-                Some(saved)
-            } else {
-                worktree::compute_worktree_diff(&state).await?
-            };
+        let diff = match run.conflict_diff.filter(|d| !d.trim().is_empty()) {
+            Some(saved) => Some(saved),
+            None => worktree::compute_worktree_diff(&state).await?,
+        };
         Ok(wt_result(
             sub_run_id,
             run.status,
             (false, false),
-            unified_diff,
+            diff,
             "Loaded subagent conflict diff.".to_owned(),
         ))
     }

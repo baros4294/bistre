@@ -27,7 +27,8 @@ use crate::replay_policy::{
 use crate::tool_call_ids::{MAX_TOOL_CALL_ID_LEN, OPENAI_CHAT_MAX_TOOL_CALL_ID_LEN, ToolIdPlan};
 #[cfg(test)]
 pub(crate) use tests::{
-    build_gemini_generate_contents_with_ctx, build_gemini_interactions_input_with_ctx,
+    build_anthropic_messages_with_ctx, build_gemini_generate_contents_with_ctx,
+    build_gemini_interactions_input_with_ctx, build_openai_responses_input_with_ctx,
 };
 
 /// A stored call's arguments as the JSON object Anthropic `input` and Gemini `args` require.
@@ -60,15 +61,13 @@ pub(crate) fn retain_turn_attachments(
     if retained_images.contains(node_id) {
         return (atts, Vec::new());
     }
-    let mut kept = Vec::with_capacity(atts.len());
-    let mut notes = Vec::new();
-    for att in atts {
-        if att.mime_type.starts_with("image/") {
-            notes.push(format!("[Earlier image omitted: {}]", att.name));
-        } else {
-            kept.push(att);
-        }
-    }
+    let (omitted, kept): (Vec<_>, Vec<_>) = atts
+        .into_iter()
+        .partition(|a| a.mime_type.starts_with("image/"));
+    let notes = omitted
+        .into_iter()
+        .map(|a| format!("[Earlier image omitted: {}]", a.name))
+        .collect();
     (kept, notes)
 }
 
@@ -195,74 +194,6 @@ fn user_message_with_parts(
     json!({ "role": "user", "content": parts })
 }
 
-#[cfg(test)]
-mod test_wrappers {
-    use super::*;
-
-    pub(crate) fn build_openai_responses_input_with_ctx(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        replay_ctx: Option<&ReplayContext>,
-    ) -> Vec<Value> {
-        let empty: HashMap<String, String> = HashMap::new();
-        build_openai_responses_input_with_refs(history, data_dir, &empty, replay_ctx, 0)
-    }
-
-    pub(crate) fn build_openai_responses_input_with_refs<S: std::hash::BuildHasher>(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        remote_refs: &HashMap<String, String, S>,
-        replay_ctx: Option<&ReplayContext>,
-        chain_skip: usize,
-    ) -> Vec<Value> {
-        build_openai_responses_input_with_opts(
-            history,
-            data_dir,
-            remote_refs,
-            replay_ctx,
-            chain_skip,
-            None,
-            true,
-        )
-    }
-
-    pub(crate) fn build_anthropic_messages_with_ctx(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        replay_ctx: Option<&ReplayContext>,
-    ) -> Vec<Value> {
-        let empty: HashMap<String, String> = HashMap::new();
-        build_anthropic_messages_with_refs(history, data_dir, &empty, replay_ctx)
-    }
-
-    pub(crate) fn build_anthropic_messages_with_refs<S: std::hash::BuildHasher>(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        remote_refs: &HashMap<String, String, S>,
-        replay_ctx: Option<&ReplayContext>,
-    ) -> Vec<Value> {
-        build_anthropic_messages_with_opts(history, data_dir, remote_refs, replay_ctx, None, true)
-    }
-
-    pub(crate) fn build_openai_compat_messages_with_ctx(
-        history: &[NodeRecord],
-        data_dir: Option<&Path>,
-        replay_ctx: Option<&ReplayContext>,
-        openrouter: bool,
-        reads: Option<crate::registry::ModalitySet>,
-    ) -> Vec<Value> {
-        build_openai_compat_messages_with_opts(
-            history, data_dir, replay_ctx, openrouter, reads, true,
-        )
-    }
-}
-
-#[cfg(test)]
-pub(crate) use test_wrappers::{
-    build_anthropic_messages_with_ctx, build_openai_compat_messages_with_ctx,
-    build_openai_responses_input_with_ctx,
-};
-
 /// Builds `OpenAI` Responses API (`v1/responses`) `input` items with modality gating and fallback.
 pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
     history: &[NodeRecord],
@@ -311,11 +242,7 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                                 .iter()
                                 .map(crate::replay_policy::without_null_fields)
                                 .collect();
-                            let mut item = json!({
-                                "type": "reasoning",
-                                "summary": summary,
-                                "encrypted_content": encrypted_content,
-                            });
+                            let mut item = json!({ "type": "reasoning", "summary": summary, "encrypted_content": encrypted_content });
                             if !id.is_empty()
                                 && let Some(obj) = item.as_object_mut()
                             {
@@ -338,14 +265,8 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                 if has_tools {
                     for call in &meta.tool_calls {
                         if let Some(wire_id) = prep.ids.call(idx, &call.call_id) {
-                            out.push(json!({
-                                "type": "function_call",
-                                "call_id": wire_id,
-                                "name": call.name,
-                                "arguments": call.arguments_json,
-                                // The documented status the API returned it with.
-                                "status": "completed",
-                            }));
+                            // The documented status the API returned it with.
+                            out.push(json!({ "type": "function_call", "call_id": wire_id, "name": call.name, "arguments": call.arguments_json, "status": "completed" }));
                         }
                     }
                 }
@@ -363,11 +284,7 @@ pub(crate) fn build_openai_responses_input_with_opts<S: std::hash::BuildHasher>(
                             &res.media_attachments,
                             encode_openai_user_attachments,
                         );
-                        out.push(json!({
-                            "type": "function_call_output",
-                            "call_id": wire_id,
-                            "output": output_val,
-                        }));
+                        out.push(json!({ "type": "function_call_output", "call_id": wire_id, "output": output_val }));
                     }
                 }
             }
@@ -390,10 +307,7 @@ fn encode_openai_user_attachments<S: std::hash::BuildHasher>(
             if let Some(id) = file_id {
                 parts.push(json!({ "type": "input_image", "file_id": id }));
             } else if let Some(b64) = read_attachment_base64(dir, att) {
-                parts.push(json!({
-                    "type": "input_image",
-                    "image_url": format!("data:{};base64,{b64}", att.mime_type),
-                }));
+                parts.push(json!({ "type": "input_image", "image_url": format!("data:{};base64,{b64}", att.mime_type) }));
             }
         } else if let Some(sub) = att.mime_type.strip_prefix("audio/") {
             if let Some(format) = audio_format(sub, false)
@@ -410,11 +324,7 @@ fn encode_openai_user_attachments<S: std::hash::BuildHasher>(
             || is_text_like(&att.mime_type, &att.name)
         {
             if let Some(b64) = read_attachment_base64(dir, att) {
-                parts.push(json!({
-                    "type": "input_file",
-                    "filename": att.name,
-                    "file_data": format!("data:{};base64,{b64}", att.mime_type),
-                }));
+                parts.push(json!({ "type": "input_file", "filename": att.name, "file_data": format!("data:{};base64,{b64}", att.mime_type) }));
             } else if let Some(block) = read_attachment_as_text_block(dir, att) {
                 parts.push(json!({ "type": "input_text", "text": block }));
             }
@@ -484,11 +394,7 @@ fn anthropic_tool_result_message(
                     &res.media_attachments,
                     encode_anthropic_attachments_with_refs,
                 );
-                let mut block = json!({
-                    "type": "tool_result",
-                    "tool_use_id": wire_id,
-                    "content": content_val,
-                });
+                let mut block = json!({ "type": "tool_result", "tool_use_id": wire_id, "content": content_val });
                 if res.is_error
                     && let Some(obj) = block.as_object_mut()
                 {
@@ -529,7 +435,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::User | NodeRole::CompactionSummary => {
-                if crate::goal::is_goal_reminder(node)
+                if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
                 {
@@ -592,12 +498,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                         blocks.push(json!({ "type": "text", "text": text }));
                     }
                     for (call, wire_id) in active_calls {
-                        blocks.push(json!({
-                            "type": "tool_use",
-                            "id": wire_id,
-                            "name": call.name,
-                            "input": replay_tool_input(&call.arguments_json),
-                        }));
+                        blocks.push(json!({ "type": "tool_use", "id": wire_id, "name": call.name, "input": replay_tool_input(&call.arguments_json) }));
                     }
                     if !blocks.is_empty() {
                         out.push(json!({ "role": "assistant", "content": blocks }));
@@ -643,18 +544,12 @@ fn encode_anthropic_attachments_with_refs<S: std::hash::BuildHasher>(
                 att,
                 bistre_protocol::ProviderDialect::Anthropic,
             ) {
-                blocks.push(json!({
-                    "type": kind,
-                    "source": { "type": "base64", "media_type": att.mime_type, "data": b64 },
-                }));
+                blocks.push(json!({ "type": kind, "source": { "type": "base64", "media_type": att.mime_type, "data": b64 } }));
             }
         } else if let Some(block) = read_attachment_as_text_block(dir, att) {
             blocks.push(json!({ "type": "text", "text": block }));
         } else {
-            blocks.push(json!({
-                "type": "text",
-                "text": format!("[Attachment: {} ({})]", att.name, att.mime_type),
-            }));
+            blocks.push(json!({ "type": "text", "text": format!("[Attachment: {} ({})]", att.name, att.mime_type) }));
         }
         if blocks.len() == before {
             blocks.push(json!({ "type": "text", "text": attachment_not_sent_note(att) }));
@@ -715,12 +610,7 @@ pub(crate) fn build_openai_compat_messages_with_opts(
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
                         out.push(json!({ "role": "user", "content": txt }));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
-                        out.push(json!({
-                            "role": "tool",
-                            "tool_call_id": wire_id,
-                            "name": res.name,
-                            "content": node.content,
-                        }));
+                        out.push(json!({ "role": "tool", "tool_call_id": wire_id, "name": res.name, "content": node.content }));
                     }
                 }
             }
@@ -748,16 +638,9 @@ fn build_compat_assistant_message(
     let active_calls: Vec<Value> = if has_tools {
         meta.tool_calls
             .iter()
-            .filter_map(|c| prep.ids.call(idx, &c.call_id).map(|w| (c, w)))
-            .map(|(c, wire_id)| {
-                json!({
-                    "id": wire_id,
-                    "type": "function",
-                    "function": {
-                        "name": c.name,
-                        "arguments": c.arguments_json,
-                    }
-                })
+            .filter_map(|c| {
+                let wire_id = prep.ids.call(idx, &c.call_id)?;
+                Some(json!({ "id": wire_id, "type": "function", "function": { "name": c.name, "arguments": c.arguments_json } }))
             })
             .collect()
     } else {
@@ -766,11 +649,12 @@ fn build_compat_assistant_message(
     let mut msg = if active_calls.is_empty() {
         json!({ "role": "assistant", "content": text })
     } else {
-        json!({
-            "role": "assistant",
-            "content": if text.is_empty() { Value::Null } else { Value::String(text) },
-            "tool_calls": active_calls,
-        })
+        let content = if text.is_empty() {
+            Value::Null
+        } else {
+            Value::String(text)
+        };
+        json!({ "role": "assistant", "content": content, "tool_calls": active_calls })
     };
     if let Some(obj) = msg.as_object_mut() {
         if openrouter && let Some(ctx) = replay_ctx {
@@ -836,10 +720,9 @@ fn compat_media_part(
         }
         "video" if openrouter && reads.contains(Modality::Video) => {
             let data = read_attachment_base64(dir, att)?;
-            Some(json!({
-                "type": "video_url",
-                "video_url": { "url": format!("data:{};base64,{data}", att.mime_type) },
-            }))
+            Some(
+                json!({ "type": "video_url", "video_url": { "url": format!("data:{};base64,{data}", att.mime_type) } }),
+            )
         }
         _ => None,
     }

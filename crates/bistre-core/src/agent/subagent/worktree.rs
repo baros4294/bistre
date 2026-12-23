@@ -182,15 +182,14 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     ];
     run_git_best_effort(git_exe, worktree, &["add", "-A"], "overlay_add").await;
     run_git_best_effort(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
-    Ok(run_git_stdout(
+    let sha = run_git_stdout(
         git_exe,
         worktree,
         &["rev-parse", "HEAD"],
         "worktree_base_rev",
     )
-    .await?
-    .trim()
-    .to_owned())
+    .await?;
+    Ok(sha.trim().to_owned())
 }
 
 /// Private directory under `<data_dir>/subagent-worktrees/` holding `.patch` files outside any worktree.
@@ -204,14 +203,14 @@ fn patch_file_path(wt: &Path, sub_run_id: &str) -> PathBuf {
 }
 
 fn remove_patch_file_for_worktree_sync(worktree_path: &Path) {
-    let Some(sub_run_id) = worktree_path
+    let Some(srid) = worktree_path
         .file_name()
         .and_then(|n| n.to_str())
         .and_then(|n| n.strip_prefix("wt-"))
     else {
         return;
     };
-    let patch_path = patch_file_path(worktree_path, sub_run_id);
+    let patch_path = patch_file_path(worktree_path, srid);
     if std::fs::symlink_metadata(&patch_path).is_ok()
         && let Err(err) = std::fs::remove_file(&patch_path)
     {
