@@ -8,8 +8,8 @@ use bistre_protocol::{
     UsageMetrics,
 };
 use bistre_storage::{
-    AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
-    AtomicWalletSettlement, StorageHandle,
+    AtomicAssistantCommit, AtomicRunCompletion, AtomicTurnFinalization, AtomicWalletSettlement,
+    StorageHandle,
 };
 use tokio::sync::broadcast;
 
@@ -58,27 +58,6 @@ impl PendingWalletSettlement {
                 purpose: SpendPurpose::Chat,
             },
         }
-    }
-
-    pub(crate) fn settle_standalone(
-        self,
-        storage: &StorageHandle,
-        events_tx: &broadcast::Sender<EngineEvent>,
-        thread_id: &str,
-        provider_id: &str,
-        model: &str,
-    ) {
-        settle_chat_spend(
-            storage,
-            events_tx,
-            self.reservation,
-            thread_id,
-            provider_id,
-            model,
-            &self.request_id,
-            &self.usage,
-            self.settle_status,
-        );
     }
 }
 
@@ -250,26 +229,6 @@ fn record_commit_error(
     );
 }
 
-fn execute_atomic_commit(
-    args: &AssistantCommitArgs<'_>,
-    content: String,
-    meta: String,
-    created_at_ms: i64,
-    finalization: AtomicTurnFinalization,
-) -> BistreResult<AtomicCommitResult> {
-    args.storage
-        .commit_assistant_turn_atomic(AtomicAssistantCommit {
-            run_id: args.run_id.to_owned(),
-            thread_id: args.thread_id.to_owned(),
-            parent_id: Some(args.parent_id.to_owned()),
-            source_node_id: args.manual_continue_source_id.map(str::to_owned),
-            content,
-            provider_meta_json: Some(meta),
-            created_at_ms,
-            finalization,
-        })
-}
-
 /// Persists a completed or partial assistant reply, WAL cleanup, optional terminal run status,
 /// optional wallet settlement, and `NodeCommitted` event log in ONE `BEGIN IMMEDIATE` transaction.
 pub(crate) fn commit_assistant_reply(
@@ -298,7 +257,17 @@ pub(crate) fn commit_assistant_reply(
             .map(|w| w.to_atomic(args.thread_id, &args.provider.id, args.model)),
         log_events: true,
     };
-    match execute_atomic_commit(args, final_text, meta, now_ms, finalization) {
+    let commit = AtomicAssistantCommit {
+        run_id: args.run_id.to_owned(),
+        thread_id: args.thread_id.to_owned(),
+        parent_id: Some(args.parent_id.to_owned()),
+        source_node_id: args.manual_continue_source_id.map(str::to_owned),
+        content: final_text,
+        provider_meta_json: Some(meta),
+        created_at_ms: now_ms,
+        finalization,
+    };
+    match args.storage.commit_assistant_turn_atomic(commit) {
         Err(err) => {
             cleanup_orphan_media(&written_media);
             record_commit_error(args.events_tx, failed_key, err);
@@ -352,37 +321,6 @@ pub(crate) fn atomic_completion(
         step_index,
         cost_micros,
         error_key: disp.error_key(),
-    }
-}
-
-/// Finalizes a run after its stream loop exits, skipping the separate `finish_run` write when
-/// the terminal `agent_runs` transition was already committed atomically with the assistant node.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Unifies post-commit goal cleanup and fallback finish_run without wrapper allocation."
-)]
-pub(crate) fn finalize_run_disposition(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    run_finalized_in_commit: bool,
-    cancelled: bool,
-    failed_key: Option<String>,
-    incomplete_reason: Option<crate::continuation::IncompleteReason>,
-    step_index: u32,
-    total_cost: bistre_protocol::MoneyMicros,
-) {
-    let disp =
-        crate::continuation::RunDisposition::classify(cancelled, failed_key, incomplete_reason);
-    if run_finalized_in_commit {
-        if disp.is_stopped_or_failed() {
-            crate::goal::mark_stopped_if_open(storage, events_tx, thread_id);
-        }
-    } else {
-        crate::turn_context::finish_run(
-            storage, events_tx, thread_id, run_id, &disp, step_index, total_cost,
-        );
     }
 }
 

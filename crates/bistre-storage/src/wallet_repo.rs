@@ -4,6 +4,7 @@ use super::thread_repo::exec_cached;
 use super::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, StorageHandle, Uuid, now_unix_ms, params,
 };
+use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::SpendPurpose;
 
 struct OpenReservationRow {
@@ -160,20 +161,17 @@ impl StorageHandle {
         purpose: SpendPurpose,
     ) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            record_wallet_entry_on_conn(
-                conn,
-                thread_id.as_deref(),
-                &provider_id,
-                &model_id,
-                cost,
-                input_tokens,
-                output_tokens,
-                &status,
-                purpose,
-                now,
-            )
-        })
+        let entry = AtomicWalletSettlement::RecordEntry {
+            thread_id,
+            provider_id,
+            model_id,
+            cost,
+            input_tokens,
+            output_tokens,
+            status,
+            purpose,
+        };
+        self.write(move |conn| apply_wallet_settlement_on_conn(conn, &entry, now))
     }
 
     /// Atomically checks the daily ceiling and optional per-chat cap, then reserves `estimate`
@@ -252,17 +250,15 @@ impl StorageHandle {
         output_tokens: u64,
         status: String,
     ) -> BistreResult<()> {
-        self.write_tx(move |tx| {
-            settle_wallet_reservation_on_tx(
-                tx,
-                &reservation_id,
-                request_id.as_deref(),
-                cost,
-                input_tokens,
-                output_tokens,
-                &status,
-            )
-        })
+        let settlement = AtomicWalletSettlement::SettleReservation {
+            reservation_id,
+            request_id,
+            cost,
+            input_tokens,
+            output_tokens,
+            status,
+        };
+        self.write_tx(move |tx| apply_wallet_settlement_on_conn(tx, &settlement, 0))
     }
 
     /// Drops an unsettled reservation (request failed, was cancelled before output, or retried).
@@ -334,92 +330,76 @@ pub(crate) fn thread_spend_micros_on(
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit atomic ledger fields shared by standalone and turn-commit transactions."
-)]
-pub(crate) fn record_wallet_entry_on_conn(
+pub(crate) fn apply_wallet_settlement_on_conn(
     conn: &rusqlite::Connection,
-    thread_id: Option<&str>,
-    provider_id: &str,
-    model_id: &str,
-    cost: MoneyMicros,
-    input_tokens: u64,
-    output_tokens: u64,
-    status: &str,
-    purpose: SpendPurpose,
+    settlement: &AtomicWalletSettlement,
     now_ms: i64,
 ) -> BistreResult<()> {
-    let id = Uuid::now_v7().to_string();
-    let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
-    let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
-    exec_cached(
-        conn,
-        "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            id,
+    match settlement {
+        AtomicWalletSettlement::RecordEntry {
             thread_id,
             provider_id,
             model_id,
-            cost.as_micros(),
-            in_tok,
-            out_tok,
+            cost,
+            input_tokens,
+            output_tokens,
             status,
-            now_ms,
-            purpose.as_str()
-        ],
-    )
-    .map(|_| ())
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Shared reservation settlement helper used inside single-tx turn commits."
-)]
-pub(crate) fn settle_wallet_reservation_on_tx(
-    tx: &rusqlite::Transaction<'_>,
-    reservation_id: &str,
-    request_id: Option<&str>,
-    cost: MoneyMicros,
-    input_tokens: u64,
-    output_tokens: u64,
-    status: &str,
-) -> BistreResult<()> {
-    let in_tok = i64::try_from(input_tokens).unwrap_or(i64::MAX);
-    let out_tok = i64::try_from(output_tokens).unwrap_or(i64::MAX);
-    let clean_req = request_id.map(str::trim).filter(|r| !r.is_empty());
-    if let Some(req_id) = clean_req
-        && crate::durability::query_exists(
-            tx,
-            "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
-            req_id,
-        )?
-    {
-        exec_cached(
-            tx,
-            "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
-            [reservation_id],
-        )?;
-        return Ok(());
-    }
-    let changed = exec_cached(
-        tx,
-        "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
-        params![
+            purpose,
+        } => exec_cached(
+            conn,
+            "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                Uuid::now_v7().to_string(),
+                thread_id.as_deref(),
+                provider_id,
+                model_id,
+                cost.as_micros(),
+                i64::try_from(*input_tokens).unwrap_or(i64::MAX),
+                i64::try_from(*output_tokens).unwrap_or(i64::MAX),
+                status,
+                now_ms,
+                purpose.as_str()
+            ],
+        )
+        .map(|_| ()),
+        AtomicWalletSettlement::SettleReservation {
             reservation_id,
-            clean_req,
-            cost.as_micros(),
-            in_tok,
-            out_tok,
-            status
-        ],
-    )?;
-    if changed == 1 {
-        Ok(())
-    } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::StorageNotFound,
-            "wallet_reservation",
-        ))
+            request_id,
+            cost,
+            input_tokens,
+            output_tokens,
+            status,
+        } => {
+            let clean_req = request_id.as_deref().map(str::trim).filter(|r| !r.is_empty());
+            if let Some(req_id) = clean_req
+                && crate::durability::query_exists(
+                    conn,
+                    "SELECT EXISTS(SELECT 1 FROM wallet_ledger WHERE job_id = ?1 AND status != 'reserved')",
+                    req_id,
+                )?
+            {
+                exec_cached(
+                    conn,
+                    "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'",
+                    [reservation_id],
+                )?;
+                return Ok(());
+            }
+            let changed = exec_cached(
+                conn,
+                "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'",
+                params![
+                    reservation_id,
+                    clean_req,
+                    cost.as_micros(),
+                    i64::try_from(*input_tokens).unwrap_or(i64::MAX),
+                    i64::try_from(*output_tokens).unwrap_or(i64::MAX),
+                    status
+                ],
+            )?;
+            (changed == 1).then_some(()).ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "wallet_reservation")
+            })
+        }
     }
 }

@@ -63,7 +63,6 @@ impl DurableRun<'_> {
             self.classify_finish_diagnostics(&combined, step_incomplete);
         let (pending_tool_calls, strip_unexecuted) =
             self.gate_tools_before_commit(&combined, &mut paused_turn);
-        let manual_src = self.manual_continue_source_id.take();
         let strip_tools = strip_unexecuted || combined.cancelled;
         let run_completion = self.terminal_completion_for_step(
             step,
@@ -71,13 +70,12 @@ impl DurableRun<'_> {
             paused_turn,
             abnormal_stop,
         );
-        let committed_assistant_id = self.commit_step_reply_if_nonempty(
-            step,
+        let committed_assistant_id = self.commit_reply_if_nonempty(
+            Some(step),
             request_id,
             elapsed_ms,
             cost_known,
             &mut combined,
-            manual_src.as_deref(),
             strip_tools,
             run_completion,
             pending_wallet,
@@ -272,12 +270,16 @@ impl DurableRun<'_> {
 
     fn settle_pending_wallet(&self, wallet: Option<crate::run_commit::PendingWalletSettlement>) {
         if let Some(w) = wallet {
-            w.settle_standalone(
+            crate::run_commit::settle_chat_spend(
                 self.storage,
                 self.events_tx,
+                w.reservation,
                 self.thread_id,
                 &self.provider.id,
                 self.model,
+                &w.request_id,
+                &w.usage,
+                w.settle_status,
             );
         }
     }
@@ -375,20 +377,20 @@ impl DurableRun<'_> {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "Explicit commit metadata avoids cloning PreparedStep."
+        reason = "Shared atomic assistant reply commit wrapper on DurableRun."
     )]
-    pub(super) fn commit_step_reply_if_nonempty(
+    pub(super) fn commit_reply_if_nonempty(
         &mut self,
-        step: &PreparedStep,
+        step: Option<&PreparedStep>,
         request_id: &str,
         elapsed_ms: i64,
         cost_known: bool,
         combined: &mut providers::StreamOutcome,
-        manual_continue_source_id: Option<&str>,
         strip_unexecuted_tools: bool,
         run_completion: Option<bistre_storage::AtomicRunCompletion>,
         pending_wallet: Option<crate::run_commit::PendingWalletSettlement>,
     ) -> Option<String> {
+        let manual_src = self.manual_continue_source_id.take();
         if combined.full_text.trim().is_empty()
             && combined.thinking_text.trim().is_empty()
             && combined.tool_calls.is_empty()
@@ -398,51 +400,20 @@ impl DurableRun<'_> {
             return None;
         }
         let origin = combined.origin.clone().unwrap_or_else(|| {
-            crate::run_commit::fallback_origin(
-                self.provider,
-                self.model,
-                step.replay_ctx.system_hash.clone(),
-                step.replay_ctx.tools_hash.clone(),
-            )
+            let (sys_hash, tools_hash) = step.map_or_else(
+                || (String::new(), String::new()),
+                |s| {
+                    (
+                        s.replay_ctx.system_hash.clone(),
+                        s.replay_ctx.tools_hash.clone(),
+                    )
+                },
+            );
+            crate::run_commit::fallback_origin(self.provider, self.model, sys_hash, tools_hash)
         });
-        let mut commit_fail = None;
-        let committed = self.commit_reply_with_origin(
-            request_id,
-            origin,
-            elapsed_ms,
-            cost_known,
-            combined,
-            manual_continue_source_id,
-            strip_unexecuted_tools,
-            run_completion,
-            pending_wallet,
-            &mut commit_fail,
-        );
-        if committed.is_none() && commit_fail.is_some() {
-            self.failed_key = commit_fail;
-        }
-        committed
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Shared atomic assistant reply commit wrapper on DurableRun."
-    )]
-    pub(super) fn commit_reply_with_origin(
-        &mut self,
-        request_id: &str,
-        origin: crate::replay_policy::TurnOriginMeta,
-        elapsed_ms: i64,
-        cost_known: bool,
-        combined: &mut providers::StreamOutcome,
-        manual_continue_source_id: Option<&str>,
-        strip_unexecuted_tools: bool,
-        run_completion: Option<bistre_storage::AtomicRunCompletion>,
-        pending_wallet: Option<crate::run_commit::PendingWalletSettlement>,
-        failed_key: &mut Option<String>,
-    ) -> Option<String> {
         let store_enabled = combined.store_enabled;
         let has_completion = run_completion.is_some();
+        let mut commit_fail = None;
         let committed = crate::run_commit::commit_assistant_reply(
             &crate::run_commit::AssistantCommitArgs {
                 storage: self.storage,
@@ -458,16 +429,18 @@ impl DurableRun<'_> {
                 store_enabled,
                 elapsed_ms,
                 cost_known,
-                manual_continue_source_id,
+                manual_continue_source_id: manual_src.as_deref(),
                 strip_unexecuted_tools,
                 run_completion,
             },
             combined,
             pending_wallet,
-            failed_key,
+            &mut commit_fail,
         );
         if committed.is_some() && has_completion {
             self.run_finalized_in_commit = true;
+        } else if committed.is_none() && self.failed_key.is_none() {
+            self.failed_key = commit_fail;
         }
         committed
     }

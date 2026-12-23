@@ -327,41 +327,26 @@ impl super::engine_runs::DurableRun<'_> {
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
             partial.interrupted = true;
-            let origin = partial.origin.clone().unwrap_or_else(|| {
-                crate::run_commit::fallback_origin(
-                    self.provider,
-                    self.model,
-                    String::new(),
-                    String::new(),
-                )
-            });
-            let manual_src = self.manual_continue_source_id.take();
             let pre_disp = crate::continuation::RunDisposition::classify(
                 self.cancelled,
                 self.failed_key.clone(),
                 self.incomplete_reason,
             );
-            let mut commit_fail = None;
             let request_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
             let elapsed_ms =
                 i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
             let completion =
                 crate::run_commit::atomic_completion(&pre_disp, self.step_index, self.total_cost);
-            let saved = self.commit_reply_with_origin(
+            drop(self.commit_reply_if_nonempty(
+                None,
                 &request_id,
-                origin,
                 elapsed_ms,
                 self.any_cost_known,
                 &mut partial,
-                manual_src.as_deref(),
                 true,
                 Some(completion),
                 None,
-                &mut commit_fail,
-            );
-            if saved.is_none() && self.failed_key.is_none() {
-                self.failed_key = commit_fail;
-            }
+            ));
         }
         self.services.host_actions.clear_run(self.run_id);
         if !self.cancelled {
@@ -374,18 +359,26 @@ impl super::engine_runs::DurableRun<'_> {
             )
             .await;
         }
-        crate::run_commit::finalize_run_disposition(
-            self.storage,
-            self.events_tx,
-            self.thread_id,
-            self.run_id,
-            self.run_finalized_in_commit,
+        let disp = crate::continuation::RunDisposition::classify(
             self.cancelled,
             self.failed_key,
             self.incomplete_reason,
-            self.step_index,
-            self.total_cost,
         );
+        if self.run_finalized_in_commit {
+            if disp.is_stopped_or_failed() {
+                crate::goal::mark_stopped_if_open(self.storage, self.events_tx, self.thread_id);
+            }
+        } else {
+            crate::turn_context::finish_run(
+                self.storage,
+                self.events_tx,
+                self.thread_id,
+                self.run_id,
+                &disp,
+                self.step_index,
+                self.total_cost,
+            );
+        }
         (self.current_stream_node_id, self.cancelled)
     }
 }

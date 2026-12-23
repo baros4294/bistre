@@ -359,15 +359,13 @@ impl DurableRun<'_> {
     ) -> StreamErrOutcome {
         self.record_compaction();
         if let Some(mut partial) = self.accumulated_res.take() {
-            let manual_src = self.manual_continue_source_id.take();
             partial.interrupted = true;
-            if let Some(saved_id) = self.commit_step_reply_if_nonempty(
-                step,
+            if let Some(saved_id) = self.commit_reply_if_nonempty(
+                Some(step),
                 request_id,
                 elapsed_ms,
                 self.any_cost_known,
                 &mut partial,
-                manual_src.as_deref(),
                 true,
                 None,
                 None,
@@ -418,19 +416,17 @@ impl DurableRun<'_> {
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        let manual_src = self.manual_continue_source_id.take();
         let disp = crate::continuation::RunDisposition::classify(
             self.cancelled,
             self.failed_key.clone(),
             self.incomplete_reason,
         );
-        drop(self.commit_step_reply_if_nonempty(
-            step,
+        drop(self.commit_reply_if_nonempty(
+            Some(step),
             request_id,
             elapsed_ms,
             self.any_cost_known,
             &mut partial,
-            manual_src.as_deref(),
             true,
             Some(crate::run_commit::atomic_completion(
                 &disp,

@@ -16,7 +16,7 @@ use crate::harness::{AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
 use crate::harness_recovery::{apply_agent_run_patch, write_agent_run_update};
 use crate::thread_repo::exec_cached;
 use crate::tool_commit::{append_event_log_on, publish_cursor_event, serialize_stripped_event};
-use crate::wallet_repo::{record_wallet_entry_on_conn, settle_wallet_reservation_on_tx};
+use crate::wallet_repo::apply_wallet_settlement_on_conn;
 
 pub(crate) fn verify_parent_belongs_to_thread(
     tx: &Transaction<'_>,
@@ -66,28 +66,6 @@ pub(crate) fn insert_node_and_advance_head(
         return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
     Ok(())
-}
-
-fn update_assistant_node_in_place(
-    tx: &Transaction<'_>,
-    id: &str,
-    thread_id: &str,
-    content: &str,
-    provider_meta_json: Option<&str>,
-    updated_at_ms: i64,
-) -> BistreResult<()> {
-    exec_cached(
-        tx,
-        "UPDATE nodes SET content = ?1, provider_meta_json = ?2 WHERE id = ?3 AND thread_id = ?4",
-        params![content, provider_meta_json, id, thread_id],
-    )?;
-    crate::schema_v22::sync_node_cjk_update_by_id(tx, thread_id, id, content)?;
-    exec_cached(
-        tx,
-        "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
-        params![updated_at_ms, thread_id],
-    )
-    .map(|_| ())
 }
 
 fn load_manual_continue_source(
@@ -207,52 +185,6 @@ fn apply_run_completion_tx(
     Ok(Some(updated))
 }
 
-fn apply_wallet_settlement_tx(
-    tx: &Transaction<'_>,
-    settlement: &AtomicWalletSettlement,
-    now_ms: i64,
-) -> BistreResult<()> {
-    match settlement {
-        AtomicWalletSettlement::SettleReservation {
-            reservation_id,
-            request_id,
-            cost,
-            input_tokens,
-            output_tokens,
-            status,
-        } => settle_wallet_reservation_on_tx(
-            tx,
-            reservation_id,
-            request_id.as_deref(),
-            *cost,
-            *input_tokens,
-            *output_tokens,
-            status,
-        ),
-        AtomicWalletSettlement::RecordEntry {
-            thread_id,
-            provider_id,
-            model_id,
-            cost,
-            input_tokens,
-            output_tokens,
-            status,
-            purpose,
-        } => record_wallet_entry_on_conn(
-            tx,
-            thread_id.as_deref(),
-            provider_id,
-            model_id,
-            *cost,
-            *input_tokens,
-            *output_tokens,
-            status,
-            *purpose,
-            now_ms,
-        ),
-    }
-}
-
 type FinalizeTxOutcome = (Option<AgentRunRecord>, Vec<(u64, EngineEvent)>);
 
 fn finalize_turn_in_tx(
@@ -274,7 +206,7 @@ fn finalize_turn_in_tx(
         .transpose()?
         .flatten();
     if let Some(ws) = fin.wallet_settlement.as_ref() {
-        apply_wallet_settlement_tx(tx, ws, now_ms)?;
+        apply_wallet_settlement_on_conn(tx, ws, now_ms)?;
     }
     let mut logged = Vec::new();
     if fin.log_events {
@@ -300,43 +232,47 @@ fn persist_turn_node(
     new_id: String,
 ) -> BistreResult<NodeRecord> {
     let now_ms = commit.created_at_ms;
-    let (id, parent_id, created_at_ms, should_insert) =
-        if let Some(source_node_id) = commit.source_node_id.as_deref() {
-            let (source_parent, source_created_ms, has_children) =
-                load_manual_continue_source(tx, source_node_id, &commit.thread_id)?;
-            if has_children {
-                (new_id, commit.parent_id.clone(), now_ms, true)
-            } else {
-                update_assistant_node_in_place(
-                    tx,
-                    source_node_id,
-                    &commit.thread_id,
-                    &commit.content,
-                    commit.provider_meta_json.as_deref(),
-                    now_ms,
-                )?;
-                (
-                    source_node_id.to_owned(),
-                    source_parent,
-                    source_created_ms,
-                    false,
-                )
-            }
-        } else {
-            (new_id, commit.parent_id.clone(), now_ms, true)
-        };
-    let node = NodeRecord {
-        id,
+    let mut node = NodeRecord {
+        id: new_id,
         thread_id: commit.thread_id.clone(),
-        parent_id,
+        parent_id: commit.parent_id.clone(),
         role: NodeRole::Assistant,
         content: commit.content.clone(),
         provider_meta_json: commit.provider_meta_json.clone(),
-        created_at_ms,
+        created_at_ms: now_ms,
     };
-    if should_insert {
-        insert_node_and_advance_head(tx, &node)?;
+    if let Some(source_node_id) = commit.source_node_id.as_deref() {
+        let (source_parent, source_created_ms, has_children) =
+            load_manual_continue_source(tx, source_node_id, &commit.thread_id)?;
+        if !has_children {
+            exec_cached(
+                tx,
+                "UPDATE nodes SET content = ?1, provider_meta_json = ?2 WHERE id = ?3 AND thread_id = ?4",
+                params![
+                    &node.content,
+                    node.provider_meta_json.as_deref(),
+                    source_node_id,
+                    &node.thread_id
+                ],
+            )?;
+            crate::schema_v22::sync_node_cjk_update_by_id(
+                tx,
+                &node.thread_id,
+                source_node_id,
+                &node.content,
+            )?;
+            exec_cached(
+                tx,
+                "UPDATE threads SET updated_at_ms = ?1 WHERE id = ?2",
+                params![now_ms, &node.thread_id],
+            )?;
+            source_node_id.clone_into(&mut node.id);
+            node.parent_id = source_parent;
+            node.created_at_ms = source_created_ms;
+            return Ok(node);
+        }
     }
+    insert_node_and_advance_head(tx, &node)?;
     Ok(node)
 }
 
