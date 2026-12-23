@@ -226,7 +226,8 @@ pub(crate) async fn run_helpers(
                                     storage,
                                     srid,
                                     &state.worktree_path,
-                                )?;
+                                );
+                                bistre_storage::fail_point_bail!("subagent_after_worktree_create");
                                 let wt_pb = std::path::PathBuf::from(&state.worktree_path);
                                 child_tools.workspace_root = Some(wt_pb.clone());
                                 child_tools.workspace_roots = vec![wt_pb];

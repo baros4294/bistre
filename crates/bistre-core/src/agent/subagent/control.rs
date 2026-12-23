@@ -391,7 +391,7 @@ pub(crate) fn record_subagent_worktree(
     storage: &StorageHandle,
     sub_run_id: &str,
     worktree_path: &str,
-) -> BistreResult<()> {
+) {
     crate::events::note_write(
         "subagent_worktree_path",
         storage.update_agent_run(
@@ -403,8 +403,6 @@ pub(crate) fn record_subagent_worktree(
             },
         ),
     );
-    bistre_storage::fail_point_bail!("subagent_after_worktree_create");
-    Ok(())
 }
 
 /// Applies a subagent worktree diff on success (returning `true` when conflicts are preserved)
