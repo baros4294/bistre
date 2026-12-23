@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn pure_cost_helper_scales_with_tokens_and_context_limit_prefers_override() {
+    fn cost_helper_scales_context_limit_override() {
         let rates = ModelRates {
             input_per_mtok: 2_000_000,
             context_tokens: Some(128_000),

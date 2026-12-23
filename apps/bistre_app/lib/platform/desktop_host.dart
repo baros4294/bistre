@@ -609,9 +609,8 @@ class BistreDesktopHost {
     }
     final file = File(safePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
-    final buffer = await ui.ImmutableBuffer.fromUint8List(
-      await file.readAsBytes(),
-    );
+    final bytes = await file.readAsBytes();
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     debugOnCopyPictureBuffer?.call(buffer);
     ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
@@ -622,8 +621,7 @@ class BistreDesktopHost {
       } on Exception {
         return false;
       }
-      final w = descriptor.width, h = descriptor.height;
-      final side = w > h ? w : h;
+      final w = descriptor.width, h = descriptor.height, side = w > h ? w : h;
       final scale = side > kMaxCopiedPictureSidePx
           ? kMaxCopiedPictureSidePx / side
           : 1.0;
