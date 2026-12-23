@@ -666,6 +666,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
+    final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -692,10 +695,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   child: buildStreamingPassageCard(
                     context,
                     controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
-                    provider: ctrl.activeProvider,
+                    assistantName: assistantName,
+                    provider: activeProv,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
@@ -803,10 +804,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         attachmentPath: ctrl.sentAttachmentPath,
                         userName: ctrl.settings.userDisplayName.trim(),
                         userAvatarPath: ctrl.profileAvatarPath,
-                        assistantName:
-                            ctrl.activeAssistant?.name ??
-                            l10n.t(L10nKey.shellRoleAssistant),
-                        activeProvider: ctrl.activeProvider,
+                        assistantName: assistantName,
+                        activeProvider: activeProv,
                         layoutMode: ctrl.layoutMode,
                         showTokenMetrics: ctrl.showTokenMetrics,
                         prefs: ctrl.uiPrefs,
