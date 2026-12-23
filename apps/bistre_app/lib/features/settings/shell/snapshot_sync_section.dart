@@ -273,7 +273,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
             color: _t.statusWarn,
           ),
           BistreActionBar(
-            breakpoint: 480,
             primary: _btn(
               'sync.conflict.pull',
               L10nKey.settingsSyncPull,
@@ -300,7 +299,6 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
   Widget _buildActionBar() =>
       (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
         BistreActionBar(
-          breakpoint: 520,
           primary: _btn(
             'sync.save',
             L10nKey.settingsSyncSave,

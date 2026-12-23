@@ -6,6 +6,7 @@ import '../layout/label_control_layout.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
 /// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
@@ -49,16 +50,24 @@ Widget buildDiagnosticBannerSurface(
       ),
       child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           spacing: BistreSpacing.s8,
           children: [
-            SizedBox.square(
-              dimension: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
+            Builder(
+              builder: (context) =>
+                  BistreSpacing.only(
+                    t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
+                  ).pad(
+                    SizedBox.square(
+                      dimension: 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
             ),
             LabelControlLayout(
               gap: BistreSpacing.s8,
@@ -127,11 +136,6 @@ class BistreStatusMark extends StatelessWidget {
     required bool isReady,
   }) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final key = providerStatusKey(
-      isActiveGlobal: isActiveGlobal,
-      isReady: isReady,
-    );
     return BistreStatusMark(
       shape: isActiveGlobal
           ? BistreStatusShape.filledCheck
@@ -144,7 +148,9 @@ class BistreStatusMark extends StatelessWidget {
           ? theme.statusOk
           : theme.inkMuted,
       innerColor: theme.onAccentWax,
-      semanticsLabel: l10n.t(key),
+      semanticsLabel: BistreLocalizations.of(
+        context,
+      ).t(providerStatusKey(isActiveGlobal: isActiveGlobal, isReady: isReady)),
     );
   }
 
