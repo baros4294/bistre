@@ -22,7 +22,7 @@ import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class AudioAndMediaTest {
+class AudioMediaTest {
     private lateinit var app: Application
 
     @Before
