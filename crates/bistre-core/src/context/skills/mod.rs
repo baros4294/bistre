@@ -124,7 +124,18 @@ fn parse_yaml_list(raw: &str) -> Vec<String> {
 /// Sanitizes description newlines/control chars for single-line `[Skills]` index entries.
 #[must_use]
 pub(crate) fn sanitize_index_description(raw: &str) -> String {
-    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    raw.chars()
+        .map(|c| {
+            if c == '\n' || c == '\r' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Safely serializes a minimal name/description YAML frontmatter block.
@@ -196,7 +207,10 @@ pub(crate) fn validate_template_tokens_preserved(
     old_body: &str,
     new_body: &str,
 ) -> BistreResult<()> {
-    if !extract_template_tokens(old_body).is_subset(&extract_template_tokens(new_body)) {
+    let required = extract_template_tokens(old_body);
+    let present = extract_template_tokens(new_body);
+    let missing: Vec<&String> = required.difference(&present).collect();
+    if !missing.is_empty() {
         return Err(crate::tool_spill::err_invalid(
             "skill_template_tokens_dropped",
         ));
@@ -250,13 +264,13 @@ pub(crate) fn list_skills_state_with_home(
     thread_id: Option<&str>,
     home_dir: Option<&Path>,
 ) -> BistreResult<Vec<SkillStateEntry>> {
-    let disabled_global = load_string_set(storage, KV_GLOBAL_DISABLED)?;
+    let disabled_global: HashSet<String> = load_kv_json(storage, KV_GLOBAL_DISABLED)?;
     let thread_overrides: HashMap<String, bool> = match thread_id {
         Some(tid) => load_kv_json(storage, &format!("{KV_THREAD_OVERRIDES_PREFIX}{tid}"))?,
         None => HashMap::new(),
     };
-    let unloaded = match thread_id {
-        Some(tid) => load_string_set(storage, &format!("{KV_THREAD_UNLOADED_PREFIX}{tid}"))?,
+    let unloaded: HashSet<String> = match thread_id {
+        Some(tid) => load_kv_json(storage, &format!("{KV_THREAD_UNLOADED_PREFIX}{tid}"))?,
         None => HashSet::new(),
     };
 
@@ -311,10 +325,8 @@ pub(crate) fn list_skills_state_with_home(
 }
 
 fn read_skill_md_confined(skill_md_path: &Path) -> String {
-    let Some(parent) = skill_md_path.parent() else {
-        return String::new();
-    };
-    let Some(file_name) = skill_md_path.file_name() else {
+    let (Some(parent), Some(file_name)) = (skill_md_path.parent(), skill_md_path.file_name())
+    else {
         return String::new();
     };
     crate::skills::read_confined_utf8_capped(
@@ -378,7 +390,7 @@ pub(crate) fn set_skill_enabled_with_home(
             .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
         storage.set_kv_meta(key, serialized)?;
     } else {
-        let mut set = load_string_set(storage, KV_GLOBAL_DISABLED)?;
+        let mut set: HashSet<String> = load_kv_json(storage, KV_GLOBAL_DISABLED)?;
         if req.enabled {
             set.remove(clean_slug);
         } else {
@@ -398,11 +410,7 @@ pub(crate) fn set_skill_enabled_with_home(
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found"))
 }
 
-pub(super) fn load_string_set(storage: &StorageHandle, key: &str) -> BistreResult<HashSet<String>> {
-    load_kv_json(storage, key)
-}
-
-fn load_kv_json<T: serde::de::DeserializeOwned + Default>(
+pub(super) fn load_kv_json<T: serde::de::DeserializeOwned + Default>(
     storage: &StorageHandle,
     key: &str,
 ) -> BistreResult<T> {
