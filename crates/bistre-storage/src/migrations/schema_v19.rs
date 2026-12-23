@@ -41,16 +41,29 @@ const SCHEMA_V19_SUBAGENT_TABLES_SQL: &str = r"CREATE INDEX IF NOT EXISTS idx_ag
 
 const REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL: &str = r"DELETE FROM tool_execution_intents WHERE run_id NOT IN (SELECT id FROM agent_runs); DROP TABLE IF EXISTS tool_execution_intents_v19; CREATE TABLE tool_execution_intents_v19 ( run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id) ); INSERT INTO tool_execution_intents_v19 (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms) SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms FROM tool_execution_intents; DROP TABLE tool_execution_intents; ALTER TABLE tool_execution_intents_v19 RENAME TO tool_execution_intents; CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);";
 
-pub(crate) const MEMORY_FTS_TRIGGERS_SQL: &str = r"CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END; CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;";
-
-const SCHEMA_V19_MEMORY_FTS_SQL: &str = r"CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5( key, content, content='memory_entries', content_rowid='rowid', tokenize='unicode61' );";
-
 /// Applies the unified idempotent `v18 -> v19` migration inside the caller's `BEGIN IMMEDIATE` tx.
 pub(crate) fn apply_v18_to_v19_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     apply_subagent_schema_v19(tx)?;
     ensure_tool_execution_intents_cascade(tx)?;
-    drop_retired_story_tables(tx)?;
-    apply_memory_fts_v19(tx)?;
+    for (kind, names) in [
+        ("INDEX", RETIRED_STORY_INDEXES.as_slice()),
+        ("TABLE", RETIRED_STORY_TABLES.as_slice()),
+    ] {
+        for name in names {
+            tx.execute_batch(&format!("DROP {kind} IF EXISTS {name};"))
+                .map_err(map_sqlite_err)?;
+        }
+    }
+    if let Some(entry) = crate::maintenance::fts_repair::FTS5_MANIFEST
+        .iter()
+        .find(|e| e.table == "memory_entries_fts")
+    {
+        tx.execute_batch(&format!(
+            "{}; {}; INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
+            entry.create_vtab_sql, entry.create_triggers_sql
+        ))
+        .map_err(map_sqlite_err)?;
+    }
     Ok(())
 }
 
@@ -88,29 +101,6 @@ fn ensure_tool_execution_intents_cascade(tx: &Transaction<'_>) -> BistreResult<(
     {
         tx.execute_batch(REBUILD_TOOL_EXECUTION_INTENTS_CASCADE_SQL)
             .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn drop_retired_story_tables(tx: &Transaction<'_>) -> BistreResult<()> {
-    for index in RETIRED_STORY_INDEXES {
-        tx.execute_batch(&format!("DROP INDEX IF EXISTS {index};"))
-            .map_err(map_sqlite_err)?;
-    }
-    for table in RETIRED_STORY_TABLES {
-        tx.execute_batch(&format!("DROP TABLE IF EXISTS {table};"))
-            .map_err(map_sqlite_err)?;
-    }
-    Ok(())
-}
-
-fn apply_memory_fts_v19(tx: &Transaction<'_>) -> BistreResult<()> {
-    for sql in [
-        SCHEMA_V19_MEMORY_FTS_SQL,
-        MEMORY_FTS_TRIGGERS_SQL,
-        "INSERT INTO memory_entries_fts(memory_entries_fts) VALUES('rebuild');",
-    ] {
-        tx.execute_batch(sql).map_err(map_sqlite_err)?;
     }
     Ok(())
 }
