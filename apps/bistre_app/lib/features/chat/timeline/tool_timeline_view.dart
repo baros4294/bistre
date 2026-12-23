@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -263,7 +264,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     final rowExtent = math.max(
       22.0,
       (((theme.typography.baseFontSizePx - 1).clamp(11.0, 24.0) * 1.55) *
