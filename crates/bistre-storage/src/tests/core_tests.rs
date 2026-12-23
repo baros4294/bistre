@@ -13,7 +13,7 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
     let dir = tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
 
-    let storage = StorageHandle::open(&db_path)?;
+    let storage = StorageHandle::open_test_ephemeral(&db_path)?;
 
     let health = Some(storage.health()?);
     assert_eq!(
@@ -74,7 +74,7 @@ fn dag_branching_draft_persistence_fts5_index_plan_and_checkpoint() -> TestResul
     assert_eq!(stats.map(|s| s.busy), Some(0));
     drop(storage);
 
-    let reopened = StorageHandle::open(&db_path)?;
+    let reopened = StorageHandle::open_test_ephemeral(&db_path)?;
 
     let restored_draft = reopened.load_draft(&thread.id)?;
     assert_eq!(restored_draft.map(|d| d.text), Some(draft_text.to_owned()));

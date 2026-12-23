@@ -260,7 +260,7 @@ async fn gc_expired_subagent_worktrees_protects_active_past_200_runs() -> TestRe
     let dir = tempdir()?;
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data)?;
-    let storage = StorageHandle::open(data.join("gc.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(data.join("gc.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
 
     let wt_root = data.join(SUBAGENT_WORKTREES_DIR);

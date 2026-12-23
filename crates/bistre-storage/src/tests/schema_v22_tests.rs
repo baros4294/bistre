@@ -14,7 +14,7 @@ fn v22_to_v23_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestRe
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v22.sqlite");
     {
-        let storage = StorageHandle::open(&db_path)?;
+        let storage = StorageHandle::open_test_ephemeral(&db_path)?;
         let thread = storage.create_thread(None, "Subagents", ThreadMode::Act, None, None)?;
         let run = storage.create_agent_run(CreateAgentRunParams {
             thread_id: thread.id,
@@ -31,7 +31,7 @@ fn v22_to_v23_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestRe
         assert_eq!(run.status, RunStatus::Running);
     }
 
-    let upgraded = StorageHandle::open(&db_path)?;
+    let upgraded = StorageHandle::open_test_ephemeral(&db_path)?;
     assert_eq!(upgraded.health()?.schema_version, CURRENT_SCHEMA_VERSION);
     let reader = upgraded.open_reader()?;
     verify_db_integrity(&reader, &db_path)?;
@@ -86,7 +86,7 @@ fn v22_to_v23_adds_nullable_subagent_columns_and_roundtrips_metadata() -> TestRe
 #[test]
 fn list_protected_worktree_paths_ignores_200_row_cap() -> TestResult {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("gc_cap.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("gc_cap.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
 
     let protected_run = storage.create_agent_run(CreateAgentRunParams {

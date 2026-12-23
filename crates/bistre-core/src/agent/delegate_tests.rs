@@ -209,7 +209,7 @@ fn schema_exposes_profile_and_catalog_attenuation_preserves_policy() -> TestRes 
 #[test]
 fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -> TestRes {
     let dir = tempdir()?;
-    let storage = StorageHandle::open(dir.path().join("meta.sqlite"))?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("meta.sqlite"))?;
     let (events_tx, _) = broadcast::channel(16);
     let thread = storage.create_thread(None, "Meta", ThreadMode::Act, None, None)?;
     let parent = storage.create_agent_run(new_run_params(&thread.id, 20, None))?;
