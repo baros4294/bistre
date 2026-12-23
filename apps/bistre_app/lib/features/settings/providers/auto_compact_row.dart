@@ -88,6 +88,7 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
       label: label,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: BistreSpacing.s4,
         children: [
           SizedBox(
             width: textScaledWidth(context, 68),
@@ -102,7 +103,6 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
               onSubmitted: _applyBox,
             ),
           ),
-          const SizedBox(width: BistreSpacing.s4),
           InkText.caption(
             l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
             color: theme.inkSecondary,

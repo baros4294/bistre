@@ -72,86 +72,89 @@ class PaletteModalFrame extends StatelessWidget {
       onDismiss: onDismiss,
       reduceMotionOverride: reduceMotionOverride,
       alignment: AlignmentDirectional.topCenter,
-      child: BistreSpacing.steb(16, topPadding, 16, 16).pad(
-        Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: onKeyEvent,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BistreRadius.surface,
-              boxShadow: theme.floatingShadow,
-            ),
-            child: ClipRRect(
-              borderRadius: BistreRadius.surface,
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                padding: EdgeInsetsDirectional.zero,
-                borderRadius: 14,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildSearchHeader(),
-                    const FolioDivider(),
-                    ...children,
-                    if (!isTouchPlatform) ...[
-                      const FolioDivider(),
-                      ColoredBox(
-                        color: theme.bgSurface,
-                        child: BistreSpacing.xy(14, 7).pad(
-                          Row(
-                            children: [
-                              buildPaletteKeycaps(theme, '↑+↓'),
-                              const SizedBox(width: 10),
-                              buildPaletteKeycaps(theme, 'Enter'),
-                              const Spacer(),
-                              buildPaletteKeycaps(theme, 'Esc'),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+      child:
+          BistreSpacing.steb(
+            BistreSpacing.s16,
+            topPadding,
+            BistreSpacing.s16,
+            BistreSpacing.s16,
+          ).pad(
+            Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: onKeyEvent,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BistreRadius.surface,
+                  boxShadow: theme.floatingShadow,
                 ),
-              ),
+                child: ClipRRect(
+                  borderRadius: BistreRadius.surface,
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    padding: EdgeInsetsDirectional.zero,
+                    borderRadius: 14,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSearchHeader(),
+                        const FolioDivider(),
+                        ...children,
+                        if (!isTouchPlatform) ...[
+                          const FolioDivider(),
+                          ColoredBox(
+                            color: theme.bgSurface,
+                            child: BistreSpacing.xy(14, 7).pad(
+                              Row(
+                                spacing: 10,
+                                children: [
+                                  buildPaletteKeycaps(theme, '↑+↓'),
+                                  buildPaletteKeycaps(theme, 'Enter'),
+                                  const Spacer(),
+                                  buildPaletteKeycaps(theme, 'Esc'),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
             ),
-          ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
-        ),
-      ),
+          ),
     );
   }
 }
 
 /// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
-  final keys = combo.split('+');
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < keys.length; i++) ...[
-          if (i > 0) const SizedBox(width: 3),
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            child: BistreSpacing.xy(6, 2).pad(
-              Text(
-                keys[i],
-                style: BistreTypography.codeBlock(
-                  theme.inkMuted,
-                  config: theme.typography,
-                ).copyWith(fontSize: 11, height: 14 / 11),
+Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: [
+          for (final k in combo.split('+'))
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.borderHairline,
+              child: BistreSpacing.xy(6, 2).pad(
+                Text(
+                  k,
+                  style: BistreTypography.codeBlock(
+                    theme.inkMuted,
+                    config: theme.typography,
+                  ).copyWith(fontSize: 11, height: 14 / 11),
+                ),
               ),
             ),
-          ),
         ],
-      ],
-    ),
-  );
-}
+      ),
+    );
 
 /// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
 Widget buildPaletteTile({

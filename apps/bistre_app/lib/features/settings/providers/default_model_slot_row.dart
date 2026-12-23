@@ -32,72 +32,53 @@ List<BistreDropdownOption<String>> providerDropdownOptions(
 
 /// Reusable provider + model selector row for one Default Models slot (title, summary,
 /// translation, read aloud, or speech-to-text).
-class DefaultModelSlotRow extends StatelessWidget {
-  const DefaultModelSlotRow({
-    super.key,
-    required this.controller,
-    required this.providers,
-    required this.selectedProviderId,
-    required this.modelCtrl,
-    required this.modelFocus,
-    required this.onSelectProvider,
-    required this.onSaveModel,
-    this.dropdownKey,
-    this.noneLabel,
-    this.onSelectNone,
-  });
-
-  final FolioController controller;
-  final List<EngineProvider> providers;
-  final String selectedProviderId;
-  final TextEditingController modelCtrl;
-  final FocusNode modelFocus;
-  final ValueChanged<String> onSelectProvider;
-  final VoidCallback onSaveModel;
-  final Key? dropdownKey;
-
-  /// Optional first entry that clears the pinned slot (e.g. system voice or automatic STT).
-  final String? noneLabel;
-  final VoidCallback? onSelectNone;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final options = providerDropdownOptions(providers, noneLabel: noneLabel);
-    final effectiveSelected = options.any((o) => o.value == selectedProviderId)
-        ? selectedProviderId
-        : (options.isNotEmpty ? options.first.value : '');
-    return BistreSettingRow(
-      label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-      trailing: options.isEmpty
-          ? null
-          : BistreDropdown(
-              key: dropdownKey,
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-              selected: effectiveSelected,
-              onSelected: (id) {
-                if (id.isEmpty) {
-                  onSelectNone?.call();
-                } else {
-                  unawaited(controller.ensureCachedModelsLoaded(id));
-                  onSelectProvider(id);
-                }
-              },
-              options: options,
-            ),
-      bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
-          ? ModelPickerField(
-              controller: controller,
-              providerId: selectedProviderId,
-              textController: modelCtrl,
-              focusNode: modelFocus,
-              placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-              onSelectedModel: (_) => onSaveModel(),
-            )
-          : null,
-    );
-  }
+Widget buildDefaultModelSlotRow(
+  BistreLocalizationController l10n, {
+  required FolioController controller,
+  required List<EngineProvider> providers,
+  required String selectedProviderId,
+  required TextEditingController modelCtrl,
+  required FocusNode modelFocus,
+  required ValueChanged<String> onSelectProvider,
+  required VoidCallback onSaveModel,
+  Key? dropdownKey,
+  String? noneLabel,
+  VoidCallback? onSelectNone,
+}) {
+  final options = providerDropdownOptions(providers, noneLabel: noneLabel);
+  final effectiveSelected = options.any((o) => o.value == selectedProviderId)
+      ? selectedProviderId
+      : (options.isNotEmpty ? options.first.value : '');
+  return BistreSettingRow(
+    label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+    trailing: options.isEmpty
+        ? null
+        : BistreDropdown(
+            key: dropdownKey,
+            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+            selected: effectiveSelected,
+            onSelected: (id) {
+              if (id.isEmpty) {
+                onSelectNone?.call();
+              } else {
+                unawaited(controller.ensureCachedModelsLoaded(id));
+                onSelectProvider(id);
+              }
+            },
+            options: options,
+          ),
+    bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
+        ? ModelPickerField(
+            controller: controller,
+            providerId: selectedProviderId,
+            textController: modelCtrl,
+            focusNode: modelFocus,
+            placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+            onSelectedModel: (_) => onSaveModel(),
+          )
+        : null,
+  );
 }
 
 /// Vertical checklist of the 7 thinking slider levels with plain descriptions and switches (`3A P1-1`).
@@ -123,46 +104,36 @@ class ThinkingLevelsChecklist extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < kThinkingSliderStops.length; i++) ...[
+        for (final (i, (level, labelKey)) in kThinkingSliderStops.indexed) ...[
           if (i > 0) const FolioDivider(),
-          _buildRow(context, theme, l10n, kThinkingSliderStops[i]),
+          BistreSpacing.xy(0, 8).pad(
+            LabelControlLayout(
+              key: ValueKey('thinking_level_row_$level'),
+              label: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  InkText.compact(
+                    l10n.t(labelKey),
+                    color: controller.disabledThinkingLevels.contains(level)
+                        ? theme.inkMuted
+                        : theme.inkPrimary,
+                  ),
+                  InkText.caption(l10n.t(_descriptionKey(level))),
+                ],
+              ),
+              control: BistreSwitch(
+                value: !controller.disabledThinkingLevels.contains(level),
+                semanticsLabel: l10n.t(labelKey),
+                reduceMotionOverride: controller.reduceMotionOverride,
+                onChanged: (_) =>
+                    unawaited(controller.toggleDisabledThinkingLevel(level)),
+              ),
+            ),
+          ),
         ],
       ],
-    );
-  }
-
-  Widget _buildRow(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    (String, L10nKey) stop,
-  ) {
-    final enabled = !controller.disabledThinkingLevels.contains(stop.$1);
-    final label = l10n.t(stop.$2);
-    return Padding(
-      key: ValueKey('thinking_level_row_${stop.$1}'),
-      padding: BistreSpacing.xy(0, 8),
-      child: LabelControlLayout(
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.compact(
-              label,
-              color: enabled ? theme.inkPrimary : theme.inkMuted,
-            ),
-            const SizedBox(height: 2),
-            InkText.caption(l10n.t(_descriptionKey(stop.$1))),
-          ],
-        ),
-        control: BistreSwitch(
-          value: enabled,
-          semanticsLabel: label,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          onChanged: (_) =>
-              unawaited(controller.toggleDisabledThinkingLevel(stop.$1)),
-        ),
-      ),
     );
   }
 }

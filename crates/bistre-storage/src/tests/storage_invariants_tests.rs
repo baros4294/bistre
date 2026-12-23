@@ -21,10 +21,14 @@ fn fts5_secure_delete_only_clears_word_enabled_when_nodes_fts_fails() -> TestRes
         "CREATE VIRTUAL TABLE nodes_fts USING fts5(content);
          CREATE TABLE memory_entries_fts(x TEXT);",
     )?;
-    let word_enabled = enable_fts5_secure_delete(&conn)?;
+    let status = enable_fts5_secure_delete(&conn)?;
     assert!(
-        word_enabled,
+        status.nodes_word,
         "failure on memory_entries_fts must not mark nodes_fts secure-delete disabled"
+    );
+    assert!(
+        !status.memory_entries,
+        "failure on memory_entries_fts must mark memory_entries secure-delete disabled"
     );
     Ok(())
 }

@@ -198,8 +198,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     FolioController ctrl,
   ) {
     final t = l10n.t;
-    final hasFilters =
-        (_selectedProjectId ?? _selectedRole ?? _selectedDays) != null;
     return BistreSpacing.xy(14, 8).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),
@@ -244,7 +242,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
               ],
             ),
           ).exp,
-          if (hasFilters)
+          if ((_selectedProjectId ?? _selectedRole ?? _selectedDays) != null)
             EngravedButton(
               key: const ValueKey('global_search_clear_filters'),
               label: t(L10nKey.searchFilterClear),

@@ -123,18 +123,16 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
+    final t = l10n.t;
     final ctrl = widget.controller;
     final dm = ctrl.defaultModels;
     final providers = ctrl.providers;
     // A slot that follows the global choice names the model it follows.
+    final globalPid = dm.globalProviderId.isNotEmpty
+        ? dm.globalProviderId
+        : (ctrl.activeProvider?.id ?? '');
     final globalProvider = providers
-        .where(
-          (p) =>
-              p.id ==
-              (dm.globalProviderId.isNotEmpty
-                  ? dm.globalProviderId
-                  : ctrl.activeProvider?.id),
-        )
+        .where((p) => p.id == globalPid)
         .firstOrNull;
     final globalModel = dm.globalModelId.isNotEmpty
         ? dm.globalModelId
@@ -143,7 +141,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         ? null
         : globalProvider == null
         ? l10n.isolate(globalModel)
-        : l10n.t(L10nKey.shellModelOnProvider, {
+        : t(L10nKey.shellModelOnProvider, {
             'model': l10n.isolate(globalModel),
             'provider': l10n.isolate(globalProvider.name),
           });
@@ -157,14 +155,15 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required DefaultModelsConfig Function(String mid) patchModel,
     }) => <Widget>[
       SettingsToggleRow(
-        label: l10n.t(L10nKey.settingsDefaultModelsFollowGlobal),
+        label: t(L10nKey.settingsDefaultModelsFollowGlobal),
         description: followGlobal ? inherited : null,
         value: followGlobal,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onChanged: (v) => _patch(patchFollow(v)),
       ),
       if (!followGlobal)
-        DefaultModelSlotRow(
+        buildDefaultModelSlotRow(
+          l10n,
           controller: ctrl,
           providers: providers,
           selectedProviderId: providerId,
@@ -188,17 +187,18 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required DefaultModelsConfig Function(String mid) patchModel,
     }) => BistreSettingsSection(
       anchorKey: anchorKey,
-      title: l10n.t(titleKey),
-      subtitle: subtitleKey == null ? null : l10n.t(subtitleKey),
+      title: t(titleKey),
+      subtitle: subtitleKey == null ? null : t(subtitleKey),
       children: [
-        DefaultModelSlotRow(
+        buildDefaultModelSlotRow(
+          l10n,
           controller: ctrl,
           providers: providers,
           dropdownKey: dropdownKey,
           selectedProviderId: providerId,
           modelCtrl: _ctrl(slot),
           modelFocus: _node(slot),
-          noneLabel: l10n.t(noneKey),
+          noneLabel: t(noneKey),
           onSelectNone: () {
             _ctrl(slot).clear();
             _patch(patchNone());
@@ -214,24 +214,24 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       children: [
         // 1. Global Default
         BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsDefaultModelsGlobalHeading),
-          subtitle: l10n.t(L10nKey.settingsDefaultModelsGlobalHint),
+          title: t(L10nKey.settingsDefaultModelsGlobalHeading),
+          subtitle: t(L10nKey.settingsDefaultModelsGlobalHint),
           children: [
             BistreSettingRow(
               anchorKey: 'providers.default_provider',
-              label: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+              label: t(L10nKey.settingsAssistantsDefaultProvider),
               trailing: providers.isEmpty
                   ? null
                   : BistreDropdown(
                       key: const ValueKey(
                         'default_models_global_provider_dropdown',
                       ),
-                      semanticsLabel: l10n.t(
+                      semanticsLabel: t(
                         L10nKey.settingsAssistantsDefaultProvider,
                       ),
-                      selected: dm.globalProviderId.isNotEmpty
-                          ? dm.globalProviderId
-                          : (ctrl.activeProvider?.id ?? providers.first.id),
+                      selected: globalPid.isNotEmpty
+                          ? globalPid
+                          : providers.first.id,
                       onSelected: (id) {
                         unawaited(_warmProviderModels(id));
                         _patch(dm.copyWith(globalProviderId: id));
@@ -241,25 +241,21 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             ),
             BistreSettingRow(
               anchorKey: 'providers.default_model',
-              label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+              label: t(L10nKey.settingsAssistantsDefaultModel),
               bottom: ModelPickerField(
                 controller: ctrl,
-                providerId: dm.globalProviderId.isNotEmpty
-                    ? dm.globalProviderId
-                    : (ctrl.activeProvider?.id ?? ''),
+                providerId: globalPid,
                 textController: _ctrl(_DmSlot.globalModel),
                 focusNode: _node(_DmSlot.globalModel),
-                semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-                placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+                semanticsLabel: t(L10nKey.settingsAssistantsDefaultModel),
+                placeholder: t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) => _patch(dm.copyWith(globalModelId: id)),
               ),
             ),
             BistreSettingRow(
               anchorKey: 'providers.thinking_levels',
-              label: l10n.t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
-              description: l10n.t(
-                L10nKey.settingsDefaultModelsThinkingLevelsHint,
-              ),
+              label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
+              description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),
               bottom: ThinkingLevelsChecklist(controller: ctrl),
             ),
           ],
@@ -268,7 +264,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
         // 2. Title Generation
         BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsDefaultModelsTitleHeading),
+          title: t(L10nKey.settingsDefaultModelsTitleHeading),
           children: [
             ...followSlotRows(
               followGlobal: dm.titleFollowGlobal,
@@ -280,10 +276,10 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             ),
             SettingsInputRow(
               anchorKey: 'providers.title_prompt',
-              label: l10n.t(L10nKey.settingsDefaultModelsTitlePrompt),
+              label: t(L10nKey.settingsDefaultModelsTitlePrompt),
               controller: _ctrl(_DmSlot.titlePrompt),
               focusNode: _node(_DmSlot.titlePrompt),
-              placeholder: l10n.t(L10nKey.settingsDefaultModelsTitlePrompt),
+              placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
               maxLines: 3,
               bottomExtra: Wrap(
                 alignment: WrapAlignment.end,
@@ -291,7 +287,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 runSpacing: 8,
                 children: [
                   EngravedButton(
-                    label: l10n.t(L10nKey.settingsAppearanceFontReset),
+                    label: t(L10nKey.settingsAppearanceFontReset),
                     compact: true,
                     onPressed: () {
                       _ctrl(_DmSlot.titlePrompt).text =
@@ -300,7 +296,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     },
                   ),
                   EngravedButton(
-                    label: l10n.t(L10nKey.threadSave),
+                    label: t(L10nKey.threadSave),
                     primary: true,
                     compact: true,
                     onPressed: () => _patch(
@@ -316,7 +312,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
         // 3. Summary / Shorten Conversation
         BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsDefaultModelsSummaryHeading),
+          title: t(L10nKey.settingsDefaultModelsSummaryHeading),
           children: [
             AutoCompactRow(controller: ctrl),
             HistoryLimitRow(controller: ctrl),
@@ -334,7 +330,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
         // 4. Translation
         BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsDefaultModelsTranslationHeading),
+          title: t(L10nKey.settingsDefaultModelsTranslationHeading),
           children: [
             ...followSlotRows(
               followGlobal: dm.translationFollowGlobal,
@@ -346,12 +342,12 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             ),
             BistreSettingRow(
               anchorKey: 'providers.target_lang',
-              label: l10n.t(L10nKey.settingsDefaultModelsTargetLang),
+              label: t(L10nKey.settingsDefaultModelsTargetLang),
               bottom: SettingsInputActionBar(
                 controller: _ctrl(_DmSlot.transLang),
                 focusNode: _node(_DmSlot.transLang),
-                placeholder: l10n.t(L10nKey.settingsDefaultModelsTargetLang),
-                actionLabel: l10n.t(L10nKey.threadSave),
+                placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
+                actionLabel: t(L10nKey.threadSave),
                 actionLeading: const BistreIcon.accent(
                   BistreUiIcon.check,
                   size: 13,

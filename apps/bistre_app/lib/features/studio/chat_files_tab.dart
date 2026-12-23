@@ -140,6 +140,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
@@ -157,7 +158,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        const SizedBox(height: BistreSpacing.s12),
         FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
@@ -330,16 +330,14 @@ String? _rangeFromDiffText(String? diff) {
 
 String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
   if (rawJson.trim().isEmpty) return null;
-  final Map<String, Object?> map;
+  final Object? decoded;
   try {
-    if (jsonDecode(rawJson) case final Map<String, Object?> m) {
-      map = m;
-    } else {
-      return null;
-    }
+    decoded = jsonDecode(rawJson);
   } on FormatException {
     return null;
   }
+  if (decoded is! Map<String, Object?>) return null;
+  final map = decoded;
   if (requiredPath != null) {
     final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
         ?.toString()
@@ -380,11 +378,10 @@ String resolveCheckpointLineRange(
   List<EngineNode> nodes,
 ) {
   for (final e in activities.reversed) {
-    if (e.checkpointId == cp.id) {
-      final r =
-          _rangeFromDiffText(e.diffText) ?? _rangeFromArgsJson(e.argumentsJson);
-      if (r != null) return r;
-    }
+    if (e.checkpointId != cp.id) continue;
+    final r =
+        _rangeFromDiffText(e.diffText) ?? _rangeFromArgsJson(e.argumentsJson);
+    if (r != null) return r;
   }
   final normPath = cp.filePath.replaceAll(r'\', '/');
   for (final e in activities.reversed) {
