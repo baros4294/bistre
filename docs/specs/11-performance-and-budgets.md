@@ -1,6 +1,6 @@
-# Spec 11: Performance, Memory, Battery & Binary Budgets
+# Spec 11: Performance, Memory, Battery, Binary Budgets
 
-## 1. Measurable Invariants & CI Guardrails
+## 1. Measurable Invariants, CI Guardrails
 | Metric | Budget | Hard Fail | Enforcement |
 |---|---|---|---|
 | Cold Start to First Paint (Windows / Linux) | ≤ 400 ms | > 600 ms | `[BISTRE_PERF] first_frame_ms` post-frame probe |
@@ -36,7 +36,7 @@
 - VSync-Locked UI, Zero-Copy Streaming & Parallel Boot: `LiveTurnNotifier` paces redraws (33 ms low-memory) via `SchedulerBinding.instance.scheduleFrameCallback` (zero raw `Timer`); `LiveRunStatusBar` ticks at 1 Hz over pre-parsed `RunStatusPayload`; `BistreScrollBehavior` smooths mouse-wheel ticks with a critically damped spring; `FolioMessageFeed` sets `ScrollCacheExtent.pixels(640)`; `SidebarDock` wraps panes in `RepaintBoundary` and slides via GPU `SidebarDockSlideFollower` (or overlays when `viewportWidth - panelWidth < readingWidth`); `DisclosureReveal` / `SliverDisclosureReveal` clip-and-glide with zero `Opacity` `saveLayer` and `_ClampedStartSimulation`; Settings virtualize sections (`CustomScrollView`/`SliverList`/`ListView`); `BistreSlider` paints in a leaf `CustomPaint`, `BistreSwitch` uses one controller, `ScrollEdgeFade` uses conditional gradients, and light-mode `cardShadow` uses a single blur pass; `MarkdownFolioView` caches `_ParsedDoc` and clears caches alongside `PaintingBinding.instance.imageCache` on `didHaveMemoryPressure`; `FolioSidebar` virtualizes via `ListView.builder`; `BistreLocalizationController` lazy-loads non-English catalogs with an `O(1)` static-string fast path; `PaintingBinding.instance.imageCache` caps at 8 MiB (4 MiB in low-memory mode); `SseFramer` uses a zero-copy cursor; startup parallelizes `loadBundled()` + `resolveBistreDataDir()`, pre-warms Android `libbistre_ffi.so` TLS/Keystore in `MainActivity.onCreate` off-UI, skips desktop listeners on mobile, caches shortcut maps, defers pricing sync, and parallelizes `loadSettings`/`listProviders`/`listAssistants`/`listThreads` before non-Frame-1 hydration (`wallet`, `storageStats`, `agentRuns`, `powerGuard`).
 - Zero Idle FGS & Daemon Drain: Android `BistreAgentService` (`dataSync|microphone|mediaPlayback|shortService`) and desktop `bistre-daemon` run strictly while `active_runs > 0` or a scheduled job is active and stop cleanly when idle (`ADR-0012`, `ADR-0013`). The daemon has no short polling timer: its housekeeping task sleeps until the cached next cron deadline (re-reading schedules at most every 300 s) and routes wakes by typed reason (`Wake::CronSchedule` for cron schedule/resume notifications vs `Wake::Lifecycle` for engine run-state, tray, or unattached/attach-detach transitions, while attached unary RPC bursts update `last_activity_ms` without waking housekeeping); each cron wake runs a single blocking `list_cron_jobs()` pass (`poll_due_cron_jobs_with_next_due`) and offloads `prune_completed_cron_worktrees` SQLite work to Tokio's blocking pool (skipping writes when nothing is removed); an active-scoped daemon exits 10 s after the window detaches with no work. It runs on two Tokio workers, serves at most 64 concurrent IPC connections, backs off `50 ms → 2 s` on accept errors, and rejects malformed RPC params.
 
-## 3. Reference Hardware & Low-Memory Mode
+## 3. Reference Hardware, Low-Memory Mode
 Every budget above is targeted for these hardware classes:
 
 | Class | Device Profile | Role |
@@ -50,7 +50,7 @@ Every budget above is targeted for these hardware classes:
 - Bundled fonts: OFL-subsetted ≤ 2.0 MB total (Latin, Vietnamese, prose, code, math); `NotoSansMath` registers lazily on first math block (§7).
 - SQLite WAL: `PRAGMA journal_size_limit = 8388608` (8 MiB) + `wal_autocheckpoint = 1000`; tool outputs > 32 KiB spill to `tool_blobs/`; `reclaim_storage()` runs `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize` (Spec 01).
 
-## 4. Workspace Build & Storage QC Budgets
+## 4. Workspace Build, Storage QC Budgets
 Local build caches are budgeted like runtime memory (`ADR-0016`):
 
 | Bucket | Budget | Enforcement |
@@ -73,7 +73,7 @@ Local build caches are budgeted like runtime memory (`ADR-0016`):
 - Android (`just perf --android`): `adb shell am start -W -S` (`TotalTime`) and `dumpsys meminfo` `TOTAL PSS` after 10 s on an installed APK.
 - `just perf` exits non-zero only on a hard-fail budget; `OVER` lines are reported without failing. Never loosen a budget to make a failing measurement pass.
 
-## 6. CI Wall-Clock & Cache Budgets
+## 6. CI Wall-Clock, Cache Budgets
 - Workflow-level `CARGO_INCREMENTAL: "0"` is set in `.github/workflows/ci.yml` and `.github/workflows/release.yml` so ephemeral CI runners skip generating and pruning incremental compilation artifacts.
 - `Swatinem/rust-cache` uses per-job `shared-key` (`rust-fortress`, `flutter-desktop`, `android-arm64`, `rust-ast-lint`), `cache-workspace-crates: false`, `save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}`, and `cache-bin: false`; Windows `pub-cache`, Arabic fallback font, Android SDK/NDK, and Gradle (`actions/cache/restore` + `main`-only `actions/cache/save` under `setup-java-Linux-x64-gradle-`) use the same `main` `push`/`workflow_dispatch` write gate so PRs restore read-only without bloating `refs/pull/*`. `Cache Hygiene` (`prune-caches`) runs with `always() && !cancelled()` on `main` `push`/`workflow_dispatch` runs within the 2.2 GiB cap, aligning the Linux container Flutter toolcache path, using `cache: false` + `pub-cache: true`, omitting CMake from `android-sdk-v3`, and pinning `gradle-9.5.0-bin.zip` by `distributionSha256Sum`.
 - Selective CI (`ci.yml` + `tools/bistre_guard/scripts/ci_planner.py`, three-dot `git diff`) splits OS matrices across `Guard & Static Analysis`, `Rust Core & FFI` (workspace + `in-process-engine` Clippy, `ffi-isolation`, Callgrind `Ir`, Linux cgroup v2 stress), `Flutter Tests & Goldens (Linux)` (4 parallel shards `<= 10.0 s` + 40-PNG `BISTRE_GOLDENS=compare`), `Desktop Release & Perf`, `Packaging Validation`, `Android arm64 & 16 KiB Check`, `ci-gate`, and `Cache Hygiene` (see Spec 10 for full job details).
@@ -84,7 +84,7 @@ Local build caches are budgeted like runtime memory (`ADR-0016`):
 - Dependency downloads (`flutter pub get`, `sdkmanager`, tool archives) run through `.github/scripts/with-download-retry.sh` (transport errors only, `10/20/30 s` backoff).
 - Superseded PR runs cancel via `concurrency`; `main` runs never cancel.
 
-## 7. Fonts & Low-Memory Probes
+## 7. Fonts, Low-Memory Probes
 - Bundled fonts stay under 2.0 MB total (`1.09 MiB` after switching Inter to `inter-variable.ttf` and adding the OFL-subset `noto-sans-arabic-regular.ttf`); `NotoSansMath` is registered lazily by `MathFontGate` on the first math block.
 - Low-memory detection runs asynchronously after startup without blocking `bootstrap`.
 
