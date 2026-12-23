@@ -434,7 +434,7 @@ impl StorageHandle {
                         }
                     }
                     Err(err) => {
-                        tracing::warn!(cursor = cursor_raw, error = %err, "skipping corrupt engine_events_log row")
+                        tracing::warn!(cursor = cursor_raw, error = %err, "skipping corrupt engine_events_log row");
                     }
                 }
             }
