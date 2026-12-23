@@ -71,7 +71,8 @@ Widget buildProviderSidebarList({
       ],
       if (showSearch) ...[
         const SizedBox(height: BistreSpacing.s8),
-        SettingsSearchField(
+        buildSettingsSearchField(
+          l10n,
           fieldKey: const ValueKey('providers_sidebar_search'),
           controller: searchCtrl,
           focusNode: searchFocus,

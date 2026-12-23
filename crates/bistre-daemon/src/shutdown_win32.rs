@@ -1,56 +1,56 @@
 //! Windows console-control (`CTRL_C`/`CTRL_CLOSE`/`CTRL_LOGOFF`/`CTRL_SHUTDOWN`) signal listener
 //! (`A-081`, `D5-5`).
 
-#![cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConsoleSignalKind {
+    CtrlC,
+    CtrlClose,
+    CtrlLogoff,
+    CtrlShutdown,
+}
 
-/// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
-/// `CTRL_SHUTDOWN`) (`A-081`).
-pub(crate) async fn wait_for_windows_console_signal() {
-    let mut ctrl_close = match tokio::signal::windows::ctrl_close() {
+#[cfg(windows)]
+fn register_signal<T>(name: &'static str, res: std::io::Result<T>) -> Option<T> {
+    match res {
         Ok(sig) => Some(sig),
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to register Windows CTRL_CLOSE handler");
+        Err(e) => {
+            tracing::warn!(error = %e, "register Windows {name} failed");
             None
-        }
-    };
-    let mut ctrl_logoff = match tokio::signal::windows::ctrl_logoff() {
-        Ok(sig) => Some(sig),
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to register Windows CTRL_LOGOFF handler");
-            None
-        }
-    };
-    let mut ctrl_shutdown = match tokio::signal::windows::ctrl_shutdown() {
-        Ok(sig) => Some(sig),
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to register Windows CTRL_SHUTDOWN handler");
-            None
-        }
-    };
-
-    tokio::select! {
-        res = tokio::signal::ctrl_c() => {
-            if let Err(err) = res {
-                tracing::warn!(error = %err, "Windows CTRL_C handler ended with error");
-            }
-            tracing::info!("received Windows CTRL_C signal");
-        }
-        () = wait_opt(&mut ctrl_close) => {
-            tracing::info!("received Windows CTRL_CLOSE_EVENT");
-        }
-        () = wait_opt(&mut ctrl_logoff) => {
-            tracing::info!("received Windows CTRL_LOGOFF_EVENT");
-        }
-        () = wait_opt(&mut ctrl_shutdown) => {
-            tracing::info!("received Windows CTRL_SHUTDOWN_EVENT");
         }
     }
 }
 
-async fn wait_opt<T>(sig: &mut Option<T>)
-where
-    T: SignalRecv,
-{
+/// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
+/// `CTRL_SHUTDOWN`) (`A-081`).
+#[cfg(windows)]
+pub(crate) async fn wait_for_windows_console_signal() {
+    let close = register_signal("CTRL_CLOSE", tokio::signal::windows::ctrl_close());
+    let logoff = register_signal("CTRL_LOGOFF", tokio::signal::windows::ctrl_logoff());
+    let shutdown = register_signal("CTRL_SHUTDOWN", tokio::signal::windows::ctrl_shutdown());
+    let _kind = wait_for_console_signals(tokio::signal::ctrl_c(), close, logoff, shutdown).await;
+}
+
+async fn wait_for_console_signals(
+    ctrl_c: impl Future<Output = std::io::Result<()>>,
+    mut ctrl_close: Option<impl SignalRecv>,
+    mut ctrl_logoff: Option<impl SignalRecv>,
+    mut ctrl_shutdown: Option<impl SignalRecv>,
+) -> ConsoleSignalKind {
+    tokio::select! {
+        res = ctrl_c => {
+            if let Err(err) = res {
+                tracing::warn!(error = %err, "Windows CTRL_C handler ended with error");
+            }
+            tracing::info!("received Windows CTRL_C signal");
+            ConsoleSignalKind::CtrlC
+        }
+        () = wait_opt(&mut ctrl_close) => { tracing::info!("received Windows CTRL_CLOSE_EVENT"); ConsoleSignalKind::CtrlClose }
+        () = wait_opt(&mut ctrl_logoff) => { tracing::info!("received Windows CTRL_LOGOFF_EVENT"); ConsoleSignalKind::CtrlLogoff }
+        () = wait_opt(&mut ctrl_shutdown) => { tracing::info!("received Windows CTRL_SHUTDOWN_EVENT"); ConsoleSignalKind::CtrlShutdown }
+    }
+}
+
+async fn wait_opt<T: SignalRecv>(sig: &mut Option<T>) {
     match sig.as_mut() {
         Some(s) => s.recv_signal().await,
         None => std::future::pending::<()>().await,
@@ -61,26 +61,26 @@ trait SignalRecv {
     async fn recv_signal(&mut self);
 }
 
-impl SignalRecv for tokio::signal::windows::CtrlClose {
-    async fn recv_signal(&mut self) {
-        if self.recv().await.is_none() {
-            tracing::debug!("CTRL_CLOSE signal stream ended");
-        }
-    }
+#[cfg(windows)]
+macro_rules! impl_win_signal {
+    ($($ty:ty => $name:literal),+ $(,)?) => {
+        $(impl SignalRecv for $ty {
+            async fn recv_signal(&mut self) {
+                if self.recv().await.is_none() {
+                    tracing::debug!(concat!($name, " signal stream ended"));
+                }
+            }
+        })+
+    };
 }
 
-impl SignalRecv for tokio::signal::windows::CtrlLogoff {
-    async fn recv_signal(&mut self) {
-        if self.recv().await.is_none() {
-            tracing::debug!("CTRL_LOGOFF signal stream ended");
-        }
-    }
-}
+#[cfg(windows)]
+impl_win_signal!(
+    tokio::signal::windows::CtrlClose => "CTRL_CLOSE",
+    tokio::signal::windows::CtrlLogoff => "CTRL_LOGOFF",
+    tokio::signal::windows::CtrlShutdown => "CTRL_SHUTDOWN",
+);
 
-impl SignalRecv for tokio::signal::windows::CtrlShutdown {
-    async fn recv_signal(&mut self) {
-        if self.recv().await.is_none() {
-            tracing::debug!("CTRL_SHUTDOWN signal stream ended");
-        }
-    }
-}
+#[cfg(test)]
+#[path = "shutdown_win32_tests.rs"]
+mod tests;
