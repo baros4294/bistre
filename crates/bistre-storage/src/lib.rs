@@ -36,9 +36,8 @@ mod wallet_breakdown_repo;
 mod wallet_repo;
 
 use bistre_protocol::lock_or_recover;
-use boot_snapshot::{
-    get_kv_meta_on, health_on, load_draft_on, load_settings_on, set_kv_meta_on as upsert_kv_meta_on,
-};
+pub(crate) use boot_snapshot::set_kv_meta_on as upsert_kv_meta_on;
+use boot_snapshot::{get_kv_meta_on, health_on, load_draft_on, load_settings_on};
 use catalog_repo::normalize_topic;
 pub(crate) use durability::immediate_tx;
 #[cfg(test)]
@@ -131,6 +130,10 @@ pub(crate) type WriteTask = Box<dyn FnOnce(&mut Option<Connection>) + Send + 'st
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
+    Wake,
+    VerifyFts5Integrity {
+        reply: mpsc::SyncSender<BistreResult<()>>,
+    },
     Shutdown {
         reply: mpsc::SyncSender<BistreResult<CheckpointStats>>,
         mark_clean: bool,
@@ -154,8 +157,8 @@ pub struct StorageHandle {
     post_boot: post_boot::PostBootState,
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
-    /// Whether `nodes_fts` accepted `secure-delete = 1` at open.
-    fts_secure_delete: bool,
+    /// Shared FTS5 health, `secure-delete` status, and coalesced online repair coordinator.
+    fts_repair: maintenance::fts_repair::FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Subset of `write_commits` originating from `save_draft`.
@@ -215,6 +218,8 @@ impl StorageHandle {
         // resets `secure-delete` back to default (`R2-S5`).
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
+        let fts_repair =
+            maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
@@ -222,6 +227,7 @@ impl StorageHandle {
             &writer_conn,
             &db_path,
             fts_secure_delete,
+            Some(&fts_repair),
             None,
             Some(&has_pre_migration_backups),
         )?;
@@ -231,7 +237,7 @@ impl StorageHandle {
 
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
         let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_secure_delete,
+            fts_repair: fts_repair.clone(),
             clean_shutdown_active: startup.clean_shutdown_active,
         };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
@@ -251,8 +257,10 @@ impl StorageHandle {
             writer_tx.clone(),
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
+            fts_repair.clone(),
         );
 
+        let fts_stale = Arc::clone(&fts_repair.fts_stale);
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -261,8 +269,8 @@ impl StorageHandle {
             latest_cursor,
             event_ring,
             post_boot,
-            fts_stale: Arc::new(AtomicBool::new(fts_is_stale)),
-            fts_secure_delete,
+            fts_stale,
+            fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),
             draft_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
@@ -281,9 +289,8 @@ impl StorageHandle {
     /// Monotonic revision incremented on every committed write except `save_draft`.
     #[must_use]
     pub fn non_draft_revision(&self) -> u64 {
-        self.write_commits
-            .load(Ordering::Acquire)
-            .saturating_sub(self.draft_commits.load(Ordering::Acquire))
+        let total = self.write_commits.load(Ordering::Acquire);
+        total.saturating_sub(self.draft_commits.load(Ordering::Acquire))
     }
 
     /// Whether full deep integrity verification has completed for this handle.
@@ -297,12 +304,9 @@ impl StorageHandle {
     }
 
     /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
-    pub(crate) fn write_tx<
-        T: Send + 'static,
-        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
-    >(
+    pub(crate) fn write_tx<T: Send + 'static>(
         &self,
-        f: F,
+        f: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
     ) -> BistreResult<T> {
         self.write(move |conn| run_tx(conn, f))
     }
@@ -392,10 +396,11 @@ impl StorageHandle {
 
     /// Computes total on-disk bytes consumed by the SQLite DB plus WAL/SHM sidecar files.
     pub fn storage_file_size_bytes(&self) -> u64 {
-        let sz = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
-        sz(&self.db_path)
-            .saturating_add(sz(&append_os_suffix(&self.db_path, "-wal")))
-            .saturating_add(sz(&append_os_suffix(&self.db_path, "-shm")))
+        ["", "-wal", "-shm"].into_iter().fold(0_u64, |acc, s| {
+            acc.saturating_add(
+                std::fs::metadata(append_os_suffix(&self.db_path, s)).map_or(0, |m| m.len()),
+            )
+        })
     }
 
     /// Upserts a persistent unsent draft for `thread_id`.
@@ -403,19 +408,13 @@ impl StorageHandle {
         let now = now_unix_ms();
         let draft_commits = Arc::clone(&self.draft_commits);
         self.write(move |conn| {
-            conn.execute(
-                "INSERT INTO drafts (thread_id, text, updated_at_ms)
-                 VALUES (?1, ?2, ?3)
-                 ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
+            thread_repo::exec_cached(
+                conn,
+                "INSERT INTO drafts (thread_id, text, updated_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
                 params![thread_id, text, now],
-            )
-            .map_err(map_sqlite_err)?;
+            )?;
             draft_commits.fetch_add(1, Ordering::Release);
-            Ok(DraftRecord {
-                thread_id,
-                text,
-                updated_at_ms: now,
-            })
+            Ok(DraftRecord { thread_id, text, updated_at_ms: now })
         })
     }
 
@@ -443,8 +442,7 @@ impl StorageHandle {
 
     /// Reads an arbitrary JSON/text metadata value from `kv_meta`.
     pub fn get_kv_meta(&self, key: &str) -> BistreResult<Option<String>> {
-        let conn = self.open_reader()?;
-        let val = get_kv_meta_on(&conn, key)?;
+        let val = get_kv_meta_on(&*self.open_reader()?, key)?;
         Ok(val.map(|v| rewrite_relocatable_kv(key, v, self.data_dir(), false)))
     }
 
@@ -547,16 +545,16 @@ pub(crate) fn query_all<T, P: rusqlite::Params>(
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)
 }
 
-pub(crate) fn query_opt<
-    T,
-    P: rusqlite::Params,
-    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
->(
+pub(crate) fn query_opt<T, P, F>(
     conn: &Connection,
     sql: &str,
     p: P,
     f: F,
-) -> BistreResult<Option<T>> {
+) -> BistreResult<Option<T>>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)
@@ -564,12 +562,11 @@ pub(crate) fn query_opt<
         .map_err(map_sqlite_err)
 }
 
-pub(crate) fn query_one<T, P: rusqlite::Params>(
-    conn: &Connection,
-    sql: &str,
-    p: P,
-    f: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-) -> BistreResult<T> {
+pub(crate) fn query_one<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<T>
+where
+    P: rusqlite::Params,
+    F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)
@@ -577,10 +574,7 @@ pub(crate) fn query_one<T, P: rusqlite::Params>(
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    match val.map(u32::try_from) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(_)) | None => None,
-    }
+    val.and_then(|v| u32::try_from(v).ok())
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
