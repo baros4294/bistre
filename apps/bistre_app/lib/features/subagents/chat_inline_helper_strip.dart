@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -157,14 +155,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   runSpacing: 6,
                   children: [
                     ...buildSubagentRunButtons(context, widget.controller, run),
-                    if (run.isActive)
-                      buildSubagentControlButton(
-                        l10n,
-                        run,
-                        busy: isSubagentBusy(run),
-                        onPressed: () =>
-                            unawaited(runSubagentControl(run, 'stop')),
-                      ),
+                    if (run.isActive) subagentControlBtn(l10n, run),
                   ],
                 ),
             ],

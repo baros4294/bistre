@@ -195,6 +195,7 @@ async fn handle_drop_on_mutating<S>(
     if req.method == crate::engine_rpc::SUBSCRIBE_EVENTS {
         let ready = bistre_protocol::DaemonEventFrame {
             protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_epoch: 1,
             cursor: 0,
             event: None,
         };

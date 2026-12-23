@@ -254,3 +254,31 @@ fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow(
         Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
     ));
 }
+
+#[test]
+fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
+-> Result<(), Box<dyn std::error::Error>> {
+    let frame = crate::api::encode_event_frame(bistre_protocol::SequencedEngineEvent {
+        daemon_epoch: Some(99),
+        event_seq: Some(250),
+        event: bistre_protocol::EngineEvent::SubagentMailboxUpdated {
+            thread_id: "t1".to_owned(),
+            sub_run_id: "sub-a".to_owned(),
+            seq: 4,
+            sender: "parent".to_owned(),
+            delivery_mode: "queued".to_owned(),
+            consumed: false,
+        },
+    })
+    .ok_or("expected JSON event frame")?;
+    assert_eq!(frame.kind, 2);
+    let parsed: Value = serde_json::from_str(&frame.text)?;
+    assert_eq!(
+        parsed.get("kind").and_then(Value::as_str),
+        Some("subagent_mailbox_updated")
+    );
+    assert_eq!(parsed.get("seq").and_then(Value::as_i64), Some(4));
+    assert_eq!(parsed.get("event_seq").and_then(Value::as_u64), Some(250));
+    assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(99));
+    Ok(())
+}
