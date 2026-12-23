@@ -44,7 +44,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "ole32.lib" "shell32.lib" "advapi32.lib" "winmm.lib" "sapi.lib" "mfplat.lib" "mfuuid.lib" "oleaut32.lib")
 if(MSVC)
-  # Restrict static OS DLL lookup strictly to the application directory and System32 (A-105):
+  # Restrict static OS DLL lookup strictly to the application directory and System32:
   # 0x0A00 = LOAD_LIBRARY_SEARCH_APPLICATION_DIR (0x200) | LOAD_LIBRARY_SEARCH_SYSTEM32 (0x800).
   target_link_options(${BINARY_NAME} PRIVATE "/DEPENDENTLOADFLAG:0x0A00")
 endif()

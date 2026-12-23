@@ -13,7 +13,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 /**
- * The file viewer's and the update's Android actions (`A-106`, `3C P2-1`).
+ * The file viewer's and the update's Android actions (`3C P2-1`).
  *
  * A file leaves the app only as a `content://` URI from the app's FileProvider
  * (`res/xml/shared_paths.xml`), strictly confined to canonical paths inside

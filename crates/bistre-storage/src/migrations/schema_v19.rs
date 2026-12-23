@@ -4,9 +4,9 @@
 //! `StorageHandle::open`'s `.pre-v19.bak` backup:
 //! - (a) Worktree subagent columns on `agent_runs` (reusing v6 `worktree_path`), isolated child
 //!   transcript table (`subagent_transcript_nodes`), durable FIFO `subagent_mailbox`, and
-//!   `tool_execution_intents` `ON DELETE CASCADE` (`A-020`, `A-072`, `R2-S6`).
-//! - (b) Contract drop of the 5 dormant Story Studio indexes and 10 dormant tables (`A-019`).
-//! - (c) `memory_entries_fts` FTS5 BM25 virtual table + triggers (`A-007`).
+//!   `tool_execution_intents` `ON DELETE CASCADE`.
+//! - (b) Contract drop of the 5 dormant Story Studio indexes and 10 dormant tables.
+//! - (c) `memory_entries_fts` FTS5 BM25 virtual table + triggers.
 
 use bistre_protocol::BistreResult;
 use rusqlite::Transaction;

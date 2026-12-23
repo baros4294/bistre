@@ -1,5 +1,5 @@
 //! Windows console-control (`CTRL_C`/`CTRL_CLOSE`/`CTRL_LOGOFF`/`CTRL_SHUTDOWN`) signal listener
-//! (`A-081`, `D5-5`).
+//! (`D5-5`).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConsoleSignalKind {
@@ -21,7 +21,7 @@ fn register_signal<T>(name: &'static str, res: std::io::Result<T>) -> Option<T> 
 }
 
 /// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
-/// `CTRL_SHUTDOWN`) (`A-081`).
+/// `CTRL_SHUTDOWN`).
 #[cfg(windows)]
 pub(crate) async fn wait_for_windows_console_signal() {
     let close = register_signal("CTRL_CLOSE", tokio::signal::windows::ctrl_close());

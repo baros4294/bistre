@@ -258,7 +258,7 @@ impl StorageHandle {
     }
 
     /// Reconciles committed spend from interrupted turns before dropping remaining stale
-    /// reservations (`A-123`); called at engine start when no run is active.
+    /// reservations; called at engine start when no run is active.
     pub fn release_all_wallet_reservations(&self) -> BistreResult<usize> {
         self.write_tx(|tx| {
             let reconciled = reconcile_committed_reservations_tx(tx)?;
@@ -271,7 +271,6 @@ impl StorageHandle {
         })
     }
 
-    /// Returns total recorded spend across all time in exact `MoneyMicros`.
     pub fn sum_wallet_spend_micros(&self) -> BistreResult<MoneyMicros> {
         let sql = "SELECT COALESCE(SUM(cost_micros), 0) FROM wallet_ledger";
         query_micros(&*self.open_reader()?, sql, [])
