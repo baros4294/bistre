@@ -5,24 +5,6 @@ use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn dispatch_skill_resource(
-    storage: &StorageHandle,
-    data_dir: &Path,
-    workspace_roots: &[PathBuf],
-    thread_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let home = crate::rules::resolve_user_home_dir();
-    dispatch_skill_resource_with_home(
-        storage,
-        data_dir,
-        workspace_roots,
-        thread_id,
-        args,
-        home.as_deref(),
-    )
-}
-
 fn write_test_file(path: &Path, body: &str) -> TestResult {
     bistre_protocol::atomic_write_bytes_private(path, body.as_bytes())?;
     Ok(())
