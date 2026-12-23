@@ -83,6 +83,7 @@ fn run_migrations_with_mode(
         return Ok(false);
     }
     for from_version in tx_v..CURRENT_SCHEMA_VERSION {
+        crate::fail_point_bail!("migration_between_steps");
         apply_migration_step(&tx, from_version)?;
     }
     // Verify integrity once per migration batch BEFORE committing `CURRENT_SCHEMA_VERSION` (`R2-S10`).

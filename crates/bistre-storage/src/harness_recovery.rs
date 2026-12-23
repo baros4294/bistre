@@ -17,7 +17,7 @@ use bistre_protocol::{
 use rusqlite::params;
 
 use crate::durability::map_sqlite_err;
-use crate::harness::{AgentRunUpdate, MAX_RETAINED_EVENT_LOG_ROWS, map_agent_run_row};
+use crate::harness::{AgentRunUpdate, map_agent_run_row};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
@@ -86,7 +86,7 @@ pub(crate) fn write_agent_run_update(
             &updated.held_by,
             &updated.stop_reason,
             &updated.id,
-            i64::from(touch_buffers)
+            i64::from(touch_buffers),
         ],
     )?;
     if clear_chunks {
@@ -366,35 +366,18 @@ fn append_recovery_event_logs(
     runs: &[AgentRunRecord],
     now: i64,
 ) -> BistreResult<Vec<CursorEventRecord>> {
-    let mut insert = tx
-        .prepare_cached("INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES (?1, ?2, ?3)")
-        .map_err(map_sqlite_err)?;
-    let mut last_cursor: Option<i64> = None;
     let mut records = Vec::with_capacity(runs.len());
     for run in runs {
         let full_event = EngineEvent::RunStateChanged { run: run.clone() };
         let event_json = crate::tool_commit::serialize_stripped_event(&full_event)?;
-        insert
-            .execute(params![run.thread_id, event_json, now])
-            .map_err(map_sqlite_err)?;
-        let rowid = tx.last_insert_rowid();
-        last_cursor = Some(rowid);
+        let cursor =
+            crate::tool_commit::append_event_log_on(tx, Some(&run.thread_id), &event_json, now)?;
         records.push(CursorEventRecord {
-            cursor: u64::try_from(rowid).unwrap_or(0),
+            cursor,
             thread_id: Some(run.thread_id.clone()),
             event: full_event,
             created_at_ms: now,
         });
-    }
-    if let Some(cursor) = last_cursor
-        && cursor > MAX_RETAINED_EVENT_LOG_ROWS
-    {
-        let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-        exec_cached(
-            tx,
-            "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [prune_before],
-        )?;
     }
     Ok(records)
 }

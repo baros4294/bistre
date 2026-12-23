@@ -64,7 +64,6 @@ pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> B
             set_pragma(conn, "cache_size", -8000_i64)?;
         }
         ConnectionRole::ReadOnly => {
-            // Never invoke write-mode `PRAGMA journal_mode = WAL` on SQLITE_OPEN_READ_ONLY handles.
             set_pragma(conn, "query_only", "ON")?;
             set_pragma(conn, "cache_size", -2000_i64)?;
         }

@@ -150,7 +150,13 @@ fn validate_and_migrate_staged(
             CURRENT_SCHEMA_VERSION,
         ));
     }
-    if user_version == 0 || !has_core_bistre_tables(&conn)? {
+    if user_version == 0
+        || !["threads", "nodes", "kv_meta"]
+            .into_iter()
+            .try_fold(true, |acc, t| {
+                BistreResult::Ok(acc && fts_table_exists(&conn, t)?)
+            })?
+    {
         return Err(invalid_err("restore_not_bistre_db"));
     }
     verify_db_integrity(&conn, staged_path)?;
@@ -181,15 +187,6 @@ fn read_attachment_digests(conn: &Connection) -> BistreResult<Vec<(String, Strin
         [],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     )
-}
-
-fn has_core_bistre_tables(conn: &Connection) -> BistreResult<bool> {
-    for table in ["threads", "nodes", "kv_meta"] {
-        if !fts_table_exists(conn, table)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// Saves a pre-restore safety snapshot, swaps the staged DB onto `db_path`, and reopens the

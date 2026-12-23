@@ -714,8 +714,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     onOpenLink: ctrl.openLink,
                     onQuoteThinking: widget.onReplyToPassage,
                     onToolApproval: ctrl.respondToolApproval,
-                    onApproveScoped: (t, r, c, d) =>
-                        ctrl.respondToolApproval(c, d, threadId: t, runId: r),
                     onRewindCheckpoint: rewindCheckpoint,
                   ),
                 ),

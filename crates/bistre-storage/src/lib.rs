@@ -12,6 +12,8 @@ mod bg_tasks;
 mod boot_snapshot;
 mod catalog_repo;
 pub mod durability;
+pub use bistre_protocol::failpoints;
+pub use bistre_protocol::{fail_point_bail, fail_point_hit};
 mod fork_plan;
 mod grounding_queries;
 pub mod harness;
@@ -24,6 +26,9 @@ mod prompt_repo;
 mod read_pool;
 mod schema;
 pub mod search;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "tests/test_support_helpers.rs"]
+mod test_support_helpers;
 #[cfg(test)]
 mod tests;
 mod thread_batch_repo;
@@ -89,7 +94,12 @@ pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use schema_v17::PendingRemoteDeletion;
 pub use schema_v18::{ToolExecutionIntent, ToolIntentState};
-pub use thread_commit::AtomicAssistantCommit;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support_helpers::build_legacy_schema_fixture;
+pub use thread_commit::{
+    AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,
+    AtomicWalletSettlement,
+};
 pub use thread_queries::{
     CheckpointMetadata, LiveStorageRefSnapshot, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
@@ -354,6 +364,9 @@ impl StorageHandle {
                 );
             }
         });
+        if crate::fail_point_hit!("wal_queue_full") {
+            return Ok(false);
+        }
         match self.writer_tx.try_send(WriterMessage::Execute(task)) {
             Ok(()) => Ok(true),
             Err(mpsc::TrySendError::Full(_)) => Ok(false),
@@ -566,10 +579,10 @@ where
 }
 
 fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
-    val.and_then(|v| match u32::try_from(v) {
-        Ok(n) => Some(n),
-        Err(_) => None,
-    })
+    let Ok(v) = u32::try_from(val?) else {
+        return None;
+    };
+    Some(v)
 }
 
 fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {

@@ -4,6 +4,12 @@
 //! Invariants:
 //! - Zero English UI sentences; all user-facing diagnostics flow as stable `DiagnosticKey` codes.
 //! - Zero floating-point monetary arithmetic; all financial amounts use `MoneyMicros(i64)`.
+//! - Forward-compatible wire evolution: deserialized public wire enums (such as `DiagnosticKey`
+//!   and `EngineEvent`) must define a `#[serde(other)]` fallback variant (e.g. `Unknown`) so older
+//!   clients and rollback binaries survive additive variants from newer releases without closing
+//!   shared IPC connections or treating forward-version log rows as corrupt. Safety-critical
+//!   policy enums (`TrustPreset`, `ToolRiskTier`, `ToolApprovalDecision`, `UnattendedPolicy`)
+//!   intentionally remain fail-closed.
 
 use core::fmt;
 use serde::{Deserialize, Serialize};
@@ -15,7 +21,10 @@ pub use atomic_io::{
     rename_with_sharing_retry_sync, restrict_file_permissions, sync_file, sync_parent_dir,
     unique_sibling_tmp,
 };
+pub mod civil_date;
 pub mod dialect;
+pub mod failpoints;
+pub mod mime_sniff;
 #[cfg(windows)]
 pub mod win32_acl;
 pub use dialect::{
@@ -279,6 +288,9 @@ pub enum DiagnosticKey {
     McpRequestFailed,
     #[serde(rename = "diag.internal.error")]
     InternalError,
+    /// Unrecognized diagnostic key emitted by a newer protocol peer.
+    #[serde(other)]
+    Unknown,
 }
 
 impl fmt::Display for DiagnosticKey {
@@ -357,6 +369,7 @@ impl DiagnosticKey {
             Self::SyncFailed => "diag.sync.failed",
             Self::McpRequestFailed => "diag.mcp.request_failed",
             Self::InternalError => "diag.internal.error",
+            Self::Unknown => "diag.unknown",
         }
     }
 }
@@ -516,7 +529,7 @@ pub mod events;
 pub use events::{
     BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
     DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, IPC_PROTOCOL_VERSION,
-    ToolApprovalDecision, ToolApprovalResponse,
+    SequencedEngineEvent, ToolApprovalDecision, ToolApprovalResponse,
 };
 
 /// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).
@@ -559,6 +572,31 @@ mod tests {
             DiagnosticKey::McpRequestFailed.to_string(),
             "diag.mcp.request_failed"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_wire_enum_variants_decode_to_fallbacks() -> Result<(), Box<dyn std::error::Error>> {
+        let diag: DiagnosticKey = serde_json::from_str("\"diag.future.feature\"")?;
+        assert_eq!(diag, DiagnosticKey::Unknown);
+        assert_eq!(diag.as_key(), "diag.unknown");
+
+        let ev: EngineEvent =
+            serde_json::from_str(r#"{"kind":"future_event_kind","extra_field":42}"#)?;
+        assert_eq!(ev, EngineEvent::Unknown);
+        assert_eq!(ev.without_content(), EngineEvent::Unknown);
+
+        let frame_without_epoch: DaemonEventFrame =
+            serde_json::from_str(r#"{"protocol_version":2,"cursor":9,"event":{"kind":"future"}}"#)?;
+        assert_eq!(frame_without_epoch.daemon_epoch, 0);
+        assert_eq!(frame_without_epoch.cursor, 9);
+        assert_eq!(frame_without_epoch.event, Some(EngineEvent::Unknown));
+
+        let frame_with_epoch: DaemonEventFrame = serde_json::from_str(
+            r#"{"protocol_version":2,"daemon_epoch":77,"cursor":10,"event":null}"#,
+        )?;
+        assert_eq!(frame_with_epoch.daemon_epoch, 77);
+        assert_eq!(frame_with_epoch.cursor, 10);
         Ok(())
     }
 }

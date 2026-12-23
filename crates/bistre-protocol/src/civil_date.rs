@@ -1,7 +1,8 @@
-//! Proleptic Gregorian civil-date conversions (Howard Hinnant's algorithms).
+//! Proleptic Gregorian civil-date conversions (Howard Hinnant's algorithms) and UTC RFC 3339 parsing.
 
 /// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's algorithm).
-pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+#[must_use]
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -12,7 +13,8 @@ pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 }
 
 /// The `(year, month, day)` of a day count since 1970-01-01.
-pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
+#[must_use]
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -25,9 +27,52 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
+/// Parses a UTC RFC 3339 timestamp (`YYYY-MM-DDTHH:MM:SSZ` or `+00:00`) into Unix milliseconds.
+#[must_use]
+pub fn parse_rfc3339_utc_ms(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    let core = trimmed
+        .strip_suffix('Z')
+        .or_else(|| trimmed.strip_suffix('z'))
+        .or_else(|| trimmed.strip_suffix("+00:00"))
+        .or_else(|| trimmed.strip_suffix("-00:00"))?;
+    let (date_part, time_part) = core.split_once('T').or_else(|| core.split_once('t'))?;
+    let time_whole = time_part.split('.').next()?;
+    let (year, month, day) = parse_ymd(date_part)?;
+    let (hour, minute, second) = parse_hms(time_whole)?;
+    let days = days_from_civil(year, month, day);
+    let secs = days
+        .checked_mul(86_400)?
+        .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second))?;
+    secs.checked_mul(1_000)
+}
+
+fn parse_part<T: core::str::FromStr>(part: Option<&str>) -> Option<T> {
+    match part?.parse() {
+        Ok(v) => Some(v),
+        Err(_) => None,
+    }
+}
+
+fn parse_ymd(raw: &str) -> Option<(i64, u32, u32)> {
+    let mut it = raw.split('-');
+    let y: i64 = parse_part(it.next())?;
+    let mo: u32 = parse_part(it.next())?;
+    let d: u32 = parse_part(it.next())?;
+    (it.next().is_none() && (1..=12).contains(&mo) && (1..=31).contains(&d)).then_some((y, mo, d))
+}
+
+fn parse_hms(raw: &str) -> Option<(u32, u32, u32)> {
+    let mut it = raw.split(':');
+    let h: u32 = parse_part(it.next())?;
+    let mi: u32 = parse_part(it.next())?;
+    let s: u32 = parse_part(it.next())?;
+    (it.next().is_none() && h <= 23 && mi <= 59 && s <= 60).then_some((h, mi, s.min(59)))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{civil_from_days, days_from_civil};
+    use super::{civil_from_days, days_from_civil, parse_rfc3339_utc_ms};
 
     #[test]
     fn unix_epoch_and_adjacent_days() {
@@ -37,17 +82,16 @@ mod tests {
         assert_eq!(civil_from_days(1), (1970, 1, 2));
         assert_eq!(days_from_civil(1969, 12, 31), -1);
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        assert_eq!(parse_rfc3339_utc_ms("1970-01-01T00:00:00Z"), Some(0));
     }
 
     #[test]
     fn leap_years_and_century_rules() {
-        // Standard 4-year leap year (2024).
         let feb28_2024 = days_from_civil(2024, 2, 28);
         assert_eq!(days_from_civil(2024, 2, 29), feb28_2024 + 1);
         assert_eq!(days_from_civil(2024, 3, 1), feb28_2024 + 2);
         assert_eq!(civil_from_days(feb28_2024 + 1), (2024, 2, 29));
 
-        // Century non-leap years (1900, 2100): Feb 28 is immediately followed by Mar 1.
         assert_eq!(
             days_from_civil(1900, 3, 1) - days_from_civil(1900, 2, 28),
             1
@@ -65,7 +109,6 @@ mod tests {
             (2100, 3, 1)
         );
 
-        // 400-year leap years (1600, 2000, 2400).
         for leap_century in [1600_i64, 2000, 2400] {
             let feb28 = days_from_civil(leap_century, 2, 28);
             assert_eq!(days_from_civil(leap_century, 2, 29), feb28 + 1);
@@ -92,7 +135,6 @@ mod tests {
 
     #[test]
     fn round_trip_equivalence_across_centuries() {
-        // Spans from 1532 (negative day counts) through 2517 across multiple 400-year eras.
         for days in -160_000_i64..=200_000 {
             let (year, month, day) = civil_from_days(days);
             assert!((1..=12).contains(&month));
