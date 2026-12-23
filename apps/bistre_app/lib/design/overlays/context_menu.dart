@@ -268,6 +268,7 @@ class ContextMenuRow extends StatelessWidget {
     required this.label,
     required this.onSelected,
     this.shortcut = '',
+    this.trailing,
     this.active = false,
     this.destructive = false,
     this.autofocus = false,
@@ -275,6 +276,7 @@ class ContextMenuRow extends StatelessWidget {
 
   final BistreUiIcon icon;
   final String label, shortcut;
+  final Widget? trailing;
   final VoidCallback? onSelected;
   final bool active, destructive, autofocus;
 
@@ -323,6 +325,10 @@ class ContextMenuRow extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ).exp,
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
                   if (shortcut.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     InkText.caption(
@@ -349,24 +355,20 @@ Widget contextMenuEntryList(
 }) {
   var autofocused = false;
   return SingleChildScrollView(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final e in entries)
-          ContextMenuRow(
-            icon: e.icon,
-            label: e.label,
-            destructive: e.destructive,
-            autofocus:
-                autofocusFirst &&
-                !autofocused &&
-                e.onSelected != null &&
-                (autofocused = true),
-            onSelected: e.onSelected == null ? null : () => onSelect(e),
-          ),
-      ],
-    ),
+    child: bistreColumn([
+      for (final e in entries)
+        ContextMenuRow(
+          icon: e.icon,
+          label: e.label,
+          destructive: e.destructive,
+          autofocus:
+              autofocusFirst &&
+              !autofocused &&
+              e.onSelected != null &&
+              (autofocused = true),
+          onSelected: e.onSelected == null ? null : () => onSelect(e),
+        ),
+    ]),
   );
 }
 

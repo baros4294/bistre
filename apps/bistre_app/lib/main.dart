@@ -374,16 +374,14 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return BistreRootAppShell(
-      l10nController: widget.l10nController,
-      folioController: widget.folioController,
-      appTitle: () => widget.l10nController.t(L10nKey.appTitle),
-      windowTitle: () => _windowTitle(widget.folioController),
-      windowTitleListenable: widget.folioController,
-      tickersEnabled: _appResumed,
-      syncAndroidSystemUi: true,
-      home: FolioShellScreen(controller: widget.folioController),
-    );
-  }
+  Widget build(BuildContext context) => BistreRootAppShell(
+    l10nController: widget.l10nController,
+    folioController: widget.folioController,
+    appTitle: () => widget.l10nController.t(L10nKey.appTitle),
+    windowTitle: () => _windowTitle(widget.folioController),
+    windowTitleListenable: widget.folioController,
+    tickersEnabled: _appResumed,
+    syncAndroidSystemUi: true,
+    home: FolioShellScreen(controller: widget.folioController),
+  );
 }

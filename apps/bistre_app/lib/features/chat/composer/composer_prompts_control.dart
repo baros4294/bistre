@@ -285,14 +285,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       fadeColor: BistreTheme.of(context).bgElevated,
       child: SingleChildScrollView(
         padding: BistreSpacing.symV(4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final prompt in filtered)
-              _buildRow(context, l10n, ctrl, prompt),
-          ],
-        ),
+        child: bistreColumn([
+          for (final prompt in filtered) _buildRow(context, l10n, ctrl, prompt),
+        ]),
       ),
     );
   }

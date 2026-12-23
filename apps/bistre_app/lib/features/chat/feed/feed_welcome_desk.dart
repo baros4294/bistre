@@ -40,28 +40,23 @@ class FolioWelcomeDesk extends StatelessWidget {
         ),
         child:
             ReadingColumn(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: BistreSpacing.s24,
-                    children: [
-                      DecoratedBox(
-                        decoration: rubricMark(theme),
-                        child: BistreSpacing.steb(
-                          BistreSpacing.s12,
-                          BistreSpacing.s4,
-                          BistreSpacing.s8,
-                          BistreSpacing.s4,
-                        ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+                  child: bistreColumn([
+                    DecoratedBox(
+                      decoration: rubricMark(theme),
+                      child: BistreSpacing.steb(
+                        BistreSpacing.s12,
+                        BistreSpacing.s4,
+                        BistreSpacing.s8,
+                        BistreSpacing.s4,
+                      ).pad(InkText.title(l10n.t(L10nKey.chatEmptyIntro))),
+                    ),
+                    if (needsSetup)
+                      ProviderQuickSetupCard(
+                        controller: controller,
+                        onOpenProviders: () =>
+                            controller.openSettings(SettingsTab.providers),
                       ),
-                      if (needsSetup)
-                        ProviderQuickSetupCard(
-                          controller: controller,
-                          onOpenProviders: () =>
-                              controller.openSettings(SettingsTab.providers),
-                        ),
-                    ],
-                  ),
+                  ], spacing: BistreSpacing.s24),
                 )
                 .align(
                   needsSetup

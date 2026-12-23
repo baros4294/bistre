@@ -134,73 +134,65 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
         radius: BorderRadius.circular(10),
         border: theme.borderHairline,
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.showSearch) ...[
-              Row(
-                spacing: 4,
-                children: [
-                  QuillInput(
-                    key: widget.searchFieldKey,
-                    controller: _searchCtrl,
-                    focusNode: _searchFocus,
-                    placeholder: widget.searchPlaceholder,
-                    semanticsLabel: widget.searchPlaceholder.isNotEmpty
-                        ? widget.searchPlaceholder
-                        : l10n.t(L10nKey.settingsSearchPlaceholder),
-                    maxLines: 1,
-                    compact: true,
-                    submitOnEnter: false,
-                    onChanged: (_) => setState(() => _highlightedIndex = 0),
-                    onSubmitted: () {
-                      if (filtered.isNotEmpty) {
-                        widget.onSelected(filtered[safeIdx]);
-                      }
-                    },
-                  ).exp,
-                  if (_searchCtrl.text.isNotEmpty)
-                    bistreCloseButton(
-                      l10n.t(L10nKey.settingsClearSearch),
-                      () => setState(() {
-                        _searchCtrl.clear();
-                        _highlightedIndex = 0;
-                      }),
-                      size: 12,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-            ],
-            if (filtered.isEmpty)
-              BistreLiveStatus.text(
-                l10n.t(L10nKey.commonNoMatches),
-                padding: BistreSpacing.xy(8, 10),
-                debounce: BistreLiveStatus.defaultDebounce,
-              )
-            else
-              ScrollEdgeFade.singleChild(
-                controller: _scrollCtrl,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var index = 0; index < filtered.length; index++)
-                      Padding(
-                        key: _itemKeys.putIfAbsent(index, GlobalKey.new),
-                        padding: BistreSpacing.only(t: index == 0 ? 0 : 2),
-                        child: _buildItemRow(
-                          theme,
-                          filtered[index],
-                          index == safeIdx,
-                        ),
-                      ),
-                  ],
-                ),
-              ).constrain(maxHeight: widget.maxHeight),
+        child: bistreColumn([
+          if (widget.showSearch) ...[
+            Row(
+              spacing: 4,
+              children: [
+                QuillInput(
+                  key: widget.searchFieldKey,
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  placeholder: widget.searchPlaceholder,
+                  semanticsLabel: widget.searchPlaceholder.isNotEmpty
+                      ? widget.searchPlaceholder
+                      : l10n.t(L10nKey.settingsSearchPlaceholder),
+                  maxLines: 1,
+                  compact: true,
+                  submitOnEnter: false,
+                  onChanged: (_) => setState(() => _highlightedIndex = 0),
+                  onSubmitted: () {
+                    if (filtered.isNotEmpty) {
+                      widget.onSelected(filtered[safeIdx]);
+                    }
+                  },
+                ).exp,
+                if (_searchCtrl.text.isNotEmpty)
+                  bistreCloseButton(
+                    l10n.t(L10nKey.settingsClearSearch),
+                    () => setState(() {
+                      _searchCtrl.clear();
+                      _highlightedIndex = 0;
+                    }),
+                    size: 12,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
           ],
-        ),
+          if (filtered.isEmpty)
+            BistreLiveStatus.text(
+              l10n.t(L10nKey.commonNoMatches),
+              padding: BistreSpacing.xy(8, 10),
+              debounce: BistreLiveStatus.defaultDebounce,
+            )
+          else
+            ScrollEdgeFade.singleChild(
+              controller: _scrollCtrl,
+              child: bistreColumn([
+                for (var index = 0; index < filtered.length; index++)
+                  Padding(
+                    key: _itemKeys.putIfAbsent(index, GlobalKey.new),
+                    padding: BistreSpacing.only(t: index == 0 ? 0 : 2),
+                    child: _buildItemRow(
+                      theme,
+                      filtered[index],
+                      index == safeIdx,
+                    ),
+                  ),
+              ]),
+            ).constrain(maxHeight: widget.maxHeight),
+        ]),
       ),
     );
   }

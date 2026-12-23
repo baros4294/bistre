@@ -211,9 +211,7 @@ bool isValidSettingsHttpUrl(String raw) {
 bool isValidOtaFeedInput(String raw) {
   final clean = raw.trim();
   if (clean.isEmpty) return true;
-  if (RegExp(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$').hasMatch(clean)) {
-    return true;
-  }
+  if (RegExp(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$').hasMatch(clean)) return true;
   return isValidSettingsHttpUrl(clean);
 }
 

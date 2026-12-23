@@ -83,42 +83,39 @@ class PaletteModalFrame extends StatelessWidget {
               canRequestFocus: false,
               skipTraversal: true,
               onKeyEvent: onKeyEvent,
-              child: bistrePanel(
-                null,
-                radius: BistreRadius.surface,
-                boxShadow: theme.floatingShadow,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BistreRadius.surface,
+                  boxShadow: theme.floatingShadow,
+                ),
                 child: ClipRRect(
                   borderRadius: BistreRadius.surface,
                   child: FolioSurface(
                     tone: FolioTone.elevated,
                     padding: EdgeInsetsDirectional.zero,
                     borderRadius: 14,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildSearchHeader(),
+                    child: bistreColumn([
+                      _buildSearchHeader(),
+                      const FolioDivider(),
+                      ...children,
+                      if (!isTouchPlatform) ...[
                         const FolioDivider(),
-                        ...children,
-                        if (!isTouchPlatform) ...[
-                          const FolioDivider(),
-                          ColoredBox(
-                            color: theme.bgSurface,
-                            child: BistreSpacing.xy(14, 7).pad(
-                              Row(
-                                children: [
-                                  buildPaletteKeycaps(theme, '↑+↓'),
-                                  const SizedBox(width: 10),
-                                  buildPaletteKeycaps(theme, 'Enter'),
-                                  const Spacer(),
-                                  buildPaletteKeycaps(theme, 'Esc'),
-                                ],
-                              ),
+                        ColoredBox(
+                          color: theme.bgSurface,
+                          child: BistreSpacing.xy(14, 7).pad(
+                            Row(
+                              spacing: 10,
+                              children: [
+                                buildPaletteKeycaps(theme, '↑+↓'),
+                                buildPaletteKeycaps(theme, 'Enter'),
+                                const Spacer(),
+                                buildPaletteKeycaps(theme, 'Esc'),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ]),
                   ),
                 ),
               ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
@@ -136,14 +133,14 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
         mainAxisSize: MainAxisSize.min,
         spacing: 3,
         children: [
-          for (final key in combo.split('+'))
+          for (final k in combo.split('+'))
             bistrePanel(
               theme.bgSurface,
               radius: BistreRadius.chip,
               border: theme.borderHairline,
               padding: BistreSpacing.xy(6, 2),
               child: Text(
-                key,
+                k,
                 style: BistreTypography.codeBlock(
                   theme.inkMuted,
                   config: theme.typography,
@@ -174,8 +171,7 @@ Widget buildPaletteTile({
     isSelected ? theme.bgSurface : null,
     radius: BistreRadius.control,
     border: isSelected ? theme.borderControl : null,
-    padding: padding,
-    child: child,
+    child: padding.pad(child),
   ),
 );
 

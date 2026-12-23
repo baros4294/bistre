@@ -66,22 +66,18 @@ Widget buildSettingsModalDialog(
   final media = MediaQuery.sizeOf(context);
   final scroll = ScrollEdgeFade.singleChild(
     fadeColor: theme.bgElevated,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ...body,
-        if (actions.isNotEmpty) ...[
-          const SizedBox(height: BistreSpacing.s16),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            children: actions,
-          ),
-        ],
+    child: bistreColumn([
+      ...body,
+      if (actions.isNotEmpty) ...[
+        const SizedBox(height: BistreSpacing.s16),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          children: actions,
+        ),
       ],
-    ),
+    ]),
   );
   return BistreModalDialog(
     title: title,
@@ -93,17 +89,13 @@ Widget buildSettingsModalDialog(
     headerTrailing: headerTrailing,
     child: footer == null
         ? scroll
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const FolioDivider(),
-              BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
-              const FolioDivider(),
-              const SizedBox(height: BistreSpacing.s12),
-              footer,
-            ],
-          ),
+        : bistreColumn([
+            const FolioDivider(),
+            BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
+            const FolioDivider(),
+            const SizedBox(height: BistreSpacing.s12),
+            footer,
+          ]),
   );
 }
 

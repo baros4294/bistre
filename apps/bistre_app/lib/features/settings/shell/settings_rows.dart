@@ -182,9 +182,9 @@ class SettingsLabeledInput extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
       children: [
         InkText.caption(label, color: theme.inkMuted),
-        const SizedBox(height: 4),
         QuillInput(
           key: inputKey,
           controller: controller,
@@ -275,11 +275,8 @@ class SettingsInputActionBar extends StatelessWidget {
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
-            children: [
-              field.exp,
-              const SizedBox(width: BistreSpacing.s8),
-              btn,
-            ],
+            spacing: BistreSpacing.s8,
+            children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
     return Column(
@@ -400,11 +397,8 @@ class SettingsInputRow extends StatelessWidget {
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                input,
-                const SizedBox(height: BistreSpacing.s8),
-                bottomExtra!,
-              ],
+              spacing: BistreSpacing.s8,
+              children: [input, bottomExtra!],
             ),
     );
   }

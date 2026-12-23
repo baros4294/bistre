@@ -339,12 +339,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 10,
                   children: [
                     InkText.compact(
                       l10n.t(L10nKey.skillsEmpty),
                       color: theme.inkMuted,
                     ),
-                    const SizedBox(height: 10),
                     EngravedButton(
                       label: l10n.t(L10nKey.settingsAgentChooseFolder),
                       compact: true,

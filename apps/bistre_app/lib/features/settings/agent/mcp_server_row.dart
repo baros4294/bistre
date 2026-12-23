@@ -170,9 +170,9 @@ class _McpServerRowState extends State<McpServerRow> {
     return LabelControlLayout(
       label: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 2,
         children: [
           InkText(s.name, role: InkTextRole.labelStrong),
-          const SizedBox(height: 2),
           InkText.caption(
             l10n.joinMeta([
               s.transport.toUpperCase(),

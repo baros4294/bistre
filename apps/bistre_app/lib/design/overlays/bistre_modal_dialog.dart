@@ -51,30 +51,25 @@ class BistreModalDialog extends StatelessWidget {
                 borderRadius: BistreRadius.r12,
                 padding: padding,
                 boxShadow: theme.floatingShadow,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      spacing: BistreSpacing.s8,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: InkText.title(title, singleLine: true),
-                        ).exp,
-                        if (headerTrailing != null) headerTrailing!,
-                        bistreCloseButton(
-                          closeLabel,
-                          onClose,
-                          size: 14,
-                          dimension: 34,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: BistreSpacing.s12),
-                    child.flexible,
-                  ],
-                ),
+                child: bistreColumn([
+                  Row(
+                    spacing: BistreSpacing.s8,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: InkText.title(title, singleLine: true),
+                      ).exp,
+                      if (headerTrailing != null) headerTrailing!,
+                      bistreCloseButton(
+                        closeLabel,
+                        onClose,
+                        size: 14,
+                        dimension: 34,
+                      ),
+                    ],
+                  ),
+                  child.flexible,
+                ], spacing: BistreSpacing.s12),
               ).constrain(
                 maxWidth: maxWidth,
                 maxHeight: maxHeight ?? double.infinity,

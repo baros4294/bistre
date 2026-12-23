@@ -90,22 +90,17 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
             open: _open,
             reduceMotionOverride: widget.reduceMotionOverride,
             child: const EdgeInsetsDirectional.only(top: 8).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  for (var i = 0; i < widget.sources.length; i++)
-                    GroundingSourceRow(
-                      source: widget.sources[i],
-                      citationIndex: i + 1,
-                      onOpenLink: () =>
-                          widget.onOpenLink(widget.sources[i].url),
-                      onCopyLink: () =>
-                          widget.onCopyLink(widget.sources[i].url),
-                    ),
-                ],
-              ),
+              bistreColumn([
+                for (var i = 0; i < widget.sources.length; i++)
+                  buildGroundingSourceRow(
+                    theme,
+                    l10n,
+                    source: widget.sources[i],
+                    citationIndex: i + 1,
+                    onOpenLink: () => widget.onOpenLink(widget.sources[i].url),
+                    onCopyLink: () => widget.onCopyLink(widget.sources[i].url),
+                  ),
+              ], spacing: 6),
             ),
           ),
         ],

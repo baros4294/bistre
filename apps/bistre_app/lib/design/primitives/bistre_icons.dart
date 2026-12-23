@@ -239,11 +239,14 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                         ? Border.all(color: theme.accentBrass, width: 1.6)
                         : null,
                   ),
-                  child: Center(
-                    child:
-                        widget.iconBuilder?.call(fg) ??
-                        BistreIcon(widget.icon!, size: widget.size, color: fg),
-                  ),
+                  child:
+                      (widget.iconBuilder?.call(fg) ??
+                              BistreIcon(
+                                widget.icon!,
+                                size: widget.size,
+                                color: fg,
+                              ))
+                          .centered,
                 ),
               );
             },
@@ -432,9 +435,7 @@ class LabIconCatalog {
     String? modelId,
   }) {
     final s = iconSlug?.trim().toLowerCase() ?? '';
-    if (s.isNotEmpty && _bySlug.containsKey(s)) {
-      return _bySlug[s];
-    }
+    if (s.isNotEmpty && _bySlug.containsKey(s)) return _bySlug[s];
 
     final probe = '${modelId ?? ''} ${providerName ?? ''} ${dialect ?? ''}'
         .toLowerCase();
@@ -538,7 +539,7 @@ class LabIcon extends StatelessWidget {
         theme.bgElevated,
         radius: BorderRadius.circular(8),
         border: theme.borderHairline,
-        child: Center(child: mark),
+        child: mark.centered,
       ),
     );
   }

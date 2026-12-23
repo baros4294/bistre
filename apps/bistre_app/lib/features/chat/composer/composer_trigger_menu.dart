@@ -112,42 +112,38 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
         radius: const BorderRadius.vertical(top: Radius.circular(15)),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxH),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreSpacing.steb(
-                14,
-                8,
-                14,
-                6,
-              ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
-              const FolioDivider(),
-              BistreListboxLiveAnnouncement(
-                announcement: items[safeIdx].semanticLabel,
+          child: bistreColumn([
+            BistreSpacing.steb(
+              14,
+              8,
+              14,
+              6,
+            ).pad(InkText.caption(widget.title, color: theme.accentBrass)),
+            const FolioDivider(),
+            BistreListboxLiveAnnouncement(
+              announcement: items[safeIdx].semanticLabel,
+            ),
+            // A row cut at the bottom fades out: the list scrolls.
+            ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.builder(
+                controller: _scrollCtrl,
+                shrinkWrap: items.length <= 6,
+                padding: BistreSpacing.xy(6, 4),
+                itemCount: items.length,
+                itemBuilder: (_, index) {
+                  final item = items[index];
+                  return _triggerRow(
+                    theme,
+                    item,
+                    selected: index == safeIdx,
+                    onHover: () => widget.onHoverIndex(index),
+                    onTap: () => widget.onSelect(item),
+                  );
+                },
               ),
-              // A row cut at the bottom fades out: the list scrolls.
-              ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: ListView.builder(
-                  controller: _scrollCtrl,
-                  shrinkWrap: items.length <= 6,
-                  padding: BistreSpacing.xy(6, 4),
-                  itemCount: items.length,
-                  itemBuilder: (_, index) {
-                    final item = items[index];
-                    return _triggerRow(
-                      theme,
-                      item,
-                      selected: index == safeIdx,
-                      onHover: () => widget.onHoverIndex(index),
-                      onTap: () => widget.onSelect(item),
-                    );
-                  },
-                ),
-              ).flexible,
-            ],
-          ),
+            ).flexible,
+          ]),
         ),
       ),
     );

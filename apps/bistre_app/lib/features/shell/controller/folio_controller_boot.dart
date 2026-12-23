@@ -273,6 +273,7 @@ mixin FolioBootMixin on FolioControllerBase {
       session.fullAgentRunsLoaded = false;
       session.powerStatus = power;
       session.chatState.backgroundTasks = bg;
+      maybeEnsureSubagentRunsLoaded();
       // Run independent post-boot KV/workspace/font hydrations concurrently instead of
       // paying serial FFI roundtrips after first paint; defer cached models & library.
       await Future.wait([

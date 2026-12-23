@@ -65,15 +65,8 @@ List<ContextMenuEntry> buildThreadContextMenuEntries({
 }
 
 /// Pure-Widgets selection checkbox rendered on sidebar thread rows in selection mode.
-class SidebarSelectionCheckbox extends StatelessWidget {
-  const SidebarSelectionCheckbox({super.key, required this.checked});
-
-  final bool checked;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreSpacing.only(e: 8).pad(
+Widget buildSidebarSelectionCheckbox(BistreThemeData theme, bool checked) =>
+    BistreSpacing.only(e: 8).pad(
       SizedBox.square(
         dimension: 16,
         child: bistrePanel(
@@ -87,8 +80,6 @@ class SidebarSelectionCheckbox extends StatelessWidget {
         ),
       ),
     );
-  }
-}
 
 /// Compact pure-Widgets bulk action bar shown while sidebar selection mode is active.
 class SidebarBulkActionBar extends StatelessWidget {
@@ -120,21 +111,17 @@ class SidebarBulkActionBar extends StatelessWidget {
         tone: FolioTone.elevated,
         borderRadius: BistreRadius.r8,
         padding: BistreSpacing.steb(10, 8, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildHeaderRow(theme, l10n),
-            const SizedBox(height: 6),
-            _buildActionsWrap(theme, l10n),
-            BistreLiveStatus(
-              announcement: isConfirmingDelete
-                  ? l10n.t(L10nKey.threadConfirmDelete)
-                  : '',
-              child: const SizedBox.shrink(),
-            ),
-          ],
-        ),
+        child: bistreColumn([
+          _buildHeaderRow(theme, l10n),
+          const SizedBox(height: 6),
+          _buildActionsWrap(theme, l10n),
+          BistreLiveStatus(
+            announcement: isConfirmingDelete
+                ? l10n.t(L10nKey.threadConfirmDelete)
+                : '',
+            child: const SizedBox.shrink(),
+          ),
+        ]),
       ),
     );
   }
@@ -282,35 +269,31 @@ class SidebarProjectPickerDialog extends StatelessWidget {
       maxWidth: 340,
       maxHeight: 420,
       child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: bistreColumn([
+          _projectPickerRow(
+            theme,
+            icon: BistreUiIcon.chat,
+            label: l10n.t(L10nKey.chatInspectorNoProject),
+            selected: currentProjectId == null,
+            autofocus: true,
+            onTap: () => onSelect(null),
+          ),
+          for (final project in projects)
             _projectPickerRow(
               theme,
-              icon: BistreUiIcon.chat,
-              label: l10n.t(L10nKey.chatInspectorNoProject),
-              selected: currentProjectId == null,
-              autofocus: true,
-              onTap: () => onSelect(null),
+              icon: BistreUiIcon.folder,
+              label: project.name,
+              selected: currentProjectId == project.id,
+              onTap: () => onSelect(project.id),
             ),
-            for (final project in projects)
-              _projectPickerRow(
-                theme,
-                icon: BistreUiIcon.folder,
-                label: project.name,
-                selected: currentProjectId == project.id,
-                onTap: () => onSelect(project.id),
+          if (projects.isEmpty)
+            BistreSpacing.steb(10, 8, 10, 4).pad(
+              InkText.caption(
+                l10n.t(L10nKey.chatInspectorNoProject),
+                color: theme.inkMuted,
               ),
-            if (projects.isEmpty)
-              BistreSpacing.steb(10, 8, 10, 4).pad(
-                InkText.caption(
-                  l10n.t(L10nKey.chatInspectorNoProject),
-                  color: theme.inkMuted,
-                ),
-              ),
-          ],
-        ),
+            ),
+        ]),
       ),
     );
   }

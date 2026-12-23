@@ -206,44 +206,40 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     );
     Widget k(L10nKey key, VoidCallback tap, [String? h, int s = 0]) =>
         b(l.t(key), tap, h, s);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            if (_can('approve_once'))
-              k(L10nKey.toolApproveOnce, () => go('approve_once'), 'Enter', 1),
-            if (_can('approve_for_thread'))
-              k(
-                L10nKey.toolApproveChat,
-                () => go('approve_for_thread'),
-                'Shift+Tab',
-              ),
-            if (px.isNotEmpty && widget.onToolApproval != null)
-              b(
-                l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-                () => go('approve_once', true),
-              ),
-            b(l.t(L10nKey.toolComment), _toggleComment, 'Tab', 0, _commentOpen),
-            if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
-            if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
-          ],
-        ),
-        if (_commentOpen) ...[
-          const SizedBox(height: 8),
-          QuillInput(
-            controller: _fbCtrl,
-            focusNode: _fbFocus,
-            placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
-            semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
-            maxLines: 2,
-            onSubmitted: _deny,
-          ),
+    return bistreColumn([
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (_can('approve_once'))
+            k(L10nKey.toolApproveOnce, () => go('approve_once'), 'Enter', 1),
+          if (_can('approve_for_thread'))
+            k(
+              L10nKey.toolApproveChat,
+              () => go('approve_for_thread'),
+              'Shift+Tab',
+            ),
+          if (px.isNotEmpty && widget.onToolApproval != null)
+            b(
+              l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+              () => go('approve_once', true),
+            ),
+          b(l.t(L10nKey.toolComment), _toggleComment, 'Tab', 0, _commentOpen),
+          if (_can('deny')) k(L10nKey.toolDeny, _deny, 'Esc'),
+          if (_can('stop')) k(L10nKey.toolStop, () => go('stop'), null, 2),
         ],
+      ),
+      if (_commentOpen) ...[
+        const SizedBox(height: 8),
+        QuillInput(
+          controller: _fbCtrl,
+          focusNode: _fbFocus,
+          placeholder: l.t(L10nKey.toolFeedbackPlaceholder),
+          semanticsLabel: l.t(L10nKey.toolFeedbackLabel),
+          maxLines: 2,
+          onSubmitted: _deny,
+        ),
       ],
-    );
+    ]);
   }
 }

@@ -52,12 +52,7 @@ class BistreScaffold extends StatelessWidget {
           .pad(
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const FolioDivider(),
-                Expanded(child: body),
-                footer,
-              ],
+              children: [header, const FolioDivider(), body.exp, footer],
             ),
           ),
     );
@@ -90,17 +85,18 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return bistrePanel(
-      switch (tone) {
-        FolioTone.canvas => theme.bgCanvas,
-        FolioTone.surface => theme.bgSurface,
-        FolioTone.elevated => theme.bgElevated,
-      },
-      radius: customBorderRadius ?? BorderRadius.circular(borderRadius),
-      border: bordered ? theme.borderHairline : null,
-      boxShadow: boxShadow,
-      padding: padding,
-      child: child,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: switch (tone) {
+          FolioTone.canvas => theme.bgCanvas,
+          FolioTone.surface => theme.bgSurface,
+          FolioTone.elevated => theme.bgElevated,
+        },
+        borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
+        border: bordered ? Border.all(color: theme.borderHairline) : null,
+        boxShadow: boxShadow,
+      ),
+      child: padding.pad(child),
     );
   }
 }
@@ -654,10 +650,7 @@ class _QuillInputState extends State<QuillInput>
         ? editorStack
         : Row(
             spacing: BistreSpacing.s4,
-            children: [
-              Expanded(child: wrapEditor(editorStack)),
-              trailing,
-            ],
+            children: [wrapEditor(editorStack).exp, trailing],
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);
@@ -689,14 +682,7 @@ class _QuillInputState extends State<QuillInput>
       child: surface,
     );
     if (err == null || err.isEmpty) return field;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        field,
-        QuillInlineError(message: err),
-      ],
-    );
+    return bistreColumn([field, QuillInlineError(message: err)]);
   }
 }
 

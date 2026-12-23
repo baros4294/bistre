@@ -66,31 +66,22 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     BuildContext context,
     FolioController ctrl,
     ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final f in data.files) ...[
-        _chatFileRow(
-          BistreTheme.of(context),
-          BistreLocalizations.of(context),
-          f,
-          onOpen: () => ctrl.openSentAttachment(f.attachment),
-          onShowInChat: () {
-            final threadId = ctrl.activeThread?.id;
-            if (threadId != null) {
-              unawaited(ctrl.revealNode(threadId, f.nodeId));
-            }
-          },
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      for (final cp in data.checkpoints) ...[
-        _buildCheckpointCard(context, cp),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-    ],
-  );
+  ) => bistreColumn([
+    for (final f in data.files)
+      _chatFileRow(
+        BistreTheme.of(context),
+        BistreLocalizations.of(context),
+        f,
+        onOpen: () => ctrl.openSentAttachment(f.attachment),
+        onShowInChat: () {
+          final threadId = ctrl.activeThread?.id;
+          if (threadId != null) {
+            unawaited(ctrl.revealNode(threadId, f.nodeId));
+          }
+        },
+      ),
+    for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
+  ], spacing: BistreSpacing.s8);
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -150,6 +141,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
       children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
@@ -167,7 +159,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        const SizedBox(height: BistreSpacing.s12),
         FolioAsyncPanel<
           ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
         >(

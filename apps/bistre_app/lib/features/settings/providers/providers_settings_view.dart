@@ -755,7 +755,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               onChanged: (_) => setState(() {}),
               onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
             ),
-            ProviderModelConfigRow(
+            buildProviderModelConfigRow(
+              l10n,
               providerId: p.id,
               loadingModels: loadingModels,
               loadedModels: loadedModels,
@@ -793,13 +794,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               onSave: () => unawaited(_flushUnsavedConfig(p)),
               onDeleteConfirmed: () => unawaited(() async {
                 await ctrl.deleteProvider(p.id);
-                if (mounted) {
-                  setState(() {
-                    _selectedId = null;
-                    _mobileShowingDetail = false;
-                    _syncSelection();
-                  });
-                }
+                if (!mounted) return;
+                setState(() {
+                  _selectedId = null;
+                  _mobileShowingDetail = false;
+                  _syncSelection();
+                });
               }()),
             ),
           ],

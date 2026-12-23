@@ -222,14 +222,10 @@ class _CommandPaletteState extends State<CommandPalette>
                     fadeColor: theme.bgElevated,
                     controller: scrollCtrl,
                     padding: BistreSpacing.steb(8, 6, 8, 10),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var index = 0; index < entries.length; index++)
-                          _buildPaletteRow(theme, entries, index, clampedIndex),
-                      ],
-                    ),
+                    child: bistreColumn([
+                      for (var index = 0; index < entries.length; index++)
+                        _buildPaletteRow(theme, entries, index, clampedIndex),
+                    ]),
                   ))
             .flexible,
       ],

@@ -11,6 +11,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, SubagentRowActions, buildSubagentInspectButtons;
 import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
@@ -43,6 +45,7 @@ class ToolTimelineRow extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.onOpenLink,
+    this.subagentActions,
   });
 
   final ToolActivityEntry entry;
@@ -54,6 +57,7 @@ class ToolTimelineRow extends StatefulWidget {
       onDeny,
       onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
+  final SubagentRowActions? subagentActions;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
@@ -152,7 +156,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                       const SizedBox(width: 6),
                       if (mcpNs != null) ...[
                         _compactPill(theme, mcpNs),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                       ],
                       Row(
                         spacing: 6,
@@ -223,6 +227,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ],
                   ),
                 ).exp,
+                if (widget.subagentActions ??
+                        SubagentActionsScope.actionsFor(context, e)
+                    case final actions?)
+                  ...buildSubagentInspectButtons(
+                    l10n,
+                    actions.onInspect,
+                    onReviewConflict: actions.onReviewConflict,
+                  ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null)
                   EngravedButton(
@@ -301,9 +313,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
               onPressed: () => widget.onOpenLink?.call(hit.url),
               child: BistreSpacing.xy(6, 3).pad(
                 Row(
+                  spacing: 6,
                   children: [
                     BistreUiIcon.globe.glyph(11, theme.inkMuted),
-                    const SizedBox(width: 6),
                     OwnDirection(
                       text: hit.title,
                       child: InkText.caption(
@@ -312,7 +324,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                         singleLine: true,
                       ),
                     ).exp,
-                    const SizedBox(width: 8),
                     InkText.caption(
                       hit.host,
                       singleLine: true,
@@ -333,10 +344,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     );
   }
 
-  Widget _compactPill(BistreThemeData theme, String text) => bistrePanel(
-    theme.bgSurface,
-    radius: BistreRadius.full,
+  Widget _compactPill(BistreThemeData theme, String text) => Container(
     padding: BistreSpacing.xy(6, 1),
+    decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
     child: InkText.caption(text, color: theme.inkMuted),
   );
 
@@ -404,13 +414,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     return bistrePanel(
       theme.bgCanvas,
       radius: BistreRadius.chip,
-      padding: padding,
-      child: trailing == null
-          ? content
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [content.exp, trailing],
-            ),
+      child: padding.pad(
+        trailing == null
+            ? content
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [content.exp, trailing],
+              ),
+      ),
     );
   }
 }

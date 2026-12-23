@@ -206,6 +206,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     return BistreSpacing.xy(16, 12).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
         children: [
           wrap(spread: true, [
             wrap([
@@ -224,7 +225,6 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               status: badgeStatus,
             ),
           ]),
-          const SizedBox(height: 8),
           wrap(spread: true, [
             wrap([
               for (final g in SpendBreakdownGrouping.values)
@@ -272,32 +272,27 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   ) {
     final rows = _activeRows(data, l10n, rtl);
     if (rows.isEmpty && data.byDay.isEmpty) return _buildEmptyNote(theme, l10n);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (data.byDay.isNotEmpty)
-          _buildDailyStrip(theme, l10n, data.byDay, rtl),
-        if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
-        if (rows.isEmpty)
-          _buildEmptyNote(theme, l10n)
-        else
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            BistreSettingRow(
-              label: rows[i].$1,
-              description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
-                'requests': rows[i].$2,
-                'tokens': l10n.compactCount(rows[i].$3),
-              }),
-              trailing: InkText.compact(
-                formatLocalizedUsd(l10n, rows[i].$4),
-                color: theme.inkPrimary,
-              ),
+    return bistreColumn([
+      if (data.byDay.isNotEmpty) _buildDailyStrip(theme, l10n, data.byDay, rtl),
+      if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
+      if (rows.isEmpty)
+        _buildEmptyNote(theme, l10n)
+      else
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          BistreSettingRow(
+            label: rows[i].$1,
+            description: l10n.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+              'requests': rows[i].$2,
+              'tokens': l10n.compactCount(rows[i].$3),
+            }),
+            trailing: InkText.compact(
+              formatLocalizedUsd(l10n, rows[i].$4),
+              color: theme.inkPrimary,
             ),
-          ],
-      ],
-    );
+          ),
+        ],
+    ]);
   }
 
   @override
@@ -369,6 +364,7 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
       Column(
         key: const ValueKey<String>('spend_daily_strip'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
         children: [
           Wrap(
             spacing: 8,
@@ -388,13 +384,12 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
           SizedBox(
             height: 44,
             child: Row(
               spacing: 4,
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [for (final r in days) Expanded(child: bar(r))],
+              children: [for (final r in days) bar(r).exp],
             ),
           ),
         ],

@@ -345,10 +345,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               ),
         ),
       ),
-      MdRule() => Padding(
-        padding: BistreSpacing.xy(0, BistreSpacing.s4),
-        child: const FolioDivider(),
-      ),
+      MdRule() => BistreSpacing.xy(
+        0,
+        BistreSpacing.s4,
+      ).pad(const FolioDivider()),
       MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
       MdList() => _buildList(
         context,

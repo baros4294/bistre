@@ -28,37 +28,32 @@ Widget _promptDialogFrame(
     maxWidth: 520,
     maxHeight: (MediaQuery.sizeOf(context).height - 64).clamp(280.0, 620.0),
     reduceMotionOverride: reduceMotionOverride,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: fields,
-          ),
-        ).flexible,
-        const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            EngravedButton(
-              label: l10n.t(L10nKey.threadCancel),
-              onPressed: onCancel,
-            ),
-            EngravedButton(
-              key: primaryKey,
-              label: primaryLabel,
-              primary: true,
-              onPressed: onPrimary,
-            ),
-          ],
+    child: bistreColumn([
+      SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: fields,
         ),
-      ],
-    ),
+      ).flexible,
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        children: [
+          EngravedButton(
+            label: l10n.t(L10nKey.threadCancel),
+            onPressed: onCancel,
+          ),
+          EngravedButton(
+            key: primaryKey,
+            label: primaryLabel,
+            primary: true,
+            onPressed: onPrimary,
+          ),
+        ],
+      ),
+    ], spacing: BistreSpacing.s16),
   );
 }
 

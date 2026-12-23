@@ -180,6 +180,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   }
 
   Widget _buildGenerationSliders(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineThread? thread,
@@ -188,28 +189,27 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     final maxTok = _previewMaxTok ?? thread?.maxOutputTokens;
     final topPMilli = _previewTopPMilli ?? thread?.topPMilli;
     final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
-    Widget slider(
-      L10nKey labelKey,
-      int? current,
-      double value,
-      double min,
-      double max,
-      double step,
-      int Function(double) toInt,
-      void Function(int?) setPreview,
-      bool Function(int) matchesPreview,
-      Future<void> Function(int) commit, {
-      String Function(int)? fmt,
-    }) => InspectorSliderRow(
-      label: l10n.t(labelKey),
-      displayValue: current == null
-          ? defaultLabel
-          : (fmt?.call(current) ?? (current / 1000.0).toStringAsFixed(2)),
+    Widget slider({
+      required L10nKey key,
+      required String display,
+      required double value,
+      required double min,
+      required double max,
+      required double step,
+      required bool unset,
+      required int Function(double) toInt,
+      required int? Function() getPreview,
+      required void Function(int?) setPreview,
+      required Future<void> Function(int) commit,
+    }) => buildInspectorSliderRow(
+      theme,
+      label: l10n.t(key),
+      displayValue: display,
       value: value,
       min: min,
       max: max,
       step: step,
-      unset: current == null,
+      unset: unset,
       unsetLabel: defaultLabel,
       onChanged: (v) => setState(() => setPreview(toInt(v))),
       onChangeEnd: (v) {
@@ -217,7 +217,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
         setState(() => setPreview(next));
         _commitPreview(
           commit(next),
-          () => matchesPreview(next),
+          () => getPreview() == next,
           () => setPreview(null),
         );
       },
@@ -227,41 +227,47 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       spacing: 10,
       children: [
         slider(
-          L10nKey.settingsAssistantsTemperature,
-          tempMilli,
-          (tempMilli ?? 700) / 1000.0,
-          0.0,
-          2.0,
-          0.05,
-          (v) => (v * 1000).round(),
-          (v) => _previewTempMilli = v,
-          (n) => _previewTempMilli == n,
-          (n) => ctrl.updateActiveThreadOverrides(temperatureMilli: n),
+          key: L10nKey.settingsAssistantsTemperature,
+          display: tempMilli != null
+              ? (tempMilli / 1000.0).toStringAsFixed(2)
+              : defaultLabel,
+          value: (tempMilli ?? 700) / 1000.0,
+          min: 0.0,
+          max: 2.0,
+          step: 0.05,
+          unset: tempMilli == null,
+          toInt: (v) => (v * 1000).round(),
+          getPreview: () => _previewTempMilli,
+          setPreview: (n) => _previewTempMilli = n,
+          commit: (n) => ctrl.updateActiveThreadOverrides(temperatureMilli: n),
         ),
         slider(
-          L10nKey.settingsAssistantsMaxTokens,
-          maxTok,
-          (maxTok ?? 4096).toDouble().clamp(256, 32768),
-          256,
-          32768,
-          256,
-          (v) => v.round(),
-          (v) => _previewMaxTok = v,
-          (n) => _previewMaxTok == n,
-          (n) => ctrl.updateActiveThreadOverrides(maxOutputTokens: n),
-          fmt: (v) => v.toString(),
+          key: L10nKey.settingsAssistantsMaxTokens,
+          display: maxTok != null ? maxTok.toString() : defaultLabel,
+          value: (maxTok ?? 4096).toDouble().clamp(256, 32768),
+          min: 256,
+          max: 32768,
+          step: 256,
+          unset: maxTok == null,
+          toInt: (v) => v.round(),
+          getPreview: () => _previewMaxTok,
+          setPreview: (n) => _previewMaxTok = n,
+          commit: (n) => ctrl.updateActiveThreadOverrides(maxOutputTokens: n),
         ),
         slider(
-          L10nKey.settingsAssistantsTopP,
-          topPMilli,
-          (topPMilli ?? 1000) / 1000.0,
-          0.1,
-          1.0,
-          0.05,
-          (v) => (v * 1000).round(),
-          (v) => _previewTopPMilli = v,
-          (n) => _previewTopPMilli == n,
-          (n) => ctrl.updateActiveThreadOverrides(topPMilli: n),
+          key: L10nKey.settingsAssistantsTopP,
+          display: topPMilli != null
+              ? (topPMilli / 1000.0).toStringAsFixed(2)
+              : defaultLabel,
+          value: (topPMilli ?? 1000) / 1000.0,
+          min: 0.1,
+          max: 1.0,
+          step: 0.05,
+          unset: topPMilli == null,
+          toInt: (v) => (v * 1000).round(),
+          getPreview: () => _previewTopPMilli,
+          setPreview: (n) => _previewTopPMilli = n,
+          commit: (n) => ctrl.updateActiveThreadOverrides(topPMilli: n),
         ),
         if (thread?.hasAnyOverride == true)
           EngravedButton(
@@ -343,10 +349,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         runSpacing: BistreSpacing.s8,
                         children: [
                           EngravedButton(
-                            label: l10n.t(
-                              L10nKey.chatPinnedTitle,
-                              <String, Object?>{'count': pinnedCount},
-                            ),
+                            label: l10n.t(L10nKey.chatPinnedTitle, {
+                              'count': pinnedCount,
+                            }),
                             compact: true,
                             leading: BistreUiIcon.pin.glyph(
                               12,
@@ -397,7 +402,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       const SizedBox(height: 16),
                       const FolioDivider(),
                       const SizedBox(height: 16),
-                      InspectorUsageSpendSection(
+                      buildInspectorUsageSpend(
+                        theme,
+                        l10n,
                         totalInputTokens: totalIn,
                         totalOutputTokens: totalOut,
                         totalCostMicros: totalMicros,
@@ -417,28 +424,29 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                     const SizedBox(height: 16),
                     const FolioDivider(),
                     const SizedBox(height: 8),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosure(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorGenerationParams),
                       badge: numericOverrides > 0
-                          ? l10n.t(
-                              L10nKey.chatInspectorGenerationCustomCount,
-                              <String, Object?>{'count': numericOverrides},
-                            )
+                          ? l10n.t(L10nKey.chatInspectorGenerationCustomCount, {
+                              'count': numericOverrides,
+                            })
                           : null,
                       open: _generationOpen,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _generationOpen = !_generationOpen),
-                      child: _buildGenerationSliders(l10n, ctrl, thread),
+                      child: _buildGenerationSliders(theme, l10n, ctrl, thread),
                     ),
                     const SizedBox(height: 4),
-                    InspectorDisclosureSection(
+                    buildInspectorDisclosure(
+                      theme,
                       label: l10n.t(L10nKey.chatInspectorConversationActions),
                       open: _actionsOpen,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       onToggle: () =>
                           setState(() => _actionsOpen = !_actionsOpen),
-                      child: InspectorActionsSection(controller: ctrl),
+                      child: buildInspectorActions(theme, l10n, ctrl),
                     ),
                   ],
                 ),

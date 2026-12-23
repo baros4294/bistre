@@ -214,56 +214,51 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                         _showWholeTurn = whole;
                       }),
                     );
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: [
-                    Row(
+                return bistreColumn([
+                  Row(
+                    children: [
+                      InkText.label(
+                        u.modelId.isNotEmpty
+                            ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                            : l10n.t(L10nKey.shellRoleAssistant),
+                        singleLine: true,
+                      ).exp,
+                      bistreCloseButton(
+                        l10n.t(L10nKey.shellClose),
+                        _dismissPopover,
+                        size: 11,
+                        dimension: 24,
+                      ),
+                    ],
+                  ),
+                  if (u.providerName.isNotEmpty)
+                    InkText.caption(
+                      rtl ? l10n.isolate(u.providerName) : u.providerName,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                    ),
+                  if (hasMulti)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        InkText.label(
-                          u.modelId.isNotEmpty
-                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                              : l10n.t(L10nKey.shellRoleAssistant),
-                          singleLine: true,
-                        ).exp,
-                        bistreCloseButton(
-                          l10n.t(L10nKey.shellClose),
-                          _dismissPopover,
-                          size: 11,
-                          dimension: 24,
+                        scopeChip(
+                          false,
+                          l10n.t(L10nKey.usageScopeLastRequest),
+                          L10nKey.usageScopeLastRequestHint,
+                        ),
+                        scopeChip(
+                          true,
+                          l10n.t(L10nKey.usageScopeWholeTurn, {
+                            'count': turn.requestCount,
+                          }),
+                          L10nKey.usageScopeWholeTurnHint,
                         ),
                       ],
                     ),
-                    if (u.providerName.isNotEmpty)
-                      InkText.caption(
-                        rtl ? l10n.isolate(u.providerName) : u.providerName,
-                        color: theme.inkMuted,
-                        singleLine: true,
-                      ),
-                    if (hasMulti)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          scopeChip(
-                            false,
-                            l10n.t(L10nKey.usageScopeLastRequest),
-                            L10nKey.usageScopeLastRequestHint,
-                          ),
-                          scopeChip(
-                            true,
-                            l10n.t(L10nKey.usageScopeWholeTurn, {
-                              'count': turn.requestCount,
-                            }),
-                            L10nKey.usageScopeWholeTurnHint,
-                          ),
-                        ],
-                      ),
-                    const FolioDivider(),
-                    UsageBreakdownRows(usage: u),
-                  ],
-                );
+                  const FolioDivider(),
+                  UsageBreakdownRows(usage: u),
+                ], spacing: 6);
               },
             ),
           ),
@@ -279,9 +274,9 @@ Widget _detailRow(
   required String value,
   bool accent = false,
 }) => Row(
+  spacing: 8,
   children: [
     InkText.caption(label, color: theme.inkSecondary).exp,
-    const SizedBox(width: 8),
     InkText.caption(
       value,
       color: accent ? theme.accentBrass : theme.inkPrimary,
@@ -344,21 +339,16 @@ class UsageBreakdownRows extends StatelessWidget {
         ),
       (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
     ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 3,
-      children: [
-        for (final (key, val, accent) in rows)
-          _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
-        if (u.usageEstimated)
-          BistreSpacing.only(t: 1).pad(
-            InkText.caption(
-              l10n.t(L10nKey.usageEstimatedNote),
-              color: theme.inkMuted,
-            ),
+    return bistreColumn([
+      for (final (key, val, accent) in rows)
+        _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
+      if (u.usageEstimated)
+        BistreSpacing.only(t: 1).pad(
+          InkText.caption(
+            l10n.t(L10nKey.usageEstimatedNote),
+            color: theme.inkMuted,
           ),
-      ],
-    );
+        ),
+    ], spacing: 3);
   }
 }

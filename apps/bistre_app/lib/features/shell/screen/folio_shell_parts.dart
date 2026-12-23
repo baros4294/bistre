@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/content_direction.dart';
+import '../../subagents/chat_inline_helper_strip.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
@@ -145,117 +146,94 @@ class HeaderPressable extends StatelessWidget {
 
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
 /// verifying, ready to install (one-click Install button), and installing.
-class UpdateTopBanner extends StatelessWidget {
-  const UpdateTopBanner({
-    super.key,
-    required this.controller,
-    this.suppressed = false,
-  });
-
-  final FolioController controller;
-  final bool suppressed;
-
-  static String progressLabel(
-    BistreLocalizationController l10n,
-    UpdateDownloadProgress p,
-  ) {
-    if (p.isVerifying) {
-      return l10n.t(L10nKey.settingsOtaVerifying, {'version': p.version});
-    }
-    final dl = UpdateDownloadProgress.formatBytes(p.downloadedBytes);
-    if (p.totalBytes > 0) {
-      final pct = ((p.downloadedBytes * 100) ~/ p.totalBytes).clamp(0, 100);
-      return l10n.t(L10nKey.settingsOtaDownloadingProgress, {
-        'version': p.version,
-        'percent': '$pct',
-        'downloaded': dl,
-        'total': UpdateDownloadProgress.formatBytes(p.totalBytes),
+Widget _buildUpdateTopBanner(
+  BistreLocalizationController l10n,
+  FolioController ctrl, {
+  bool suppressed = false,
+}) => ValueListenableBuilder(
+  valueListenable: ctrl.updateDownloadProgress,
+  builder: (context, progress, _) {
+    final check = ctrl.updateCheck, pending = ctrl.pendingUpdateVersion;
+    final isStaging =
+        ctrl.stagingUpdate ||
+        (progress != null && (progress.isDownloading || progress.isVerifying));
+    final deferNonUrgent =
+        MediaQuery.viewInsetsOf(context).bottom > 0 && isCompactHeight(context);
+    final visible =
+        !suppressed &&
+        ctrl.showUpdateBanner &&
+        (!deferNonUrgent || ctrl.installingUpdate || isStaging);
+    String message = '';
+    String? actionLabel;
+    VoidCallback? onAction;
+    bool actionEnabled = true;
+    double? barProgress;
+    BistreUiIcon icon = BistreUiIcon.download;
+    if (ctrl.installingUpdate) {
+      message = l10n.t(L10nKey.settingsOtaInstalling);
+      barProgress = -1;
+    } else if (isStaging) {
+      final s =
+          progress ??
+          UpdateDownloadProgress(
+            version: check?.latestVersion ?? '',
+            downloadedBytes: 0,
+            totalBytes: check?.downloadSizeBytes ?? 0,
+            phase: 'downloading',
+          );
+      message = updateProgressLabel(l10n, s);
+      barProgress = s.isVerifying ? -1 : (s.fraction ?? -1);
+    } else if (pending != null) {
+      icon = BistreUiIcon.check;
+      message = l10n.t(L10nKey.settingsOtaStagedReady, {'version': pending});
+      actionLabel = l10n.t(L10nKey.settingsOtaInstall);
+      actionEnabled = !ctrl.hasAnyActiveRun;
+      onAction = () => unawaited(ctrl.installUpdate());
+    } else if (check != null && check.updateAvailable) {
+      message = l10n.t(L10nKey.settingsUpdatesAvailable, {
+        'version': check.latestVersion,
       });
+      actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
+      onAction = () => unawaited(ctrl.stageAvailableUpdate());
     }
-    return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
-      'version': p.version,
-      'downloaded': dl,
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final reduceMotion = ctrl.settings.reduceMotionOverride;
-
-    return ValueListenableBuilder(
-      valueListenable: ctrl.updateDownloadProgress,
-      builder: (context, progress, _) {
-        final check = ctrl.updateCheck;
-        final pending = ctrl.pendingUpdateVersion;
-        final isStaging =
-            ctrl.stagingUpdate ||
-            (progress != null &&
-                (progress.isDownloading || progress.isVerifying));
-        final deferNonUrgent =
-            MediaQuery.viewInsetsOf(context).bottom > 0 &&
-            isCompactHeight(context);
-        final visible =
-            !suppressed &&
-            ctrl.showUpdateBanner &&
-            (!deferNonUrgent || ctrl.installingUpdate || isStaging);
-
-        String message = '';
-        String? actionLabel;
-        VoidCallback? onAction;
-        bool actionEnabled = true;
-        double? barProgress;
-        BistreUiIcon icon = BistreUiIcon.download;
-
-        if (ctrl.installingUpdate) {
-          message = l10n.t(L10nKey.settingsOtaInstalling);
-          barProgress = -1;
-        } else if (isStaging) {
-          final sample =
-              progress ??
-              UpdateDownloadProgress(
-                version: check?.latestVersion ?? '',
-                downloadedBytes: 0,
-                totalBytes: check?.downloadSizeBytes ?? 0,
-                phase: 'downloading',
-              );
-          message = progressLabel(l10n, sample);
-          barProgress = sample.isVerifying ? -1 : (sample.fraction ?? -1);
-        } else if (pending != null) {
-          icon = BistreUiIcon.check;
-          message = l10n.t(L10nKey.settingsOtaStagedReady, {
-            'version': pending,
-          });
-          actionLabel = l10n.t(L10nKey.settingsOtaInstall);
-          actionEnabled = !ctrl.hasAnyActiveRun;
-          onAction = () => unawaited(ctrl.installUpdate());
-        } else if (check != null && check.updateAvailable) {
-          message = l10n.t(L10nKey.settingsUpdatesAvailable, {
-            'version': check.latestVersion,
-          });
-          actionLabel = l10n.t(L10nKey.settingsUpdatesStage);
-          onAction = () => unawaited(ctrl.stageAvailableUpdate());
-        }
-
-        return FolioTopBanner(
-          visible: visible && message.isNotEmpty,
-          icon: icon,
-          message: message,
-          actionLabel: actionLabel,
-          onAction: onAction,
-          actionEnabled: actionEnabled,
-          actionPrimary: pending != null,
-          dismissLabel: l10n.t(L10nKey.shellDismiss),
-          onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
-              ? null
-              : ctrl.dismissUpdateBanner,
-          progress: barProgress,
-          reduceMotionOverride: reduceMotion,
-        );
-      },
+    return FolioTopBanner(
+      visible: visible && message.isNotEmpty,
+      icon: icon,
+      message: message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      actionEnabled: actionEnabled,
+      actionPrimary: pending != null,
+      dismissLabel: l10n.t(L10nKey.shellDismiss),
+      onDismiss: ctrl.stagingUpdate || ctrl.installingUpdate
+          ? null
+          : ctrl.dismissUpdateBanner,
+      progress: barProgress,
+      reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );
-  }
+  },
+);
+
+/// Formats OTA update download/verify progress for banners and settings.
+String updateProgressLabel(
+  BistreLocalizationController l10n,
+  UpdateDownloadProgress s,
+) {
+  final dl = UpdateDownloadProgress.formatBytes(s.downloadedBytes);
+  return s.isVerifying
+      ? l10n.t(L10nKey.settingsOtaVerifying, {'version': s.version})
+      : s.totalBytes > 0
+      ? l10n.t(L10nKey.settingsOtaDownloadingProgress, {
+          'version': s.version,
+          'percent':
+              '${((s.downloadedBytes * 100) ~/ s.totalBytes).clamp(0, 100)}',
+          'downloaded': dl,
+          'total': UpdateDownloadProgress.formatBytes(s.totalBytes),
+        })
+      : l10n.t(L10nKey.settingsOtaDownloadingBytes, {
+          'version': s.version,
+          'downloaded': dl,
+        });
 }
 
 /// Editable chat title with inline Regenerate title and Pin controls in the top header.
@@ -340,79 +318,69 @@ class HeaderTitleRow extends StatelessWidget {
 }
 
 /// Primary feed + optional composer column inside the shell workspace.
-class ShellChatColumn extends StatelessWidget {
-  const ShellChatColumn({
-    super.key,
-    required this.centerEmpty,
-    required this.splitDocked,
-    required this.hideComposer,
-    required this.feed,
-    required this.composer,
-  });
-
-  final bool centerEmpty, splitDocked, hideComposer;
-  final Widget feed, composer;
-
-  @override
-  Widget build(BuildContext context) => SidebarDockSlideFollower(
-    leadingFactor: splitDocked ? 0.75 : 0.5,
-    trailingFactor: splitDocked ? 0.25 : 0.5,
-    child: LayoutBuilder(
-      builder: (context, constraints) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(flex: centerEmpty ? 2 : 1, child: feed),
-          if (!hideComposer)
-            SingleChildScrollView(
-              reverse: true,
-              child: composer,
-            ).constrain(maxHeight: constraints.maxHeight),
-          if (centerEmpty) const Spacer(flex: 3),
-        ],
-      ),
-    ),
-  );
-}
-
-/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
-class FolioShellBanners extends StatelessWidget {
-  const FolioShellBanners({super.key, required this.controller});
-
-  final FolioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = controller;
-    final hasCrash = ctrl.pendingCrashReport != null;
-    final inSafeMode = ctrl.safeMode;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+Widget buildShellChatColumn({
+  required bool centerEmpty,
+  required bool splitDocked,
+  required bool hideComposer,
+  required Widget feed,
+  required Widget composer,
+  FolioController? controller,
+  Widget? helperStrip,
+}) => SidebarDockSlideFollower(
+  leadingFactor: splitDocked ? 0.75 : 0.5,
+  trailingFactor: splitDocked ? 0.25 : 0.5,
+  child: LayoutBuilder(
+    builder: (context, constraints) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FolioTopBanner(
-          key: const Key('shell.safe_mode_banner'),
-          visible: inSafeMode,
-          icon: BistreUiIcon.shield,
-          accentColor: theme.statusWarn,
-          message: l10n.t(L10nKey.shellSafeModeBanner),
-          actionLabel: l10n.t(L10nKey.shellSafeModeExit),
-          actionPrimary: true,
-          onAction: ctrl.exitSafeMode,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-        ),
-        FolioTopBanner(
-          visible: hasCrash,
-          icon: BistreUiIcon.info,
-          message: l10n.t(L10nKey.shellCrashBanner),
-          actionLabel: l10n.t(L10nKey.shellCrashCopy),
-          onAction: () => unawaited(ctrl.copyCrashReport()),
-          dismissLabel: l10n.t(L10nKey.shellDismiss),
-          onDismiss: ctrl.dismissCrashReport,
-        ),
-        UpdateTopBanner(controller: ctrl, suppressed: hasCrash || inSafeMode),
+        Expanded(flex: centerEmpty ? 2 : 1, child: feed),
+        if (helperStrip != null)
+          helperStrip
+        else if (controller case final ctrl?)
+          ListenableBuilder(
+            listenable: ctrl.stores.header,
+            builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
+          ),
+        if (!hideComposer)
+          SingleChildScrollView(
+            reverse: true,
+            child: composer,
+          ).constrain(maxHeight: constraints.maxHeight),
+        if (centerEmpty) const Spacer(flex: 3),
       ],
-    );
-  }
+    ),
+  ),
+);
+
+/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
+Widget buildFolioShellBanners(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) {
+  final hasCrash = ctrl.pendingCrashReport != null;
+  final inSafeMode = ctrl.safeMode;
+  return bistreColumn([
+    FolioTopBanner(
+      key: const Key('shell.safe_mode_banner'),
+      visible: inSafeMode,
+      icon: BistreUiIcon.shield,
+      accentColor: theme.statusWarn,
+      message: l10n.t(L10nKey.shellSafeModeBanner),
+      actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+      actionPrimary: true,
+      onAction: ctrl.exitSafeMode,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    ),
+    FolioTopBanner(
+      visible: hasCrash,
+      icon: BistreUiIcon.info,
+      message: l10n.t(L10nKey.shellCrashBanner),
+      actionLabel: l10n.t(L10nKey.shellCrashCopy),
+      onAction: () => unawaited(ctrl.copyCrashReport()),
+      dismissLabel: l10n.t(L10nKey.shellDismiss),
+      onDismiss: ctrl.dismissCrashReport,
+    ),
+    _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),
+  ]);
 }

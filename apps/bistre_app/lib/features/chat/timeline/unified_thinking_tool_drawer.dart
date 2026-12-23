@@ -232,33 +232,28 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     ]);
     final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
 
-    final bodyCol = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildTrigger(theme, l10n, headerLabel, durLabel, effectiveOpen),
-        if (images.isNotEmpty)
-          BistreSpacing.only(s: 18, t: 6, b: 4).pad(
-            ToolResultImages(
-              images: images,
-              pathResolver: widget.attachmentPathResolver,
-              onOpen: widget.onOpenAttachment,
-            ),
-          ),
-        if (peek != null &&
-            (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
-          _buildCollapsedLivePeek(theme, l10n, peek),
-        DisclosureReveal(
-          open: effectiveOpen,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
-            hasTools
-                ? _buildExpandedToolRail(theme, l10n, _allSteps())
-                : _buildDirectThoughtBody(theme, l10n),
+    final bodyCol = bistreColumn([
+      _buildTrigger(theme, l10n, headerLabel, durLabel, effectiveOpen),
+      if (images.isNotEmpty)
+        BistreSpacing.only(s: 18, t: 6, b: 4).pad(
+          ToolResultImages(
+            images: images,
+            pathResolver: widget.attachmentPathResolver,
+            onOpen: widget.onOpenAttachment,
           ),
         ),
-      ],
-    );
+      if (peek != null && (peek.headline.isNotEmpty || peek.preview.isNotEmpty))
+        _buildCollapsedLivePeek(theme, l10n, peek),
+      DisclosureReveal(
+        open: effectiveOpen,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        childBuilder: (_) => BistreSpacing.only(s: 6, t: 4, b: 4).pad(
+          hasTools
+              ? _buildExpandedToolRail(theme, l10n, _allSteps())
+              : _buildDirectThoughtBody(theme, l10n),
+        ),
+      ),
+    ]);
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
           ? _startBorderBox(theme.accentWax, 2, 8, bodyCol)
@@ -599,16 +594,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
 
     return _railBody(
       theme,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [
-          ...rows,
-          if (rows.length > 4 && !_hasPendingApproval)
-            _collapseBtn(l10n).align(AlignmentDirectional.centerEnd),
-        ],
-      ),
+      bistreColumn([
+        ...rows,
+        if (rows.length > 4 && !_hasPendingApproval)
+          _collapseBtn(l10n).align(AlignmentDirectional.centerEnd),
+      ], spacing: 6),
     );
   }
 }

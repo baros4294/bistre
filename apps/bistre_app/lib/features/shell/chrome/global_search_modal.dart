@@ -247,35 +247,27 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       );
     }
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        status(BistreSpacing.steb(14, 6, 14, 2)),
-        ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgElevated,
-          controller: scrollCtrl,
-          padding: BistreSpacing.steb(8, 4, 8, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < _hits.length; i++)
-                GlobalSearchHitCard(
-                  key: itemKeys.putIfAbsent(i, GlobalKey.new),
-                  controller: widget.controller,
-                  hit: _hits[i],
-                  isSelected: i == clampedIndex,
-                  use24Hour: use24Hour,
-                  onHoverEnter: () {
-                    if (selectedIndex != i) setState(() => selectedIndex = i);
-                  },
-                  onTap: () => _activateHit(_hits[i]),
-                ),
-            ],
-          ),
-        ).flexible,
-      ],
-    );
+    return bistreColumn([
+      status(BistreSpacing.steb(14, 6, 14, 2)),
+      ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgElevated,
+        controller: scrollCtrl,
+        padding: BistreSpacing.steb(8, 4, 8, 10),
+        child: bistreColumn([
+          for (var i = 0; i < _hits.length; i++)
+            GlobalSearchHitCard(
+              key: itemKeys.putIfAbsent(i, GlobalKey.new),
+              controller: widget.controller,
+              hit: _hits[i],
+              isSelected: i == clampedIndex,
+              use24Hour: use24Hour,
+              onHoverEnter: () {
+                if (selectedIndex != i) setState(() => selectedIndex = i);
+              },
+              onTap: () => _activateHit(_hits[i]),
+            ),
+        ]),
+      ).flexible,
+    ]);
   }
 }

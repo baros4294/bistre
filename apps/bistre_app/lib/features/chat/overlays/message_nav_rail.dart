@@ -307,91 +307,85 @@ class _MessageNavRailState extends State<MessageNavRail> {
                       FolioSurface(
                         tone: FolioTone.elevated,
                         boxShadow: theme.floatingShadow,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                InkText.label(mapTitle, singleLine: true).exp,
-                                InkChip(
-                                  label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                  tooltip: l10n.t(
-                                    L10nKey.chatNavPromptsOnlyHint,
-                                  ),
-                                  selected: _promptsOnly,
-                                  onSelected: () => setState(() {
-                                    _promptsOnly = !_promptsOnly;
-                                    _selectedRow = 0;
-                                  }),
-                                ),
-                                const SizedBox(width: 4),
-                                bistreCloseButton(
-                                  l10n.t(L10nKey.shellClose),
-                                  _hideMap,
-                                  size: 12,
-                                  dimension: 24,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            QuillInput(
-                              controller: _filterCtrl,
-                              focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
+                        child: bistreColumn([
+                          Row(
+                            children: [
+                              InkText.label(mapTitle, singleLine: true).exp,
+                              InkChip(
+                                label: l10n.t(L10nKey.chatNavPromptsOnly),
+                                tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
+                                selected: _promptsOnly,
+                                onSelected: () => setState(() {
+                                  _promptsOnly = !_promptsOnly;
+                                  _selectedRow = 0;
+                                }),
                               ),
-                              semanticsLabel: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
+                              const SizedBox(width: 4),
+                              bistreCloseButton(
+                                l10n.t(L10nKey.shellClose),
+                                _hideMap,
+                                size: 12,
+                                dimension: 24,
                               ),
-                              maxLines: 1,
-                              compact: true,
-                              submitOnEnter: false,
-                              onChanged: (_) =>
-                                  setState(() => _selectedRow = 0),
-                              onSubmitted: () {
-                                if (entries.isNotEmpty) {
-                                  _jumpAndHide(entries[_selectedRow].$1);
-                                }
-                              },
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          QuillInput(
+                            controller: _filterCtrl,
+                            focusNode: _filterFocus,
+                            placeholder: l10n.t(
+                              L10nKey.chatNavFilterPlaceholder,
                             ),
-                            const SizedBox(height: 8),
-                            const FolioDivider(),
-                            const SizedBox(height: 4),
-                            BistreListboxLiveAnnouncement(
-                              announcement: entries.isEmpty
-                                  ? ''
-                                  : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
+                            semanticsLabel: l10n.t(
+                              L10nKey.chatNavFilterPlaceholder,
                             ),
-                            (entries.isEmpty
-                                    ? BistreLiveStatus.text(
-                                        l10n.t(L10nKey.sidebarEmptyFiltered),
-                                        color: theme.inkMuted,
-                                        padding:
-                                            const EdgeInsetsDirectional.all(14),
-                                        debounce:
-                                            BistreLiveStatus.defaultDebounce,
-                                      )
-                                    : ScrollEdgeFade(
-                                        fadeColor: theme.bgElevated,
-                                        child: ListView.builder(
-                                          controller: _mapScroll,
-                                          itemExtent: rowExtent,
-                                          itemCount: entries.length,
-                                          itemBuilder: (context, rowIdx) =>
-                                              _buildMapRow(
-                                                theme,
-                                                l10n,
-                                                entries[rowIdx],
-                                                rowIdx,
-                                              ),
-                                        ),
-                                      ).constrain(
-                                        maxHeight: entries.length * rowExtent,
-                                      ))
-                                .flexible,
-                          ],
-                        ),
+                            maxLines: 1,
+                            compact: true,
+                            submitOnEnter: false,
+                            onChanged: (_) => setState(() => _selectedRow = 0),
+                            onSubmitted: () {
+                              if (entries.isNotEmpty) {
+                                _jumpAndHide(entries[_selectedRow].$1);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          const FolioDivider(),
+                          const SizedBox(height: 4),
+                          BistreListboxLiveAnnouncement(
+                            announcement: entries.isEmpty
+                                ? ''
+                                : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
+                          ),
+                          (entries.isEmpty
+                                  ? BistreLiveStatus.text(
+                                      l10n.t(L10nKey.sidebarEmptyFiltered),
+                                      color: theme.inkMuted,
+                                      padding: const EdgeInsetsDirectional.all(
+                                        14,
+                                      ),
+                                      debounce:
+                                          BistreLiveStatus.defaultDebounce,
+                                    )
+                                  : ScrollEdgeFade(
+                                      fadeColor: theme.bgElevated,
+                                      child: ListView.builder(
+                                        controller: _mapScroll,
+                                        itemExtent: rowExtent,
+                                        itemCount: entries.length,
+                                        itemBuilder: (context, rowIdx) =>
+                                            _buildMapRow(
+                                              theme,
+                                              l10n,
+                                              entries[rowIdx],
+                                              rowIdx,
+                                            ),
+                                      ),
+                                    ).constrain(
+                                      maxHeight: entries.length * rowExtent,
+                                    ))
+                              .flexible,
+                        ]),
                       ).constrain(
                         minWidth: geom.width,
                         maxWidth: geom.width,

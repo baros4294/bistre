@@ -42,31 +42,37 @@ Widget _sidebarRowFrame(
             hasFocusWithin ||
             forceShowActions ||
             (isTouchPlatform && isSelected));
-    return bistrePanel(
-      isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-      radius: BistreRadius.card,
-      border: hasFocusWithin ? theme.accentBrass : null,
-      borderWidth: 2,
-      boxShadow: isSelected ? theme.cardShadow : null,
-      padding: padding,
-      child: Row(
-        children: [
-          BistreInteractive(
-            focusNode: focusNode,
-            selected: isSelected,
-            showDefaultFocusRing: false,
-            semanticsLabel: semanticsLabel,
-            shortcuts: _kEnterOnlyShortcut,
-            onTap: onTap,
-            builder: (_, _, _) => leading,
-          ).exp,
-          if (!hideActions)
-            RestAccessibleActions(
-              visible: showActions,
-              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-            ),
-          if (!showActions && restBadge != null) restBadge,
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isSelected
+            ? theme.bgElevated
+            : (hovered ? theme.hoverTint : null),
+        borderRadius: BistreRadius.card,
+        border: hasFocusWithin
+            ? Border.all(color: theme.accentBrass, width: 2)
+            : null,
+        boxShadow: isSelected ? theme.cardShadow : null,
+      ),
+      child: padding.pad(
+        Row(
+          children: [
+            BistreInteractive(
+              focusNode: focusNode,
+              selected: isSelected,
+              showDefaultFocusRing: false,
+              semanticsLabel: semanticsLabel,
+              shortcuts: _kEnterOnlyShortcut,
+              onTap: onTap,
+              builder: (_, _, _) => leading,
+            ).exp,
+            if (!hideActions)
+              RestAccessibleActions(
+                visible: showActions,
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              ),
+            if (!showActions && restBadge != null) restBadge,
+          ],
+        ),
       ),
     );
   },
@@ -228,9 +234,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
             isGeneratingTitle: widget.isGeneratingTitle,
             isConfirmingDelete: widget.isConfirmingDelete,
           );
-    return Padding(
-      padding: BistreSpacing.only(b: 2),
-      child: ContextMenuRegion(
+    return BistreSpacing.only(b: 2).pad(
+      ContextMenuRegion(
         entries: entries,
         child: ValueListenableBuilder<bool>(
           valueListenable: _menu.openListenable,
@@ -248,16 +253,18 @@ class _ThreadListTileState extends State<ThreadListTile> {
             leading: Row(
               children: [
                 if (widget.selectionMode)
-                  SidebarSelectionCheckbox(checked: widget.isChecked)
+                  buildSidebarSelectionCheckbox(theme, widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
                   BistreSpacing.only(e: 8).pad(
                     SizedBox(
                       width: kRubricMarkWidth,
                       height: 18,
-                      child: bistrePanel(
-                        theme.accentWax,
-                        radius: BistreRadius.tiny,
+                      child: DecoratedBox(
+                        decoration: bistreBox(
+                          color: theme.accentWax,
+                          radius: BistreRadius.tiny,
+                        ),
                       ),
                     ),
                   ),

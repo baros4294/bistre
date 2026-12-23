@@ -14,6 +14,7 @@ String? _optStr(Object? v) {
 
 int? _optInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 bool? _optBool(Object? v) => v is bool ? v : null;
+T? _pick<T>(bool clear, T? next, T? cur) => clear ? null : (next ?? cur);
 
 /// Returns true when [v] is a finite, strictly positive floating-point number.
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
@@ -77,27 +78,27 @@ class ImageMediaOptions {
     String? moderation,
     bool clearModeration = false,
   }) {
-    final nextBg = clearBackground ? null : (background ?? this.background);
-    var nextFmt = clearOutputFormat
-        ? null
-        : (outputFormat ?? this.outputFormat);
+    final nextBg = _pick(clearBackground, background, this.background);
+    var nextFmt = _pick(clearOutputFormat, outputFormat, this.outputFormat);
     // Transparent background requires an alpha-capable format (PNG or WebP).
     if (nextBg == 'transparent' && (nextFmt == 'jpeg' || nextFmt == 'jpg')) {
       nextFmt = 'png';
     }
     return ImageMediaOptions(
-      aspectRatio: clearAspectRatio ? null : (aspectRatio ?? this.aspectRatio),
-      resolution: clearResolution ? null : (resolution ?? this.resolution),
-      quality: clearQuality ? null : (quality ?? this.quality),
+      aspectRatio: _pick(clearAspectRatio, aspectRatio, this.aspectRatio),
+      resolution: _pick(clearResolution, resolution, this.resolution),
+      quality: _pick(clearQuality, quality, this.quality),
       outputFormat: nextFmt,
       background: nextBg,
-      count: clearCount ? null : (count ?? this.count)?.clamp(1, 10),
-      seed: clearSeed ? null : (seed ?? this.seed),
-      negativePrompt: clearNegativePrompt
-          ? null
-          : (negativePrompt ?? this.negativePrompt),
-      watermark: clearWatermark ? null : (watermark ?? this.watermark),
-      moderation: clearModeration ? null : (moderation ?? this.moderation),
+      count: _pick(clearCount, count, this.count)?.clamp(1, 10),
+      seed: _pick(clearSeed, seed, this.seed),
+      negativePrompt: _pick(
+        clearNegativePrompt,
+        negativePrompt,
+        this.negativePrompt,
+      ),
+      watermark: _pick(clearWatermark, watermark, this.watermark),
+      moderation: _pick(clearModeration, moderation, this.moderation),
     );
   }
 
@@ -169,21 +170,19 @@ class VideoMediaOptions {
     bool? watermark,
     bool clearWatermark = false,
   }) => VideoMediaOptions(
-    aspectRatio: clearAspectRatio ? null : (aspectRatio ?? this.aspectRatio),
-    resolution: clearResolution ? null : (resolution ?? this.resolution),
-    durationS: clearDurationS
-        ? null
-        : (durationS ?? this.durationS)?.clamp(1, 120),
-    generateAudio: clearGenerateAudio
-        ? null
-        : (generateAudio ?? this.generateAudio),
-    cameraFixed: clearCameraFixed ? null : (cameraFixed ?? this.cameraFixed),
-    fps: clearFps ? null : (fps ?? this.fps)?.clamp(1, 120),
-    seed: clearSeed ? null : (seed ?? this.seed),
-    negativePrompt: clearNegativePrompt
-        ? null
-        : (negativePrompt ?? this.negativePrompt),
-    watermark: clearWatermark ? null : (watermark ?? this.watermark),
+    aspectRatio: _pick(clearAspectRatio, aspectRatio, this.aspectRatio),
+    resolution: _pick(clearResolution, resolution, this.resolution),
+    durationS: _pick(clearDurationS, durationS, this.durationS)?.clamp(1, 120),
+    generateAudio: _pick(clearGenerateAudio, generateAudio, this.generateAudio),
+    cameraFixed: _pick(clearCameraFixed, cameraFixed, this.cameraFixed),
+    fps: _pick(clearFps, fps, this.fps)?.clamp(1, 120),
+    seed: _pick(clearSeed, seed, this.seed),
+    negativePrompt: _pick(
+      clearNegativePrompt,
+      negativePrompt,
+      this.negativePrompt,
+    ),
+    watermark: _pick(clearWatermark, watermark, this.watermark),
   );
 
   Map<String, Object?> toJson() => {
@@ -237,19 +236,15 @@ class AudioMediaOptions {
     int? durationS,
     bool clearDurationS = false,
   }) => AudioMediaOptions(
-    voice: clearVoice ? null : (voice ?? this.voice),
-    speedMilli: clearSpeedMilli
-        ? null
-        : (speedMilli ?? this.speedMilli)?.clamp(250, 4000),
-    outputFormat: clearOutputFormat
-        ? null
-        : (outputFormat ?? this.outputFormat),
-    instructions: clearInstructions
-        ? null
-        : (instructions ?? this.instructions),
-    durationS: clearDurationS
-        ? null
-        : (durationS ?? this.durationS)?.clamp(1, 300),
+    voice: _pick(clearVoice, voice, this.voice),
+    speedMilli: _pick(
+      clearSpeedMilli,
+      speedMilli,
+      this.speedMilli,
+    )?.clamp(250, 4000),
+    outputFormat: _pick(clearOutputFormat, outputFormat, this.outputFormat),
+    instructions: _pick(clearInstructions, instructions, this.instructions),
+    durationS: _pick(clearDurationS, durationS, this.durationS)?.clamp(1, 300),
   );
 
   Map<String, Object?> toJson() => {
@@ -270,9 +265,7 @@ MediaControlKind mediaControlKindFor(EngineModelCatalogInfo info) {
       (!info.writesImages && !info.writesAudio && info.durationsS.isNotEmpty)) {
     return MediaControlKind.video;
   }
-  if (info.writesAudio && !info.writesImages) {
-    return MediaControlKind.audio;
-  }
+  if (info.writesAudio && !info.writesImages) return MediaControlKind.audio;
   return MediaControlKind.image;
 }
 

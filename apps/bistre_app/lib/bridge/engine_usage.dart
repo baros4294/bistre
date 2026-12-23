@@ -32,6 +32,7 @@ class NodeUsageMeta {
     this.compactedCount = 0,
     this.goalCheck = false,
     this.bgTaskWakeup = false,
+    this.taskIds = const <String>[],
     this.editedFrom = '',
   });
 
@@ -44,6 +45,7 @@ class NodeUsageMeta {
   final int compactedCount;
   final bool usageEstimated, costKnown, cancelled, decodeTokensNet;
   final bool goalCheck, bgTaskWakeup;
+  final List<String> taskIds;
 
   bool get hasTokens => inputTokens > 0 || outputTokens > 0;
   bool get hasThinking => thinkingText.trim().isNotEmpty;
@@ -60,9 +62,7 @@ class NodeUsageMeta {
     final generated = generatedOutputTokens > 0
         ? generatedOutputTokens
         : outputTokens;
-    if (elapsedMs > 0 && generated > 0) {
-      return generated / (elapsedMs / 1000.0);
-    }
+    if (elapsedMs > 0 && generated > 0) return generated / (elapsedMs / 1000.0);
     return null;
   }
 
@@ -102,6 +102,12 @@ class NodeUsageMeta {
         compactedCount: jsonInt(decoded, 'compacted_count'),
         goalCheck: jsonBool(decoded, 'goal_check'),
         bgTaskWakeup: jsonBool(decoded, 'bg_task_wakeup'),
+        taskIds: decoded['task_ids'] is List
+            ? <String>[
+                for (final item in decoded['task_ids']! as List<Object?>)
+                  if (item is String && item.isNotEmpty) item,
+              ]
+            : const <String>[],
         editedFrom: jsonStr(decoded, 'edited_from'),
       );
     } on FormatException {

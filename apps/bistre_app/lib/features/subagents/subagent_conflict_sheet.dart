@@ -102,44 +102,39 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       onClose: widget.onClose,
       maxWidth: 720,
       maxHeight: 620,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          const FolioDivider(),
-          ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgElevated,
-            child: SingleChildScrollView(
-              controller: _scroll,
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
-                children: [
-                  _metaBlock(theme, l10n, files),
-                  _diffBlock(theme, l10n, diff),
-                ],
-              ),
+      child: bistreColumn([
+        const FolioDivider(),
+        ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgElevated,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                _metaBlock(theme, l10n, files),
+                _diffBlock(theme, l10n, diff),
+              ],
             ),
-          ).flexible,
-          if (_errorKeyOrMessage case final err? when err.isNotEmpty)
-            SubagentInlineErrorBanner(
-              message: l10n.tRawKey(err),
-              busy: _busy,
-              onRetry: _retryAction == null
-                  ? null
-                  : () => unawaited(_runAction(_retryAction!)),
-            ),
-          if (_busy)
-            FolioProgressBar(
-              progress: null,
-              semanticsLabel: l10n.t(L10nKey.asyncPanelLoading),
-            ),
-          const FolioDivider(),
-          _actionsBar(l10n),
-        ],
-      ),
+          ),
+        ).flexible,
+        if (_errorKeyOrMessage case final err? when err.isNotEmpty)
+          SubagentInlineErrorBanner(
+            message: l10n.tRawKey(err),
+            busy: _busy,
+            onRetry: _retryAction == null
+                ? null
+                : () => unawaited(_runAction(_retryAction!)),
+          ),
+        if (_busy)
+          FolioProgressBar(
+            progress: null,
+            semanticsLabel: l10n.t(L10nKey.asyncPanelLoading),
+          ),
+        const FolioDivider(),
+        _actionsBar(l10n),
+      ], spacing: 10),
     );
   }
 

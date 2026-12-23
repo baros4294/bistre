@@ -105,11 +105,7 @@ class FloatingVoicePill extends StatelessWidget {
             WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
           ],
           const SizedBox(width: BistreSpacing.s8),
-          SizedBox(
-            width: 1,
-            height: 18,
-            child: ColoredBox(color: theme.borderHairline),
-          ),
+          Container(width: 1, height: 18, color: theme.borderHairline),
           const SizedBox(width: BistreSpacing.s4),
           if (!isLive) ...[
             Flexible(
@@ -147,11 +143,13 @@ class FloatingVoicePill extends StatelessWidget {
             ),
           ] else ...[
             if (hasError) ...[
-              _pillTextAction(
-                theme,
-                l10n.t(L10nKey.commonRetry),
-                () => unawaited(ctrl.toggleLiveVoiceSession()),
-              ).flexible,
+              Flexible(
+                child: _pillTextAction(
+                  theme,
+                  l10n.t(L10nKey.commonRetry),
+                  () => unawaited(ctrl.toggleLiveVoiceSession()),
+                ),
+              ),
               const SizedBox(width: 2),
               _pillIconBtn(
                 theme,

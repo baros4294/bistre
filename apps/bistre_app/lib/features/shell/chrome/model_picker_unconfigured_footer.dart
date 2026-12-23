@@ -48,59 +48,51 @@ Widget buildModelPickerUnconfiguredFooter(
   final label = l10n.t(L10nKey.chatModelUnconfiguredDisclosure, {
     'count': providers.length,
   });
-  return Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _tile(
-        theme,
-        label,
-        onToggle,
-        Row(
-          children: [
-            InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
-            (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
-              11,
-              theme.inkMuted,
-            ),
-          ],
-        ),
-        key: const Key('model_picker_unconfigured_toggle'),
-        expanded: open,
-        vPad: 7,
-      ),
-      DisclosureReveal(
-        open: open,
-        child: BistreSpacing.only(t: 4).pad(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final p in providers)
-                _tile(
-                  theme,
-                  p.name,
-                  () => onSelectProvider(p),
-                  Row(
-                    spacing: 8,
-                    children: [
-                      providerLabIcon(p, size: 14),
-                      InkText.compact(
-                        p.name,
-                        color: theme.inkSecondary,
-                        singleLine: true,
-                      ).exp,
-                      BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
-                    ],
-                  ),
-                  key: ValueKey('model_picker_unconfigured_${p.id}'),
-                ),
-            ],
+  return bistreColumn([
+    _tile(
+      theme,
+      label,
+      onToggle,
+      Row(
+        children: [
+          InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
+          (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
+            11,
+            theme.inkMuted,
           ),
-        ),
+        ],
       ),
-    ],
-  );
+      key: const Key('model_picker_unconfigured_toggle'),
+      expanded: open,
+      vPad: 7,
+    ),
+    DisclosureReveal(
+      open: open,
+      child: BistreSpacing.only(t: 4).pad(
+        bistreColumn([
+          for (final p in providers)
+            _tile(
+              theme,
+              p.name,
+              () => onSelectProvider(p),
+              Row(
+                spacing: 8,
+                children: [
+                  providerLabIcon(p, size: 14),
+                  InkText.compact(
+                    p.name,
+                    color: theme.inkSecondary,
+                    singleLine: true,
+                  ).exp,
+                  BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
+                ],
+              ),
+              key: ValueKey('model_picker_unconfigured_${p.id}'),
+            ),
+        ]),
+      ),
+    ),
+  ]);
 }
 
 Widget _modelBadge(String label, Color color) => bistrePanel(

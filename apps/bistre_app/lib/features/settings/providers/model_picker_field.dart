@@ -370,77 +370,69 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         borderRadius: BistreRadius.r12,
                         padding: BistreSpacing.xy(8, 8),
                         boxShadow: theme.floatingShadow,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            BistreListboxLiveAnnouncement(
-                              announcement: activeId,
-                            ),
-                            Row(
-                              children: [
-                                InkText.caption(
-                                  l10n.t(
-                                    loading
-                                        ? L10nKey.providerActionLoadingModels
-                                        : L10nKey.providerFieldModel,
-                                  ),
-                                  color: theme.inkMuted,
-                                ).exp,
-                                EngravedButton(
-                                  label: l10n.t(
-                                    L10nKey.providerActionLoadModels,
-                                  ),
-                                  compact: true,
-                                  onPressed: (loading || pid.isEmpty)
-                                      ? null
-                                      : () => unawaited(
-                                          ctrl.fetchModelsForProvider(pid),
-                                        ),
-                                ),
-                                const SizedBox(width: 4),
-                                bistreCloseButton(
-                                  l10n.t(L10nKey.shellClose),
-                                  () => _close(restoreFocus: true),
-                                  size: 12,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            if (matches.isEmpty)
-                              BistreLiveStatus.text(
+                        child: bistreColumn([
+                          BistreListboxLiveAnnouncement(announcement: activeId),
+                          Row(
+                            children: [
+                              InkText.caption(
                                 l10n.t(
                                   loading
                                       ? L10nKey.providerActionLoadingModels
-                                      : L10nKey.settingsModelNoLoaded,
+                                      : L10nKey.providerFieldModel,
                                 ),
                                 color: theme.inkMuted,
-                                padding: BistreSpacing.xy(8, 6),
-                                debounce: BistreLiveStatus.defaultDebounce,
-                              )
-                            else
-                              SizedBox(
-                                height: listH,
-                                child: ExcludeFocus(
-                                  child: ScrollEdgeFade(
-                                    fadeColor: theme.bgElevated,
-                                    child: ListView.builder(
-                                      controller: _listScroll,
-                                      itemCount: matches.length,
-                                      itemBuilder: (_, i) => SettingsOptionTile(
-                                        label: matches[i].id,
-                                        selected: current == matches[i].id,
-                                        highlighted: i == _highlight,
-                                        compact: true,
-                                        minHeight: 28,
-                                        onTap: () => _commit(matches[i].id),
+                              ).exp,
+                              EngravedButton(
+                                label: l10n.t(L10nKey.providerActionLoadModels),
+                                compact: true,
+                                onPressed: (loading || pid.isEmpty)
+                                    ? null
+                                    : () => unawaited(
+                                        ctrl.fetchModelsForProvider(pid),
                                       ),
+                              ),
+                              const SizedBox(width: 4),
+                              bistreCloseButton(
+                                l10n.t(L10nKey.shellClose),
+                                () => _close(restoreFocus: true),
+                                size: 12,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          if (matches.isEmpty)
+                            BistreLiveStatus.text(
+                              l10n.t(
+                                loading
+                                    ? L10nKey.providerActionLoadingModels
+                                    : L10nKey.settingsModelNoLoaded,
+                              ),
+                              color: theme.inkMuted,
+                              padding: BistreSpacing.xy(8, 6),
+                              debounce: BistreLiveStatus.defaultDebounce,
+                            )
+                          else
+                            SizedBox(
+                              height: listH,
+                              child: ExcludeFocus(
+                                child: ScrollEdgeFade(
+                                  fadeColor: theme.bgElevated,
+                                  child: ListView.builder(
+                                    controller: _listScroll,
+                                    itemCount: matches.length,
+                                    itemBuilder: (_, i) => SettingsOptionTile(
+                                      label: matches[i].id,
+                                      selected: current == matches[i].id,
+                                      highlighted: i == _highlight,
+                                      compact: true,
+                                      minHeight: 28,
+                                      onTap: () => _commit(matches[i].id),
                                     ),
                                   ),
                                 ),
-                              ).flexible,
-                          ],
-                        ),
+                              ),
+                            ).flexible,
+                        ]),
                       ).constrain(
                         minWidth: width,
                         maxWidth: width,

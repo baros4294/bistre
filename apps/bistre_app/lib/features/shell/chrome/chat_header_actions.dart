@@ -9,6 +9,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
 
@@ -133,86 +134,121 @@ class ChatHeaderActions extends StatelessWidget {
       ),
   ];
 
+  ContextMenuRow _menuRow(
+    BistreLocalizationController l10n,
+    void Function({bool immediate}) close,
+    BistreUiIcon icon,
+    L10nKey key,
+    VoidCallback? action, {
+    String shortcut = '',
+    Widget? trailing,
+    bool active = false,
+    bool autofocus = false,
+  }) => ContextMenuRow(
+    icon: icon,
+    label: l10n.t(key),
+    shortcut: shortcut,
+    trailing: trailing,
+    active: active,
+    autofocus: autofocus,
+    onSelected: action == null
+        ? null
+        : () {
+            close();
+            action();
+          },
+  );
+
+  List<Widget> _buildThreadMenuRows(
+    BistreLocalizationController l10n,
+    void Function({bool immediate}) close,
+  ) {
+    final ctrl = controller;
+    final thread = ctrl.activeThread;
+    final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
+    if (thread == null || (!thread.isPinned && !hasMsg)) return const [];
+    final canRegen = !ctrl.isStreaming && !ctrl.isGeneratingTitle(thread.id);
+    return <Widget>[
+      _menuDivider,
+      _menuRow(
+        l10n,
+        close,
+        thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
+        () => unawaited(ctrl.togglePinThread(thread.id)),
+        active: thread.isPinned,
+      ),
+      if (hasMsg) ...[
+        _menuRow(
+          l10n,
+          close,
+          BistreUiIcon.refresh,
+          L10nKey.threadRegenerateTitle,
+          canRegen
+              ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
+              : null,
+        ),
+        ..._buildExportMenuRows(l10n, ctrl, close),
+      ],
+    ];
+  }
+
   Widget _buildMenuList(
     BuildContext context,
     void Function({bool immediate}) close,
   ) {
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
-    final thread = ctrl.activeThread;
-    final hasMsg = ctrl.visibleBranchNodes.isNotEmpty;
     final showKeys =
         !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale;
-    final canRegen =
-        thread != null &&
-        !ctrl.isStreaming &&
-        !ctrl.isGeneratingTitle(thread.id);
-    ContextMenuRow row(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback? action, {
-      String? sc,
-      bool active = false,
-      bool autofocus = false,
-    }) => ContextMenuRow(
-      icon: icon,
-      label: l10n.t(key),
-      shortcut: showKeys && sc != null ? ctrl.shortcutFor(sc) : '',
-      active: active,
-      autofocus: autofocus,
-      onSelected: action == null
-          ? null
-          : () {
-              close();
-              action();
-            },
-    );
+    final badge = subagentStudioBadgeSummary(ctrl);
+    String sc(String id) => showKeys ? ctrl.shortcutFor(id) : '';
     return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row(
-            BistreUiIcon.search,
-            L10nKey.shellHeaderSearchMessages,
-            onToggleSearch,
-            sc: 'search',
-            active: ctrl.searchPanelOpen,
-            autofocus: true,
+      child: bistreColumn([
+        _menuRow(
+          l10n,
+          close,
+          BistreUiIcon.search,
+          L10nKey.shellHeaderSearchMessages,
+          onToggleSearch,
+          shortcut: sc('search'),
+          active: ctrl.searchPanelOpen,
+          autofocus: true,
+        ),
+        _menuRow(
+          l10n,
+          close,
+          BistreUiIcon.sliders,
+          L10nKey.chatInspectorTitle,
+          ctrl.toggleInspector,
+          active: ctrl.inspectorOpen,
+        ),
+        if (!isWide)
+          _menuRow(
+            l10n,
+            close,
+            BistreUiIcon.server,
+            L10nKey.studioTitle,
+            ctrl.toggleStudioPane,
+            active: ctrl.studioPaneOpen,
+            trailing: badge.count > 0
+                ? _studioBadgePill(
+                    BistreTheme.of(context),
+                    badge.count,
+                    badge.attention,
+                  )
+                : null,
           ),
-          row(
-            BistreUiIcon.sliders,
-            L10nKey.chatInspectorTitle,
-            ctrl.toggleInspector,
-            active: ctrl.inspectorOpen,
-          ),
-          row(
-            BistreUiIcon.keyboard,
-            L10nKey.shortcutPalette,
-            ctrl.toggleCommandPalette,
-            sc: 'palette',
-          ),
-          if (thread != null && (thread.isPinned || hasMsg)) ...[
-            _menuDivider,
-            row(
-              thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-              thread.isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
-              () => unawaited(ctrl.togglePinThread(thread.id)),
-              active: thread.isPinned,
-            ),
-          ],
-          if (thread != null && hasMsg) ...[
-            row(
-              BistreUiIcon.refresh,
-              L10nKey.threadRegenerateTitle,
-              canRegen
-                  ? () => unawaited(ctrl.regenerateThreadTitle(thread.id))
-                  : null,
-            ),
-            ..._buildExportMenuRows(l10n, ctrl, close),
-          ],
-        ],
-      ),
+        _menuRow(
+          l10n,
+          close,
+          BistreUiIcon.keyboard,
+          L10nKey.shortcutPalette,
+          ctrl.toggleCommandPalette,
+          shortcut: sc('palette'),
+        ),
+        ..._buildThreadMenuRows(l10n, close),
+      ]),
     );
   }
 
@@ -286,13 +322,7 @@ class ChatHeaderActions extends StatelessWidget {
             ctrl.toggleSplitView,
             ctrl.splitViewOpen,
           ),
-        _btn(
-          l10n,
-          BistreUiIcon.server,
-          L10nKey.studioTitle,
-          ctrl.toggleStudioPane,
-          ctrl.studioPaneOpen,
-        ),
+        _buildStudioButton(context, l10n),
       ],
       _buildOverflowTrigger(l10n),
       if (isWide && !sidebarOpen)
@@ -313,5 +343,60 @@ class ChatHeaderActions extends StatelessWidget {
             children: items,
           )
         : Row(mainAxisSize: MainAxisSize.min, children: items);
+  }
+
+  Widget _studioBadgePill(BistreThemeData theme, int count, bool attention) =>
+      bistrePanel(
+        attention ? theme.statusWarn : theme.accentBrass,
+        radius: BistreRadius.chip,
+        padding: BistreSpacing.xy(5, 1),
+        child: InkText.caption(
+          '$count',
+          color: theme.onAccentWax,
+          singleLine: true,
+        ),
+      );
+
+  Widget _buildStudioButton(
+    BuildContext context,
+    BistreLocalizationController l10n,
+  ) {
+    final badge = subagentStudioBadgeSummary(controller);
+    final base = l10n.t(L10nKey.studioTitle);
+    final label = badge.count > 0
+        ? l10n.t(L10nKey.subagentStudioBadgeLabel, {
+            'label': base,
+            'count': badge.count,
+          })
+        : base;
+    final button = BistreIconButton(
+      key: const ValueKey<String>('chat_header_studio_btn'),
+      icon: BistreUiIcon.server,
+      active: controller.studioPaneOpen,
+      toggled: controller.studioPaneOpen,
+      semanticsLabel: label,
+      tooltip: label,
+      onPressed: controller.toggleStudioPane,
+    );
+    if (badge.count == 0) return button;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        button,
+        PositionedDirectional(
+          top: 1,
+          end: 1,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: _studioBadgePill(
+                BistreTheme.of(context),
+                badge.count,
+                badge.attention,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

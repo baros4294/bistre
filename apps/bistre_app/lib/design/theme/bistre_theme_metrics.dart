@@ -358,3 +358,11 @@ Widget bistreDot(
     ),
   ),
 );
+
+/// Shorthand for a tight stretched [Column] (`MainAxisSize.min`, `CrossAxisAlignment.stretch`).
+Widget bistreColumn(List<Widget> children, {double spacing = 0}) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: spacing,
+  children: children,
+);

@@ -144,31 +144,27 @@ Widget _disclosureActivityRow(
 }) {
   final chevron = (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
       .glyph(11, theme.inkMuted);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      ActivityRowTap(
-        semanticsLabel: label,
-        expanded: open,
-        onPressed: onToggle,
-        child: BistreSpacing.symV(2).pad(
-          Row(
-            spacing: 6,
-            children: [
-              leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
-              InkText.caption(label, color: color, singleLine: true).exp,
-              if (leadingIcon != null) chevron,
-            ],
-          ),
+  return bistreColumn([
+    ActivityRowTap(
+      semanticsLabel: label,
+      expanded: open,
+      onPressed: onToggle,
+      child: BistreSpacing.symV(2).pad(
+        Row(
+          spacing: 6,
+          children: [
+            leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+            InkText.caption(label, color: color, singleLine: true).exp,
+            if (leadingIcon != null) chevron,
+          ],
         ),
       ),
-      DisclosureReveal(
-        open: open,
-        child: BistreSpacing.only(s: 16, t: 4).pad(child),
-      ),
-    ],
-  );
+    ),
+    DisclosureReveal(
+      open: open,
+      child: BistreSpacing.only(s: 16, t: 4).pad(child),
+    ),
+  ]);
 }
 
 /// Zero-`saveLayer` top gradient fade over the live Markdown peek viewport.

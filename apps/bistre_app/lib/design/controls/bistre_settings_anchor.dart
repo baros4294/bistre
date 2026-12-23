@@ -403,9 +403,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       reduceMotionOverride: scope?.reduceMotionOverride ?? false,
     );
 
-    if (!active) {
-      return KeyedSubtree(key: _targetKey, child: widget.child);
-    }
+    if (!active) return KeyedSubtree(key: _targetKey, child: widget.child);
 
     if (reduceMotion) {
       return KeyedSubtree(
