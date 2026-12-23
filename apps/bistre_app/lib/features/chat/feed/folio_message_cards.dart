@@ -66,57 +66,62 @@ class CompactionSummaryCard extends StatefulWidget {
   State<CompactionSummaryCard> createState() => _CompactionSummaryCardState();
 }
 
-class _CompactionSummaryCardState extends State<CompactionSummaryCard>
-    with AutomaticKeepAliveClientMixin<CompactionSummaryCard> {
-  final TextEditingController _text = TextEditingController();
-  final FocusNode _focus = FocusNode();
-  bool _editing = false, _saving = false;
-
-  /// An open edit survives scrolling the card out of view.
-  @override
-  bool get wantKeepAlive => _editing;
+/// Shared keep-alive inline-edit state for message and compaction summary cards.
+mixin InlineEditCardMixin<T extends StatefulWidget>
+    on State<T>, AutomaticKeepAliveClientMixin<T> {
+  final TextEditingController editCtrl = TextEditingController();
+  final FocusNode editFocus = FocusNode();
+  bool editing = false, saving = false;
 
   @override
-  void initState() {
-    super.initState();
-    _text.addListener(_onTextChanged);
+  bool get wantKeepAlive => editing;
+
+  void setEditing(bool value) {
+    setState(() => editing = value);
+    updateKeepAlive();
+  }
+
+  void beginEdit(String initial) {
+    editCtrl.text = initial;
+    setEditing(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) editFocus.requestFocus();
+    });
+  }
+
+  Future<void> runSaveEdit(Future<bool> Function(String text) submit) async {
+    if (saving) return;
+    setState(() => saving = true);
+    try {
+      if (await submit(editCtrl.text) && mounted) setEditing(false);
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
   }
 
   @override
   void dispose() {
-    _text.dispose();
-    _focus.dispose();
+    editCtrl.dispose();
+    editFocus.dispose();
     super.dispose();
+  }
+}
+
+class _CompactionSummaryCardState extends State<CompactionSummaryCard>
+    with
+        AutomaticKeepAliveClientMixin<CompactionSummaryCard>,
+        InlineEditCardMixin<CompactionSummaryCard> {
+  @override
+  void initState() {
+    super.initState();
+    editCtrl.addListener(_onTextChanged);
   }
 
   void _onTextChanged() => setState(() {});
 
-  void _setEditing(bool editing) {
-    setState(() => _editing = editing);
-    updateKeepAlive();
-  }
-
-  void _startEdit() {
-    _text.text = widget.node.content;
-    _setEditing(true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
-    });
-  }
-
-  Future<void> _save() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      final ok = await widget.ctrl.rewriteCompactionSummary(
-        widget.node.id,
-        _text.text,
-      );
-      if (ok && mounted) _setEditing(false);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
+  Future<void> _save() => runSaveEdit(
+    (text) => widget.ctrl.rewriteCompactionSummary(widget.node.id, text),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +130,7 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.ctrl;
     final idle = !ctrl.isStreaming;
-    final canSave = idle && !_saving && _text.text.trim().isNotEmpty;
+    final canSave = idle && !saving && editCtrl.text.trim().isNotEmpty;
     Widget btn(L10nKey key, VoidCallback? onTap, {bool primary = false}) =>
         EngravedButton(
           label: l10n.t(key),
@@ -133,9 +138,9 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
           compact: true,
           onPressed: onTap,
         );
-    final actions = _editing
+    final actions = editing
         ? <Widget>[
-            btn(L10nKey.threadCancel, () => _setEditing(false)),
+            btn(L10nKey.threadCancel, () => setEditing(false)),
             btn(
               L10nKey.threadSave,
               canSave ? () => unawaited(_save()) : null,
@@ -143,7 +148,8 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
             ),
           ]
         : <Widget>[
-            if (idle) btn(L10nKey.chatActionEdit, _startEdit),
+            if (idle)
+              btn(L10nKey.chatActionEdit, () => beginEdit(widget.node.content)),
             if (idle)
               btn(
                 L10nKey.chatUndoCompaction,
@@ -157,20 +163,15 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Row(
-              spacing: 8,
-              children: [
-                const BistreIcon.accent(BistreUiIcon.document, size: 14),
-                InkText.label(
-                  l10n.t(L10nKey.chatCompactedTitle),
-                  color: theme.accentBrass,
-                ).exp,
-              ],
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.chatCompactedTitle),
+              titleColor: theme.accentBrass,
+              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
             ),
-            if (_editing)
+            if (editing)
               QuillInput(
-                controller: _text,
-                focusNode: _focus,
+                controller: editCtrl,
+                focusNode: editFocus,
                 placeholder: l10n.t(L10nKey.chatCompactedTitle),
                 semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
                 maxLines: 12,
@@ -269,9 +270,9 @@ class StreamingPassageCard extends StatelessWidget {
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
-        final hasText = turn?.hasText ?? false;
-        final hasLiveThinking =
-            prefs.showThinkingCards && (turn?.hasThinking ?? false);
+        final hasText = turn?.hasText ?? false,
+            hasLiveThinking =
+                prefs.showThinkingCards && (turn?.hasThinking ?? false);
         final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
         final liveThinking = hasLiveThinking && liveThinkingRope == null
             ? turn!.thinking
@@ -392,19 +393,17 @@ String middleEllipsis(String name, {int max = 28}) {
 
 /// The icon for a sent file's kind.
 BistreUiIcon attachmentIconFor(String mimeType, String name) {
-  final m = mimeType.toLowerCase();
-  final n = name.toLowerCase();
+  final m = mimeType.toLowerCase(), n = name.toLowerCase();
   if (m.startsWith('audio/')) return BistreUiIcon.audioLines;
   if (m.contains('csv') || m.contains('spreadsheet') || n.endsWith('.xlsx')) {
     return BistreUiIcon.tableGrid;
   }
   if (m.contains('json') ||
       m.contains('javascript') ||
-      m.contains('x-') && m.startsWith('text/')) {
+      (m.contains('x-') && m.startsWith('text/'))) {
     return BistreUiIcon.code;
   }
-  if (m.startsWith('image/')) return BistreUiIcon.eye;
-  return BistreUiIcon.document;
+  return m.startsWith('image/') ? BistreUiIcon.eye : BistreUiIcon.document;
 }
 
 /// A work check core sent while the chat's goal was open: a quiet line, not a message.
@@ -425,15 +424,14 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
-    if (ctrl != null) {
-      final sub = buildSubagentWakeupNote(context, ctrl, node!);
-      if (sub != null) return sub;
-    }
-    return _feedSystemNote(
-      context,
-      BistreUiIcon.terminal,
-      L10nKey.chatBgTaskWakeupNote,
-    );
+    return (ctrl == null
+            ? null
+            : buildSubagentWakeupNote(context, ctrl, node!)) ??
+        _feedSystemNote(
+          context,
+          BistreUiIcon.terminal,
+          L10nKey.chatBgTaskWakeupNote,
+        );
   }
 }
 

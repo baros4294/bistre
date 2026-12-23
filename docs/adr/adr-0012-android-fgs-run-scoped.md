@@ -3,7 +3,7 @@
 - Status: Accepted (Sleep Immunity & Direct GitHub Distribution)
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Android 15+ (API 35+, verified `developer.android.com/develop/background-work/services/fgs/timeout`, Nov 2026) limits `dataSync` and `mediaProcessing` foreground services to a cumulative 6 hours per 24-hour period, calling `Service.onTimeout(int, int)` on exhaustion and raising an ANR if the service fails to call `stopSelf()` within seconds.
 - Bistre distributes its Android APK directly via GitHub Releases (`arm64-v8a`, 16KB aligned, zero Play/F-Droid store flavors) and declares run-scoped `dataSync|microphone|mediaPlayback|shortService` foreground service types (`FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, plus `shortService`) paired with `PARTIAL_WAKE_LOCK` + `WifiLock` for active user-initiated AI agent, voice, and audio sessions while handling `Service.onTimeout(int, int)` cleanly.
 

@@ -76,15 +76,11 @@ Widget buildStudioRunCard(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
-        Row(
-          children: [
-            InkText.label(
-              runTitle,
-              color: theme.inkPrimary,
-              singleLine: true,
-            ).exp,
-            WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-          ],
+        BistrePanelHeader(
+          title: runTitle,
+          titleColor: theme.inkPrimary,
+          singleLine: true,
+          trailing: WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
         ),
         InkText.caption(meta, color: theme.inkMuted),
         if (run.status == 'indeterminate_halt')

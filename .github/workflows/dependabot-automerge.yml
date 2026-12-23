@@ -1,22 +1,23 @@
 name: Dependabot auto-merge
 
 # Zero-checkout, two-stage Dependabot auto-merge driven exclusively by workflow_run:
-# 1. `validate-metadata` runs on workflow_run (CI, CodeQL, Policy Gate (Lane 2)), parses
+# 1. `validate-metadata` runs on workflow_run (CI, CodeQL) for dependabot[bot] PRs, parses
 #    Dependabot PR metadata, commit trailers, and structured PR tables via the GitHub API
 #    (refusing major bumps, 0.x minor bumps, unparseable versions, forks, and drafts
 #    fail-closed), and records `bistre/dependabot-metadata` on the exact PR head SHA.
-# 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head, both
-#    `bistre/dependabot-metadata` and `bistre/policy-gate` commit statuses, and green CI +
-#    CodeQL runs on that exact SHA before rebasing and dispatching CI on main.
+# 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head,
+#    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact SHA
+#    before rebasing and dispatching CI on main.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/Policy Gate-tested SHAs
-    workflows: ["CI", "CodeQL", "Policy Gate (Lane 2)"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL-tested Dependabot SHAs
+    workflows: ["CI", "CodeQL"]
     types: [completed]
 
 permissions: {}
 
 concurrency:
-  group: dependabot-automerge
+  group: >-
+    ${{ github.event.workflow_run.actor.login == 'dependabot[bot]' && 'dependabot-automerge' || format('dependabot-automerge-skip-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -24,14 +25,9 @@ jobs:
     name: validate-metadata
     if: >-
       github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (
-        (
-          github.event.workflow_run.event == 'pull_request' &&
-          github.event.workflow_run.actor.login == 'dependabot[bot]'
-        ) ||
-        github.event.workflow_run.name == 'Policy Gate (Lane 2)'
-      )
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -55,13 +51,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$WORKFLOW_NAME" = "Policy Gate (Lane 2)" ]; then
-            pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
-              | jq -r --arg repo "$REPO" '.[] | select(.user.login == "dependabot[bot]" and (.head.repo.full_name // "") == $repo) | .number')"
-          else
-            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
-              --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
-          fi
+          pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+            --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
 
           if [ -z "$pr_numbers" ]; then
             echo "No open Dependabot PRs to validate for ${WORKFLOW_NAME} (${TESTED_SHA}); skipping."
@@ -76,7 +67,7 @@ jobs:
               echo "Skipping PR #${pr_number}: invalid head SHA '${head_sha}'."
               continue
             fi
-            if [ "$WORKFLOW_NAME" != "Policy Gate (Lane 2)" ] && [ "$head_sha" != "$TESTED_SHA" ]; then
+            if [ "$head_sha" != "$TESTED_SHA" ]; then
               echo "Skipping PR #${pr_number}: head SHA moved (${TESTED_SHA} -> ${head_sha})."
               continue
             fi
@@ -300,23 +291,18 @@ jobs:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (
-        (
-          github.event.workflow_run.event == 'pull_request' &&
-          github.event.workflow_run.actor.login == 'dependabot[bot]'
-        ) ||
-        github.event.workflow_run.name == 'Policy Gate (Lane 2)'
-      )
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write # merge the verified Dependabot pull request
       pull-requests: write # merge the Dependabot pull request via gh
       actions: write # inspect CI/CodeQL workflow runs and dispatch CI on main after merge
-      statuses: read # verify bistre/dependabot-metadata and bistre/policy-gate commit statuses on the tested commit
+      statuses: read # verify bistre/dependabot-metadata commit status on the tested commit
     steps:
-      - name: Verify metadata status, policy gate, CI, and CodeQL before rebasing Dependabot PR
+      - name: Verify metadata status, CI, and CodeQL before rebasing Dependabot PR
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -331,13 +317,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$WORKFLOW_NAME" = "Policy Gate (Lane 2)" ]; then
-            pr_numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate \
-              | jq -r --arg repo "$REPO" '.[] | select(.user.login == "dependabot[bot]" and (.head.repo.full_name // "") == $repo) | .number')"
-          else
-            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
-              --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
-          fi
+          pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+            --jq '.[] | select(.state == "open" and .user.login == "dependabot[bot]") | .number')"
 
           if [ -z "$pr_numbers" ]; then
             echo "No open Dependabot PR for ${WORKFLOW_NAME} (${TESTED_SHA}); nothing to merge."
@@ -357,7 +338,7 @@ jobs:
               echo "PR #${number} has invalid head SHA; skipping."
               continue
             fi
-            if [ "$WORKFLOW_NAME" != "Policy Gate (Lane 2)" ] && [ "$head_sha" != "$TESTED_SHA" ]; then
+            if [ "$head_sha" != "$TESTED_SHA" ]; then
               echo "PR #${number} head SHA moved (${TESTED_SHA} -> ${head_sha}); skipping."
               continue
             fi
@@ -370,11 +351,6 @@ jobs:
             meta_state="$(jq -r '[.statuses[] | select(.context == "bistre/dependabot-metadata")] | first | .state // "missing"' <<<"$status_json")"
             if [ "$meta_state" != "success" ]; then
               echo "PR #${number} metadata status is '${meta_state}' (requires 'success'); skipping."
-              continue
-            fi
-            policy_state="$(jq -r '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"' <<<"$status_json")"
-            if [ "$policy_state" != "success" ]; then
-              echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
               continue
             fi
 

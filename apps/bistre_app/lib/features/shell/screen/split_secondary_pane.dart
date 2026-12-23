@@ -8,6 +8,7 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -124,12 +125,11 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     FolioController ctrl,
     EngineThread? thread,
   ) {
-    final threads = ctrl.threads;
-    final options = <BistreDropdownOption<String>>[
-      for (final t in threads)
+    final options = [
+      for (final t in ctrl.threads)
         BistreDropdownOption(value: t.id, label: t.title),
     ];
-    return (const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10)).pad(
+    return BistreSpacing.steb(14, 10, 10, 10).pad(
       Row(
         children: [
           const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
@@ -138,6 +138,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                   ? InkText.label(
                       l10n.t(L10nKey.paletteSplitView),
                       singleLine: true,
+                      isHeader: true,
                     )
                   : BistreDropdown(
                       options: options,
@@ -246,7 +247,10 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                     ).centered
                   : LayoutBuilder(
                       builder: (context, constraints) => CodeWrapScope(
-                        wrapByDefault: ctrl.codeWrapFor(constraints.maxWidth),
+                        wrapByDefault: ctrl.codeWrapFor(
+                          constraints.maxWidth,
+                          textScale: textScaleOf(context),
+                        ),
                         overrides: _codeWrapOverrides,
                         child: BistreSelectableRegion(
                           onQuoteSelection: widget.onQuoteSelection,

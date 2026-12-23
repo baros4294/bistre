@@ -132,7 +132,7 @@ class FolioModalBackdrop extends StatefulWidget {
     this.registerInPopoverRegistry = false,
   });
 
-  final VoidCallback onDismiss;
+  final VoidCallback? onDismiss;
   final Widget child;
   final bool reduceMotionOverride, registerInPopoverRegistry;
   final AlignmentGeometry alignment;

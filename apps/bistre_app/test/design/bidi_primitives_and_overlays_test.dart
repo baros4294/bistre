@@ -26,6 +26,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'panel_header_semantics_suite.dart';
+import 'responsive_primitives_cases.dart';
+import 'two_press_destructive_controls_suite.dart' as two_press_suite;
 
 Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
     BistreInteractive(
@@ -641,6 +644,9 @@ void main() {
     },
   );
 
+  registerPanelHeaderSemanticsTests();
+  registerResponsivePrimitivesCases();
+
   testWidgets(
     'ComposerTriggerMenu and localized technical summaries isolate LTR runs in Arabic RTL',
     (tester) async {
@@ -717,4 +723,6 @@ void main() {
       }
     },
   );
+
+  two_press_suite.main();
 }
