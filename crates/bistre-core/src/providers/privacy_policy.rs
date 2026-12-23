@@ -28,7 +28,7 @@ const MAX_EXTRA_BODY_MERGE_DEPTH: usize = 16;
 
 /// How the API key travels (Advanced > Authentication).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AuthMode {
+pub enum AuthMode {
     /// The dialect's own header (`Authorization: Bearer`, `x-api-key`, `x-goog-api-key`).
     #[default]
     Native,
@@ -118,6 +118,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub disable_prompt_cache: bool,
     /// Converts historical tool calls into compact plain text when tools are disabled.
     pub flatten_tool_history: bool,
+    /// Optional explicit Gemini `cachedContents/<id>` resource name for `generateContent` reuse.
+    pub gemini_cached_content: Option<&'a str>,
 }
 
 impl Default for StreamRequestOptions<'_> {
@@ -156,6 +158,7 @@ impl Default for StreamRequestOptions<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: false,
+            gemini_cached_content: None,
         }
     }
 }
@@ -288,10 +291,7 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
         obj.insert("provider".to_owned(), Value::Object(Map::new()));
     }
     if let Some(provider) = obj.get_mut("provider").and_then(Value::as_object_mut) {
-        provider.insert(
-            "data_collection".to_owned(),
-            Value::String("deny".to_owned()),
-        );
+        provider.insert("data_collection".to_owned(), Value::from("deny"));
         if private_requests {
             provider.insert("zdr".to_owned(), Value::Bool(true));
         }
@@ -301,11 +301,49 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
 /// Applies `OpenRouter` `provider.data_collection: "deny"` (and `provider.zdr: true` when
 /// `private_requests` is enabled) to non-chat media/TTS request bodies (`D4-04`).
 pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_requests: bool) {
-    if !is_canonical_openrouter_url(base_url) {
+    if is_canonical_openrouter_url(base_url)
+        && let Some(obj) = body.as_object_mut()
+    {
+        apply_openrouter_privacy_fields(obj, private_requests);
+    }
+}
+
+/// Inserts either `cachedContent` (when active) or inline `tools` + `systemInstruction` into a
+/// Gemini `generateContent` request JSON object.
+pub(crate) fn apply_gemini_gc_prefix(
+    obj: &mut Map<String, Value>,
+    system_prompt: &str,
+    base_tools: &[Value],
+    has_tools: bool,
+    options: &StreamRequestOptions<'_>,
+) {
+    if !options.disable_prompt_cache
+        && let Some(cache_name) = options
+            .gemini_cached_content
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        obj.insert(
+            "cachedContent".to_owned(),
+            Value::String(cache_name.to_owned()),
+        );
         return;
     }
-    if let Some(obj) = body.as_object_mut() {
-        apply_openrouter_privacy_fields(obj, private_requests);
+    if has_tools {
+        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
+            base_tools,
+            options.paid_tools.search,
+            options.provider_tools,
+        );
+        if !gc_tools.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(gc_tools));
+        }
+    }
+    if !system_prompt.trim().is_empty() {
+        obj.insert(
+            "systemInstruction".to_owned(),
+            serde_json::json!({ "parts": [{ "text": system_prompt }] }),
+        );
     }
 }
 

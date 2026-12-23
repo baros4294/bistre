@@ -14,9 +14,9 @@ use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
-    PromptBudget, TurnHistoryOptions, build_frozen_system_prompt, compact_before_send,
-    history_open_permitted, load_thread_mode, near_context_limit, project_turn_history_with_mode,
-    reserve_paid_request, resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
+    PromptBudget, TurnHistoryOptions, compact_before_send, history_open_permitted,
+    load_thread_mode, near_context_limit, project_turn_history_with_mode, reserve_paid_request,
+    resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
 };
 use crate::wallet::{SpendReservation, estimate_preflight_tool_and_tier_surcharge};
 use crate::{AgentRunUpdate, compaction};
@@ -52,12 +52,21 @@ impl DurableRun<'_> {
         let Some((mut loaded, base_catalog)) = self.load_step_context(ctx_window).await else {
             return StepPrep::Stop;
         };
-        let (tool_catalog, mut token_est) =
+        let (tool_catalog, mut token_est, tool_notices) =
             self.build_tool_catalog(base_catalog, &loaded, ctx_window);
         let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
         let tools_canonical = tool_catalog.canonical_json();
-        // Inject dynamic `[Goal for this chat]` OUTSIDE `frozen_system_prompt` so `system_hash`
+        // Inject dynamic tool availability notices, saved memory deltas, skill unloads, and
+        // `[Goal for this chat]` OUTSIDE `frozen_system_prompt` so `system_hash`, `tools_hash`,
         // and provider KV prefixes remain immutable (`PM-P1-12`, `D4-4`).
+        let delta = self.frozen_prefix.inject_trailing_context(
+            self.storage,
+            self.thread_id,
+            self.model,
+            &tool_notices,
+            &mut loaded.history,
+        );
+        token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
         self.inject_step_goal_reminder(
             &mut loaded,
             tool_catalog.trust_preset,
@@ -131,6 +140,10 @@ impl DurableRun<'_> {
         }
     }
 
+    fn cache_ratio_permille(&self) -> u64 {
+        crate::registry::effective_cache_ratio_permille(self.model_rates.as_ref(), self.is_local)
+    }
+
     fn inject_step_goal_reminder(
         &self,
         loaded: &mut LoadedStep,
@@ -181,29 +194,19 @@ impl DurableRun<'_> {
             crate::provider_prefs::load_provider_overrides(self.storage, &self.provider.id),
             false,
         )?;
-        let (prompt, base_tokens) = match &self.frozen_system_prompt {
-            Some((m, cached, tokens)) if *m == mode => (cached.clone(), *tokens),
-            _ => {
-                let prompt = self.ok_or_fatal(
-                    build_frozen_system_prompt(
-                        self.storage,
-                        self.thread_id,
-                        mode,
-                        self.system_prompt,
-                    ),
-                    false,
-                )?;
-                let base_tokens = compaction::estimate_tokens_for_text(&prompt);
-                self.frozen_system_prompt = Some((mode, prompt.clone(), base_tokens));
-                (prompt, base_tokens)
-            }
-        };
+        let resolved = self.frozen_prefix.resolve_system_prompt(
+            self.storage,
+            self.thread_id,
+            mode,
+            self.system_prompt,
+        );
+        let (prompt, base_tokens) = self.ok_or_fatal(resolved, false)?;
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             is_continuing: self.accumulated_res.is_some(),
             ctx_window,
             base_tokens,
-            cache_ratio_permille: 100,
+            cache_ratio_permille: self.cache_ratio_permille(),
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(&catalog)),
         };
@@ -330,17 +333,10 @@ impl DurableRun<'_> {
     }
 
     pub(super) fn can_compact(&self) -> bool {
-        const MAX_RUN_COMPACTIONS: u8 = 3;
-        const MIN_COMPACTION_STEP_SPACING: u32 = 2;
-        if self.compaction_count >= MAX_RUN_COMPACTIONS {
-            return false;
-        }
-        if let Some(last) = self.last_compaction_step
-            && self.step_index.saturating_sub(last) < MIN_COMPACTION_STEP_SPACING
-        {
-            return false;
-        }
-        true
+        self.compaction_count < 3
+            && self
+                .last_compaction_step
+                .is_none_or(|last| self.step_index.saturating_sub(last) >= 2)
     }
 
     pub(super) fn record_compaction(&mut self) {
@@ -362,7 +358,11 @@ impl DurableRun<'_> {
         self.accumulated_res = None;
     }
 
-    fn maybe_precompact(&mut self, ctx_window: Option<u64>, estimated_tokens: u64) -> bool {
+    pub(super) fn maybe_precompact(
+        &mut self,
+        ctx_window: Option<u64>,
+        estimated_tokens: u64,
+    ) -> bool {
         if !self.can_compact() {
             return false;
         }
@@ -373,15 +373,18 @@ impl DurableRun<'_> {
         if !near_context_limit(self.storage, est, ctx_limit) {
             return false;
         }
-        self.record_compaction();
         let Some(id) = compact_before_send(
             self.storage,
             self.events_tx,
             self.thread_id,
             &self.current_parent_id,
+            Some(ctx_limit),
+            self.cache_ratio_permille(),
         ) else {
             return false;
         };
+        self.record_compaction();
+        self.last_ctx_tokens = 0;
         self.current_parent_id = id;
         true
     }
@@ -466,51 +469,39 @@ impl DurableRun<'_> {
 
     fn build_tool_catalog(
         &mut self,
-        mut catalog: ActiveToolCatalog,
+        mut live_catalog: ActiveToolCatalog,
         loaded: &LoadedStep,
         ctx_window: Option<u64>,
-    ) -> (ActiveToolCatalog, StepTokenEstimate) {
+    ) -> (ActiveToolCatalog, StepTokenEstimate, Vec<String>) {
         if let Some(root) = &self.run_policy.sandbox {
-            catalog.workspace_root = Some(root.clone());
-            catalog.workspace_roots = vec![root.clone()];
+            live_catalog.workspace_root = Some(root.clone());
+            live_catalog.workspace_roots = vec![root.clone()];
         }
-        if catalog.workspace_root.is_some() {
-            self.last_workspace_root.clone_from(&catalog.workspace_root);
+        if live_catalog.workspace_root.is_some() {
+            self.last_workspace_root
+                .clone_from(&live_catalog.workspace_root);
         }
-        crate::agent_tools::offer_turn_tools(
-            &mut catalog,
-            self.storage,
-            self.thread_id,
-            loaded.mode,
-            &loaded.history,
-        );
-        let hist_tokens =
-            compaction::estimate_history_tokens_for_model(&loaded.history, Some(self.model));
-        let mut token_est = StepTokenEstimate {
-            branch_tokens: loaded.base_tokens.saturating_add(hist_tokens),
-            schema_tokens: catalog.schema_tokens(Some(self.model)),
-        };
-        let schemas_before = catalog.canonical_schemas.len();
-        crate::agent_tools::offer_dynamic_turn_tools(
-            &mut catalog,
-            &self.services.bg_tasks,
-            self.thread_id,
-            loaded.mode,
-            token_est.total(),
-            ctx_window,
-            &mut self.task_control_offered,
-            &mut self.prune_offered,
-        );
-        let added = catalog
-            .canonical_schemas
-            .get(schemas_before..)
-            .unwrap_or_default();
-        token_est.schema_tokens = added.iter().fold(token_est.schema_tokens, |acc, s| {
-            acc.saturating_add(crate::context_breakdown::tool_schema_tokens(
-                s,
-                Some(self.model),
-            ))
-        });
-        (catalog, token_est)
+        let (catalog, branch_tokens, schema_tokens, notices) =
+            self.frozen_prefix.build_step_tool_catalog(
+                self.storage,
+                &self.services.bg_tasks,
+                self.thread_id,
+                self.model,
+                loaded.mode,
+                &loaded.history,
+                loaded.base_tokens,
+                ctx_window,
+                live_catalog,
+                &mut self.task_control_offered,
+                &mut self.prune_offered,
+            );
+        (
+            catalog,
+            StepTokenEstimate {
+                branch_tokens,
+                schema_tokens,
+            },
+            notices,
+        )
     }
 }
