@@ -84,18 +84,8 @@ impl StorageHandle {
         self.write(move |conn| {
             exec_cached(
                 conn,
-                "INSERT INTO subagent_transcript_nodes
-                     (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    insert.id,
-                    insert.sub_run_id,
-                    insert.thread_id,
-                    insert.role.as_str(),
-                    insert.content,
-                    insert.provider_meta_json,
-                    insert.created_at_ms,
-                ],
+                "INSERT INTO subagent_transcript_nodes (id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![insert.id, insert.sub_run_id, insert.thread_id, insert.role.as_str(), insert.content, insert.provider_meta_json, insert.created_at_ms],
             )?;
             Ok(())
         })?;
@@ -107,13 +97,9 @@ impl StorageHandle {
         &self,
         sub_run_id: &str,
     ) -> BistreResult<Vec<SubagentTranscriptNode>> {
-        let conn = self.open_reader()?;
         query_all(
-            &conn,
-            "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms
-             FROM subagent_transcript_nodes
-             WHERE sub_run_id = ?1
-             ORDER BY rowid ASC",
+            &*self.open_reader()?,
+            "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid ASC",
             [sub_run_id],
             map_transcript_row,
         )
@@ -152,18 +138,8 @@ impl StorageHandle {
             )?;
             exec_cached(
                 tx,
-                "INSERT INTO subagent_mailbox
-                     (id, sub_run_id, seq, sender, delivery_mode, content, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    id,
-                    sub_run_id,
-                    next_seq,
-                    sender_owned,
-                    mode_owned,
-                    content,
-                    created_at
-                ],
+                "INSERT INTO subagent_mailbox (id, sub_run_id, seq, sender, delivery_mode, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, sub_run_id, next_seq, sender_owned, mode_owned, content, created_at],
             )?;
             Ok(SubagentMailboxMessage {
                 id,

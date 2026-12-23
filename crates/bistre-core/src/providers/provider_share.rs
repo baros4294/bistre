@@ -124,10 +124,7 @@ pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderShar
     use base64::Engine as _;
     let clean = raw.trim();
     if clean.len() > MAX_PROVIDER_SHARE_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "share_code_too_large",
-        ));
+        return Err(crate::tool_spill::err_invalid("share_code_too_large"));
     }
     let body = clean.strip_prefix(PROVIDER_SHARE_PREFIX).ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_prefix")
@@ -139,10 +136,7 @@ pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderShar
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_share_json"))?;
     crate::privacy_policy::require_secure_provider_url(payload.base_url.trim(), false)?;
     if payload.name.trim().is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_share_name",
-        ));
+        return Err(crate::tool_spill::err_invalid("invalid_share_name"));
     }
     Ok(payload)
 }

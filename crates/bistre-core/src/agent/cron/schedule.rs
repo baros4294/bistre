@@ -55,18 +55,12 @@ pub fn compute_next_run_unix_ms_in_tz(
 ) -> BistreResult<i64> {
     let raw = schedule_expr.trim();
     if raw.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_schedule",
-        ));
+        return Err(crate::tool_spill::err_invalid("empty_schedule"));
     }
     let (explicit_tz, body) = split_tz_prefix(raw);
     let body_trimmed = body.trim();
     if body_trimmed.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_schedule",
-        ));
+        return Err(crate::tool_spill::err_invalid("empty_schedule"));
     }
     let tz = match explicit_tz.or(default_tz.map(str::trim).filter(|s| !s.is_empty())) {
         Some(name) => CronTimezone::parse(name)?,
@@ -105,19 +99,13 @@ fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
         .filter(|&split| split > 0)
         .and_then(|split| spec.split_at_checked(split))
     else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_interval",
-        ));
+        return Err(crate::tool_spill::err_invalid("invalid_interval"));
     };
     let count: i64 = num_part.trim().parse().map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_interval_num")
     })?;
     if count <= 0 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "interval_must_be_positive",
-        ));
+        return Err(crate::tool_spill::err_invalid("interval_must_be_positive"));
     }
     let unit_ms = match unit {
         "s" => 1_000_i64,
@@ -125,10 +113,7 @@ fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
         "h" => 3_600_000_i64,
         "d" => 86_400_000_i64,
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_interval_unit",
-            ));
+            return Err(crate::tool_spill::err_invalid("invalid_interval_unit"));
         }
     };
     Ok(count.saturating_mul(unit_ms))
@@ -161,10 +146,7 @@ impl CronSpec {
     fn parse(expr: &str) -> BistreResult<Self> {
         let fields: Vec<&str> = expr.split_whitespace().collect();
         let [min_f, hour_f, day_f, month_f, dow_f] = fields.as_slice() else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "invalid_cron_expr",
-            ));
+            return Err(crate::tool_spill::err_invalid("invalid_cron_expr"));
         };
         let mut weekdays = parse_cron_field(dow_f, 0, 7)?;
         if weekdays & (1 << 7) != 0 {
