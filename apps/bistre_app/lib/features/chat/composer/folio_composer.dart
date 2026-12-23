@@ -330,7 +330,7 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     Widget liveButton() => ValueListenableBuilder<int>(
-      valueListenable: ctrl.voiceState,
+      valueListenable: ctrl.voiceControlsState,
       builder: (context, _, _) => BistreIconButton(
         icon: BistreUiIcon.audioLines,
         size: 15,
@@ -372,7 +372,7 @@ class _FolioComposerState extends State<FolioComposer> {
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
-        valueListenable: ctrl.voiceState,
+        valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
@@ -652,7 +652,7 @@ class _FolioComposerState extends State<FolioComposer> {
                                         ListenableBuilder(
                                           listenable: Listenable.merge([
                                             _textController,
-                                            ctrl.voiceState,
+                                            ctrl.voiceControlsState,
                                           ]),
                                           builder: (context, _) {
                                             final hasText =
