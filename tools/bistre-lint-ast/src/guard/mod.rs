@@ -83,7 +83,6 @@ pub(crate) const FLAG_POLICY_VERIFY_ONLY: u16 = 1 << 10;
 pub(crate) const FLAG_I18N_ONLY: u16 = 1 << 11;
 pub(crate) const FLAG_PRE_COMMIT: u16 = 1 << 12;
 pub(crate) const FLAG_POLICY_REHASH: u16 = 1 << 13;
-pub(crate) const FLAG_POLICY_REHASH_YES: u16 = 1 << 14;
 
 /// Configuration for running native repository guards.
 #[derive(Debug, Clone)]
@@ -354,14 +353,14 @@ fn apply_legacy_hygiene_allowlist(
                 format!(
                     "legacy_hygiene_allowlist entry `{key}` references removed or untracked file `{rel}`."
                 ),
-                "Prune stale legacy_hygiene_allowlist entries via interactive `just policy-rehash`.",
+                "Prune stale legacy_hygiene_allowlist entries via `just policy-rehash`.",
             ));
             continue;
         }
         let actual = raw_hits.get(key).map_or(0, Vec::len);
         if actual < cap {
             infos.push(format!(
-                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten during next policy update."
+                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten via `just policy-rehash`."
             ));
         }
     }
