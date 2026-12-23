@@ -16,9 +16,8 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::agent::agent_tools::ActiveToolCatalog;
-use crate::agent::delegate::{
-    HelperConfig, HelperContext, HelperRunOutcome, build_child_catalog, finish_helper_run_record,
-};
+use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome, build_child_catalog};
+use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::{
     ChildCapabilities, SubagentIsolation, SubagentProfile, attenuate_capabilities,
     load_subagent_profile,
@@ -41,7 +40,14 @@ pub(crate) fn persist_run_state(
     patch: AgentRunUpdate,
     ctx_label: &'static str,
 ) {
-    match storage.update_agent_run(sub_run_id.to_owned(), patch) {
+    let res = if patch.status.is_some() {
+        crate::engine::run_machine::transitions::transition_agent_run(storage, sub_run_id, patch)
+    } else {
+        crate::engine::run_machine::transitions::apply_run_metadata_update(
+            storage, sub_run_id, patch,
+        )
+    };
+    match res {
         Ok(run) => emit(events_tx, EngineEvent::RunStateChanged { run }),
         Err(err) => tracing::warn!(
             key = err.key.as_key(),
@@ -201,7 +207,7 @@ fn clear_conflict_diff(storage: &StorageHandle, sub_run_id: Option<&str>) {
         };
         note_write(
             "clear_conflict_diff",
-            storage.update_agent_run(srid.to_owned(), p),
+            crate::engine::run_machine::transitions::apply_run_metadata_update(storage, srid, p),
         );
     }
 }
@@ -392,8 +398,18 @@ async fn run_resumed_subagent_task(
         finalize_child_worktree_session(st, tx, Some(&run.id), wt.as_ref(), res.is_ok(), stopped)
             .await;
     let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
-    let (bg_st, summary) =
-        finish_helper_run_record(st, tx, Some(&run.id), &res, p_cancel, stopped, ov, cost);
+    let (bg_st, summary) = finish_helper_run_record(
+        st,
+        tx,
+        Some(&run.id),
+        &res,
+        HelperFinishMeta {
+            cancelled: p_cancel,
+            child_stopped: stopped,
+            status_override: ov,
+            cost_micros: cost,
+        },
+    );
     subagent_guard.finish_with_wakeup(subagent_wakeup(
         run.id,
         "resumed_subagent".to_owned(),

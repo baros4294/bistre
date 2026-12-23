@@ -173,6 +173,7 @@ impl StepTestHarness {
             current_parent_id: self.leaf_id.clone(),
             current_stream_node_id: "stream-node".to_owned(),
             step_index: 0,
+            pending_continuation_plan: None,
             run_step_seq: 0,
             total_cost: MoneyMicros::ZERO,
             cum_in_tokens: 0,

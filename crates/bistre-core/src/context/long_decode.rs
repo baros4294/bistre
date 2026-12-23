@@ -65,43 +65,9 @@ pub(crate) struct GeminiHopCtx<'a> {
     pub cancel_flag: &'a AtomicBool,
 }
 
-/// Extracts an opaque Gemini continuation token from a `generateContent` or Interactions frame.
-#[must_use]
-pub(crate) fn extract_gemini_continuation_token(val: &Value) -> Option<String> {
-    val.pointer("/candidates/0/continuationToken")
-        .or_else(|| val.pointer("/candidates/0/continuation_token"))
-        .or_else(|| val.pointer("/interaction/continuation_token"))
-        .or_else(|| val.pointer("/interaction/continuationToken"))
-        .or_else(|| val.get("continuationToken"))
-        .or_else(|| val.get("continuation_token"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-/// Returns `true` when a Gemini frame signals `CONTINUATION` / `requires_continuation`.
-#[must_use]
-pub(crate) fn is_gemini_continuation_frame(val: &Value) -> bool {
-    if val
-        .pointer("/candidates/0/finishReason")
-        .and_then(Value::as_str)
-        .is_some_and(|r| r.eq_ignore_ascii_case("CONTINUATION"))
-    {
-        return true;
-    }
-    if val
-        .pointer("/interaction/status")
-        .or_else(|| val.get("status"))
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.eq_ignore_ascii_case("requires_continuation"))
-    {
-        return true;
-    }
-    val.get("event_type")
-        .and_then(Value::as_str)
-        .is_some_and(|e| e == "interaction.requires_continuation")
-}
+pub(crate) use bistre_protocol::finish::{
+    extract_gemini_continuation_token, is_gemini_continuation_frame,
+};
 
 /// Clones the frozen baseline Gemini request and attaches `continuation_token` for the next
 /// client-side hop (never modifying `contents`/`input`, system instruction, or tools).

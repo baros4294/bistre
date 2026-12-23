@@ -162,8 +162,9 @@ pub(crate) async fn resolve_turn_continuation(
     if services.bg_tasks.has_active_non_daemon_tasks(thread_id)
         && *reactive_wakeups < MAX_REACTIVE_WAKEUPS
     {
-        match storage.update_agent_run(
-            run_id.to_owned(),
+        match crate::engine::run_machine::transitions::transition_agent_run(
+            storage,
+            run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::WaitingForTasks),
                 ..AgentRunUpdate::default()
@@ -221,8 +222,9 @@ pub(crate) async fn resolve_turn_continuation(
         if cancel_flag.load(Ordering::SeqCst) {
             return (Steering::Done, true);
         }
-        match storage.update_agent_run(
-            run_id.to_owned(),
+        match crate::engine::run_machine::transitions::transition_agent_run(
+            storage,
+            run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 ..AgentRunUpdate::default()

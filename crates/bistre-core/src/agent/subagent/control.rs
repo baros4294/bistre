@@ -303,8 +303,12 @@ impl ControlCtx<'_> {
         Ok(queued.seq)
     }
 
-    fn update_run(&self, id: String, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
-        let run = self.storage.update_agent_run(id, update)?;
+    fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
+        let run = crate::engine::run_machine::transitions::transition_agent_run(
+            self.storage,
+            id,
+            update,
+        )?;
         emit(
             self.events_tx,
             EngineEvent::RunStateChanged { run: run.clone() },
@@ -316,7 +320,7 @@ impl ControlCtx<'_> {
         let _signaled = self.registry.signal_stop(sub_run_id);
         let reason = format!("stopped_by_{}", self.actor.as_sender());
         let updated = self.update_run(
-            sub_run_id.to_owned(),
+            sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Stopped),
                 held_by: Some(Some(self.actor.as_sender().to_owned())),
@@ -375,7 +379,7 @@ impl ControlCtx<'_> {
             .clone()
             .ok_or_else(|| crate::tool_spill::err_internal("subagent_resume_unavailable"))?;
         let updated = self.update_run(
-            req.sub_run_id.clone(),
+            &req.sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 held_by: Some(None),

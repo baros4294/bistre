@@ -32,6 +32,7 @@ pub use dialect::{
 };
 pub mod export;
 pub use export::{ExportBranchScope, ThreadExportOptions};
+pub mod finish;
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
@@ -46,6 +47,8 @@ mod queries;
 mod records;
 mod rewind;
 mod rpc_meta;
+pub mod run_machine;
+pub use run_machine::{replay_types, stream_stitch};
 mod search_filter;
 pub mod semver;
 mod settings;

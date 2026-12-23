@@ -124,10 +124,25 @@ pub(crate) fn recover_interrupted_on_boot(
     storage.set_integrity_fault_listener(Arc::new(move |err| {
         crate::events::emit_diag(&fault_tx, err.key, err.detail_code.clone());
     }));
-    crate::events::note_write(
-        "boot_recover_interrupted_runs",
-        crate::durability::recover_interrupted_runs(storage, events_tx),
-    );
+    match crate::durability::recover_interrupted_runs(storage, events_tx) {
+        Ok(report) => {
+            let now_ms = turn_context::utc_now_unix_ms();
+            if let Err(err) = crate::engine::run_machine::recovery::consume_boot_recovery_report(
+                storage, events_tx, report, now_ms,
+            ) {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "consuming boot recovery report failed"
+                );
+            }
+        }
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "boot recovery of interrupted agent runs failed"
+            );
+        }
+    }
 }
 
 /// Resolved execution parameters shared by send, regenerate, and continue turn entrypoints.

@@ -60,8 +60,10 @@ pub(crate) fn settle_helper_reservation(
     } else {
         "settled"
     };
+    let request_key =
+        crate::engine::run_machine::llm_step_idempotency_key(helper_scope, step, 0, 0);
     reservation.settle_for_request(
-        Some(format!("{helper_scope}:step:{step}")),
+        Some(request_key),
         cost,
         usage.input_tokens,
         usage.output_tokens,

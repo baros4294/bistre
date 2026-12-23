@@ -272,8 +272,8 @@ class BistreQuickAskHost {
     'approval' =>
       masked
           ? 'Tool approval needed'
-          : '$threadTitle — ${(detail?.isNotEmpty ?? false) ? detail : 'Tool approval needed'}',
-    'failure' => masked ? 'Run failed' : '$threadTitle — Run failed',
+          : '$threadTitle - ${(detail?.isNotEmpty ?? false) ? detail : 'Tool approval needed'}',
+    'failure' => masked ? 'Run failed' : '$threadTitle - Run failed',
     _ => masked ? '' : threadTitle,
   };
 

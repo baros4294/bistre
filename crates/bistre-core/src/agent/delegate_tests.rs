@@ -242,25 +242,37 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
             DiagnosticKey::ProviderStreamInterrupted,
             "cancelled",
         )),
-        false,
-        true,
-        None,
-        MoneyMicros::from_micros(42),
+        HelperFinishMeta {
+            cancelled: false,
+            child_stopped: true,
+            status_override: None,
+            cost_micros: MoneyMicros::from_micros(42),
+        },
     );
     let stopped = storage.get_agent_run(&sub_id)?.ok_or("missing run")?;
     assert_eq!(stopped.status, RunStatus::Stopped);
 
+    let sub_id_2 = start_helper_run_record(
+        &storage,
+        &events_tx,
+        (&thread.id, &parent.id, "fix conflict"),
+        (12, 2, Some("worker")),
+        Some(("/tmp/wt-2".to_owned(), Some("deadbeef".to_owned()))),
+    )
+    .ok_or("expected second sub_run_id")?;
     finish_helper_run_record(
         &storage,
         &events_tx,
-        Some(&sub_id),
+        Some(&sub_id_2),
         &Ok("done".to_owned()),
-        false,
-        false,
-        Some(RunStatus::ConflictPreserved),
-        MoneyMicros::from_micros(99),
+        HelperFinishMeta {
+            cancelled: false,
+            child_stopped: false,
+            status_override: Some(RunStatus::ConflictPreserved),
+            cost_micros: MoneyMicros::from_micros(99),
+        },
     );
-    let conflict = storage.get_agent_run(&sub_id)?.ok_or("missing run")?;
+    let conflict = storage.get_agent_run(&sub_id_2)?.ok_or("missing run")?;
     assert_eq!(conflict.status, RunStatus::ConflictPreserved);
     storage.shutdown()?;
     Ok(())

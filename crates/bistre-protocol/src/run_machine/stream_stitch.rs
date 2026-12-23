@@ -5,22 +5,22 @@ use std::collections::VecDeque;
 
 use serde_json::Value;
 
-use crate::replay_policy::StoredToolCall;
+use crate::replay_types::StoredToolCall;
 
 /// Minimum overlap length (in Unicode scalar values) required for suffix-prefix deduplication.
-pub(crate) const MIN_STITCH_OVERLAP_CHARS: usize = 16;
+const MIN_STITCH_OVERLAP_CHARS: usize = 16;
 /// Maximum leading-edge window inspected for suffix-prefix deduplication.
-pub(crate) const MAX_STITCH_OVERLAP_CHARS: usize = 256;
+const MAX_STITCH_OVERLAP_CHARS: usize = 256;
 /// Maximum prefix tail retained for overlap detection (2x overlap window).
 const PREFIX_TAIL_CHARS: usize = MAX_STITCH_OVERLAP_CHARS * 2;
 /// Maximum rolling window entries retained for tool-call cycle detection.
-pub(crate) const TOOL_CYCLE_WINDOW: usize = 16;
+pub const TOOL_CYCLE_WINDOW: usize = 16;
 
 /// An unclosed `CommonMark` fenced code block active at the end of a partial reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OpenFence {
-    pub(crate) marker: char,
-    pub(crate) len: usize,
+pub struct OpenFence {
+    pub marker: char,
+    pub len: usize,
 }
 
 fn parse_fence_line(line: &str) -> Option<(char, usize, &str)> {
@@ -43,7 +43,7 @@ fn parse_fence_line(line: &str) -> Option<(char, usize, &str)> {
 /// Properly tracks nested 4+ backtick fences (a 3-backtick fence cannot close a 4-backtick block)
 /// and tilde (`~~~`) fences.
 #[must_use]
-pub(crate) fn open_fence_at_end(text: &str) -> Option<OpenFence> {
+pub fn open_fence_at_end(text: &str) -> Option<OpenFence> {
     let mut open: Option<OpenFence> = None;
     for raw_line in text.split('\n') {
         let Some((marker, len, rest)) = parse_fence_line(raw_line) else {
@@ -66,7 +66,7 @@ pub(crate) fn open_fence_at_end(text: &str) -> Option<OpenFence> {
 
 /// Returns the last `max_chars` characters of `text` on a valid UTF-8 boundary.
 #[must_use]
-pub(crate) fn trailing_chars(text: &str, max_chars: usize) -> &str {
+pub fn trailing_chars(text: &str, max_chars: usize) -> &str {
     let total = text.chars().count();
     if total <= max_chars {
         return text;
@@ -163,7 +163,7 @@ fn suffix_prefix_overlap_bytes(prefix_tail: &str, rem: &str) -> usize {
 /// Computes the byte offset in `incoming` to trim so `prefix` + `incoming[offset..]` avoids
 /// redundant re-opened fences and duplicated overlap spans.
 #[must_use]
-pub(crate) fn compute_stitch_trim_bytes(prefix: &str, incoming: &str) -> usize {
+pub fn compute_stitch_trim_bytes(prefix: &str, incoming: &str) -> usize {
     if prefix.is_empty() || incoming.is_empty() {
         return 0;
     }
@@ -174,7 +174,7 @@ pub(crate) fn compute_stitch_trim_bytes(prefix: &str, incoming: &str) -> usize {
 
 /// Same as [`compute_stitch_trim_bytes`] using precomputed `open_fence` and `prefix_tail`.
 #[must_use]
-pub(crate) fn compute_stitch_trim_bytes_with_fence(
+pub fn compute_stitch_trim_bytes_with_fence(
     open_fence: Option<OpenFence>,
     prefix_tail: &str,
     incoming: &str,
@@ -213,7 +213,7 @@ fn could_be_incomplete_fence_opener(open_fence: Option<OpenFence>, buf: &str) ->
 /// Leading-edge buffer for continuation hop `k >= 1` ensuring live UI deltas, WAL chunks, and
 /// final `stitch_outcome` emit byte-identical stitched output.
 #[derive(Debug, Default)]
-pub(crate) struct HopLeadingEdgeBuffer {
+pub struct HopLeadingEdgeBuffer {
     active: bool,
     open_fence: Option<OpenFence>,
     prefix_tail: String,
@@ -224,7 +224,7 @@ pub(crate) struct HopLeadingEdgeBuffer {
 impl HopLeadingEdgeBuffer {
     /// Pass-through buffer for hop `k == 0` (zero buffering latency).
     #[must_use]
-    pub(crate) fn passthrough() -> Self {
+    pub fn passthrough() -> Self {
         Self {
             active: false,
             open_fence: None,
@@ -236,7 +236,7 @@ impl HopLeadingEdgeBuffer {
 
     /// Buffering stitcher for hop `k >= 1`, anchored to the accumulated prefix text.
     #[must_use]
-    pub(crate) fn for_continuation(accumulated_prefix: &str) -> Self {
+    pub fn for_continuation(accumulated_prefix: &str) -> Self {
         if accumulated_prefix.is_empty() {
             return Self::passthrough();
         }
@@ -250,24 +250,24 @@ impl HopLeadingEdgeBuffer {
     }
 
     /// Feeds a streamed text delta and returns any text now guaranteed safe to emit to UI + WAL.
-    pub(crate) fn push(&mut self, delta: &str) -> String {
+    pub fn push(&mut self, delta: &str) -> String {
         if !self.active || self.resolved {
             return delta.to_owned();
         }
         self.buf.push_str(delta);
         if self.can_resolve_now() {
-            self.resolve_and_drain()
+            self.drain_resolved()
         } else {
             String::new()
         }
     }
 
     /// Flushes any remaining buffered leading-edge bytes at hop end.
-    pub(crate) fn finish(&mut self) -> String {
+    pub fn finish(&mut self) -> String {
         if !self.active || self.resolved {
             return String::new();
         }
-        self.resolve_and_drain()
+        self.drain_resolved()
     }
 
     fn can_resolve_now(&self) -> bool {
@@ -283,7 +283,7 @@ impl HopLeadingEdgeBuffer {
         rem_chars >= MIN_STITCH_OVERLAP_CHARS && !self.prefix_tail.contains(rem)
     }
 
-    fn resolve_and_drain(&mut self) -> String {
+    fn drain_resolved(&mut self) -> String {
         self.resolved = true;
         let skip =
             compute_stitch_trim_bytes_with_fence(self.open_fence, &self.prefix_tail, &self.buf);
@@ -312,7 +312,7 @@ fn canonicalize_json(val: &Value) -> Value {
 /// Canonicalizes a batch of tool calls (sorting JSON argument keys deterministically) so
 /// whitespace or key-order jitter cannot evade cycle detection.
 #[must_use]
-pub(crate) fn canonical_tool_batch_signature(calls: &[StoredToolCall]) -> String {
+pub fn canonical_tool_batch_signature(calls: &[StoredToolCall]) -> String {
     calls
         .iter()
         .map(|c| {
@@ -329,7 +329,7 @@ pub(crate) fn canonical_tool_batch_signature(calls: &[StoredToolCall]) -> String
 /// Detects period-1 repeats (4 identical batches in a row) and period-2 alternating cycles
 /// (`A -> B -> A -> B -> A`) before committing the offending tool turn.
 #[must_use]
-pub(crate) fn detect_tool_cycle(history: &VecDeque<String>, next_sig: &str) -> bool {
+pub fn detect_tool_cycle(history: &VecDeque<String>, next_sig: &str) -> bool {
     let n = history.len();
     // Period-1: 3 consecutive prior occurrences of `next_sig` (making 4 total).
     if n >= 3
@@ -358,7 +358,7 @@ pub(crate) fn detect_tool_cycle(history: &VecDeque<String>, next_sig: &str) -> b
 }
 
 /// Records `sig` into the bounded rolling window after cycle detection passes.
-pub(crate) fn record_tool_batch_signature(history: &mut VecDeque<String>, sig: String) {
+pub fn record_tool_batch_signature(history: &mut VecDeque<String>, sig: String) {
     if history.len() >= TOOL_CYCLE_WINDOW {
         history.pop_front();
     }

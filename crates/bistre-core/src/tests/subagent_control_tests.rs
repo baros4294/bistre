@@ -133,8 +133,10 @@ fn all_actions() -> [SubagentControlAction; 4] {
 fn dummy_resume_env(
     fx: &OwnershipFixture,
 ) -> Result<SubagentResumeEnv, Box<dyn std::error::Error>> {
+    let engine_dir = fx.dir.path().join("resume_engine");
+    std::fs::create_dir_all(&engine_dir)?;
     let engine = crate::InProcessEngine::open_for_test(
-        fx.dir.path(),
+        &engine_dir,
         crate::http_clients::provider_client()?,
     )?;
     let wake = Arc::new(tokio::sync::Notify::new());

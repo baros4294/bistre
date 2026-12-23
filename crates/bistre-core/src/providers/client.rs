@@ -549,11 +549,21 @@ where
         let mut effective_opts = options.clone();
         if provider.dialect == ProviderDialect::Anthropic {
             let mut push_beta = |flag: bool, header: &str| {
-                if flag && !effective_opts.anthropic_beta_headers.iter().any(|b| b == header) {
-                    effective_opts.anthropic_beta_headers.push(header.to_owned());
+                if flag
+                    && !effective_opts
+                        .anthropic_beta_headers
+                        .iter()
+                        .any(|b| b == header)
+                {
+                    effective_opts
+                        .anthropic_beta_headers
+                        .push(header.to_owned());
                 }
             };
-            push_beta(!uploaded.refs.is_empty(), bistre_protocol::dialect::ANTHROPIC_BETA_FILES);
+            push_beta(
+                !uploaded.refs.is_empty(),
+                bistre_protocol::dialect::ANTHROPIC_BETA_FILES,
+            );
             push_beta(
                 effective_opts.anthropic_server_compaction,
                 bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT,
@@ -573,9 +583,15 @@ where
                     &uploaded.refs,
                     opts,
                 )
-            });
+            })
+            .with_continuation_token(opts, store_server_state);
             if let (Some(id), Some(body)) = (options.raw_request_id, &w.body) {
-                crate::raw_exchange::record_request_if_allowed(id, &w.url, body, options.private_requests);
+                crate::raw_exchange::record_request_if_allowed(
+                    id,
+                    &w.url,
+                    body,
+                    options.private_requests,
+                );
             }
             w
         };

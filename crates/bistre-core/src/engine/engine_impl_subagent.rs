@@ -161,9 +161,11 @@ impl InProcessEngine {
             conflict_diff,
             ..bistre_storage::AgentRunUpdate::default()
         };
-        let run = self
-            .storage
-            .update_agent_run(sub_run_id.to_owned(), patch)?;
+        let run = crate::engine::run_machine::transitions::transition_agent_run(
+            &self.storage,
+            sub_run_id,
+            patch,
+        )?;
         emit(&self.events_tx, EngineEvent::RunStateChanged { run });
         Ok(())
     }

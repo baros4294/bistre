@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "scenario": "multi_step_tool_loop_with_retry",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700000000000,
+  "clock_step_ms": 250,
+  "max_steps": 6,
+  "max_transport_retries": 2,
+  "user_prompt": "Inspect Cargo.toml and summarize the crate name.",
+  "llm_turns": [
+    {
+      "kind": "error",
+      "diagnostic": "ProviderStreamInterrupted",
+      "detail": "transient_reset"
+    },
+    {
+      "kind": "ok",
+      "text": "Reading Cargo.toml now.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "call-read-1",
+          "name": "read",
+          "arguments_json": "{\"path\":\"Cargo.toml\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "The workspace crate is bistre-core.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "tool_outputs": {
+    "call-read-1": {
+      "ok": true,
+      "output_text": "[package]\nname = \"bistre-core\""
+    }
+  },
+  "expected": {
+    "final_status": "completed",
+    "final_assistant_text": "The workspace crate is bistre-core.",
+    "request_id_suffixes": [
+      ":llm:0:c0:r0",
+      ":llm:0:c0:r1",
+      ":llm:1:c0:r0"
+    ],
+    "forbidden_tool_substrings": [
+      "Step ",
+      "elapsed"
+    ]
+  }
+}

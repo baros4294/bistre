@@ -17,9 +17,14 @@ use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 
 use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
+use crate::agent::subagent::journal::{
+    journal_subagent_tool_finish, journal_subagent_tool_start, new_subagent_machine,
+    step_subagent_stream_completed, step_subagent_tool_batch,
+};
 use crate::agent::subagent::tool_exec::{
     execute_subagent_tool_call, settle_helper_reservation, stream_with_combined_cancel,
 };
+use crate::engine::run_machine::{AgentRunMachine, RunEvent};
 use crate::{
     agent_tools::ActiveToolCatalog,
     compaction::{compact_subagent_history_summary, format_subagent_task_prompt},
@@ -234,7 +239,7 @@ impl Helper<'_> {
         history: &mut Vec<NodeRecord>,
         step_budget: (u32, u32, Duration),
         total_cost: &mut MoneyMicros,
-    ) -> BistreResult<crate::providers::StreamOutcome> {
+    ) -> BistreResult<(crate::providers::StreamOutcome, MoneyMicros)> {
         let (adv, overrides, is_local, tools_wire, tools_canonical) = env;
         let (step, max_steps, remaining) = step_budget;
         let (provider, model) = (self.ctx.provider, self.ctx.model);
@@ -292,12 +297,14 @@ impl Helper<'_> {
         let res =
             stream_with_combined_cancel(self, history, gen_p, &options, stop_scope, remaining)
                 .await?;
-        if let Some(r) = reservation {
-            let cost =
-                settle_helper_reservation(self, r, adv, &res, (stop_scope.scope, est_in, step))?;
-            *total_cost = total_cost.saturating_add(cost);
-        }
-        Ok(res)
+        let step_cost = match reservation {
+            Some(r) => {
+                settle_helper_reservation(self, r, adv, &res, (stop_scope.scope, est_in, step))?
+            }
+            None => MoneyMicros::ZERO,
+        };
+        *total_cost = total_cost.saturating_add(step_cost);
+        Ok((res, step_cost))
     }
 
     async fn run_steps_inner(
@@ -317,18 +324,28 @@ impl Helper<'_> {
         );
         let max_steps = self.cfg.max_steps.max(start_step.saturating_add(1));
         let deadline = Instant::now() + self.cfg.deadline.unwrap_or(HELPER_WALL_CLOCK_DEADLINE);
+        let mut machine = new_subagent_machine(
+            stop_scope.scope.to_owned(),
+            self.thread_id.to_owned(),
+            max_steps,
+        );
 
         for step in start_step..max_steps {
             if self.is_cancelled(stop_scope) {
+                drop(AgentRunMachine::step(machine, RunEvent::CancelRequested));
                 self.persist_reconciled_stop(history, None, step);
                 return Err(cancelled());
+            }
+            machine = AgentRunMachine::step(machine, RunEvent::StartStep).0;
+            if machine.phase.is_terminal() {
+                break;
             }
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 self.persist_reconciled_stop(history, None, step);
                 return Err(crate::tool_spill::err_step_limit("helper_deadline"));
             };
             let next = step.saturating_add(1);
-            let res = self
+            let (res, step_cost) = self
                 .stream_one_step(
                     &step_env,
                     stop_scope,
@@ -337,11 +354,20 @@ impl Helper<'_> {
                     total_cost,
                 )
                 .await?;
-            if res.cancelled || self.is_cancelled(stop_scope) {
+            let is_stopped = res.cancelled || self.is_cancelled(stop_scope);
+            machine = step_subagent_stream_completed(
+                machine,
+                stop_scope.scope,
+                step,
+                res.tool_calls.clone(),
+                is_stopped,
+                step_cost,
+            );
+            if is_stopped {
                 self.persist_reconciled_stop(history, None, next);
                 return Err(cancelled());
             }
-            if res.tool_calls.is_empty() {
+            if machine.phase.is_terminal() || res.tool_calls.is_empty() {
                 let final_node = self.node(NodeRole::Assistant, res.full_text.clone(), None);
                 self.persist_transcript_node(&final_node, next);
                 return Ok(res.full_text);
@@ -356,10 +382,16 @@ impl Helper<'_> {
             let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
             self.persist_transcript_node(&asst_node, next);
             history.push(asst_node);
-            if self
+            let (stopped, any_ok, all_failed) = self
                 .append_tool_results(history, res.tool_calls, next, stop_scope)
-                .await
-            {
+                .await;
+            machine = step_subagent_tool_batch(
+                machine,
+                any_ok,
+                all_failed,
+                stopped || self.is_cancelled(stop_scope),
+            );
+            if stopped {
                 self.persist_reconciled_stop(history, Some(""), next);
                 return Err(cancelled());
             }
@@ -373,17 +405,25 @@ impl Helper<'_> {
         calls: Vec<StoredToolCall>,
         step_index: u32,
         stop_scope: &ChildStopScope<'_>,
-    ) -> bool {
+    ) -> (bool, bool, bool) {
+        let (mut any_ok, mut any_failed) = (false, false);
         for call in calls {
             if self.is_cancelled(stop_scope) {
                 stop_scope.combined.store(true, Ordering::SeqCst);
-                return true;
+                return (true, any_ok, any_failed && !any_ok);
             }
+            journal_subagent_tool_start(self.storage, self.sub_run_id, step_index, &call);
             let (raw_text, is_error) =
                 match execute_subagent_tool_call(self, &call, stop_scope).await {
                     Ok(out) => (out.output_text, !out.ok),
                     Err(err) => (format!("Error: {}", err.key.as_key()), true),
                 };
+            if is_error {
+                any_failed = true;
+            } else {
+                any_ok = true;
+            }
+            journal_subagent_tool_finish(self.storage, self.sub_run_id, &call.call_id, is_error);
             let dir = &self.services.data_dir;
             let text = crate::tools::tool_spill::spill_off_worker(
                 dir,
@@ -402,6 +442,6 @@ impl Helper<'_> {
             self.persist_transcript_node(&tool_node, step_index);
             history.push(tool_node);
         }
-        false
+        (false, any_ok, any_failed && !any_ok)
     }
 }

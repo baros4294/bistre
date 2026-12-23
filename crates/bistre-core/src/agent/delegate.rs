@@ -8,18 +8,19 @@ use std::{
 };
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreResult, EngineEvent, MoneyMicros, ProviderProfile, RunStatus,
-    ThreadMode, ToolRiskTier, UnattendedPolicy,
+    BistreResult, EngineEvent, MoneyMicros, ProviderProfile, ThreadMode, ToolRiskTier,
+    UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
+use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    ResolvedSubagentSpec, SubagentResumeEnv, persist_run_state, resolve_subagent_spec,
-    run_worktree_helper_task,
+    ResolvedSubagentSpec, SubagentResumeEnv, resolve_subagent_spec, run_worktree_helper_task,
 };
+use crate::engine::run_machine::transitions::apply_run_metadata_update;
 use crate::{
     agent::subagent::scheduler::BuildCommandEnv,
     agent_tools::ActiveToolCatalog,
@@ -27,7 +28,7 @@ use crate::{
     compaction::StageHandoffLedgers,
     engine_runs::StreamServices,
     events::{emit, note_write},
-    subagents::{cap_subagent_summary, format_helper_results},
+    subagents::format_helper_results,
     tools::ToolExecutionOutput,
 };
 
@@ -238,10 +239,12 @@ pub(crate) async fn run_helpers(
                         events_tx,
                         sub_rid.as_deref(),
                         &outcome.result,
-                        ctx.cancel_flag.load(Ordering::SeqCst),
-                        outcome.child_stopped,
-                        status_override,
-                        outcome.total_cost,
+                        HelperFinishMeta {
+                            cancelled: ctx.cancel_flag.load(Ordering::SeqCst),
+                            child_stopped: outcome.child_stopped,
+                            status_override,
+                            cost_micros: outcome.total_cost,
+                        },
                     );
                     outcome.result
                 }
@@ -342,10 +345,12 @@ fn launch_background_helpers(
                 &env.events_tx,
                 sub_id.as_deref(),
                 &out.result,
-                p_cancel,
-                out.child_stopped,
-                ov,
-                out.total_cost,
+                HelperFinishMeta {
+                    cancelled: p_cancel,
+                    child_stopped: out.child_stopped,
+                    status_override: ov,
+                    cost_micros: out.total_cost,
+                },
             );
             let wid = sub_id.unwrap_or_else(|| format!("helper_{}", index + 1));
             guard.finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
@@ -402,87 +407,12 @@ pub(crate) fn start_helper_run_record(
     };
     if let Some(updated) = note_write(
         "helper_run_meta",
-        storage.update_agent_run(id.clone(), patch),
+        apply_run_metadata_update(storage, &id, patch),
     ) {
         run = updated;
     }
     emit(events_tx, EngineEvent::RunStateChanged { run });
     Some(id)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit terminal status attribution preserving Stopped, ReviewPending, and ConflictPreserved states."
-)]
-pub(crate) fn finish_helper_run_record(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    sub_run_id: Option<&str>,
-    res: &BistreResult<String>,
-    parent_cancelled: bool,
-    child_stopped: bool,
-    status_override: Option<RunStatus>,
-    cost_micros: MoneyMicros,
-) -> (BackgroundTaskStatus, String) {
-    use BackgroundTaskStatus as B;
-    use RunStatus as R;
-    let existing = sub_run_id.and_then(|id| match storage.get_agent_run(id) {
-        Ok(run) => run.map(|r| r.status),
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                sub_run_id = id,
-                "failed reading helper run status"
-            );
-            None
-        }
-    });
-    let sum = |prefix: &str| match res {
-        Ok(s) => cap_subagent_summary(s),
-        Err(err) => format!("{prefix}: {err}"),
-    };
-    let (bg_status, run_status, summary_text, err_key) = if status_override
-        == Some(R::ConflictPreserved)
-        || existing == Some(R::ConflictPreserved)
-    {
-        (
-            B::Completed,
-            R::ConflictPreserved,
-            sum("Conflict preserved"),
-            None,
-        )
-    } else if child_stopped || existing == Some(R::Stopped) {
-        (B::Killed, R::Stopped, "Stopped".to_owned(), None)
-    } else if let Some(ov) = status_override {
-        (B::Completed, ov, sum("Helper finished"), None)
-    } else {
-        match res {
-            Ok(s) => (B::Completed, R::Completed, cap_subagent_summary(s), None),
-            Err(e) if parent_cancelled => (
-                B::Killed,
-                R::Cancelled,
-                format!("Cancelled: {e}"),
-                Some(e.key.as_key().to_owned()),
-            ),
-            Err(e) => (
-                B::Failed,
-                R::Failed,
-                format!("Helper failed: {e}"),
-                Some(e.key.as_key().to_owned()),
-            ),
-        }
-    };
-    if let Some(id) = sub_run_id {
-        let patch = AgentRunUpdate {
-            status: Some(run_status),
-            partial_text_buffer: Some(summary_text.clone()),
-            cost_micros: Some(cost_micros),
-            error_key: Some(err_key),
-            ..AgentRunUpdate::default()
-        };
-        persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
-    }
-    (bg_status, summary_text)
 }
 
 async fn acquire_writer_permit(

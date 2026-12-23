@@ -10,6 +10,7 @@ use serde_json::json;
 use tempfile::tempdir;
 use tokio::sync::broadcast;
 
+use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::worktree::{gc_expired_subagent_worktrees, prepare_overlay_worktree};
 use crate::tools::ReadLedger;
 
@@ -74,15 +75,18 @@ async fn subagent_crash_leaked_worktree_prunes_while_conflict_preserved_survives
         },
     )?;
     let (events_tx, _rx) = broadcast::channel::<EngineEvent>(16);
-    let (bg_status, _summary) = crate::agent::delegate::finish_helper_run_record(
+    let finish_meta = HelperFinishMeta {
+        cancelled: false,
+        child_stopped: false,
+        status_override: Some(RunStatus::ConflictPreserved),
+        cost_micros: MoneyMicros::ZERO,
+    };
+    let (bg_status, _summary) = finish_helper_run_record(
         &storage,
         &events_tx,
         Some(&conflict_run.id),
         &Ok("diff conflicted".to_owned()),
-        false,
-        false,
-        Some(RunStatus::ConflictPreserved),
-        MoneyMicros::ZERO,
+        finish_meta,
     );
     assert_eq!(bg_status, bistre_protocol::BackgroundTaskStatus::Completed);
 

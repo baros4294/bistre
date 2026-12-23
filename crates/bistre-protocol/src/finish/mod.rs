@@ -4,12 +4,13 @@
 //! `response.failed` `ResponseError {code, message}`, and Chat `finish_reason`,
 //! Gemini `FinishReason` including `CONTINUATION`, and Interactions `interaction.*` events).
 
-use bistre_protocol::ProviderDialect;
 use serde_json::Value;
+
+use crate::ProviderDialect;
 
 /// Stream termination progress: `Soft` allows trailing usage frames; `Hard` ends the SSE read loop.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StreamTerminal {
+pub enum StreamTerminal {
     #[default]
     Open,
     Soft,
@@ -17,30 +18,32 @@ pub(crate) enum StreamTerminal {
 }
 
 impl StreamTerminal {
-    pub(crate) const fn is_seen(self) -> bool {
+    #[must_use]
+    pub const fn is_seen(self) -> bool {
         !matches!(self, Self::Open)
     }
 
-    pub(crate) const fn is_hard(self) -> bool {
+    #[must_use]
+    pub const fn is_hard(self) -> bool {
         matches!(self, Self::Hard)
     }
 
-    pub(crate) fn mark_soft(&mut self) {
+    pub fn mark_soft(&mut self) {
         if matches!(self, Self::Open) {
             *self = Self::Soft;
         }
     }
 
-    pub(crate) fn mark_hard(&mut self) {
+    pub fn mark_hard(&mut self) {
         *self = Self::Hard;
     }
 }
 
 /// Longest provider-written error detail kept.
-pub(crate) const MAX_REASON_CHARS: usize = 200;
+pub const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FinishKind {
+pub enum FinishKind {
     /// A normal end of the reply.
     Stop,
     /// The reply asked for tools (another step follows).
@@ -59,9 +62,48 @@ pub(crate) enum FinishKind {
     Error { retryable: bool, code: String },
 }
 
+/// Extracts an opaque Gemini continuation token from a `generateContent` or Interactions frame.
+#[must_use]
+pub fn extract_gemini_continuation_token(val: &Value) -> Option<String> {
+    val.pointer("/candidates/0/continuationToken")
+        .or_else(|| val.pointer("/candidates/0/continuation_token"))
+        .or_else(|| val.pointer("/interaction/continuation_token"))
+        .or_else(|| val.pointer("/interaction/continuationToken"))
+        .or_else(|| val.get("continuationToken"))
+        .or_else(|| val.get("continuation_token"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Returns `true` when a Gemini frame signals `CONTINUATION` / `requires_continuation`.
+#[must_use]
+pub fn is_gemini_continuation_frame(val: &Value) -> bool {
+    if val
+        .pointer("/candidates/0/finishReason")
+        .and_then(Value::as_str)
+        .is_some_and(|r| r.eq_ignore_ascii_case("CONTINUATION"))
+    {
+        return true;
+    }
+    if val
+        .pointer("/interaction/status")
+        .or_else(|| val.get("status"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("requires_continuation"))
+    {
+        return true;
+    }
+    val.get("event_type")
+        .and_then(Value::as_str)
+        .is_some_and(|e| e == "interaction.requires_continuation")
+}
+
 /// The provider's own words about an error, bounded and stripped of control characters and of
 /// the `;` and `=` separators diagnostic details use.
-pub(crate) fn sanitize_reason(raw: &str) -> String {
+#[must_use]
+pub fn sanitize_reason(raw: &str) -> String {
     raw.chars()
         .filter(|c| !c.is_control())
         .map(|c| if matches!(c, ';' | '=') { ',' } else { c })
@@ -73,7 +115,8 @@ pub(crate) fn sanitize_reason(raw: &str) -> String {
 }
 
 /// The human message of a provider error body, if it has one.
-pub(crate) fn provider_reason(body: &str) -> Option<String> {
+#[must_use]
+pub fn provider_reason(body: &str) -> Option<String> {
     let Ok(val) = serde_json::from_str::<Value>(body.trim()) else {
         return None;
     };
@@ -109,7 +152,8 @@ fn is_retryable_error_code(code: &str) -> bool {
         .any(|c| trimmed.eq_ignore_ascii_case(c))
 }
 
-pub(crate) fn error_from_raw_text(raw: &str) -> FinishKind {
+#[must_use]
+pub fn error_from_raw_text(raw: &str) -> FinishKind {
     let clean = sanitize_reason(raw);
     let lower = raw.to_ascii_lowercase();
     let retryable = is_retryable_error_code(&lower)
@@ -246,7 +290,7 @@ fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
     {
         return Some(reason);
     }
-    if crate::long_decode::is_gemini_continuation_frame(val) {
+    if is_gemini_continuation_frame(val) {
         return Some(FinishKind::Continuation);
     }
     let err = val
@@ -278,7 +322,8 @@ fn gemini_finish_of_frame(val: &Value) -> Option<FinishKind> {
 }
 
 /// The finish this frame reports, including SSE `event: error` headers.
-pub(crate) fn finish_of_frame_with_event(
+#[must_use]
+pub fn finish_of_frame_with_event(
     dialect: ProviderDialect,
     sse_event: Option<&str>,
     val: &Value,
@@ -297,7 +342,8 @@ pub(crate) fn finish_of_frame_with_event(
 }
 
 /// The finish this frame reports, if it is a terminal (or error) frame.
-pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
+#[must_use]
+pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKind> {
     // A plain JSON error body (often with HTTP 200) in any dialect, including string envelopes.
     if let Some(err) = val
         .get("error")
@@ -343,102 +389,4 @@ fn chat_finish(val: &Value) -> Option<FinishKind> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
-        let Ok(v) = serde_json::from_str::<Value>(raw) else {
-            return None;
-        };
-        finish_of_frame(dialect, &v)
-    }
-
-    #[test]
-    fn every_dialect_reports_how_the_reply_ended() {
-        use ProviderDialect as D;
-        assert_eq!(
-            finish(
-                D::Anthropic,
-                r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#
-            ),
-            Some(FinishKind::Length)
-        );
-        assert_eq!(
-            finish(
-                D::Anthropic,
-                r#"{"type":"message_delta","delta":{"stop_reason":"pause_turn"}}"#
-            ),
-            Some(FinishKind::PauseTurn)
-        );
-        assert_eq!(
-            finish(
-                D::Anthropic,
-                r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#
-            ),
-            Some(FinishKind::Error {
-                retryable: true,
-                code: "overloaded_error".to_owned()
-            })
-        );
-        assert_eq!(
-            finish(
-                D::OpenAi,
-                r#"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#
-            ),
-            Some(FinishKind::Length)
-        );
-        assert_eq!(
-            finish(
-                D::CustomOpenAi,
-                r#"{"choices":[{"delta":{},"finish_reason":"content_filter"}]}"#
-            ),
-            Some(FinishKind::Refusal)
-        );
-        assert_eq!(
-            finish(
-                D::GoogleGemini,
-                r#"{"candidates":[{"finishReason":"SAFETY"}]}"#
-            ),
-            Some(FinishKind::Refusal)
-        );
-        assert_eq!(
-            finish(
-                D::GoogleGemini,
-                r#"{"event_type":"interaction.requires_action","interaction":{"id":"i1","status":"requires_action"}}"#
-            ),
-            Some(FinishKind::ToolUse)
-        );
-        assert_eq!(
-            finish(
-                D::GoogleGemini,
-                r#"{"event_type":"interaction.completed","interaction":{"id":"i2","status":"requires_action"}}"#
-            ),
-            Some(FinishKind::ToolUse)
-        );
-        assert_eq!(
-            finish(
-                D::CustomOpenAi,
-                r#"{"error":{"message":"model not found","code":"model_not_found"}}"#
-            ),
-            Some(FinishKind::Error {
-                retryable: false,
-                code: "model_not_found".to_owned()
-            })
-        );
-    }
-
-    #[test]
-    fn provider_reasons_are_bounded_and_cannot_forge_detail_fields() {
-        assert_eq!(
-            provider_reason(r#"{"error":{"message":"model x;retry_after_ms=1 not found\n"}}"#)
-                .as_deref(),
-            Some("model x,retry_after_ms,1 not found")
-        );
-        let long = format!(r#"{{"error":{{"message":"{}"}}}}"#, "a".repeat(500));
-        assert_eq!(
-            provider_reason(&long).map(|r| r.chars().count()),
-            Some(MAX_REASON_CHARS)
-        );
-        assert_eq!(provider_reason("not json"), None);
-    }
-}
+mod tests;

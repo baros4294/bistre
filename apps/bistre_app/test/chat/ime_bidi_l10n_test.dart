@@ -256,7 +256,7 @@ void main() {
       const asciiSeq = 'sequenceDiagram\nA->>B: Hi';
       const tallSeq =
           'sequenceDiagram\n'
-          'participant A as Nguyễn Tiến Dũng — Phê duyệt kế hoạch triển khai\n'
+          'participant A as Nguyễn Tiến Dũng - Phê duyệt kế hoạch triển khai\n'
           'participant B as مراجعة معمارية النظام وتدقيق الأمان\n'
           'A->>B: Xác nhận hoàn tất kiểm thử';
       final asciiLayout = MermaidCanvasView.debugMeasureLayout(asciiSeq);
