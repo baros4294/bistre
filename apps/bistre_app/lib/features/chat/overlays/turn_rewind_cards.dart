@@ -60,14 +60,16 @@ int countFilesForTurn(String turnNodeId, FolioController ctrl) {
 Widget buildRewindErrorBanner(
   BistreThemeData t,
   BistreLocalizationController l,
-  FolioController ctrl, {
-  required String scope,
-  required RewindDiag diag,
-  required L10nKey msg,
+  FolioController ctrl,
+  String scope,
+  RewindDiag diag,
+  L10nKey msg, {
   required VoidCallback? onRetry,
   String? targetTag,
   VoidCallback? onDismiss,
-}) => DiagnosticBannerSurface(
+}) => buildDiagnosticBannerSurface(
+  t,
+  l,
   key: ValueKey<String>('rewind_${scope}_error'),
   dotColor: t.statusErr,
   message: l.t(msg),
@@ -98,10 +100,10 @@ Widget buildRewindTurnRow(
   BistreThemeData t,
   BistreLocalizationController l,
   FolioController ctrl,
-  EngineNode turn, {
-  required bool selected,
-  required VoidCallback? onTap,
-}) {
+  EngineNode turn,
+  bool selected,
+  VoidCallback? onTap,
+) {
   final summary = plainPreview(turn.content);
   final count = countFilesForTurn(turn.id, ctrl);
   final accent = selected ? t.accentBrass : t.inkMuted;
@@ -110,10 +112,10 @@ Widget buildRewindTurnRow(
       onTap: onTap,
       semanticsLabel: summary,
       selected: selected,
-      builder: (_, hovered, _) => bistrePanel(
+      builder: (_, hov, _) => bistrePanel(
         selected
             ? t.accentBrass.withValues(alpha: 0.14)
-            : (hovered ? t.bgElevated : t.bgSurface),
+            : (hov ? t.bgElevated : t.bgSurface),
         radius: BistreRadius.control,
         border: selected ? t.accentBrass : t.borderHairline,
         child: BistreSpacing.xy(10, 8).pad(
@@ -142,10 +144,10 @@ Widget buildRewindTurnRow(
 Widget buildRewindFileCard(
   BistreThemeData t,
   BistreLocalizationController l,
-  EngineRewindFilePreview file, {
-  required bool overwrite,
-  required ValueChanged<bool> onToggle,
-}) {
+  EngineRewindFilePreview file,
+  bool overwrite,
+  ValueChanged<bool> onToggle,
+) {
   final (key, color) = switch (file.action) {
     EngineRewindFileAction.restore => (
       L10nKey.rewindActionRestore,

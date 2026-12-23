@@ -23,11 +23,6 @@ const String kAbsentFileDigest = 'absent';
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
 
-typedef _FilesPayload = ({
-  List<EngineChatFile> files,
-  List<EngineCheckpoint> checkpoints,
-});
-
 /// Studio > Files: every file of the open chat (the ones you sent, the ones replies and
 /// tools made, and the workspace files the agent edited), newest first, filtered by kind.
 /// A sent or made file opens its preview and can be found in the chat; an edited file
@@ -70,7 +65,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
-    _FilesPayload data,
+    ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints}) data,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
@@ -128,15 +123,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ? L10nKey.studioFilesEmpty
           : L10nKey.studioFilesNoneOfKind,
     );
-    final panelState = isLoading
-        ? (hasAnyRaw
-              ? AsyncPanelState.refreshing(payload)
-              : const AsyncPanelState<_FilesPayload>.loading())
-        : error != null && !hasAnyRaw
-        ? AsyncPanelState<_FilesPayload>.error(error)
-        : shown.isEmpty && checkpoints.isEmpty
-        ? const AsyncPanelState<_FilesPayload>.empty()
-        : AsyncPanelState.ready(payload);
+    final AsyncPanelState<
+      ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+    >
+    panelState;
+    if (isLoading && !hasAnyRaw) {
+      panelState = const AsyncPanelState.loading();
+    } else if (isLoading && hasAnyRaw) {
+      panelState = AsyncPanelState.refreshing(payload);
+    } else if (error != null && !hasAnyRaw) {
+      panelState = AsyncPanelState.error(error);
+    } else if (shown.isEmpty && checkpoints.isEmpty) {
+      panelState = const AsyncPanelState.empty();
+    } else {
+      panelState = AsyncPanelState.ready(payload);
+    }
 
     Widget emptyCard() => FolioSurface(
       tone: FolioTone.elevated,
@@ -163,7 +164,9 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               BistreDropdownOption<ChatFileFilter>(value: v, label: l10n.t(k)),
           ],
         ).align(AlignmentDirectional.centerStart),
-        FolioAsyncPanel(
+        FolioAsyncPanel<
+          ({List<EngineChatFile> files, List<EngineCheckpoint> checkpoints})
+        >(
           state: panelState,
           skeletonStyle: FolioSkeletonStyle.cards,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -335,14 +338,14 @@ String? _rangeFromDiffText(String? diff) {
 
 String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
   if (rawJson.trim().isEmpty) return null;
-  final Map<String, Object?> map;
+  Object? decoded;
   try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map<String, Object?>) return null;
-    map = decoded;
+    decoded = jsonDecode(rawJson);
   } on FormatException {
     return null;
   }
+  if (decoded is! Map<String, Object?>) return null;
+  final map = decoded;
   if (requiredPath != null) {
     final argPath = (map['path'] ?? map['file_path'] ?? map['file'])
         ?.toString()
@@ -362,16 +365,21 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
     return null;
   }
 
-  const startKeys = ['start_line', 'line_start', 'startLine', 'offset', 'line'];
-  final start = numField(startKeys);
+  final start = numField(const <String>[
+    'start_line',
+    'line_start',
+    'startLine',
+    'offset',
+    'line',
+  ]);
   if (start == null || start < 1) return null;
-  final end = numField(const ['end_line', 'line_end', 'endLine']);
+  final end = numField(const <String>['end_line', 'line_end', 'endLine']);
   if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(const ['limit', 'lines', 'count']);
-  return _formatLineSpan(
-    start,
-    limit != null && limit > 0 ? start + limit - 1 : start,
-  );
+  final limit = numField(const <String>['limit', 'lines', 'count']);
+  if (limit != null && limit > 0) {
+    return _formatLineSpan(start, start + limit - 1);
+  }
+  return _formatLineSpan(start, start);
 }
 
 /// Derives actual read/edited line bounds for [cp] from live tool activities or committed

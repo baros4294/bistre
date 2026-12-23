@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
@@ -155,7 +154,7 @@ void registerTurnRewindTests() {
 
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
         expect(_key('rewind_preview_error'), findsOneWidget);
-        expect(find.byType(DiagnosticBannerSurface), findsOneWidget);
+        expect(_key('rewind_preview_error_copy'), findsOneWidget);
         expect(find.text(s.t(L10nKey.rewindPreviewError)), findsOneWidget);
         expect(find.text(s.t(L10nKey.rewindNoFileChanges)), findsNothing);
         expect(s.controller.lastDiagnosticKey, isNull);

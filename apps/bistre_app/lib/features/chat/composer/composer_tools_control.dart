@@ -89,23 +89,21 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 4,
           children: [
             BistreUiIcon.terminal.glyph(
               14,
               hasActiveTool ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool) ...[
-              const SizedBox(width: 4),
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentBrass,
-                    shape: BoxShape.circle,
-                  ),
+            if (hasActiveTool)
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: theme.accentBrass,
+                  shape: BoxShape.circle,
                 ),
               ),
-            ],
           ],
         ),
         onPressed: () {
@@ -189,12 +187,12 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                spacing: 2,
                 children: [
                   InkText.caption(
                     l10n.t(L10nKey.chatPersistentMode),
                     color: theme.inkPrimary,
                   ),
-                  const SizedBox(height: 2),
                   InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
                 ],
               ),
@@ -320,8 +318,8 @@ Widget _statusRow(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required String label,
-  required String? detail,
-  required bool active,
+  String? detail,
+  bool active = false,
   bool muted = false,
 }) {
   final accent = active ? theme.statusOk : theme.inkMuted;

@@ -9,112 +9,92 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 
 /// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
-class DiagnosticBannerSurface extends StatelessWidget {
-  const DiagnosticBannerSurface({
-    super.key,
-    required this.dotColor,
-    required this.message,
-    this.onDismiss,
-    required this.reduceMotionOverride,
-    this.reason,
-    this.actions = const <Widget>[],
-    this.onCopyDetails,
-    this.beginOffset = const Offset(0, 0.12),
-    this.copyKey,
-    this.dismissKey,
-  });
-
-  final Color dotColor;
-  final String message;
-  final String? reason;
-  final List<Widget> actions;
-  final VoidCallback? onCopyDetails;
-  final VoidCallback? onDismiss;
-  final bool reduceMotionOverride;
-  final Offset beginOffset;
-  final Key? copyKey, dismissKey;
-
-  Widget _buildActions(BistreLocalizationController l10n) {
-    final allActions = <Widget>[
-      ...actions,
-      if (onCopyDetails != null)
-        EngravedButton(
-          key: copyKey,
-          label: l10n.t(L10nKey.chatFixCopyDetails),
-          semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
-          compact: true,
-          icon: BistreUiIcon.copy,
-          onPressed: onCopyDetails,
-        ),
-    ];
-    return allActions.isEmpty
-        ? const SizedBox.shrink()
-        : Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: allActions,
-          );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return FolioFadeSlide(
-      beginOffset: beginOffset,
-      reduceMotionOverride: reduceMotionOverride,
-      child: DecoratedBox(
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          radius: BistreRadius.surface,
-          borderColor: theme.borderHairline,
-          boxShadow: theme.cardShadow,
-        ),
-        child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
-          Row(
-            children: [
-              SizedBox.square(
-                dimension: 6,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
+Widget buildDiagnosticBannerSurface(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  Key? key,
+  required Color dotColor,
+  required String message,
+  VoidCallback? onDismiss,
+  required bool reduceMotionOverride,
+  String? reason,
+  List<Widget> actions = const <Widget>[],
+  VoidCallback? onCopyDetails,
+  Offset beginOffset = const Offset(0, 0.12),
+  Key? copyKey,
+  Key? dismissKey,
+}) {
+  final allActions = <Widget>[
+    ...actions,
+    if (onCopyDetails != null)
+      EngravedButton(
+        key: copyKey,
+        label: l10n.t(L10nKey.chatFixCopyDetails),
+        semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+        compact: true,
+        icon: BistreUiIcon.copy,
+        onPressed: onCopyDetails,
+      ),
+  ];
+  return FolioFadeSlide(
+    key: key,
+    beginOffset: beginOffset,
+    reduceMotionOverride: reduceMotionOverride,
+    child: DecoratedBox(
+      decoration: bistreBox(
+        color: theme.bgElevated,
+        radius: BistreRadius.surface,
+        borderColor: theme.borderHairline,
+        boxShadow: theme.cardShadow,
+      ),
+      child: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8).pad(
+        Row(
+          spacing: BistreSpacing.s8,
+          children: [
+            SizedBox.square(
+              dimension: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: BistreSpacing.s8),
-              LabelControlLayout(
-                gap: BistreSpacing.s8,
-                label: Semantics(
-                  liveRegion: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      InkText.compact(message),
-                      if (reason case final r? when r.isNotEmpty)
-                        InkText.caption(r, color: theme.inkSecondary),
-                    ],
-                  ),
+            ),
+            LabelControlLayout(
+              gap: BistreSpacing.s8,
+              label: Semantics(
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkText.compact(message),
+                    if (reason case final r? when r.isNotEmpty)
+                      InkText.caption(r, color: theme.inkSecondary),
+                  ],
                 ),
-                control: _buildActions(l10n),
-              ).exp,
-              if (onDismiss case final dismiss?) ...[
-                const SizedBox(width: 4),
-                bistreCloseButton(
-                  l10n.t(L10nKey.shellDismiss),
-                  dismiss,
-                  key: dismissKey,
-                  dimension: 26,
-                ),
-              ],
-            ],
-          ),
+              ),
+              control: allActions.isEmpty
+                  ? const SizedBox.shrink()
+                  : Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: allActions,
+                    ),
+            ).exp,
+            if (onDismiss case final dismiss?)
+              bistreCloseButton(
+                l10n.t(L10nKey.shellDismiss),
+                dismiss,
+                key: dismissKey,
+                dimension: 26,
+              ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Geometrically distinct compact status shapes so status never relies on color alone (WCAG 1.4.1).

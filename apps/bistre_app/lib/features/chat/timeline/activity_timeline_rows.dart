@@ -11,6 +11,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../subagents/subagent_overlay_coordinator.dart'
+    show SubagentActionsScope, SubagentRowActions, buildSubagentInspectButtons;
 import '../feed/content_direction.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
@@ -43,6 +45,7 @@ class ToolTimelineRow extends StatefulWidget {
     this.onStop,
     this.onRewindCheckpoint,
     this.onOpenLink,
+    this.subagentActions,
   });
 
   final ToolActivityEntry entry;
@@ -54,6 +57,7 @@ class ToolTimelineRow extends StatefulWidget {
       onDeny,
       onStop;
   final ValueChanged<String>? onRewindCheckpoint, onOpenLink;
+  final SubagentRowActions? subagentActions;
 
   @override
   State<ToolTimelineRow> createState() => ToolTimelineRowState();
@@ -152,7 +156,7 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                       const SizedBox(width: 6),
                       if (mcpNs != null) ...[
                         _compactPill(theme, mcpNs),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 6),
                       ],
                       Row(
                         spacing: 6,
@@ -223,6 +227,14 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                     ],
                   ),
                 ).exp,
+                if (widget.subagentActions ??
+                        SubagentActionsScope.actionsFor(context, e)
+                    case final actions?)
+                  ...buildSubagentInspectButtons(
+                    l10n,
+                    actions.onInspect,
+                    onReviewConflict: actions.onReviewConflict,
+                  ),
                 if (e.checkpointId case final cpId?
                     when widget.onRewindCheckpoint != null)
                   EngravedButton(

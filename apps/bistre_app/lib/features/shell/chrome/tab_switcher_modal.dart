@@ -140,6 +140,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s12,
             children: [
               // Keep the close button pinned to the top-end corner at every width.
               Row(
@@ -170,17 +171,14 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   ),
                 ],
               ),
-              if (!inlineActions) ...[
-                const SizedBox(height: BistreSpacing.s8),
+              if (!inlineActions)
                 Wrap(
                   spacing: BistreSpacing.s8,
                   runSpacing: BistreSpacing.s8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [newTabButton, ?closeEmptyButton],
                 ),
-              ],
-              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty) ...[
-                const SizedBox(height: BistreSpacing.s12),
+              if (tabs.length > 3 || _filterCtrl.text.isNotEmpty)
                 QuillInput(
                   controller: _filterCtrl,
                   focusNode: _filterFocus,
@@ -198,8 +196,7 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                   },
                   onChanged: (_) => setState(() {}),
                 ),
-              ],
-              BistreSpacing.symV(BistreSpacing.s12).pad(const FolioDivider()),
+              const FolioDivider(),
               if (filtered.isEmpty)
                 BistreLiveStatus.text(
                   l10n.t(L10nKey.shellTabsNoMatches),

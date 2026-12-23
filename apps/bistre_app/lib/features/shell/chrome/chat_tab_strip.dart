@@ -59,6 +59,7 @@ class _ChatTabStripState extends State<ChatTabStrip> {
     return SizedBox(
       height: tabH,
       child: Row(
+        spacing: BistreSpacing.s8,
         children: [
           ScrollEdgeFade(
             axis: Axis.horizontal,
@@ -67,9 +68,10 @@ class _ChatTabStripState extends State<ChatTabStrip> {
               scrollDirection: Axis.horizontal,
               children: [
                 for (final (i, thread) in tabs.indexed)
-                  _chatTab(
+                  _buildChatTab(
                     theme,
                     l10n,
+                    key: ValueKey<String>(thread.id),
                     thread: thread,
                     focusNode: _tabFocusNodes.nodeFor(thread.id),
                     selected: thread.id == activeId,
@@ -95,7 +97,6 @@ class _ChatTabStripState extends State<ChatTabStrip> {
               ],
             ),
           ).exp,
-          const SizedBox(width: BistreSpacing.s8),
           // The tabs show how many are open; the overview button names the count in
           // its hint and screen-reader label only.
           BistreIconButton(
@@ -113,21 +114,22 @@ class _ChatTabStripState extends State<ChatTabStrip> {
   }
 }
 
-Widget _chatTab(
+Widget _buildChatTab(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
+  Key? key,
   required EngineThread thread,
-  required FocusNode focusNode,
   required bool selected,
   required bool streaming,
   required bool reduceMotionOverride,
+  required FocusNode focusNode,
   required VoidCallback onSelect,
   required VoidCallback onClose,
   required VoidCallback onCloseOthers,
-}) => KeyedSubtree(
-  key: ValueKey<String>(thread.id),
-  child: BistreSpacing.only(e: BistreSpacing.s4).pad(
+}) {
+  return BistreSpacing.only(e: BistreSpacing.s4).pad(
     ContextMenuRegion(
+      key: key,
       entries: <ContextMenuEntry>[
         ContextMenuEntry(
           label: l10n.t(L10nKey.shellCloseTab),
@@ -202,5 +204,5 @@ Widget _chatTab(
         ),
       ),
     ),
-  ),
-);
+  );
+}
