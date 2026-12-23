@@ -56,21 +56,19 @@ class BistreModalDialog extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: BistreSpacing.s12,
                   children: [
-                    Row(
-                      spacing: BistreSpacing.s8,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: InkText.title(title, singleLine: true),
-                        ).exp,
-                        if (headerTrailing != null) headerTrailing!,
-                        bistreCloseButton(
-                          closeLabel,
-                          onClose,
-                          size: 14,
-                          dimension: 34,
-                        ),
-                      ],
+                    BistrePanelHeader(
+                      title: title,
+                      role: InkTextRole.titleMedium,
+                      singleLine: true,
+                      badge: headerTrailing,
+                      badgeGap: BistreSpacing.s8,
+                      trailing: bistreCloseButton(
+                        closeLabel,
+                        onClose,
+                        size: 14,
+                        dimension: 34,
+                      ),
+                      trailingGap: BistreSpacing.s8,
                     ),
                     child.flexible,
                   ],

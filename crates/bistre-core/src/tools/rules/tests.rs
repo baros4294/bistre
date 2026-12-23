@@ -283,6 +283,7 @@ fn cross_harness_workspace_skills_dedup_and_load_with_opaque_slugs() -> TestResu
         &storage,
         &data_dir,
         &roots,
+        &thread.id,
         &json!({ "slug": "ws0:oc-only" }),
         Some(&home),
     )?;
@@ -292,6 +293,7 @@ fn cross_harness_workspace_skills_dedup_and_load_with_opaque_slugs() -> TestResu
         &storage,
         &data_dir,
         &roots,
+        &thread.id,
         &json!({ "slug": "ws0:claude-only", "rel_path": "notes.txt" }),
         Some(&home),
     )?;
@@ -337,6 +339,7 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
         &storage,
         &data_dir,
         &roots,
+        &thread.id,
         &json!({ "slug": "user:user-claude" }),
         Some(&home),
     );
@@ -380,6 +383,7 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
         &storage,
         &data_dir,
         &roots,
+        &thread.id,
         &json!({ "slug": "user:user-claude" }),
         Some(&home),
     )?;
@@ -389,6 +393,7 @@ fn opt_in_user_global_skills_respect_toggle_and_load_with_opaque_slugs() -> Test
         &storage,
         &data_dir,
         &roots,
+        &thread.id,
         &json!({ "slug": "user:user-claude", "rel_path": "ref.txt" }),
         Some(&home),
     )?;
