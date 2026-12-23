@@ -179,10 +179,10 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final attempt = widget.attempt;
-    final detail = widget.reasonDetail?.trim();
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final dur = l10n.formatDuration(_seconds * 1000);
+    final detail = widget.reasonDetail?.trim() ?? '';
     return bistrePanel(
       theme.bgElevated,
       radius: BistreRadius.surface,
@@ -198,17 +198,14 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
               children: [
                 InkText.caption(
                   l10n.t(
-                    attempt == null
+                    widget.attempt == null
                         ? L10nKey.chatBackoffNotice
                         : L10nKey.chatBackoffNoticeAttempt,
-                    {
-                      'duration': l10n.formatDuration(_seconds * 1000),
-                      'attempt': ?attempt,
-                    },
+                    {'duration': dur, 'attempt': ?widget.attempt},
                   ),
                   color: theme.inkSecondary,
                 ),
-                if (detail != null && detail.isNotEmpty)
+                if (detail.isNotEmpty)
                   InkText.caption(l10n.tRawKey(detail), singleLine: true),
               ],
             ).exp,
