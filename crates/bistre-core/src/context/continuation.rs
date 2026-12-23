@@ -79,6 +79,10 @@ impl RunDisposition {
         }
     }
 
+    pub(crate) const fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed(_))
+    }
+
     pub(crate) const fn run_status(&self) -> RunStatus {
         match self {
             Self::Completed => RunStatus::Completed,

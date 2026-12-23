@@ -8,6 +8,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -154,7 +155,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final q = _mobileQuery.text.trim().toLowerCase();
     final rtl = Directionality.of(context) == TextDirection.rtl;
     // At large text scales the page name gets its own row instead of ellipsizing beside buttons.
-    final stackTitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
+    final stackTitle = textScaleOf(context) >= 1.3;
     final pageEntry = page == null
         ? null
         : kSettingsTabs.firstWhere((t) => t.$1 == page);
