@@ -4,7 +4,7 @@
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::BistreResult;
 use uuid::Uuid;
 
 use crate::skills;
@@ -21,16 +21,9 @@ pub const MAX_SKILL_NAME_CHARS: usize = 64;
 /// Canonical skill entrypoint filename.
 pub const SKILL_FILE: &str = "SKILL.md";
 
-fn invalid(detail: &str) -> BistreError {
-    crate::err_invalid(detail)
-}
+use crate::err_invalid as invalid;
 
-fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
-    move |err| {
-        tracing::warn!(error = %err, detail, "skill staging operation failed");
-        crate::err_internal(detail)
-    }
-}
+use crate::io_err;
 
 /// Validates and converts a skill display name into a safe lowercase slug, rejecting empty names
 /// and Windows reserved DOS device names (`con`, `prn`, `aux`, `nul`, `com0..9`, `lpt0..9`) (`D2-08`).

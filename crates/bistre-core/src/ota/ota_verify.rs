@@ -120,7 +120,7 @@ pub(super) fn verify_staged_artifact(
     let receipt =
         pending_staged_update(data_dir, running)?.ok_or_else(|| integrity("ota_nothing_staged"))?;
     if receipt.manifest_json.trim().is_empty() || receipt.manifest_sig.trim().is_empty() {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::CryptoSignatureInvalid,
             "ota_receipt_unsigned",
         ));

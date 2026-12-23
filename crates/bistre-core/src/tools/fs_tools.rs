@@ -44,12 +44,9 @@ pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
     }
-    vec![
-        serde_json::from_str(
-            r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
-        )
-        .unwrap_or(Value::Null),
-    ]
+    vec![crate::tools::dispatch::parse_schema(
+        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
+    )]
 }
 
 /// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
@@ -59,7 +56,7 @@ pub(crate) fn extra_manage_schemas() -> Vec<Value> {
         r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
     ]
     .into_iter()
-    .map(|raw| serde_json::from_str(raw).unwrap_or(Value::Null))
+    .map(crate::tools::dispatch::parse_schema)
     .collect()
 }
 
@@ -68,7 +65,7 @@ pub(crate) fn list_dir_at(workspace_root: &Path, rel: &str) -> BistreResult<Tool
     let dir = open_root(workspace_root)?;
     let clean = rel.trim().trim_start_matches("./");
     if !clean.is_empty() && is_forbidden_secret_path(clean) {
-        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+        return Err(crate::err_tier("tier3_secret_path_blocked"));
     }
     list(workspace_root, &dir, clean)
 }
@@ -91,9 +88,7 @@ fn run_write_or_edit(
     let (root, rel) = resolve(roots, raw)?;
     let dir = open_root(&root)?;
     let (before, content): (Option<String>, Cow<'_, str>) = if tool_name == "fs_multi_edit" {
-        let edits = args
-            .get("edits")
-            .and_then(Value::as_array)
+        let edits = crate::json_arr(args, "edits")
             .filter(|e| !e.is_empty() && e.len() <= MAX_MULTI_EDITS)
             .ok_or_else(|| crate::err_invalid("edits_count"))?;
         fresh(read_ledger, ids.0, raw, &root, &dir, &rel)?;
@@ -191,7 +186,7 @@ fn resolve(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
         .ok_or_else(|| crate::err_not_found("no_workspace"))?;
     let rel = rel.trim().trim_start_matches("./").to_owned();
     if !rel.is_empty() && is_forbidden_secret_path(&rel) {
-        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+        return Err(crate::err_tier("tier3_secret_path_blocked"));
     }
     Ok((root.to_path_buf(), rel))
 }

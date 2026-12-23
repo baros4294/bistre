@@ -503,7 +503,7 @@ async fn process_inbound_ws_msg<W: AsyncWrite + Unpin>(
                         }
                     }
                     if let Some(err_detail) = state.fatal_error.take() {
-                        return Some(Err(crate::err_request(err_detail)));
+                        return Some(Err(crate::tool_spill::err_provider(err_detail)));
                     }
                 }
                 None
@@ -546,7 +546,9 @@ where
         ),
     )
     .await
-    .map_err(|_| crate::err_request("ws_handshake_timeout"))??;
+    .map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_handshake_timeout")
+    })??;
     let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt);
     write_ws_frame(&mut stream, 0x1, setup_frame.as_bytes()).await?;
     if let Some(b) = billing.as_mut() {

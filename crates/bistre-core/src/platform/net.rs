@@ -1,7 +1,7 @@
 //! Network address predicates shared by Wallet Shield, providers, and MCP.
 
 pub use bistre_protocol::is_loopback_url;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreResult, DiagnosticKey};
 
 /// Parses an `http(s)` URL and rejects embedded userinfo credentials.
 pub(crate) fn parse_http_url_without_credentials(
@@ -12,10 +12,10 @@ pub(crate) fn parse_http_url_without_credentials(
 ) -> BistreResult<reqwest::Url> {
     let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| crate::err_invalid(invalid_detail))?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(BistreError::with_detail(scheme_key, scheme_detail));
+        return Err(crate::diag_err(scheme_key, scheme_detail));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::NetworkDestinationBlocked,
             "embedded_credentials",
         ));

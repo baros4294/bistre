@@ -90,9 +90,7 @@ pub(crate) fn reconcile_stopped_transcript(
     let Ok(mut meta) = serde_json::from_str::<Value>(raw_meta) else {
         return;
     };
-    let Some(calls) = meta
-        .get("tool_calls")
-        .and_then(Value::as_array)
+    let Some(calls) = crate::json_arr(&meta, "tool_calls")
         .filter(|arr| !arr.is_empty())
         .cloned()
     else {

@@ -19,10 +19,7 @@ pub(crate) fn parse_models_payload(
                         continue;
                     };
                     let id = raw_name.strip_prefix("models/").unwrap_or(raw_name);
-                    let display = item
-                        .get("displayName")
-                        .and_then(Value::as_str)
-                        .unwrap_or(id);
+                    let display = crate::json_str(item, "displayName").unwrap_or(id);
                     out.push(ProviderModelInfo {
                         id: id.to_owned(),
                         display_name: display.to_owned(),
@@ -36,10 +33,7 @@ pub(crate) fn parse_models_payload(
                     let Some(id) = item.get("id").and_then(Value::as_str) else {
                         continue;
                     };
-                    let display = item
-                        .get("display_name")
-                        .and_then(Value::as_str)
-                        .unwrap_or(id);
+                    let display = crate::json_str(item, "display_name").unwrap_or(id);
                     out.push(ProviderModelInfo {
                         id: id.to_owned(),
                         display_name: display.to_owned(),

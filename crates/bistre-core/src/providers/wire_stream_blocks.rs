@@ -241,12 +241,10 @@ impl StreamState {
             }
             "server_tool_use" => self.pause_server_tool(),
             "tool_use" => {
-                cb.get("id")
-                    .and_then(Value::as_str)
+                crate::json_str(cb, "id")
                     .unwrap_or("")
                     .clone_into(&mut acc.tool_id);
-                cb.get("name")
-                    .and_then(Value::as_str)
+                crate::json_str(cb, "name")
                     .unwrap_or("")
                     .clone_into(&mut acc.tool_name);
                 if let Some(obj) = cb.get("input").and_then(Value::as_object)

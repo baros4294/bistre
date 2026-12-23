@@ -9,7 +9,7 @@ use bistre_crypto::fs_confinement::{
     ConfinedOpen, is_path_reparse_or_symlink, normalize_windows_verbatim, open_confined,
 };
 use bistre_crypto::pipe_identity::restrict_path_owner_only;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreResult, DiagnosticKey};
 use tokio::process::Command;
 
 use crate::tools::secret_paths::is_windows_reserved_device_name;
@@ -401,7 +401,7 @@ pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
 /// Writes a private `0600`/owner-only `O_EXCL` chime WAV file inside a private user dir (`D1-06`).
 pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> BistreResult<()> {
     std::fs::create_dir_all(dir).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))
+        crate::diag_err(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))
     })?;
     restrict_path_owner_only(dir)?;
     let (mut f, _) = open_confined(
@@ -409,10 +409,8 @@ pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> Bis
         Path::new(name),
         ConfinedOpen::CreateNew { private: true },
     )
-    .map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_create:{err}"))
-    })?;
-    f.write_all(wav).and_then(|()| f.sync_all()).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
-    })
+    .map_err(|err| crate::diag_err(DiagnosticKey::StorageIoError, format!("chime_create:{err}")))?;
+    f.write_all(wav)
+        .and_then(|()| f.sync_all())
+        .map_err(|err| crate::diag_err(DiagnosticKey::StorageIoError, format!("chime_write:{err}")))
 }

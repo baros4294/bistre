@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreResult, ThreadMode, ToolRiskTier};
+use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -77,7 +77,8 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         }
     }
     let has_skills = crate::skill_install::has_app_skills(storage)
-        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage));
+        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage))
+        || crate::skills::user_global_has_any_skills(storage);
     if has_skills && permissions.get("skill_load") != Some(&ToolPermission::Off) {
         schemas.push(crate::agent_context::skill_load_schema());
     }
@@ -114,10 +115,9 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 }
 
 fn ask_user_schema() -> Value {
-    serde_json::from_str(&format!(
+    crate::tools::parse_schema(&format!(
         r#"{{"name":"ask_user","description":"Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply.","parameters":{{"type":"object","properties":{{"question":{{"type":"string"}},"options":{{"type":"array","items":{{"type":"string"}}}}}},"required":["question"]}}}}"#
     ))
-    .unwrap_or(Value::Null)
 }
 
 /// Dispatches `ask_user`.
@@ -130,24 +130,16 @@ pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecut
 
 /// Checks the question; the feed shows it and the run waits for the user's answer.
 fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let question = args
-        .get("question")
-        .and_then(Value::as_str)
+    let question = crate::json_str(args, "question")
         .map(str::trim)
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
         .ok_or_else(|| crate::err_invalid("question"))?;
     check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput {
-        tool_name: "ask_user".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: question.chars().take(MAX_OPTION_CHARS).collect(),
-        output_text: ASK_USER_RESULT.to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::readonly(
+        "ask_user",
+        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
+        ASK_USER_RESULT,
+    ))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.

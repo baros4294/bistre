@@ -120,7 +120,7 @@ fn is_valid_profile_slug(name: &str) -> bool {
 }
 
 fn err(key: DiagnosticKey, detail: &str) -> BistreError {
-    BistreError::with_detail(key, detail)
+    crate::diag_err(key, detail)
 }
 
 /// Loads a built-in profile (`explore`, `verifier`, `worker`) or a custom

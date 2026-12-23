@@ -47,9 +47,7 @@ pub async fn dispatch_task_control(
             ))
         }
         "send_input" => {
-            let input = args
-                .get("input")
-                .and_then(Value::as_str)
+            let input = crate::json_str(args, "input")
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
             bg_tasks
                 .send_input_for_thread(thread_id, task_id, input)
@@ -84,17 +82,7 @@ fn task_control_output(
     summary: String,
     output_text: impl Into<String>,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "task_control".to_owned(),
-        risk_tier,
-        ok,
-        summary,
-        output_text: output_text.into(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    ToolExecutionOutput::simple("task_control", risk_tier, ok, summary, output_text)
 }
 
 /// Resolves end-of-turn continuation: user steering first, then completed background task

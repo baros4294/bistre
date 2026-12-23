@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -324,7 +324,7 @@ async fn listen_loop(
 }
 
 fn listen_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::err_mcp(detail)
 }
 
 /// What one stream message means: `None` to keep reading.

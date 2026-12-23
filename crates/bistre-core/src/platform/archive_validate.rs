@@ -39,9 +39,7 @@ pub(crate) fn validate_chats_archive_schema(
             return Err(crate::err_invalid("import_too_large"));
         }
         for node in nodes {
-            let meta = node
-                .get("provider_meta_json")
-                .and_then(serde_json::Value::as_str);
+            let meta = crate::json_str(node, "provider_meta_json");
             validate_imported_attachments_meta(Some(data_dir), meta)?;
             for att in crate::attachments::parse_node_attachments(meta) {
                 referenced.insert(att.blob_rel_path.replace('\\', "/"));

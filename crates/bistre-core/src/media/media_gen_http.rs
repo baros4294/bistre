@@ -41,7 +41,7 @@ impl MediaHttpConfig {
 }
 
 pub(super) fn fail(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(key, detail)
+    crate::diag_err(key, detail)
 }
 
 pub(super) fn is_official_openai_base(base: &str) -> bool {

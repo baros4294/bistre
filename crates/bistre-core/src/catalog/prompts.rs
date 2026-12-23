@@ -3,9 +3,7 @@
 
 use std::collections::HashSet;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord,
-};
+use bistre_protocol::{BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::{BoxFuture, InProcessEngine};
@@ -30,9 +28,7 @@ struct PromptLibraryBundle {
     prompts: Vec<PromptTemplateRecord>,
 }
 
-fn invalid(detail: &'static str) -> BistreError {
-    crate::err_invalid(detail)
-}
+use crate::err_invalid as invalid;
 
 fn non_empty_id(id: &str) -> BistreResult<String> {
     let clean = id.trim();
@@ -181,7 +177,7 @@ impl InProcessEngine {
                         .collect(),
                 })
                 .map(|json| Res::Exported { json })
-                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
+                .map_err(|_| crate::diag_err(DiagnosticKey::ExportFailed, "prompts_json")),
                 Cmd::ImportJson { raw_json } => self
                     .import_prompts_json_sync(&raw_json)
                     .map(|count| Res::Imported { count }),

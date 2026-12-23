@@ -543,7 +543,7 @@ impl BackgroundTaskManager {
                 .get(task_id)
                 .ok_or_else(|| crate::err_not_found("task_not_running"))?;
             if entry.thread_id != thread_id {
-                return Err(crate::err_tier_blocked("task_thread_mismatch"));
+                return Err(crate::err_tier("task_thread_mismatch"));
             }
             entry.stdin_tx.clone()
         }
@@ -570,7 +570,7 @@ impl BackgroundTaskManager {
                 return Ok(false);
             };
             if entry.thread_id != thread_id {
-                return Err(crate::err_tier_blocked("task_thread_mismatch"));
+                return Err(crate::err_tier("task_thread_mismatch"));
             }
             entry.kill_tx.take()
         };
@@ -676,7 +676,7 @@ impl BackgroundTaskManager {
             return Ok(None);
         };
         if rec.thread_id != thread_id {
-            return Err(crate::err_tier_blocked("task_thread_mismatch"));
+            return Err(crate::err_tier("task_thread_mismatch"));
         }
         Ok(Some(rec))
     }

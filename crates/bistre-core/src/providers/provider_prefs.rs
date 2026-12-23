@@ -53,10 +53,7 @@ impl ModelOverride {
                 .and_then(Value::as_str)
                 .and_then(|s| parse_decimal_scaled(s, 6))
         };
-        let output_modalities = val
-            .get("outputKind")
-            .and_then(Value::as_str)
-            .and_then(parse_output_kind);
+        let output_modalities = crate::json_str(val, "outputKind").and_then(parse_output_kind);
         Self {
             context_tokens: pos_u32("contextLimit"),
             max_output_tokens: pos_u32("maxOutputTokens"),

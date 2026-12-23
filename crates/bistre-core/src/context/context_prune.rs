@@ -131,10 +131,7 @@ pub(crate) fn dispatch(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .map_or("", str::trim);
+    let action = crate::json_str(args, "action").map_or("", str::trim);
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
         "fold" => dispatch_fold(storage, thread_id, args),
@@ -180,9 +177,7 @@ fn dispatch_mask(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let raw_ids = args
-        .get("node_ids")
-        .and_then(Value::as_array)
+    let raw_ids = crate::json_arr(args, "node_ids")
         .filter(|arr| !arr.is_empty() && arr.len() <= MAX_MASK_IDS)
         .ok_or_else(|| crate::err_invalid("node_ids"))?;
     let lookup_ids: Vec<&str> = raw_ids
@@ -235,17 +230,13 @@ fn dispatch_mask(
 }
 
 fn prune_output(ok: bool, summary: String, output_text: String) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: CONTEXT_PRUNE.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        CONTEXT_PRUNE,
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    )
 }
 
 fn dispatch_fold(
@@ -253,15 +244,11 @@ fn dispatch_fold(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let summary = args
-        .get("summary")
-        .and_then(Value::as_str)
+    let summary = crate::json_str(args, "summary")
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= MAX_FOLD_SUMMARY_CHARS)
         .ok_or_else(|| crate::err_invalid("summary"))?;
-    let keep_tokens = args
-        .get("keep_recent_tokens")
-        .and_then(Value::as_u64)
+    let keep_tokens = crate::json_u64(args, "keep_recent_tokens")
         .unwrap_or(DEFAULT_KEEP_RECENT_TOKENS)
         .clamp(2_000, 32_000);
     let head = storage

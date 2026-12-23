@@ -285,10 +285,7 @@ async fn upload_provider_file_api_with_policy(
         build_provider_files_multipart_upload(ctx.dialect, data_dir, att, ctx.api_key)?;
     let url = format!("{}/files", ctx.base.trim_end_matches('/'));
     let parsed = post_multipart_json(ctx.client, &url, headers, body, ctx.dialect.as_str()).await?;
-    let id = parsed
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::to_owned)?;
+    let id = crate::json_str(&parsed, "id").map(str::to_owned)?;
     if ctx.store_server_state {
         store_remote_cache(data_dir, cache_key, id.clone(), REMOTE_FILE_TTL_MS);
     }

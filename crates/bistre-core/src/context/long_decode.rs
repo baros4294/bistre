@@ -41,11 +41,7 @@ pub(crate) fn extract_allowed_tool_names(tools_wire: Option<&[Value]>) -> Option
         }
         if let Some(decls) = t.get("functionDeclarations").and_then(Value::as_array) {
             for d in decls {
-                if let Some(n) = d
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
+                if let Some(n) = crate::json_str(d, "name").filter(|s| !s.is_empty()) {
                     names.insert(n.to_owned());
                 }
             }
@@ -98,9 +94,7 @@ pub(crate) fn is_gemini_continuation_frame(val: &Value) -> bool {
     {
         return true;
     }
-    val.get("event_type")
-        .and_then(Value::as_str)
-        .is_some_and(|e| e == "interaction.requires_continuation")
+    crate::json_str(val, "event_type").is_some_and(|e| e == "interaction.requires_continuation")
 }
 
 /// Clones the frozen baseline Gemini request and attaches `continuation_token` for the next
@@ -337,7 +331,7 @@ where
             } else {
                 bistre_protocol::DiagnosticKey::ProviderRequestFailed
             };
-            return Err(bistre_protocol::BistreError::with_detail(key, detail));
+            return Err(crate::diag_err(key, detail));
         }
         state.out.interrupted = true;
     }
@@ -370,7 +364,7 @@ where
         && state.out.thinking_text.is_empty()
         && state.out.tool_calls.is_empty()
     {
-        return Err(bistre_protocol::BistreError::with_detail(
+        return Err(crate::diag_err(
             bistre_protocol::DiagnosticKey::ProviderStreamInterrupted,
             "eof_before_output",
         ));

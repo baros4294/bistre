@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -225,16 +225,14 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
     };
     let code = err.get("code").and_then(Value::as_i64).unwrap_or(-32000);
     let mut detail = format!("mcp_rpc_error_{code}");
-    if let Some(msg) = err
-        .get("message")
-        .and_then(Value::as_str)
+    if let Some(msg) = crate::json_str(err, "message")
         .map(crate::finish::sanitize_reason)
         .filter(|m| !m.is_empty())
     {
         detail.push_str(";reason=");
         detail.push_str(&msg);
     }
-    Err(crate::diag_err(DiagnosticKey::McpRequestFailed, detail))
+    Err(crate::err_mcp(detail))
 }
 
 /// Parameters for one MCP `tools/call` invocation.
@@ -343,10 +341,7 @@ where
             break;
         };
         if round == MAX_MRTR_ROUNDS {
-            return Err(crate::diag_err(
-                DiagnosticKey::McpRequestFailed,
-                "mcp_mrtr_limit",
-            ));
+            return Err(crate::tool_spill::err_mcp("mcp_mrtr_limit"));
         }
         let Some(answers) = responder(&mrtr.input_requests) else {
             break;
@@ -371,6 +366,9 @@ where
         req.data_dir,
     ))
 }
+
+#[cfg(test)]
+use bistre_protocol::DiagnosticKey;
 
 #[cfg(test)]
 #[path = "mcp_tests.rs"]

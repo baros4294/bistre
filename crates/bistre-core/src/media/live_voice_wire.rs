@@ -217,10 +217,7 @@ pub(crate) fn handle_gemini_live_json(
     mut billing: Option<&mut LiveVoiceBilling>,
 ) {
     if let Some(err_obj) = val.get("error") {
-        let msg = err_obj
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("live_server_error");
+        let msg = crate::json_str(err_obj, "message").unwrap_or("live_server_error");
         state.fatal_error = Some(format!("live_error;reason={msg}"));
         return;
     }
@@ -228,14 +225,8 @@ pub(crate) fn handle_gemini_live_json(
         && let Some(b) = billing.as_deref_mut()
     {
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: meta
-                .get("promptTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            output_tokens: meta
-                .get("candidatesTokenCount")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
+            input_tokens: crate::json_u64(meta, "promptTokenCount").unwrap_or(0),
+            output_tokens: crate::json_u64(meta, "candidatesTokenCount").unwrap_or(0),
             ..UsageMetrics::default()
         });
     }
@@ -266,10 +257,7 @@ pub(crate) fn handle_gemini_live_json(
                 && let Some(data) = inline.get("data").and_then(Value::as_str)
                 && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(data)
             {
-                let mime = inline
-                    .get("mimeType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("audio/pcm;rate=24000");
+                let mime = crate::json_str(inline, "mimeType").unwrap_or("audio/pcm;rate=24000");
                 let rate = parse_pcm_sample_rate_hz(mime);
                 state.push_audio(session_id, &raw, rate, events_tx, billing.as_deref_mut());
             }

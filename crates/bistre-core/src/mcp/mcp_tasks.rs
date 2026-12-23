@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use serde_json::{Value, json};
 
 use crate::mcp_era::complete_result;
@@ -25,7 +25,7 @@ const MAX_POLL: Duration = Duration::from_secs(10);
 const MAX_TASK_ID_CHARS: usize = 256;
 
 fn task_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::err_mcp(detail)
 }
 
 /// How a `tools/call` was answered.
@@ -48,9 +48,7 @@ pub(crate) fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
         return complete_result(resp).map(CallAnswer::Result);
     }
     let task = result.ok_or_else(|| task_error("mcp_no_result"))?;
-    let task_id = task
-        .get("taskId")
-        .and_then(Value::as_str)
+    let task_id = crate::json_str(task, "taskId")
         .filter(|id| !id.is_empty() && id.chars().count() <= MAX_TASK_ID_CHARS)
         .ok_or_else(|| task_error("mcp_task_id_invalid"))?;
     Ok(CallAnswer::Task {
@@ -60,11 +58,9 @@ pub(crate) fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
 }
 
 fn poll_interval(task: &Value) -> Duration {
-    task.get("pollIntervalMs")
-        .and_then(Value::as_u64)
-        .map_or(DEFAULT_POLL, |ms| {
-            Duration::from_millis(ms).clamp(MIN_POLL, MAX_POLL)
-        })
+    crate::json_u64(task, "pollIntervalMs").map_or(DEFAULT_POLL, |ms| {
+        Duration::from_millis(ms).clamp(MIN_POLL, MAX_POLL)
+    })
 }
 
 /// One `tasks/get` answer.

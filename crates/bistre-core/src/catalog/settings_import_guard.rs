@@ -114,10 +114,7 @@ fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&Value>)
     if contains_high_risk_json_key(prefs) {
         return true;
     }
-    let incoming_cu = prefs
-        .get("computerUseEnabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let incoming_cu = crate::json_bool(prefs, "computerUseEnabled").unwrap_or(false);
     if !incoming_cu {
         return false;
     }

@@ -214,9 +214,7 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
     match err.kind() {
-        io::ErrorKind::PermissionDenied => {
-            crate::err_tier_blocked("tier3_symlink_or_hardlink_blocked")
-        }
+        io::ErrorKind::PermissionDenied => crate::err_tier("tier3_symlink_or_hardlink_blocked"),
         io::ErrorKind::InvalidData => crate::err_invalid("file_too_large"),
         io::ErrorKind::InvalidInput => crate::err_invalid("not_a_file"),
         _ => crate::err_not_found(not_found_detail),
@@ -245,14 +243,14 @@ pub fn open_workspace_file_confined(
 ) -> BistreResult<std::fs::File> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+        return Err(crate::err_tier("tier3_secret_path_blocked"));
     }
     let (file, verified_rel) =
         open_confined(workspace_root, Path::new(trimmed), ConfinedOpen::Read)
             .map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if is_forbidden_secret_path(&verified_str) {
-        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+        return Err(crate::err_tier("tier3_secret_path_blocked"));
     }
     let meta = file
         .metadata()
@@ -263,7 +261,7 @@ pub fn open_workspace_file_confined(
     let links =
         file_link_count(&file).map_err(|err| map_confined_io_err(&err, not_found_detail))?;
     if links > 1 {
-        return Err(crate::err_tier_blocked("tier3_hardlink_blocked"));
+        return Err(crate::err_tier("tier3_hardlink_blocked"));
     }
     Ok(file)
 }
@@ -288,7 +286,7 @@ pub(crate) fn verify_no_reparse_ancestors(
 ) -> BistreResult<PathBuf> {
     let trimmed = rel_path.trim();
     if is_forbidden_secret_path(trimmed) {
-        return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+        return Err(crate::err_tier("tier3_secret_path_blocked"));
     }
     let canon_root = normalize_windows_verbatim(
         std::fs::canonicalize(workspace_root)
@@ -301,7 +299,7 @@ pub(crate) fn verify_no_reparse_ancestors(
                 cur.push(seg);
                 match is_path_reparse_or_symlink(&cur) {
                     Ok(true) => {
-                        return Err(crate::err_tier_blocked("tier3_symlink_escape_blocked"));
+                        return Err(crate::err_tier("tier3_symlink_escape_blocked"));
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
@@ -312,7 +310,7 @@ pub(crate) fn verify_no_reparse_ancestors(
             }
             Component::CurDir => {}
             _ => {
-                return Err(crate::err_tier_blocked("tier3_secret_path_blocked"));
+                return Err(crate::err_tier("tier3_secret_path_blocked"));
             }
         }
     }

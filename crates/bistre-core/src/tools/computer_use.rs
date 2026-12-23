@@ -99,9 +99,7 @@ fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
 
 /// Parses and validates untrusted JSON tool arguments into a [`ComputerUseAction`].
 pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
+    let action = crate::json_str(args, "action")
         .map(str::trim)
         .ok_or_else(|| crate::err_invalid("missing_action"))?;
     let xy = || -> BistreResult<(i64, i64)> {
@@ -114,10 +112,8 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
         "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
         "type" => {
-            let text = args
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or_else(|| crate::err_invalid("missing_text"))?;
+            let text =
+                crate::json_str(args, "text").ok_or_else(|| crate::err_invalid("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
                 return Err(crate::err_invalid("text_out_of_bounds"));
             }
@@ -132,11 +128,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             })
         }
         "key" => {
-            let key = args
-                .get("key")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            let key = crate::json_trimmed(args, "key")
                 .ok_or_else(|| crate::err_invalid("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
                 return Err(crate::err_invalid("key_out_of_bounds"));
@@ -170,10 +162,7 @@ pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
         }
     };
     match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => v
-            .get("computerUseEnabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        Ok(v) => crate::json_bool(&v, "computerUseEnabled").unwrap_or(false),
         Err(err) => {
             tracing::warn!(%err, "ui_prefs json unreadable; computer_use stays disabled");
             false
@@ -188,10 +177,9 @@ pub(crate) fn computer_use_schema(is_android: bool) -> Value {
     } else {
         "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
     };
-    serde_json::from_str(&format!(
+    crate::tools::parse_schema(&format!(
         r#"{{"name":"computer_use","description":"{description}","parameters":{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}}}"#
     ))
-    .unwrap_or(Value::Null)
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).
@@ -268,8 +256,7 @@ impl HostActionBroker {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
                 lock_or_recover(&self.pending, "host_actions").remove(&request_id);
-                return Err(crate::err_stream("cancelled",
-                ));
+                return Err(crate::err_stream("cancelled"));
             }
             res = tokio::time::timeout(timeout, rx) => res,
         };
@@ -392,9 +379,7 @@ impl HostActionBroker {
             ok: response.ok,
             summary: format!(
                 "computer_use {:?}",
-                args.get("action")
-                    .and_then(Value::as_str)
-                    .unwrap_or("action")
+                crate::json_str(args, "action").unwrap_or("action")
             ),
             output_text: note,
             diff_text: None,

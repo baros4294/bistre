@@ -12,7 +12,7 @@ pub use bistre_ipc_client::locks::{
 use bistre_ipc_client::locks::{
     detached_daemon_relauncher, probe_and_settle_daemon, wait_until_daemon_ready,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
+use bistre_protocol::{BistreResult, DiagnosticKey, ensure_private_dir};
 
 use crate::engine_rpc::LocalIpcEngine;
 use crate::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
@@ -99,7 +99,7 @@ pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> 
     let dir = data_dir.to_path_buf();
     crate::off_worker::blocking(move || {
         let Some(lock) = WriterLock::try_acquire(&dir)? else {
-            return Err(BistreError::with_detail(
+            return Err(crate::diag_err(
                 DiagnosticKey::RuntimeAlreadyRunning,
                 "data_folder_busy",
             ));
@@ -126,7 +126,7 @@ pub(crate) fn open_in_process(
     key: Option<crate::VaultKey>,
 ) -> BistreResult<DesktopEngine> {
     let Some(lock) = WriterLock::try_acquire(data_dir)? else {
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::RuntimeAlreadyRunning,
             "data_folder_busy",
         ));

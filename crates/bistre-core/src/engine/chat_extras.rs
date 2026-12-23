@@ -30,16 +30,9 @@ const CHATS_FILE: &str = "chats.json";
 
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
 
-fn invalid(detail: &str) -> BistreError {
-    crate::err_invalid(detail)
-}
+use crate::err_invalid as invalid;
 
-fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
-    move |err| {
-        tracing::warn!(error = %err, detail, "file operation failed");
-        crate::err_internal(detail)
-    }
-}
+use crate::io_err;
 
 /// A new chat with an assistant that has an opening message starts with it as the first reply.
 pub(crate) fn open_with_greeting(

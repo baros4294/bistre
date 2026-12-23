@@ -400,8 +400,7 @@ impl InProcessEngine {
                         &partial,
                         is_local,
                     );
-                    return Err(crate::err_stream("title_timeout",
-                    ));
+                    return Err(crate::err_stream("title_timeout"));
                 }
             }
         } else {

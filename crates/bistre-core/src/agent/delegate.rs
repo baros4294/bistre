@@ -64,17 +64,14 @@ pub(crate) struct HelperContext<'a> {
 
 /// The `agent_delegate` schema, offered only when the user turned the tool on.
 pub(crate) fn schema() -> Value {
-    serde_json::from_str(&format!(
+    crate::tools::parse_schema(&format!(
         r#"{{"name":"agent_delegate","description":"Start up to {MAX_HELPERS} read-only helper agents in parallel. Each looks into the workspace for one task and returns a short summary. Use it to research several places at once.","parameters":{{"type":"object","properties":{{"tasks":{{"type":"array","items":{{"type":"string"}},"description":"One self-contained instruction per helper."}},"background":{{"type":"boolean","description":"When true, launch helpers asynchronously and wake up automatically with their summaries when they finish."}},"solved_locked":{{"type":"array","items":{{"type":"string"}},"description":"Optional verified facts, locked decisions, or constraints for helpers to preserve."}},"dismissed":{{"type":"array","items":{{"type":"string"}},"description":"Optional ruled-out approaches or working-as-intended items helpers should not repeat."}}}},"required":["tasks"]}}}}"#
     ))
-    .unwrap_or(Value::Null)
 }
 
 /// Parses `tasks`: one to [`MAX_HELPERS`] non-empty strings.
 pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
-    let tasks: Vec<String> = args
-        .get("tasks")
-        .and_then(Value::as_array)
+    let tasks: Vec<String> = crate::json_arr(args, "tasks")
         .ok_or_else(|| crate::err_invalid("tasks_missing"))?
         .iter()
         .filter_map(Value::as_str)
@@ -106,16 +103,8 @@ pub(crate) async fn run_helpers(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let tasks = parse_tasks(args)?;
-    let background = args
-        .get("background")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let profile_slug = args
-        .get("profile")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("explore");
+    let background = crate::json_bool(args, "background").unwrap_or(false);
+    let profile_slug = crate::json_trimmed(args, "profile").unwrap_or("explore");
     let profile = profiles::load_subagent_profile(profile_slug, catalog.workspace_root.as_deref())?;
     let parent_tool_names: Vec<String> = catalog
         .canonical_schemas
@@ -286,17 +275,14 @@ fn delegate_tool_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+    )
+    .with_duration(started)
 }
 
 #[expect(
@@ -500,9 +486,10 @@ async fn acquire_writer_permit(
     let Some(sem) = semaphore else {
         return Ok(None);
     };
-    let permit = sem.acquire_owned().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "writer_semaphore_closed")
-    })?;
+    let permit = sem
+        .acquire_owned()
+        .await
+        .map_err(|_| crate::err_internal("writer_semaphore_closed"))?;
     if cancel_flag.load(Ordering::SeqCst) {
         return Err(cancelled());
     }
@@ -833,7 +820,7 @@ impl Helper<'_> {
         if !in_catalog
             || crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly
         {
-            return Err(crate::err_tier_blocked("helper_tool_not_allowed"));
+            return Err(crate::err_tier("helper_tool_not_allowed"));
         }
         let storage = Arc::clone(self.storage);
         let ledger = Arc::clone(&self.services.read_ledger);

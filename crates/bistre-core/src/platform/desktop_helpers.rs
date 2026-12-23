@@ -18,7 +18,7 @@ use crate::process_util::{
 };
 
 fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(key, detail)
+    crate::diag_err(key, detail)
 }
 
 fn internal_err(detail: impl Into<String>) -> BistreError {

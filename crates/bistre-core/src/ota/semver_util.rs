@@ -7,7 +7,7 @@ use std::time::Duration;
 pub(crate) use bistre_protocol::semver::{
     is_prerelease, is_same_semver, is_semver_newer, parse_semver_strict,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreResult, DiagnosticKey};
 
 use crate::platform::civil_date::days_from_civil;
 
@@ -31,7 +31,7 @@ pub(crate) fn is_update_available_for_channel(
 /// URL path BEFORE any query string (`?token=...`) so signed CDN URLs stay intact (`D5-8`).
 pub(crate) fn minisig_url_for(feed_url: &str) -> BistreResult<String> {
     let mut parsed = reqwest::Url::parse(feed_url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "invalid_feed_url"))?;
+        .map_err(|_| crate::diag_err(DiagnosticKey::OtaCheckFailed, "invalid_feed_url"))?;
     let next_path = format!("{}.minisig", parsed.path());
     parsed.set_path(&next_path);
     Ok(parsed.into())

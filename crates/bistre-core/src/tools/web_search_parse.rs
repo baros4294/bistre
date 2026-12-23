@@ -52,11 +52,7 @@ pub(crate) fn parse_exa_mcp_response(body: &[u8], limit: usize) -> ExaParseResul
     let Some(result) = root.get("result") else {
         return ExaParseResult::Empty;
     };
-    if result
-        .get("isError")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+    if crate::json_bool(result, "isError").unwrap_or(false) {
         return ExaParseResult::Error;
     }
     if let Some(structured) = result.get("structuredContent") {
@@ -203,11 +199,7 @@ pub(crate) fn parse_searx_directory(body: &[u8]) -> Vec<String> {
         .filter(|(url, meta)| {
             url.starts_with("https://")
                 && !url.contains('@')
-                && meta
-                    .get("network_type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("normal")
-                    == "normal"
+                && crate::json_str(meta, "network_type").unwrap_or("normal") == "normal"
                 && meta.pointer("/http/status_code").and_then(Value::as_u64) == Some(200)
                 && meta.pointer("/http/error").is_none_or(Value::is_null)
         })

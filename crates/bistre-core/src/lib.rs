@@ -34,7 +34,7 @@ pub use ota::release_cli::run_ota_manifest_cli;
 pub use platform::{data_wipe, desktop_helpers, net, process_util, vault_key};
 pub use providers::{credentials, privacy_policy};
 pub use tools::{
-    ToolExecutionOutput, classify_tool_risk, secret_paths, skill_archive, skills, tool_glob,
+    ToolExecutionOutput, classify_tool_risk, rules, secret_paths, skill_archive, skills, tool_glob,
     tool_grep, tool_read_with_media,
 };
 
@@ -141,11 +141,14 @@ use bistre_protocol::{
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
 pub(crate) use engine::events::{
-    diag_err, err_internal, err_invalid, err_not_found, err_ota_integrity, err_request, err_stream,
-    err_sync, err_tier_blocked,
+    diag_err, err_ota_integrity, err_stream, err_sync, io_err, json_arr, json_bool, json_str,
+    json_trimmed, json_u64,
 };
 use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
 use tokio::sync::{Notify, broadcast};
+pub(crate) use tool_spill::{
+    err_internal, err_invalid, err_mcp, err_not_found, err_provider as err_request, err_tier,
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 

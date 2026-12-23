@@ -368,12 +368,7 @@ impl StreamState {
                     .get("summary")
                     .map(extract_gemini_thought_summary)
                     .filter(|s| !s.is_empty())
-                    .or_else(|| {
-                        out_item
-                            .get("text")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned)
-                    })
+                    .or_else(|| crate::json_str(out_item, "text").map(ToOwned::to_owned))
                     .unwrap_or_default();
                 self.gemini_latest_thought_sig = Some(sig.to_owned());
                 if !self.out.reasoning_blocks.iter().any(|b| {

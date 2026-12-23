@@ -320,10 +320,7 @@ async fn synthesize_gemini_tts(
         .pointer("/candidates/0/content/parts/0/inlineData")
         .or_else(|| payload.pointer("/candidates/0/content/parts/0/inline_data"))
         .ok_or_else(|| crate::err_request("tts_no_audio"))?;
-    let b64 = inline
-        .get("data")
-        .and_then(Value::as_str)
-        .ok_or_else(|| crate::err_request("tts_no_data"))?;
+    let b64 = crate::json_str(inline, "data").ok_or_else(|| crate::err_request("tts_no_data"))?;
     let mime = inline
         .get("mimeType")
         .or_else(|| inline.get("mime_type"))

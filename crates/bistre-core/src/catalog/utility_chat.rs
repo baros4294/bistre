@@ -62,9 +62,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
     blocks.join("\n\n")
 }
 
-fn invalid(detail: &'static str) -> BistreError {
-    crate::err_invalid(detail)
-}
+use crate::err_invalid as invalid;
 
 /// Appends bounded partial output received during a utility stream for timeout billing (`A-092`).
 pub(crate) fn append_partial_utility_output(slot: &std::sync::Mutex<String>, chunk: &str) {

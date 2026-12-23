@@ -1,5 +1,5 @@
 use super::*;
-use bistre_protocol::{ThreadMode, TrustPreset};
+use bistre_protocol::{ThreadMode, ToolRiskTier, TrustPreset};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

@@ -171,7 +171,7 @@ pub fn apply_auth_header(
         return Ok(());
     }
     let invalid = |_| {
-        bistre_protocol::BistreError::with_detail(
+        crate::diag_err(
             bistre_protocol::DiagnosticKey::InvalidInput,
             "api_key_header",
         )

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreResult, DiagnosticKey};
 
 use crate::{BoxFuture, InProcessEngine};
 
@@ -15,12 +15,7 @@ const KEPT_LOCK: &str = "daemon.lock";
 /// Minimal staged remote-deletion queue preserved until drained (`A-026`).
 const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 
-fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
-    move |err| {
-        tracing::warn!(error = %err, detail, "data erase step failed");
-        crate::err_internal(detail)
-    }
-}
+use crate::io_err;
 
 /// Erases every file in the data folder when a request is pending (no silent entry cap), removes
 /// any Linux Secret Service keyring entry (`A-069`), and deletes the `erase-on-start` marker ONLY
@@ -58,7 +53,7 @@ pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
             left,
             "data erase incomplete; keeping erase-on-start marker for retry"
         );
-        return Err(BistreError::with_detail(
+        return Err(crate::diag_err(
             DiagnosticKey::StorageIoError,
             "erase_incomplete",
         ));

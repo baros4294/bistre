@@ -213,9 +213,7 @@ pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> b
             steps.push(item);
             continue;
         };
-        let parts = item
-            .get("content")
-            .and_then(Value::as_array)
+        let parts = crate::json_arr(&item, "content")
             .cloned()
             .unwrap_or_default();
         let (wrapper, is_standalone): (&str, fn(&str) -> bool) = if role == "model" {
@@ -637,10 +635,7 @@ pub(crate) fn gemini_generate_content_tools(
             if paid_search && name == "web_search" {
                 return None;
             }
-            let description = t
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let description = crate::json_str(t, "description").unwrap_or_default();
             let parameters = t
                 .get("parameters")
                 .cloned()

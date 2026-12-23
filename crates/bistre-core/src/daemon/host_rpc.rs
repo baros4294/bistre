@@ -47,10 +47,7 @@ async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
             crate::desktop_helpers::pick_folder(str_arg("title")).await?
         )),
         "notify" => {
-            let sound = args
-                .get("play_sound")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let sound = crate::json_bool(&args, "play_sound").unwrap_or(false);
             crate::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound).await?;
             Ok(Value::Null)
         }

@@ -374,7 +374,9 @@ pub(crate) fn create_hierarchical_compaction_with_policy(
     let Some((to_compact, [first_kept, ..])) =
         split_branch_with_policy(&regular, policy).and_then(|i| regular.split_at_checked(i))
     else {
-        return Err(crate::err_invalid("not_enough_messages_to_compact"));
+        return Err(crate::tool_spill::err_invalid(
+            "not_enough_messages_to_compact",
+        ));
     };
     commit_compaction_summary(&CompactionCommit {
         storage,
@@ -432,7 +434,9 @@ pub(crate) fn create_reversible_compaction(
         .and_then(|&(s, _)| (split_group > 0 && s > 0).then_some(s));
     let Some((to_compact, [first_kept, ..])) = split_idx.and_then(|i| regular.split_at_checked(i))
     else {
-        return Err(crate::err_invalid("not_enough_messages_to_compact"));
+        return Err(crate::tool_spill::err_invalid(
+            "not_enough_messages_to_compact",
+        ));
     };
     commit_compaction_summary(&CompactionCommit {
         storage,
@@ -456,7 +460,7 @@ pub(crate) fn undo_compaction(
         .get_node(thread_id, compaction_node_id)?
         .is_some_and(|n| n.role == NodeRole::CompactionSummary);
     if !is_summary {
-        return Err(crate::err_not_found("not_a_compaction_node"));
+        return Err(crate::tool_spill::err_not_found("not_a_compaction_node"));
     }
     storage.delete_node(thread_id.to_owned(), compaction_node_id.to_owned())
 }

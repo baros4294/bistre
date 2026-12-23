@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use bistre_protocol::{BistreError, BistreResult, ProjectRecord};
+use bistre_protocol::{BistreResult, ProjectRecord};
 use bistre_storage::StorageHandle;
 
 use crate::{BoxFuture, InProcessEngine};
@@ -15,9 +15,7 @@ pub(crate) const MAX_PROJECT_NAME_CHARS: usize = 120;
 /// Longest project instructions, in characters.
 pub(crate) const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
 
-fn invalid(detail: &'static str) -> BistreError {
-    crate::err_invalid(detail)
-}
+use crate::err_invalid as invalid;
 
 /// The chat's project, or `None` outside one. An unreadable chat or project is an error, so
 /// a reply never runs in the wrong folder or without its instructions.

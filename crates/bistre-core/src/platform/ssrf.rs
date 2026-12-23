@@ -59,7 +59,7 @@ impl Default for PublicWebTransport {
 }
 
 fn blocked(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
+    crate::diag_err(DiagnosticKey::NetworkDestinationBlocked, detail)
 }
 
 impl PublicWebTransport {
