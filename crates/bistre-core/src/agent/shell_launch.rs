@@ -3,23 +3,16 @@
 
 use std::path::{Path, PathBuf};
 
-use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use tokio::process::Command;
 
 use crate::agent::shell_exec::{
     DirectShellInvocation, ToolPermission, is_script_shim_path, parse_direct_invocation_syntax,
     validate_bare_exe_name,
 };
+use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
 use crate::process_util::{
     ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
 };
-
-fn normalize_dir(path: &Path) -> PathBuf {
-    match std::fs::canonicalize(path) {
-        Ok(c) => normalize_windows_verbatim(c),
-        Err(_) => normalize_windows_verbatim(path.to_path_buf()),
-    }
-}
 
 fn path_is_inside_any(candidate: &Path, excluded_norm: &[PathBuf], windows: bool) -> bool {
     let norm = normalize_dir(candidate);
