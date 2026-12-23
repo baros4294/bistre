@@ -393,62 +393,12 @@ async fn a_broken_session_is_killed_and_replaced() -> TestResult {
     );
     let broken_pid: u32 = before.trim().parse()?;
     assert!(
-        wait_for_pid_exit(broken_pid, Duration::from_secs(5)).await,
+        crate::tests::test_support::wait_for_process_exit(broken_pid, Duration::from_secs(5)).await,
         "the broken child must exit after line-too-long teardown"
     );
     let after = pid_of(&server).await?;
     assert_ne!(before, after, "a new process replaced the broken one");
     Ok(())
-}
-
-/// Polls until `pid` is no longer running (or is a zombie), returning `false` on timeout.
-async fn wait_for_pid_exit(pid: u32, timeout: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        #[cfg(target_os = "linux")]
-        let alive = pid_is_alive(pid);
-        #[cfg(not(target_os = "linux"))]
-        let alive = pid_is_alive(pid).await;
-        if !alive {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn pid_is_alive(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-        return false;
-    };
-    // Field 3 (after the closing `)` of comm) is the process state; `Z`/`X` means dead.
-    stat.rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().next())
-        .is_some_and(|state| state != "Z" && state != "X")
-}
-
-#[cfg(all(unix, not(target_os = "linux")))]
-async fn pid_is_alive(pid: u32) -> bool {
-    let mut cmd = crate::platform::process_util::no_window_command("kill");
-    cmd.args(["-0", &pid.to_string()]);
-    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
-        .await
-        .is_ok_and(|out| out.status.success())
-}
-
-#[cfg(windows)]
-async fn pid_is_alive(pid: u32) -> bool {
-    let mut cmd = crate::platform::process_util::no_window_command("tasklist");
-    cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
-        .await
-        .is_ok_and(|out| {
-            let text = String::from_utf8_lossy(&out.stdout);
-            text.contains(&format!("\"{pid}\""))
-        })
 }
 
 /// A server that exits mid-call fails that call (never resent) and the next call reconnects.

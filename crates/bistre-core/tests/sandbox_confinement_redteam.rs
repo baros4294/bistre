@@ -467,7 +467,21 @@ fn go_direct_argv_allowlist_blocks_execution_and_escape_flags() -> TestResult {
         "go build -race -ldflags=-extld=/path/to/canary ./...",
         "go vet -C /outside ./...",
         "go build -o /outside/bin ./...",
+        "rustc main.rs @args.txt",
+        "rustc main.rs -o ../bistre_canary_out",
+        "cargo check --offline --target-dir ../bistre_canary_target",
+        "cargo check --manifest-path ../Cargo.toml",
+        "npm test --prefix ../outside",
+        "pnpm test -C ../outside",
+        "gradle test -p ../outside",
+        "gradle test -g ../outside",
+        "pytest tests --basetemp ../outside",
+        "pytest tests --junitxml ../outside.xml",
+        "go build ../outside",
+        "dotnet build -o ../outside",
     ] {
+        assert_eq!(parse_direct_invocation_syntax(cmd, false), None, "{cmd}");
+        assert_eq!(parse_direct_invocation_syntax(cmd, true), None, "{cmd}");
         assert!(
             shell_exec::resolve_direct_shell_invocation(cmd, Some(ws)).is_none(),
             "{cmd}"

@@ -96,7 +96,7 @@ class MainActivity : FlutterFragmentActivity() {
                 Log.w("Bistre", "SAF workspace mirror import failed: ${err.message}")
             }.getOrNull()
             lifecycleCoordinator.postMain {
-                deliverPickerResult(cb, "folder", mirroredPath)
+                deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_FOLDER, mirroredPath)
             }
         }
     }
@@ -118,7 +118,9 @@ class MainActivity : FlutterFragmentActivity() {
                 uri,
                 SharedFiles.SAF_PICKED_DIR,
             )
-            lifecycleCoordinator.postMain { deliverPickerResult(cb, "file", path) }
+            lifecycleCoordinator.postMain {
+                deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_FILE, path)
+            }
         }
     }
 
@@ -136,10 +138,10 @@ class MainActivity : FlutterFragmentActivity() {
         val staged = SharedFiles.stageExportFile(applicationContext, defaultName)
         if (staged == null) {
             runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-            deliverPickerResult(cb, "save", null)
+            deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, null)
         } else {
             pendingExportUris[staged.absolutePath] = uri
-            deliverPickerResult(cb, "save", staged.absolutePath)
+            deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, staged.absolutePath)
         }
     }
 
@@ -279,8 +281,42 @@ class MainActivity : FlutterFragmentActivity() {
             ?.ifEmpty { null }
             ?: return false
         pendingSharedText = shared
-        lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onSharedText", shared)
+        if (lifecycleCoordinator.channel(HOST_CHANNEL) != null && !lifecycleCoordinator.isDestroyed) {
+            lifecycleCoordinator.postMain {
+                lifecycleCoordinator.channel(HOST_CHANNEL)?.invokeMethod(
+                    AndroidHostContract.CALLBACK_SHARED_TEXT,
+                    shared,
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (pendingSharedText == shared) {
+                                pendingSharedText = null
+                            }
+                        }
+
+                        override fun error(code: String, message: String?, details: Any?) {}
+
+                        override fun notImplemented() {}
+                    },
+                )
+            }
+        }
         return true
+    }
+
+    internal fun consumePendingSharedText(): String? {
+        val pending = pendingSharedText
+        pendingSharedText = null
+        return pending
+    }
+
+    internal fun setHostChannelForTest(channel: MethodChannel?) {
+        if (channel == null) {
+            lifecycleCoordinator.unregisterChannel(HOST_CHANNEL)
+        } else {
+            lifecycleCoordinator.registerChannel(HOST_CHANNEL, channel) { _, result ->
+                result.notImplemented()
+            }
+        }
     }
 
     private fun scheduleMirrorSyncAll() {
@@ -291,14 +327,14 @@ class MainActivity : FlutterFragmentActivity() {
             if (conflicted.isNotEmpty()) {
                 lifecycleCoordinator.invokeChannelMethod(
                     HOST_CHANNEL,
-                    "onWorkspaceSyncResult",
+                    AndroidHostContract.CALLBACK_WORKSPACE_SYNC_RESULT,
                     conflicted.map { it.toMap() },
                 )
             }
         }
     }
 
-    private fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
+    internal fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) {
         if (lifecycleCoordinator.isDestroyed) return
         if (cb != null) {
             lifecycleCoordinator.deliverSuccess(cb, path)
@@ -308,8 +344,11 @@ class MainActivity : FlutterFragmentActivity() {
         if (path != null) {
             lifecycleCoordinator.invokeChannelMethod(
                 HOST_CHANNEL,
-                "onPendingPickerResult",
-                mapOf("kind" to kind, "path" to path),
+                AndroidHostContract.CALLBACK_PENDING_PICKER_RESULT,
+                mapOf(
+                    AndroidHostContract.PICKER_KEY_KIND to kind,
+                    AndroidHostContract.PICKER_KEY_PATH to path,
+                ),
             )
         }
     }
@@ -368,13 +407,14 @@ class MainActivity : FlutterFragmentActivity() {
             MethodChannel(messenger, POWER_CHANNEL),
         ) { call, result ->
             when (call.method) {
-                "startAgentService" -> {
-                    val count = call.argument<Int>("activeCount") ?: 1
-                    val summary = call.argument<String>("summary").orEmpty()
-                    val holdLocks = call.argument<Boolean>("holdLocks") ?: true
-                    val keepReady = call.argument<Boolean>("keepReady") ?: false
-                    val needsMic = call.argument<Boolean>("needsMic") ?: false
-                    val needsMediaPlayback = call.argument<Boolean>("needsMediaPlayback") ?: false
+                AndroidHostContract.METHOD_START_AGENT_SERVICE -> {
+                    val count = call.argument<Int>(AndroidHostContract.ARG_ACTIVE_COUNT) ?: 1
+                    val summary = call.argument<String>(AndroidHostContract.ARG_SUMMARY).orEmpty()
+                    val holdLocks = call.argument<Boolean>(AndroidHostContract.ARG_HOLD_LOCKS) ?: true
+                    val keepReady = call.argument<Boolean>(AndroidHostContract.ARG_KEEP_READY) ?: false
+                    val needsMic = call.argument<Boolean>(AndroidHostContract.ARG_NEEDS_MIC) ?: false
+                    val needsMediaPlayback =
+                        call.argument<Boolean>(AndroidHostContract.ARG_NEEDS_MEDIA_PLAYBACK) ?: false
                     val started = BistreAgentService.start(
                         this,
                         count,
@@ -634,7 +674,11 @@ class MainActivity : FlutterFragmentActivity() {
                             micCapturePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         onPcmChunk = { b64 ->
-                            lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onMicPcmChunk", b64)
+                            lifecycleCoordinator.invokeChannelMethod(
+                                HOST_CHANNEL,
+                                AndroidHostContract.CALLBACK_MIC_PCM_CHUNK,
+                                b64,
+                            )
                         },
                     ).also { micCapture = it }
                     capture.start(result)
@@ -700,14 +744,13 @@ class MainActivity : FlutterFragmentActivity() {
                     val playSound = call.argument<Boolean>("playSound") ?: true
                     result.success(showCompletionNotification(title, body, playSound))
                 }
+                AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT -> {
+                    result.success(consumePendingSharedText())
+                }
                 else -> result.notImplemented()
             }
         }
         listenForDrops()
-
-        pendingSharedText?.let { shared ->
-            lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onSharedText", shared)
-        }
 
         lifecycleCoordinator.registerChannel(
             PHONE_USE_CHANNEL,
@@ -960,7 +1003,11 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun mediaPlaybackFailed() {
-        lifecycleCoordinator.invokeChannelMethod(HOST_CHANNEL, "onMediaPlaybackFailed", null)
+        lifecycleCoordinator.invokeChannelMethod(
+            HOST_CHANNEL,
+            AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_FAILED,
+            null,
+        )
     }
 
     private fun openWebLink(url: String): Boolean {
@@ -991,7 +1038,7 @@ class MainActivity : FlutterFragmentActivity() {
                         if (files.isNotEmpty()) {
                             lifecycleCoordinator.invokeChannelMethod(
                                 HOST_CHANNEL,
-                                "onFilesDropped",
+                                AndroidHostContract.CALLBACK_FILES_DROPPED,
                                 files,
                             )
                         }
@@ -1032,9 +1079,9 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     companion object {
-        private const val HOST_CHANNEL = "bistre/desktop_host"
+        private const val HOST_CHANNEL = AndroidHostContract.DESKTOP_HOST_CHANNEL
         private const val PHONE_USE_CHANNEL = "bistre/phone_use"
-        private const val POWER_CHANNEL = "dev.bistre.app/power_guard"
+        private const val POWER_CHANNEL = AndroidHostContract.POWER_GUARD_CHANNEL
         private const val TERMUX_CHANNEL = "dev.bistre.app/termux"
         private const val VAULT_CHANNEL = "dev.bistre.app/vault_key"
         private const val MAX_SHARED_TEXT_CHARS = 128 * 1024
@@ -1148,7 +1195,10 @@ class MainActivity : FlutterFragmentActivity() {
             val ch = activePowerChannel ?: return false
             Handler(Looper.getMainLooper()).post {
                 runCatching {
-                    ch.invokeMethod("onPowerEvent", mapOf("event" to eventKind))
+                    ch.invokeMethod(
+                        AndroidHostContract.CALLBACK_POWER_EVENT,
+                        mapOf(AndroidHostContract.POWER_EVENT_KEY_EVENT to eventKind),
+                    )
                 }
             }
             return true

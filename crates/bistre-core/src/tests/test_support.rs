@@ -456,6 +456,52 @@ pub(crate) async fn stream_once_with_delta(
     Ok((res, server.finish().await.len()))
 }
 
+/// Polls until `pid` is no longer running (or is a zombie), returning `false` on timeout.
+pub(crate) async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        #[cfg(target_os = "linux")]
+        let alive = process_is_alive(pid);
+        #[cfg(not(target_os = "linux"))]
+        let alive = process_is_alive(pid).await;
+        if !alive {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn process_is_alive(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    stat.rsplit_once(')')
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .is_some_and(|state| state != "Z" && state != "X")
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+async fn process_is_alive(pid: u32) -> bool {
+    let mut cmd = crate::platform::process_util::no_window_command("kill");
+    cmd.args(["-0", &pid.to_string()]);
+    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+        .await
+        .is_ok_and(|out| out.status.success())
+}
+
+#[cfg(windows)]
+async fn process_is_alive(pid: u32) -> bool {
+    let mut cmd = crate::platform::process_util::no_window_command("tasklist");
+    cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
+    crate::platform::process_util::run_bounded(cmd, Duration::from_secs(5))
+        .await
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")))
+}
+
 #[cfg(test)]
 mod fixture_tests {
     use std::sync::atomic::AtomicBool;

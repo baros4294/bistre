@@ -9,28 +9,27 @@ writes:
   - Test files
 ---
 
-# Skill: Verify and Test
+# Skill: Verify
 
 ## Procedure
 
-1. Review `git diff` against the task scope: verify every modified symbol's callers, edge cases, error paths, reversibility, and backward-compatibility requirements.
+1. Review `git diff` against task scope: check every modified symbol's callers, edge cases, error paths, reversibility, and compatibility.
 2. Audit test strength against self-verification gaming:
-   - Confirm tests assert observable outputs, state transitions, and boundary/failure conditions (null/empty, bounds, invalid input, permission/concurrency checks), never just "runs without throwing."
-   - For every newly authored or modified test, prove it catches faults by confirming it fails on unpatched code, an explicit negative case, or a targeted mutation.
+   - Assert observable outputs, state transitions, and boundary/failure cases (empty, bounds, invalid input, permission/concurrency checks), never just "runs without throwing".
+   - Prove every new or modified test catches faults by confirming it fails without the fix, on a negative case, or under a targeted mutation.
 3. Run deterministic gates in order via `just check-fast` / `just check-all`:
    - Static checks (format, `bistre_guard`, `bistre_i18n`, `dead-code --strict`, `cargo clippy -D warnings`, `flutter analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
-   - Broader regression suite (`just check-all`) plus `just ui-gallery` and PNG review when UI files changed.
-4. For `R2` and `R3` changes, audit the final `git diff` cleanly against `AGENTS.md` before finishing.
+   - Full regression suite (`just check-all`) plus `just ui-gallery` and PNG review when UI files changed.
+4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 
-## Safety Guardrails
+## Guardrails
 
 - Never claim a check passed without observing its verbatim exit code and output after the final edit.
-- Never weaken production assertions, relax test expectations, downgrade linter rules, or bypass guard ratchets to force a green run.
-- Preserve reversibility and human authority: never commit, push, open/merge PRs, tag, or release without explicit owner instruction.
-- If an environment lacks a required runner (Android device, Linux host), mark that gate explicitly as `NOT RUN` with the reason.
+- Never weaken assertions, relax lints, or bypass guard ratchets to force a green run.
+- Mark unavailable runners (Android device, Linux host) explicitly as `NOT RUN` with the reason.
 
-## Verification Check
+## Exit Check
 
-- End with a 1-2 line report: exact commands passed, gates marked `NOT RUN`, and residual risks or `shortcut:` markers.
+- End with the `AGENTS.md` invariant 10 receipt: commands passed, `NOT RUN` gates, and residual risks or `shortcut:` markers.

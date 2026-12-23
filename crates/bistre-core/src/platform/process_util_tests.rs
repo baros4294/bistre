@@ -210,7 +210,8 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
     assert!(timed_out.is_err());
     let grandchild_pid: u32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
     assert!(
-        wait_for_process_exit(grandchild_pid, Duration::from_secs(2)).await,
+        crate::tests::test_support::wait_for_process_exit(grandchild_pid, Duration::from_secs(2))
+            .await,
         "grandchild process {grandchild_pid} outlived the timed-out shell"
     );
     assert!(
@@ -218,54 +219,6 @@ async fn timeout_kills_grandchildren_before_they_outlive_the_shell()
         "a grandchild outlived the timed-out shell"
     );
     Ok(())
-}
-
-async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        #[cfg(target_os = "linux")]
-        let alive = process_is_alive(pid);
-        #[cfg(not(target_os = "linux"))]
-        let alive = process_is_alive(pid).await;
-        if !alive {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn process_is_alive(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-        return false;
-    };
-    stat.rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().next())
-        .is_some_and(|state| state != "Z" && state != "X")
-}
-
-#[cfg(all(unix, not(target_os = "linux")))]
-async fn process_is_alive(pid: u32) -> bool {
-    let mut cmd = no_window_command("kill");
-    cmd.args(["-0", &pid.to_string()]);
-    run_bounded(cmd, Duration::from_secs(5))
-        .await
-        .is_ok_and(|out| out.status.success())
-}
-
-#[cfg(windows)]
-async fn process_is_alive(pid: u32) -> bool {
-    let mut cmd = no_window_command("tasklist");
-    cmd.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
-    run_bounded(cmd, Duration::from_secs(5))
-        .await
-        .is_ok_and(|out| {
-            let text = String::from_utf8_lossy(&out.stdout);
-            text.contains(&format!("\"{pid}\""))
-        })
 }
 
 #[cfg(windows)]
