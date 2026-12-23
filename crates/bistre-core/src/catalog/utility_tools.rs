@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
@@ -77,7 +77,8 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         }
     }
     let has_skills = crate::skill_install::has_app_skills(storage)
-        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage));
+        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage))
+        || crate::skills::user_global_has_any_skills(storage);
     if has_skills && permissions.get("skill_load") != Some(&ToolPermission::Off) {
         schemas.push(crate::agent_context::skill_load_schema());
     }
@@ -117,14 +118,7 @@ fn ask_user_schema() -> Value {
     json!({
         "name": "ask_user",
         "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "question": { "type": "string" },
-                "options": { "type": "array", "items": { "type": "string" } }
-            },
-            "required": ["question"]
-        }
+        "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}"#)
     })
 }
 
@@ -132,10 +126,7 @@ fn ask_user_schema() -> Value {
 pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
     match tool_name {
         "ask_user" => ask_user(args),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "unknown_tool",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 
@@ -148,17 +139,11 @@ fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "question"))?;
     check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput {
-        tool_name: "ask_user".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary: question.chars().take(MAX_OPTION_CHARS).collect(),
-        output_text: ASK_USER_RESULT.to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    Ok(ToolExecutionOutput::readonly(
+        "ask_user",
+        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
+        ASK_USER_RESULT,
+    ))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
@@ -178,10 +163,7 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
     if ok {
         Ok(())
     } else {
-        Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "options",
-        ))
+        Err(crate::tool_spill::err_invalid("options"))
     }
 }
 
