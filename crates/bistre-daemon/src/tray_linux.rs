@@ -7,12 +7,20 @@
 #![cfg(target_os = "linux")]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use bistre_core::{InProcessEngine, daemon_serve::AttachedApps};
 use ksni::TrayMethods;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
+
+const WATCHER_UNREGISTERED: u8 = 0;
+const WATCHER_ONLINE: u8 = 1;
+const WATCHER_OFFLINE: u8 = 2;
+
+fn set_tray_active(tx: &watch::Sender<bool>, active: bool) {
+    tx.send_if_modified(|cur| std::mem::replace(cur, active) != active);
+}
 
 use crate::tray_config::{
     TrayLabels, escape_dbusmenu_label, fallback_argb32_icon_24, tray_enabled_in_storage,
@@ -20,49 +28,38 @@ use crate::tray_config::{
 };
 
 struct BistreTray {
-    tray_id: String,
+    runtime: Arc<TrayRuntime>,
     labels: TrayLabels,
-    engine: Arc<InProcessEngine>,
-    apps: Arc<AttachedApps>,
-    shutdown: Arc<watch::Sender<bool>>,
-    icon_pixmap: Vec<ksni::Icon>,
+    watcher_state: Arc<AtomicU8>,
 }
 
 impl BistreTray {
-    fn from_runtime(runtime: &TrayRuntime, labels: TrayLabels) -> Self {
-        let (width, height, data) = fallback_argb32_icon_24();
-        Self {
-            tray_id: runtime.tray_id.clone(),
-            labels,
-            engine: Arc::clone(&runtime.engine),
-            apps: Arc::clone(&runtime.apps),
-            shutdown: Arc::clone(&runtime.shutdown),
-            icon_pixmap: vec![ksni::Icon {
-                width,
-                height,
-                data,
-            }],
-        }
-    }
-
     fn trigger_action(&self, action: &'static str, args: &'static [&'static str]) {
         if let Some(token) = ksni::current_xdg_activation_token() {
-            dispatch_window_action(&self.engine, &self.apps, action, args, Some(token));
+            dispatch_window_action(
+                &self.runtime.engine,
+                &self.runtime.apps,
+                action,
+                args,
+                Some(token),
+            );
             return;
         }
         // KDE Plasma may deliver the Wayland activation token right after the D-Bus callback;
         // wait 1 ms asynchronously without blocking a runtime worker thread.
-        let (engine, apps) = (Arc::clone(&self.engine), Arc::clone(&self.apps));
+        let runtime = Arc::clone(&self.runtime);
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1)).await;
             let token = ksni::current_xdg_activation_token();
-            dispatch_window_action(&engine, &apps, action, args, token);
+            dispatch_window_action(&runtime.engine, &runtime.apps, action, args, token);
         });
     }
 
     fn trigger_quit(&self) {
-        self.engine.emit_window_action("quit".to_owned(), None);
-        if self.shutdown.send(true).is_err() {
+        self.runtime
+            .engine
+            .emit_window_action("quit".to_owned(), None);
+        if self.runtime.shutdown.send(true).is_err() {
             tracing::debug!("shutdown receiver already dropped");
         }
     }
@@ -78,7 +75,7 @@ fn standard_menu_item(label: &str, activate: fn(&mut BistreTray)) -> ksni::MenuI
 
 impl ksni::Tray for BistreTray {
     fn id(&self) -> String {
-        self.tray_id.clone()
+        self.runtime.tray_id.clone()
     }
 
     fn category(&self) -> ksni::Category {
@@ -98,14 +95,28 @@ impl ksni::Tray for BistreTray {
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        self.icon_pixmap.clone()
+        let (width, height, data) = fallback_argb32_icon_24();
+        vec![ksni::Icon {
+            width,
+            height,
+            data,
+        }]
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
         self.trigger_action("open", &[]);
     }
 
+    fn watcher_online(&self) {
+        self.watcher_state.store(WATCHER_ONLINE, Ordering::SeqCst);
+        set_tray_active(&self.runtime.tray_active, true);
+        tracing::info!("Linux StatusNotifierWatcher online; tray active");
+    }
+
     fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+        self.watcher_state.store(WATCHER_OFFLINE, Ordering::SeqCst);
+        set_tray_active(&self.runtime.tray_active, false);
+        tracing::debug!("Linux StatusNotifierWatcher offline; tray inactive");
         // Keep waiting for StatusNotifierWatcher (panel restart or slow desktop boot).
         true
     }
@@ -146,17 +157,16 @@ fn dispatch_window_action(
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
 /// or Quick Ask while no Flutter window is attached.
 fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
-    let Ok(exe) = std::env::current_exe() else {
+    let Some(candidate) =
+        std::env::current_exe().map_or(None, |exe| exe.parent().map(|dir| dir.join("bistre_app")))
+    else {
         tracing::warn!("could not resolve bistre-daemon executable path for tray open");
         return;
     };
-    let Some(candidate) = exe.parent().map(|dir| dir.join("bistre_app")) else {
-        return;
-    };
-    let is_regular_file = std::fs::File::open(&candidate)
+    if !std::fs::File::open(&candidate)
         .and_then(|f| f.metadata())
-        .is_ok_and(|m| m.is_file());
-    if !is_regular_file {
+        .is_ok_and(|m| m.is_file())
+    {
         tracing::warn!(path = %candidate.display(), "sibling bistre_app binary not found");
         return;
     }
@@ -184,45 +194,53 @@ struct TrayRuntime {
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
     shutdown: Arc<watch::Sender<bool>>,
-    tray_active: Arc<AtomicBool>,
+    tray_active: Arc<watch::Sender<bool>>,
 }
 
 /// Spawns the event-driven Linux tray lifecycle manager. Reacts immediately whenever Flutter
 /// updates `settings.ui_prefs` or `settings.tray_labels` in `kv_meta`, and unregisters cleanly
-/// when `tray_stop` fires.
+/// when `stop` transitions to `true`.
 pub(crate) fn spawn_linux_tray_task(
     tray_id: String,
     engine: Arc<InProcessEngine>,
     apps: Arc<AttachedApps>,
     shutdown: Arc<watch::Sender<bool>>,
-    tray_stop: Arc<Notify>,
-    tray_active: Arc<AtomicBool>,
+    mut stop: watch::Receiver<bool>,
+    tray_active: Arc<watch::Sender<bool>>,
 ) -> tokio::task::JoinHandle<()> {
-    let runtime = TrayRuntime {
+    let runtime = Arc::new(TrayRuntime {
         tray_id,
         engine,
         apps,
         shutdown,
         tray_active,
-    };
+    });
     tokio::spawn(async move {
         let config_changed = runtime.engine.tray_config_changed();
         let mut handle: Option<ksni::Handle<BistreTray>> = None;
 
-        loop {
+        while !*stop.borrow() {
             let eng = Arc::clone(&runtime.engine);
-            let (want, labels) = tokio::task::spawn_blocking(move || {
-                (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
-            })
+            let Some(res) = crate::race_stop(
+                &mut stop,
+                tokio::task::spawn_blocking(move || {
+                    (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
+                }),
+            )
             .await
-            .unwrap_or_else(|err| {
+            else {
+                break;
+            };
+            let (want, labels) = res.unwrap_or_else(|err| {
                 tracing::warn!(error = %err, "tray config blocking read failed");
                 (false, TrayLabels::default())
             });
-            reconcile_tray(&runtime, want, labels, &mut handle).await;
-            tokio::select! {
-                () = config_changed.notified() => {}
-                () = tray_stop.notified() => break,
+            reconcile_tray(&runtime, want, labels, &mut handle, &mut stop).await;
+            if crate::race_stop(&mut stop, config_changed.notified())
+                .await
+                .is_none()
+            {
+                break;
             }
         }
         shutdown_tray(&runtime, &mut handle).await;
@@ -233,14 +251,30 @@ async fn shutdown_tray(runtime: &TrayRuntime, handle: &mut Option<ksni::Handle<B
     if let Some(h) = handle.take() {
         h.shutdown().await;
     }
-    runtime.tray_active.store(false, Ordering::Relaxed);
+    set_tray_active(&runtime.tray_active, false);
+}
+
+fn mark_initial_online_if_not_offline(watcher_state: &AtomicU8, tray_active: &watch::Sender<bool>) {
+    if watcher_state
+        .compare_exchange(
+            WATCHER_UNREGISTERED,
+            WATCHER_ONLINE,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        )
+        .is_ok()
+    {
+        set_tray_active(tray_active, true);
+        tracing::info!("Linux StatusNotifierItem tray active");
+    }
 }
 
 async fn reconcile_tray(
-    runtime: &TrayRuntime,
+    runtime: &Arc<TrayRuntime>,
     want: bool,
     labels: TrayLabels,
     handle: &mut Option<ksni::Handle<BistreTray>>,
+    stop: &mut watch::Receiver<bool>,
 ) {
     if !want {
         shutdown_tray(runtime, handle).await;
@@ -248,23 +282,41 @@ async fn reconcile_tray(
     }
     if let Some(existing) = handle.as_ref() {
         if !existing.is_closed() {
-            let _updated = existing.update(|tray| tray.labels = labels).await;
-            runtime.tray_active.store(true, Ordering::Relaxed);
+            let _updated =
+                crate::race_stop(stop, existing.update(|tray| tray.labels = labels)).await;
             return;
         }
         *handle = None;
+        set_tray_active(&runtime.tray_active, false);
     }
-    let tray = BistreTray::from_runtime(runtime, labels);
-    let active = match tray.disable_dbus_name(is_sandboxed()).spawn().await {
+    let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
+    let tray = BistreTray {
+        runtime: Arc::clone(runtime),
+        labels,
+        watcher_state: Arc::clone(&watcher_state),
+    };
+    let Some(spawned) = crate::race_stop(
+        stop,
+        tray.disable_dbus_name(is_sandboxed())
+            .assume_sni_available(true)
+            .spawn(),
+    )
+    .await
+    else {
+        return;
+    };
+    match spawned {
         Ok(h) => {
             *handle = Some(h);
-            tracing::info!("Linux StatusNotifierItem tray active");
-            true
+            mark_initial_online_if_not_offline(&watcher_state, &runtime.tray_active);
         }
         Err(err) => {
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");
-            false
+            set_tray_active(&runtime.tray_active, false);
         }
-    };
-    runtime.tray_active.store(active, Ordering::Relaxed);
+    }
 }
+
+#[cfg(test)]
+#[path = "tray_linux_tests.rs"]
+mod tests;
