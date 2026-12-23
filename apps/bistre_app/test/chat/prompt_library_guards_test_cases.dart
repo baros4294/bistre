@@ -260,14 +260,14 @@ void registerPromptLibraryGuardsTests() {
         gw.release('setPromptTemplateHidden');
         await t.pumpAndSettle();
 
-        // Delete user row action guard.
+        // Delete user row action guard (arms on tap 1, confirms on tap 2, disabled while in flight).
         gw.gate('deletePromptTemplate');
-        final delBtn = find
-            .descendant(
-              of: popover,
-              matching: find.bySemanticsLabel(s.t(L10nKey.threadDelete)),
-            )
-            .first;
+        final delBtn = find.byKey(const ValueKey('prompt_delete_p_user'));
+        await t.tap(delBtn);
+        await t.pump();
+        expect(gw.callsTo('deletePromptTemplate'), isEmpty);
+        await t.tap(delBtn);
+        await t.pump();
         await t.tap(delBtn);
         await t.pump();
         await t.tap(delBtn);
