@@ -120,12 +120,13 @@ impl EventReplayRing {
     }
 
     pub(crate) fn purge_thread(&self, thread_id: &str) {
-        lock_or_recover(&self.entries, "event_replay_ring")
-            .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
+        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
+        ring.retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
     }
 
     pub(crate) fn clear(&self) {
-        lock_or_recover(&self.entries, "event_replay_ring").clear();
+        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
+        ring.clear();
     }
 
     pub(crate) fn read_after(
