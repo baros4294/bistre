@@ -261,73 +261,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
-    final filterHint = l10n.t(L10nKey.chatNavFilterPlaceholder);
-    final mapBody = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        BistrePanelHeader(
-          title: mapTitle,
-          singleLine: true,
-          badge: InkChip(
-            label: l10n.t(L10nKey.chatNavPromptsOnly),
-            tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
-            selected: _promptsOnly,
-            onSelected: () => setState(() {
-              _promptsOnly = !_promptsOnly;
-              _selectedRow = 0;
-            }),
-          ),
-          trailing: bistreCloseButton(
-            l10n.t(L10nKey.shellClose),
-            _hideMap,
-            size: 12,
-            dimension: 24,
-          ),
-          trailingGap: 4,
-        ),
-        const SizedBox(height: 8),
-        QuillInput(
-          controller: _filterCtrl,
-          focusNode: _filterFocus,
-          placeholder: filterHint,
-          semanticsLabel: filterHint,
-          maxLines: 1,
-          compact: true,
-          submitOnEnter: false,
-          onChanged: (_) => setState(() => _selectedRow = 0),
-          onSubmitted: () {
-            if (entries.isNotEmpty) _jumpAndHide(entries[_selectedRow].$1);
-          },
-        ),
-        const SizedBox(height: 8),
-        const FolioDivider(),
-        const SizedBox(height: 4),
-        BistreListboxLiveAnnouncement(
-          announcement: entries.isEmpty
-              ? ''
-              : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
-        ),
-        (entries.isEmpty
-                ? BistreLiveStatus.text(
-                    l10n.t(L10nKey.sidebarEmptyFiltered),
-                    color: theme.inkMuted,
-                    padding: const EdgeInsetsDirectional.all(14),
-                    debounce: BistreLiveStatus.defaultDebounce,
-                  )
-                : ScrollEdgeFade(
-                    fadeColor: theme.bgElevated,
-                    child: ListView.builder(
-                      controller: _mapScroll,
-                      itemExtent: rowExtent,
-                      itemCount: entries.length,
-                      itemBuilder: (_, i) =>
-                          _buildMapRow(theme, l10n, entries[i], i),
-                    ),
-                  ).constrain(maxHeight: entries.length * rowExtent))
-            .flexible,
-      ],
-    );
+    final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -355,7 +289,82 @@ class _MessageNavRailState extends State<MessageNavRail> {
                       FolioSurface(
                         tone: FolioTone.elevated,
                         boxShadow: theme.floatingShadow,
-                        child: mapBody,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            BistrePanelHeader(
+                              title: mapTitle,
+                              singleLine: true,
+                              badge: InkChip(
+                                label: t(L10nKey.chatNavPromptsOnly),
+                                tooltip: t(L10nKey.chatNavPromptsOnlyHint),
+                                selected: _promptsOnly,
+                                onSelected: () => setState(() {
+                                  _promptsOnly = !_promptsOnly;
+                                  _selectedRow = 0;
+                                }),
+                              ),
+                              trailing: bistreCloseButton(
+                                t(L10nKey.shellClose),
+                                _hideMap,
+                                size: 12,
+                                dimension: 24,
+                              ),
+                              trailingGap: 4,
+                            ),
+                            const SizedBox(height: 8),
+                            QuillInput(
+                              controller: _filterCtrl,
+                              focusNode: _filterFocus,
+                              placeholder: filterHint,
+                              semanticsLabel: filterHint,
+                              maxLines: 1,
+                              compact: true,
+                              submitOnEnter: false,
+                              onChanged: (_) =>
+                                  setState(() => _selectedRow = 0),
+                              onSubmitted: () {
+                                if (entries.isNotEmpty)
+                                  _jumpAndHide(entries[_selectedRow].$1);
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            const FolioDivider(),
+                            const SizedBox(height: 4),
+                            BistreListboxLiveAnnouncement(
+                              announcement: entries.isEmpty
+                                  ? ''
+                                  : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
+                            ),
+                            (entries.isEmpty
+                                    ? BistreLiveStatus.text(
+                                        t(L10nKey.sidebarEmptyFiltered),
+                                        color: theme.inkMuted,
+                                        padding:
+                                            const EdgeInsetsDirectional.all(14),
+                                        debounce:
+                                            BistreLiveStatus.defaultDebounce,
+                                      )
+                                    : ScrollEdgeFade(
+                                        fadeColor: theme.bgElevated,
+                                        child: ListView.builder(
+                                          controller: _mapScroll,
+                                          itemExtent: rowExtent,
+                                          itemCount: entries.length,
+                                          itemBuilder: (_, i) => _buildMapRow(
+                                            theme,
+                                            l10n,
+                                            entries[i],
+                                            i,
+                                          ),
+                                        ),
+                                      ).constrain(
+                                        maxHeight: entries.length * rowExtent,
+                                      ))
+                                .flexible,
+                          ],
+                        ),
                       ).constrain(
                         minWidth: geom.width,
                         maxWidth: geom.width,
@@ -392,19 +401,19 @@ class _MessageNavRailState extends State<MessageNavRail> {
         radius: BistreRadius.control,
         child: BistreSpacing.sym(8).pad(
           Row(
-            spacing: 6,
             children: [
               InkText.caption(
                 turnNum,
                 color: isUser ? theme.accentBrass : theme.inkMuted,
               ),
+              const SizedBox(width: 6),
               InkText.label(
                 l10n.t(
                   isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
                 ),
                 color: isUser ? theme.accentBrass : theme.inkSecondary,
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 8),
               InkText.caption(
                 preview,
                 color: theme.inkPrimary,
