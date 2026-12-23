@@ -682,43 +682,41 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   Widget _buildActionBar(
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) {
-    final canEdit = !widget.inlineModal && !_creating && _selectedId != null;
-    return BistreActionBar(
-      primary: EngravedButton(
-        label: _creating
-            ? l10n.t(L10nKey.settingsAssistantsCreateAction)
-            : l10n.t(L10nKey.settingsAssistantsSaveAction),
-        primary: true,
-        onPressed: () => unawaited(_save()),
-      ),
-      secondary: [
-        if (widget.inlineModal)
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
-            onPressed: ctrl.dismissAssistantEditor,
-          ),
-        if (canEdit)
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-            icon: BistreUiIcon.copy,
-            iconSize: 13,
-            onPressed: () async {
-              final source = _selectedAssistant(ctrl);
-              if (source == null) return;
-              final ok = await ctrl.duplicateAssistant(
-                source.id,
-                l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
-                  'name': source.name,
-                }),
-              );
-              final copy = ctrl.activeAssistant;
-              if (ok && mounted && copy != null) {
-                setState(() => _loadAssistant(copy));
-              }
-            },
-          ),
-        if (canEdit && ctrl.assistants.length > 1)
+  ) => BistreActionBar(
+    primary: EngravedButton(
+      label: _creating
+          ? l10n.t(L10nKey.settingsAssistantsCreateAction)
+          : l10n.t(L10nKey.settingsAssistantsSaveAction),
+      primary: true,
+      onPressed: () => unawaited(_save()),
+    ),
+    secondary: [
+      if (widget.inlineModal)
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          onPressed: ctrl.dismissAssistantEditor,
+        ),
+      if (!widget.inlineModal && !_creating && _selectedId != null) ...[
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsAssistantsDuplicate),
+          icon: BistreUiIcon.copy,
+          iconSize: 13,
+          onPressed: () async {
+            final source = _selectedAssistant(ctrl);
+            if (source == null) return;
+            final ok = await ctrl.duplicateAssistant(
+              source.id,
+              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
+                'name': source.name,
+              }),
+            );
+            final copy = ctrl.activeAssistant;
+            if (ok && mounted && copy != null) {
+              setState(() => _loadAssistant(copy));
+            }
+          },
+        ),
+        if (ctrl.assistants.length > 1)
           BistreTwoPressConfirmButton.labeled(
             key: ValueKey<String>('assistant_delete_$_selectedId'),
             label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
@@ -729,6 +727,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
           ),
       ],
-    );
-  }
+    ],
+  );
 }
