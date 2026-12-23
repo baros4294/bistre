@@ -11,7 +11,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../quick_ask/quick_ask_app.dart' show QuickEntryNoticeText;
+import '../../quick_ask/quick_ask_app.dart' show buildQuickEntryNoticeText;
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
@@ -205,7 +205,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
-        children: [leading, const SizedBox(height: 6), trailing],
+        spacing: 6,
+        children: [leading, trailing],
       );
     }
     return Row(
@@ -364,7 +365,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
-                  QuickEntryNoticeText(combo: combo),
+                  buildQuickEntryNoticeText(theme, l10n, combo),
                   if (combo.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     EngravedButton(

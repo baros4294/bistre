@@ -14,7 +14,7 @@ import '../../platform/desktop_host.dart';
 import '../chat/feed/folio_message_feed.dart';
 import '../shell/chrome/model_picker_popover.dart';
 import '../shell/controller/folio_controller.dart';
-import 'quick_ask_app.dart' show QuickAskAttachmentChip;
+import 'quick_ask_app.dart' show buildQuickAskAttachmentChip;
 
 class _QuickAskDismissIntent extends Intent {
   const _QuickAskDismissIntent();
@@ -232,13 +232,13 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 child: BistreSpacing.xy(8, 5).pad(
                   Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
+                    spacing: 4,
+                    children: [
                       InkText.caption(
                         modelLabel,
                         color: theme.inkPrimary,
                         singleLine: true,
                       ).flexible,
-                      const SizedBox(width: 4),
                       BistreUiIcon.chevronDown.glyph(13, theme.inkMuted),
                     ],
                   ),
@@ -250,9 +250,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       );
 
   Widget _iconBtn(
-    BistreLocalizationController l10n,
+    String label,
     BistreUiIcon icon,
-    L10nKey key,
     VoidCallback? onPressed, {
     double dimension = 30,
     bool? active,
@@ -265,7 +264,7 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     active: active,
     selected: selected,
     color: color,
-    semanticsLabel: l10n.t(key),
+    semanticsLabel: label,
     onPressed: onPressed,
   );
 
@@ -273,9 +272,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
+    final t = l10n.t;
     final modelLabel = widget.controller.activeProviderModelDisplay.isNotEmpty
         ? widget.controller.activeProviderModelDisplay
-        : l10n.t(L10nKey.quickAskTitle);
+        : t(L10nKey.quickAskTitle);
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -284,27 +284,24 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
       child: Row(
-        children: <Widget>[
+        children: [
           _buildModelPill(theme, modelLabel).exp,
           const SizedBox(width: 6),
           _iconBtn(
-            l10n,
+            t(L10nKey.sidebarNewFolio),
             BistreUiIcon.newChat,
-            L10nKey.sidebarNewFolio,
             () => unawaited(_startNewChat()),
           ),
           _iconBtn(
-            l10n,
+            t(_pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
             _pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-            _pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin,
             () => unawaited(_togglePin()),
             active: _pinned,
             selected: _pinned,
           ),
           _iconBtn(
-            l10n,
+            t(L10nKey.quickAskOpenInMain),
             BistreUiIcon.exportIcon,
-            L10nKey.quickAskOpenInMain,
             () => unawaited(_openInMain()),
           ),
         ],
@@ -319,14 +316,14 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           .pad(
             Column(
               mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
+              spacing: 6,
+              children: [
                 InkText(
                   l10n.t(L10nKey.quickAskTitle),
                   role: InkTextRole.titleMedium,
                   color: theme.inkPrimary,
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 6),
                 InkText.caption(
                   l10n.t(L10nKey.quickAskEmptyHint),
                   color: theme.inkMuted,
@@ -374,29 +371,28 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (attachments.isNotEmpty) ...<Widget>[
+        spacing: 6,
+        children: [
+          if (attachments.isNotEmpty)
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: <Widget>[
+              children: [
                 for (final att in attachments)
-                  QuickAskAttachmentChip(
+                  buildQuickAskAttachmentChip(
+                    theme,
                     name: att.name,
                     onRemove: () => ctrl.removeAttachment(att.id),
                   ),
               ],
             ),
-            const SizedBox(height: 6),
-          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             spacing: 6,
             children: [
               _iconBtn(
-                l10n,
+                l10n.t(L10nKey.quickAskAttachClipboard),
                 BistreUiIcon.paperclip,
-                L10nKey.quickAskAttachClipboard,
                 _attachingClipboard
                     ? null
                     : () => unawaited(_attachFromClipboard()),
@@ -413,9 +409,12 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 onSubmitted: () => unawaited(_submit()),
               ).exp,
               _iconBtn(
-                l10n,
+                l10n.t(
+                  streaming
+                      ? L10nKey.chatActionStop
+                      : L10nKey.shellComposerSend,
+                ),
                 streaming ? BistreUiIcon.stop : BistreUiIcon.send,
-                streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
                 () => unawaited(_submit()),
                 dimension: 32,
                 color: streaming ? theme.statusErr : theme.accentWax,

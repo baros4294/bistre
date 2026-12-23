@@ -346,7 +346,11 @@ void registerQuickAskTests() {
                 home: Column(
                   children: [
                     Expanded(child: QuickAskScreen(controller: ctrl)),
-                    QuickAskAttachmentChip(name: 'notes.md', onRemove: () {}),
+                    buildQuickAskAttachmentChip(
+                      customTheme,
+                      name: 'notes.md',
+                      onRemove: () {},
+                    ),
                   ],
                 ),
               ),

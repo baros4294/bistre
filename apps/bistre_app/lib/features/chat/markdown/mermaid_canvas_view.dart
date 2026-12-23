@@ -276,13 +276,7 @@ class _MermaidPainter extends CustomPainter {
           Offset(cx, size.height - 16),
           linePaint,
         );
-      _drawCenteredText(
-        canvas,
-        node.label,
-        Offset(cx, boxCy),
-        112,
-        theme.inkPrimary,
-      );
+      _text(canvas, node.label, Offset(cx, boxCy), 112, theme.inkPrimary);
     }
 
     final firstEdgeY =
@@ -292,13 +286,13 @@ class _MermaidPainter extends CustomPainter {
       final y = firstEdgeY + i * edgeStep;
       if (y > size.height) break;
       final edge = diagram.edges[i];
-      final x1 = centersX[edge.from];
-      final x2 = centersX[edge.to];
+      final x1 = centersX[edge.from], x2 = centersX[edge.to];
       if (x1 == null || x2 == null) continue;
-      canvas.drawLine(Offset(x1, y), Offset(x2, y), arrowPaint);
-      _drawArrowhead(canvas, Offset(x1, y), Offset(x2, y), arrowPaint);
+      final p1 = Offset(x1, y), p2 = Offset(x2, y);
+      canvas.drawLine(p1, p2, arrowPaint);
+      _drawArrowhead(canvas, p1, p2, arrowPaint);
       if (edge.label.isNotEmpty) {
-        _drawCenteredText(
+        _text(
           canvas,
           edge.label,
           Offset((x1 + x2) / 2, y - layout.edgeLabelHeight / 2 - 4),
@@ -343,21 +337,17 @@ class _MermaidPainter extends CustomPainter {
     }
 
     for (final edge in diagram.edges) {
-      final fromR = rects[edge.from];
-      final toR = rects[edge.to];
+      final fromR = rects[edge.from], toR = rects[edge.to];
       if (fromR == null || toR == null) continue;
-      final clippedStart = _clipToRectEdge(fromR, toR.center);
-      final clippedEnd = _clipToRectEdge(toR, fromR.center);
-      canvas.drawLine(clippedStart, clippedEnd, edgePaint);
-      _drawArrowhead(canvas, clippedStart, clippedEnd, edgePaint);
+      final start = _clipToRectEdge(fromR, toR.center);
+      final end = _clipToRectEdge(toR, fromR.center);
+      canvas.drawLine(start, end, edgePaint);
+      _drawArrowhead(canvas, start, end, edgePaint);
       if (edge.label.isNotEmpty) {
-        _drawCenteredText(
+        _text(
           canvas,
           edge.label,
-          Offset(
-            (clippedStart.dx + clippedEnd.dx) / 2,
-            (clippedStart.dy + clippedEnd.dy) / 2 - 10,
-          ),
+          Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2 - 10),
           120,
           theme.accentBrass,
         );
@@ -371,13 +361,7 @@ class _MermaidPainter extends CustomPainter {
       canvas
         ..drawRRect(rrect, boxFill)
         ..drawRRect(rrect, boxStroke);
-      _drawCenteredText(
-        canvas,
-        node.label,
-        rect.center,
-        rect.width - 14,
-        theme.inkPrimary,
-      );
+      _text(canvas, node.label, rect.center, rect.width - 14, theme.inkPrimary);
     }
   }
 
@@ -405,7 +389,7 @@ class _MermaidPainter extends CustomPainter {
     }
   }
 
-  void _drawCenteredText(
+  void _text(
     Canvas canvas,
     String text,
     Offset center,

@@ -297,7 +297,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           },
         ),
         if (widget.skillsState.isNotEmpty)
-          ContextNotSentSkillsSection(skillsState: widget.skillsState),
+          buildContextNotSentSkillsSection(context, widget.skillsState),
         if (widget.uploadedFilesCount > 0)
           BistreSpacing.symV(3).pad(
             InkText.caption(

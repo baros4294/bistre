@@ -347,10 +347,10 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               ),
         ),
       ),
-      MdRule() => Padding(
-        padding: BistreSpacing.xy(0, BistreSpacing.s4),
-        child: const FolioDivider(),
-      ),
+      MdRule() => BistreSpacing.xy(
+        0,
+        BistreSpacing.s4,
+      ).pad(const FolioDivider()),
       MdQuote() => _buildQuote(context, theme, block, listDepth: listDepth),
       MdList() => _buildList(
         context,
@@ -489,9 +489,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
             if (calloutLabel != null && calloutIcon != null) ...[
               Row(
                 mainAxisSize: MainAxisSize.min,
+                spacing: 6,
                 children: [
                   BistreIcon(calloutIcon, size: 14, color: accent),
-                  const SizedBox(width: 6),
                   InkText.label(calloutLabel, color: accent).flexible,
                 ],
               ),

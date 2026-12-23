@@ -17,81 +17,62 @@ import 'model_picker_field.dart';
 
 /// Reusable provider + model selector row for one Default Models slot (title, summary,
 /// translation, read aloud, or speech-to-text).
-class DefaultModelSlotRow extends StatelessWidget {
-  const DefaultModelSlotRow({
-    super.key,
-    required this.controller,
-    required this.providers,
-    required this.selectedProviderId,
-    required this.modelCtrl,
-    required this.modelFocus,
-    required this.onSelectProvider,
-    required this.onSaveModel,
-    this.dropdownKey,
-    this.noneLabel,
-    this.onSelectNone,
-  });
-
-  final FolioController controller;
-  final List<EngineProvider> providers;
-  final String selectedProviderId;
-  final TextEditingController modelCtrl;
-  final FocusNode modelFocus;
-  final ValueChanged<String> onSelectProvider;
-  final VoidCallback onSaveModel;
-  final Key? dropdownKey;
-
-  /// Optional first entry that clears the pinned slot (e.g. system voice or automatic STT).
-  final String? noneLabel;
-  final VoidCallback? onSelectNone;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final options = <BistreDropdownOption<String>>[
-      if (noneLabel case final none?)
-        BistreDropdownOption(value: '', label: none),
-      for (final p in providers)
-        BistreDropdownOption(
-          value: p.id,
-          label: p.name,
-          leading: LabIcon(iconSlug: p.iconSlug, size: 14),
-        ),
-    ];
-    final effectiveSelected = options.any((o) => o.value == selectedProviderId)
-        ? selectedProviderId
-        : (options.isNotEmpty ? options.first.value : '');
-    return BistreSettingRow(
-      label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-      trailing: options.isEmpty
-          ? null
-          : BistreDropdown(
-              key: dropdownKey,
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-              selected: effectiveSelected,
-              onSelected: (id) {
-                if (id.isEmpty) {
-                  onSelectNone?.call();
-                } else {
-                  unawaited(controller.ensureCachedModelsLoaded(id));
-                  onSelectProvider(id);
-                }
-              },
-              options: options,
-            ),
-      bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
-          ? ModelPickerField(
-              controller: controller,
-              providerId: selectedProviderId,
-              textController: modelCtrl,
-              focusNode: modelFocus,
-              placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-              semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-              onSelectedModel: (_) => onSaveModel(),
-            )
-          : null,
-    );
-  }
+Widget buildDefaultModelSlotRow(
+  BistreLocalizationController l10n, {
+  required FolioController controller,
+  required List<EngineProvider> providers,
+  required String selectedProviderId,
+  required TextEditingController modelCtrl,
+  required FocusNode modelFocus,
+  required ValueChanged<String> onSelectProvider,
+  required VoidCallback onSaveModel,
+  Key? dropdownKey,
+  String? noneLabel,
+  VoidCallback? onSelectNone,
+}) {
+  final options = <BistreDropdownOption<String>>[
+    if (noneLabel case final none?)
+      BistreDropdownOption(value: '', label: none),
+    for (final p in providers)
+      BistreDropdownOption(
+        value: p.id,
+        label: p.name,
+        leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+      ),
+  ];
+  final effectiveSelected = options.any((o) => o.value == selectedProviderId)
+      ? selectedProviderId
+      : (options.isNotEmpty ? options.first.value : '');
+  return BistreSettingRow(
+    label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+    trailing: options.isEmpty
+        ? null
+        : BistreDropdown(
+            key: dropdownKey,
+            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+            selected: effectiveSelected,
+            onSelected: (id) {
+              if (id.isEmpty) {
+                onSelectNone?.call();
+              } else {
+                unawaited(controller.ensureCachedModelsLoaded(id));
+                onSelectProvider(id);
+              }
+            },
+            options: options,
+          ),
+    bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
+        ? ModelPickerField(
+            controller: controller,
+            providerId: selectedProviderId,
+            textController: modelCtrl,
+            focusNode: modelFocus,
+            placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+            onSelectedModel: (_) => onSaveModel(),
+          )
+        : null,
+  );
 }
 
 /// Vertical checklist of the 7 thinking slider levels with plain descriptions and switches (`3A P1-1`).
@@ -140,12 +121,12 @@ class ThinkingLevelsChecklist extends StatelessWidget {
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
+          spacing: 2,
           children: [
             InkText.compact(
               label,
               color: enabled ? theme.inkPrimary : theme.inkMuted,
             ),
-            const SizedBox(height: 2),
             InkText.caption(l10n.t(_descriptionKey(stop.$1))),
           ],
         ),

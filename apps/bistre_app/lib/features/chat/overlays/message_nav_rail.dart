@@ -114,6 +114,22 @@ class _MessageNavRailState extends State<MessageNavRail> {
     final showRail = widget.visible || _mapOverlay.isShowing;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    Widget btn(
+      BistreUiIcon icon,
+      L10nKey key,
+      VoidCallback fn, {
+      double size = 13,
+      bool? active,
+      bool? expanded,
+    }) => BistreIconButton(
+      icon: icon,
+      size: size,
+      dimension: 28,
+      active: active,
+      expanded: expanded,
+      semanticsLabel: l10n.t(key),
+      onPressed: fn,
+    );
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
@@ -143,40 +159,35 @@ class _MessageNavRailState extends State<MessageNavRail> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _railBtn(
+                        btn(
                           BistreUiIcon.chevronUp,
-                          l10n,
                           L10nKey.chatNavTop,
                           widget.onJumpTop,
                         ),
-                        _railBtn(
+                        btn(
                           BistreUiIcon.chevronStart,
-                          l10n,
                           L10nKey.chatNavPrev,
                           widget.onJumpPrev,
                           size: 12,
                         ),
                         ValueListenableBuilder<bool>(
                           valueListenable: _mapOverlay.openListenable,
-                          builder: (_, mapOpen, _) => _railBtn(
+                          builder: (_, open, _) => btn(
                             BistreUiIcon.branchTree,
-                            l10n,
                             L10nKey.chatNavMap,
                             _toggleMap,
-                            active: mapOpen,
-                            expanded: mapOpen,
+                            active: open,
+                            expanded: open,
                           ),
                         ),
-                        _railBtn(
+                        btn(
                           BistreUiIcon.chevronEnd,
-                          l10n,
                           L10nKey.chatNavNext,
                           widget.onJumpNext,
                           size: 12,
                         ),
-                        _railBtn(
+                        btn(
                           BistreUiIcon.chevronDown,
-                          l10n,
                           L10nKey.chatJumpToLatest,
                           widget.onJumpLatest,
                         ),
@@ -200,24 +211,6 @@ class _MessageNavRailState extends State<MessageNavRail> {
       if (mounted) _filterFocus.requestFocus();
     });
   }
-
-  Widget _railBtn(
-    BistreUiIcon icon,
-    BistreLocalizationController l10n,
-    L10nKey key,
-    VoidCallback onPressed, {
-    double size = 13,
-    bool? active,
-    bool? expanded,
-  }) => BistreIconButton(
-    icon: icon,
-    size: size,
-    dimension: 28,
-    active: active,
-    expanded: expanded,
-    semanticsLabel: l10n.t(key),
-    onPressed: onPressed,
-  );
 
   void _jumpAndHide(int nodeIdx) {
     _hideMap();
@@ -282,6 +275,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
+    final t = l10n.t;
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -314,22 +308,20 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
+                              spacing: 4,
                               children: [
                                 InkText.label(mapTitle, singleLine: true).exp,
                                 InkChip(
-                                  label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                  tooltip: l10n.t(
-                                    L10nKey.chatNavPromptsOnlyHint,
-                                  ),
+                                  label: t(L10nKey.chatNavPromptsOnly),
+                                  tooltip: t(L10nKey.chatNavPromptsOnlyHint),
                                   selected: _promptsOnly,
                                   onSelected: () => setState(() {
                                     _promptsOnly = !_promptsOnly;
                                     _selectedRow = 0;
                                   }),
                                 ),
-                                const SizedBox(width: 4),
                                 bistreCloseButton(
-                                  l10n.t(L10nKey.shellClose),
+                                  t(L10nKey.shellClose),
                                   _hideMap,
                                   size: 12,
                                   dimension: 24,
@@ -340,10 +332,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             QuillInput(
                               controller: _filterCtrl,
                               focusNode: _filterFocus,
-                              placeholder: l10n.t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
-                              semanticsLabel: l10n.t(
+                              placeholder: t(L10nKey.chatNavFilterPlaceholder),
+                              semanticsLabel: t(
                                 L10nKey.chatNavFilterPlaceholder,
                               ),
                               maxLines: 1,
@@ -367,7 +357,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             ),
                             (entries.isEmpty
                                     ? BistreLiveStatus.text(
-                                        l10n.t(L10nKey.sidebarEmptyFiltered),
+                                        t(L10nKey.sidebarEmptyFiltered),
                                         color: theme.inkMuted,
                                         padding:
                                             const EdgeInsetsDirectional.all(14),
@@ -380,13 +370,12 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                           controller: _mapScroll,
                                           itemExtent: rowExtent,
                                           itemCount: entries.length,
-                                          itemBuilder: (context, rowIdx) =>
-                                              _buildMapRow(
-                                                theme,
-                                                l10n,
-                                                entries[rowIdx],
-                                                rowIdx,
-                                              ),
+                                          itemBuilder: (_, i) => _buildMapRow(
+                                            theme,
+                                            l10n,
+                                            entries[i],
+                                            i,
+                                          ),
                                         ),
                                       ).constrain(
                                         maxHeight: entries.length * rowExtent,

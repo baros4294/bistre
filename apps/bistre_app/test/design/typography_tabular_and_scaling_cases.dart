@@ -11,6 +11,7 @@ import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.d
 import 'package:bistre_app/features/settings/providers/spend_breakdown_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -236,48 +237,58 @@ void registerTypographyTabularAndScalingTests() {
 
       await pumpThemed(
         tester,
-        SingleChildScrollView(
-          child: Column(
-            children: [
-              InspectorSliderRow(
-                label: 'Temperature',
-                displayValue: '0.70',
-                value: 0.7,
-                min: 0,
-                max: 2,
-                step: 0.1,
-                unset: false,
-                unsetLabel: 'Default',
-                onChanged: (_) {},
+        Builder(
+          builder: (context) {
+            final theme = BistreTheme.of(context);
+            final l10n = BistreLocalizations.of(context);
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  buildInspectorSliderRow(
+                    theme,
+                    label: 'Temperature',
+                    displayValue: '0.70',
+                    value: 0.7,
+                    min: 0,
+                    max: 2,
+                    step: 0.1,
+                    unset: false,
+                    unsetLabel: 'Default',
+                    onChanged: (_) {},
+                  ),
+                  buildInspectorDisclosure(
+                    theme,
+                    label: 'Generation',
+                    badge: '2 custom',
+                    open: false,
+                    reduceMotionOverride: true,
+                    onToggle: () {},
+                    child: const SizedBox.shrink(),
+                  ),
+                  buildInspectorUsageSpend(
+                    theme,
+                    l10n,
+                    totalInputTokens: 730,
+                    totalOutputTokens: 342,
+                    totalCostMicros: 4600,
+                    limitController: limitCtrl,
+                    limitFocusNode: limitFocus,
+                    hasActiveLimit: false,
+                    limitInvalid: false,
+                    onLimitChanged: () {},
+                    onApplyLimit: () {},
+                    onRemoveLimit: () {},
+                  ),
+                  const BudgetTodaySpendCard(
+                    spendBadgeLabel: '\$1.42 / \$5.00',
+                    isUnlimited: false,
+                    ratio: 0.28,
+                    reduceMotionOverride: true,
+                  ),
+                ],
               ),
-              InspectorDisclosureSection(
-                label: 'Generation',
-                badge: '2 custom',
-                open: false,
-                reduceMotionOverride: true,
-                onToggle: () {},
-                child: const SizedBox.shrink(),
-              ),
-              InspectorUsageSpendSection(
-                totalInputTokens: 730,
-                totalOutputTokens: 342,
-                totalCostMicros: 4600,
-                limitController: limitCtrl,
-                limitFocusNode: limitFocus,
-                hasActiveLimit: false,
-                limitInvalid: false,
-                onLimitChanged: () {},
-                onApplyLimit: () {},
-                onRemoveLimit: () {},
-              ),
-              const BudgetTodaySpendCard(
-                spendBadgeLabel: '\$1.42 / \$5.00',
-                isUnlimited: false,
-                ratio: 0.28,
-                reduceMotionOverride: true,
-              ),
-            ],
-          ),
+            );
+          },
         ),
       );
       await tester.pump();
