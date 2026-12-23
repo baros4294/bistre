@@ -1,5 +1,5 @@
-//! Path-opening policy, two-stage child-environment scrubbing (`A-021`), and CWD-excluding
-//! trusted system binary resolution (`A-027`, `D1-06`).
+//! Path-opening policy, two-stage child-environment scrubbing, and CWD-excluding
+//! trusted system binary resolution (`D1-06`).
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -42,7 +42,7 @@ const BLOCKED_OVERLAY_EXACT: &[&str] = &[
 
 /// Returns `true` when `path` must never be handed to the OS opener: NT/UNC paths, NTFS
 /// Alternate Data Streams, reserved DOS device names, or any blocked executable/script extension
-/// (including after stripping Windows trailing dots/spaces) (`D1-06`, `A-130`).
+/// (including after stripping Windows trailing dots/spaces) (`D1-06`).
 #[must_use]
 pub(crate) fn is_blocked_open_path_with(path: &str, blocked_extensions: &[&str]) -> bool {
     let trimmed = path.trim();
@@ -82,7 +82,7 @@ pub(crate) fn is_blocked_open_path_with(path: &str, blocked_extensions: &[&str])
         .any(|blocked| blocked.eq_ignore_ascii_case(ext))
 }
 
-/// Returns `true` when `key` is forbidden in Stage-2 user-configured child env overlays (`A-021`).
+/// Returns `true` when `key` is forbidden in Stage-2 user-configured child env overlays.
 #[must_use]
 pub fn is_blocked_overlay_env_key(key: &str) -> bool {
     let trimmed = key.trim();
@@ -96,7 +96,7 @@ pub fn is_blocked_overlay_env_key(key: &str) -> bool {
         || BLOCKED_OVERLAY_EXACT.contains(&upper.as_str())
 }
 
-/// Returns `true` when `key` belongs to the Stage-1 minimal OS baseline allowlist (`A-021`).
+/// Returns `true` when `key` belongs to the Stage-1 minimal OS baseline allowlist.
 #[must_use]
 pub fn is_untrusted_baseline_env_key(key: &str, windows: bool) -> bool {
     if windows {
@@ -108,7 +108,7 @@ pub fn is_untrusted_baseline_env_key(key: &str, windows: bool) -> bool {
     }
 }
 
-/// Pure two-stage untrusted child environment builder for deterministic verification (`A-021`).
+/// Pure two-stage untrusted child environment builder for deterministic verification.
 #[must_use]
 pub fn build_untrusted_env_map<I, K, V>(
     host_env: I,
@@ -135,8 +135,7 @@ where
     out
 }
 
-/// Pure desktop-host environment builder: retains GUI/session variables while scrubbing secrets
-/// (`A-021`).
+/// Pure desktop-host environment builder: retains GUI/session variables while scrubbing secrets.
 #[must_use]
 pub fn build_desktop_host_env_map<I, K, V>(
     host_env: I,
@@ -162,7 +161,7 @@ where
     out
 }
 
-/// Stage 1: clears inherited env and copies only the minimal OS baseline allowlist (`A-021`).
+/// Stage 1: clears inherited env and copies only the minimal OS baseline allowlist.
 pub(crate) fn apply_untrusted_child_env(cmd: &mut Command) {
     cmd.env_clear();
     for (k, v) in std::env::vars_os() {
@@ -174,7 +173,7 @@ pub(crate) fn apply_untrusted_child_env(cmd: &mut Command) {
 }
 
 /// Stage 2: overlays explicit user-configured variables while blocking loader/interpreter
-/// injection and internal `BISTRE_*` keys (`A-021`).
+/// injection and internal `BISTRE_*` keys.
 pub fn apply_user_env_overlay(cmd: &mut Command, overlay: &BTreeMap<String, String>) {
     for (k, v) in overlay {
         if is_blocked_overlay_env_key(k) || v.contains('\0') {
@@ -185,25 +184,26 @@ pub fn apply_user_env_overlay(cmd: &mut Command, overlay: &BTreeMap<String, Stri
     }
 }
 
+pub(crate) fn canonicalize_norm(path: &Path) -> Option<PathBuf> {
+    match std::fs::canonicalize(path) {
+        Ok(c) => Some(normalize_windows_verbatim(c)),
+        Err(_) => None,
+    }
+}
+
+pub(crate) fn canonicalize_or_normalize(path: &Path) -> PathBuf {
+    canonicalize_norm(path).unwrap_or_else(|| normalize_windows_verbatim(path.to_path_buf()))
+}
+
 fn normalized_cwd() -> Option<PathBuf> {
-    let Ok(cwd) = std::env::current_dir() else {
-        return None;
-    };
-    match std::fs::canonicalize(&cwd) {
-        Ok(canon) => Some(normalize_windows_verbatim(canon)),
-        Err(_) => Some(normalize_windows_verbatim(cwd)),
+    match std::env::current_dir() {
+        Ok(cwd) => Some(canonicalize_or_normalize(&cwd)),
+        Err(_) => None,
     }
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
-    let na = match std::fs::canonicalize(a) {
-        Ok(c) => normalize_windows_verbatim(c),
-        Err(_) => normalize_windows_verbatim(a.to_path_buf()),
-    };
-    let nb = match std::fs::canonicalize(b) {
-        Ok(c) => normalize_windows_verbatim(c),
-        Err(_) => normalize_windows_verbatim(b.to_path_buf()),
-    };
+    let (na, nb) = (canonicalize_or_normalize(a), canonicalize_or_normalize(b));
     if cfg!(windows) {
         na.to_string_lossy()
             .eq_ignore_ascii_case(&nb.to_string_lossy())
@@ -229,7 +229,7 @@ fn is_executable_file(path: &Path) -> bool {
 
 /// Resolves a bare trusted system executable (`cmd.exe`, `taskkill.exe`, `git`, `sh`, `kill`,
 /// etc.) to an absolute path, strictly excluding relative `PATH` entries and the current working
-/// directory (`A-027`).
+/// directory.
 #[must_use]
 pub fn resolve_trusted_system_exe(exe: &str) -> Option<PathBuf> {
     let trimmed = exe.trim();
@@ -416,3 +416,7 @@ pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> Bis
         BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
     })
 }
+
+#[cfg(test)]
+#[path = "path_policy_tests.rs"]
+mod tests;

@@ -1,6 +1,6 @@
-//! Engine-level MCP lifecycle helpers: vault-sealed `agent.mcp_servers` persistence (`A-001`),
-//! immediate session/listener revocation on token rotation (`A-134`), stdio env secret updates,
-//! and strict credential scrubbing for portable settings exports (`A-001`).
+//! Engine-level MCP lifecycle helpers: vault-sealed `agent.mcp_servers` persistence,
+//! immediate session/listener revocation on token rotation, stdio env secret updates,
+//! and strict credential scrubbing for portable settings exports.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -17,7 +17,7 @@ use crate::mcp_era::{
 };
 use crate::process_util::is_blocked_overlay_env_key;
 
-/// Long CLI flags (case-insensitive) whose value argument must be redacted on export (`A-001`).
+/// Long CLI flags (case-insensitive) whose value argument must be redacted on export.
 const SECRET_LONG_FLAGS: &[&str] = &[
     "--token",
     "--api-key",
@@ -41,7 +41,7 @@ const SECRET_LONG_FLAGS: &[&str] = &[
     "--cookie",
 ];
 
-/// Short CLI flags (case-sensitive) whose value argument must be redacted on export (`A-001`).
+/// Short CLI flags (case-sensitive) whose value argument must be redacted on export.
 const SECRET_SHORT_FLAGS: &[&str] = &["-k", "-p", "-e", "-H"];
 
 fn is_sensitive_key_name(name: &str) -> bool {
@@ -131,7 +131,7 @@ fn scrub_cli_arg(arg: &str) -> (String, bool) {
 
 /// Scrubs ALL stdio `env` values, blocked env keys, URL credentials, and CLI secret flags
 /// (`--token`, `--api-key`, `--password`, `KEY=VALUE`, `-H`, etc.) before portable settings
-/// export (`A-001`).
+/// export.
 #[must_use]
 pub(crate) fn scrub_mcp_server_for_export(srv: McpServerConfig) -> McpServerConfig {
     let mut clean = scrub_exported_mcp_server(srv);
@@ -218,7 +218,7 @@ fn spawn_close_legacy_session(
 
 /// Rotates or clears `server_id`'s bearer token in the vault, bumps its auth epoch, stops its
 /// listen stream, invalidates cached HTTP eras, and closes active legacy HTTP sessions using the
-/// revoked bearer token (`A-134`).
+/// revoked bearer token.
 pub(crate) fn rotate_mcp_token(
     storage: &StorageHandle,
     vault: &LocalSecretVault,
@@ -322,7 +322,7 @@ fn forget_dropped_server_tokens(
 
 /// Prepares an `agent.mcp_servers` write: stops stdio/listen sessions, closes dropped HTTP
 /// sessions, deletes bearer & OAuth tokens for removed/re-targeted servers, seals inline stdio
-/// `env` secrets into `LocalSecretVault`, and returns the sanitized JSON for SQLite (`A-001`).
+/// `env` secrets into `LocalSecretVault`, and returns the sanitized JSON for SQLite.
 pub(crate) fn prepare_mcp_servers_kv_write(
     storage: &StorageHandle,
     vault: &LocalSecretVault,
@@ -351,7 +351,7 @@ pub(crate) fn prepare_mcp_servers_kv_write(
 
 /// Stores or removes one stdio environment secret in `LocalSecretVault`, updates
 /// `env_secret_keys` on `server_id` in `agent.mcp_servers`, and closes any live stdio session
-/// for `server_id` (`A-001`).
+/// for `server_id`.
 pub(crate) fn set_mcp_env_var(
     storage: &StorageHandle,
     vault: &LocalSecretVault,
@@ -398,7 +398,7 @@ pub(crate) fn list_mcp_env_keys(storage: &StorageHandle, server_id: &str) -> Vec
 }
 
 /// Merges imported MCP servers against currently enabled servers: strips plaintext `env` values
-/// and disables any server whose executable config changed (`A-001`).
+/// and disables any server whose executable config changed.
 pub(crate) fn merge_imported_mcp_servers(
     existing: Vec<McpServerConfig>,
     incoming: Vec<McpServerConfig>,

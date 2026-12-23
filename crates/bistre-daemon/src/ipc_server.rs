@@ -1,4 +1,4 @@
-//! Local IPC listener and graceful connection-drain loop for `bistre-daemon` (`D5-5`, `A-033`).
+//! Local IPC listener and graceful connection-drain loop for `bistre-daemon` (`D5-5`).
 
 use std::future::Future;
 use std::path::Path;
@@ -48,7 +48,7 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Removes a leftover Unix socket path ONLY if it is a socket (`S_ISSOCK`, `A-033`).
+/// Removes a leftover Unix socket path ONLY if it is a socket (`S_ISSOCK`).
 #[cfg(unix)]
 pub(crate) fn remove_stale_socket(path: &Path) {
     if let Err(err) = bistre_core::ipc_client::remove_unix_socket_if_socket(path) {

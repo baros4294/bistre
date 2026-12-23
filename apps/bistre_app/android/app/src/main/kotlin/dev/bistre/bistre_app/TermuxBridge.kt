@@ -19,11 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Optional Android Termux (`com.termux.RUN_COMMAND`) shell bridge (`3C-P0-2`, `A-016`).
+ * Optional Android Termux (`com.termux.RUN_COMMAND`) shell bridge (`3C-P0-2`).
  *
  * - Delivers results through a statically declared explicit [TermuxResultReceiver] (`exported="false"`)
  *   with `PendingIntent.FLAG_MUTABLE` (Android 14–16 / `targetSdk = 36` compliant).
- * - Never passes private `/data/user/0/...` `filesDir` paths as `RUN_COMMAND_WORKDIR` (`A-016`):
+ * - Never passes private `/data/user/0/...` `filesDir` paths as `RUN_COMMAND_WORKDIR`:
  *   private mirrors are staged into a Termux-accessible external directory with secret-path
  *   exclusion, symlink rejection, and conflict-checked SHA-256 sync-back after command completion.
  */
@@ -108,7 +108,7 @@ object TermuxBridge {
         )
 
     /**
-     * Resolves a Termux-accessible working directory (`A-016`):
+     * Resolves a Termux-accessible working directory:
      * - Returns `(effectiveWorkDir, stageSession, errorMessage)`.
      * - Private app storage (`filesDir` / `/data/user/0/...`) is NEVER returned to Termux;
      *   it is staged into external storage with secret-path exclusion and symlink rejection.

@@ -570,38 +570,29 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         title: tr(L10nKey.settingsSleepSectionTitle),
         subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
         children: [
-          for (final (anc, lbl, dsc, val, fn) in [
-            (
-              'agent.keep_awake',
-              L10nKey.settingsSleepKeepAwake,
-              null,
-              s.keepAwakeWhileRunning,
-              (bool v) => s.copyWith(keepAwakeWhileRunning: v),
-            ),
-            if (ctrl.powerStatus.daemonConnected)
-              (
-                null,
-                L10nKey.settingsSleepDaemonActive,
-                L10nKey.settingsSleepDaemonActiveDesc,
-                s.daemonKeepAliveWhenActive,
-                (bool v) => s.copyWith(daemonKeepAliveWhenActive: v),
-              ),
-            if (Platform.isWindows)
-              (
-                'agent.windows_battery',
-                L10nKey.settingsSleepWindowsBattery,
-                L10nKey.settingsSleepWindowsBatteryDesc,
-                s.windowsKeepAwakeOnBattery,
-                (bool v) => s.copyWith(windowsKeepAwakeOnBattery: v),
-              ),
-          ])
+          settingsToggleRow(
+            anchorKey: 'agent.keep_awake',
+            label: tr(L10nKey.settingsSleepKeepAwake),
+            value: s.keepAwakeWhileRunning,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (v) => patch(s.copyWith(keepAwakeWhileRunning: v)),
+          ),
+          if (ctrl.powerStatus.daemonConnected)
             settingsToggleRow(
-              anchorKey: anc,
-              label: tr(lbl),
-              description: dsc == null ? null : tr(dsc),
-              value: val,
+              label: tr(L10nKey.settingsSleepDaemonActive),
+              description: tr(L10nKey.settingsSleepDaemonActiveDesc),
+              value: s.daemonKeepAliveWhenActive,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(fn(v)),
+              onChanged: (v) => patch(s.copyWith(daemonKeepAliveWhenActive: v)),
+            ),
+          if (Platform.isWindows)
+            settingsToggleRow(
+              anchorKey: 'agent.windows_battery',
+              label: tr(L10nKey.settingsSleepWindowsBattery),
+              description: tr(L10nKey.settingsSleepWindowsBatteryDesc),
+              value: s.windowsKeepAwakeOnBattery,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onChanged: (v) => patch(s.copyWith(windowsKeepAwakeOnBattery: v)),
             ),
           settingsDropdownRow<String>(
             anchorKey: 'agent.unattended_policy',
