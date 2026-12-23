@@ -18,7 +18,7 @@ use crate::turn_context::{
     load_thread_mode, near_context_limit, project_turn_history_with_mode, reserve_paid_request,
     resolve_turn_tool_catalog_strict, utc_day_start_unix_ms, utc_now_unix_ms,
 };
-use crate::wallet::{SpendReservation, estimate_preflight_tool_and_tier_surcharge};
+use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 use crate::{AgentRunUpdate, compaction};
 
 #[derive(Clone, Copy)]
@@ -439,7 +439,7 @@ impl DurableRun<'_> {
             tool_catalog.trust_preset != TrustPreset::Off,
             crate::turn_context::spending_capped(self.storage, self.thread_id),
         );
-        let surcharge = estimate_preflight_tool_and_tier_surcharge(
+        let surcharge = estimate_preflight_surcharge(
             rates,
             base_est,
             schema_tokens,

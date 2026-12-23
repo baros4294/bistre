@@ -22,7 +22,7 @@ const List<(String, L10nKey)> _kAssistantOverrideTools = <(String, L10nKey)>[
   ('mcp', L10nKey.settingsAgentToolMcp),
 ];
 
-/// Per-assistant `Tools & Agent` override section inside `AssistantsSettingsView`.
+/// Per-assistant `Agent tools` override section inside `AssistantsSettingsView`.
 /// When custom overrides are off, the assistant inherits global tool settings.
 Widget buildAssistantToolsSection(
   BistreLocalizationController l10n, {

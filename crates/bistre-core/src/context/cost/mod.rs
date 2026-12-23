@@ -152,7 +152,7 @@ pub(crate) fn estimate_request_cost_from_context(
     let raw = (i128::from(total_sent) * i128::from(r.input_per_mtok.max(0))) / 1_000_000;
     let base = i64::try_from(raw).unwrap_or(i64::MAX).max(0);
     // `total_sent` already includes active tool schema tokens, so pass `schema_tokens = 0`.
-    let extra = crate::wallet::estimate_preflight_tool_and_tier_surcharge(
+    let extra = crate::wallet::estimate_preflight_surcharge(
         r,
         total_sent,
         0,

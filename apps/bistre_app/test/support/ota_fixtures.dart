@@ -132,7 +132,7 @@ Future<void> withNavigatorModal(
   await t.pumpAndSettle();
 }
 
-/// Scrolls the Updates & Storage view until [DiagnosticLogCard] is visible.
+/// Scrolls the Updates view until [DiagnosticLogCard] is visible.
 Future<Finder> scrollToDiagnosticLog(WidgetTester t) async {
   final lc = find.byType(DiagnosticLogCard);
   await t.scrollUntilVisible(

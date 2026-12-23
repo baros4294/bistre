@@ -417,10 +417,7 @@ mixin FolioLibraryMixin on FolioControllerBase {
     if (session.disposed) return;
     await createNewFolio();
     if (session.disposed) return;
-    await nonFatalVoid(
-      'clear_all_stats',
-      () => refreshHealthAndStorageStats(this),
-    );
+    await nonFatalVoid('clear_all_stats', () => refreshStorageHealth(this));
     if (session.disposed) return;
     showToast(L10nKey.toastChatsCleared);
     notify(StoreMask.threadSwitch | StoreMask.catalog | StoreMask.prefs);

@@ -32,7 +32,7 @@ use crate::client::{
 use crate::handshake::probe_handshake;
 #[cfg(unix)]
 use crate::locks::{
-    DAEMON_DOWNGRADE_BLOCKED, DAEMON_VERSION_UNPARSEABLE, WriterLock, probe_and_settle_daemon,
+    DAEMON_DOWNGRADE_BLOCKED, DAEMON_VERSION_UNPARSEABLE, WriterLock, probe_daemon_health,
 };
 #[cfg(unix)]
 use crate::pool::{IpcMuxPool, PersistentFrameReader};
@@ -295,7 +295,7 @@ async fn handle_mock_conn(stream: &mut tokio::net::UnixStream, ctx: &MockConnCtx
 }
 
 /// AC1: Simulated semver upgrade where old daemon drains for 3s before unlocking `daemon.lock`;
-/// `probe_and_settle_daemon` waits for lock release and the new daemon connects on spawn attempt 1.
+/// `probe_daemon_health` waits for lock release and the new daemon connects on spawn attempt 1.
 #[cfg(unix)]
 #[tokio::test]
 async fn semver_upgrade_waits_for_writer_lock_drain_and_connects_on_first_spawn() -> TestResult {
@@ -313,7 +313,7 @@ async fn semver_upgrade_waits_for_writer_lock_drain_and_connects_on_first_spawn(
     )?;
 
     let started = Instant::now();
-    let settled = probe_and_settle_daemon(&endpoint, dir.path()).await?;
+    let settled = probe_daemon_health(&endpoint, dir.path()).await?;
     assert!(settled.is_none());
     assert!(
         started.elapsed() >= Duration::from_millis(2_800),
@@ -389,7 +389,7 @@ async fn protocol_bump_probes_version_reports_alive_and_waits_for_lock() -> Test
     );
 
     let started = Instant::now();
-    let settled = probe_and_settle_daemon(&endpoint, dir.path()).await?;
+    let settled = probe_daemon_health(&endpoint, dir.path()).await?;
     assert!(settled.is_none());
     assert!(started.elapsed() >= Duration::from_millis(200));
     assert!(!probe_daemon_alive(&endpoint).await);
@@ -425,7 +425,7 @@ async fn newer_or_unparseable_daemon_is_never_stopped() -> TestResult {
                 reject_mux: false,
             },
         )?;
-        let Err(err) = probe_and_settle_daemon(&endpoint, dir.path()).await else {
+        let Err(err) = probe_daemon_health(&endpoint, dir.path()).await else {
             daemon.abort();
             return Err(format!("case {idx} should fail closed").into());
         };
