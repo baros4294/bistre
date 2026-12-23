@@ -288,12 +288,11 @@ Widget _detailRow(
 
 /// The reply's usage in plain rows: sent, reused and saved cache, thinking, received, time to
 /// first response / word, total time, speed, and cost. Shared by the usage popover and Turn details.
-Widget buildUsageBreakdownRows(BuildContext context, NodeUsageMeta usage) {
+Widget buildUsageBreakdownRows(BuildContext context, NodeUsageMeta u) {
   final theme = BistreTheme.of(context);
   final l10n = BistreLocalizations.of(context);
   final isRtl = Directionality.of(context) == TextDirection.rtl;
   String ltr(String v) => isRtl ? l10n.isolateLtr(v) : v;
-  final u = usage;
   final prefix = u.usageEstimated ? '~' : '';
   final costValue = u.costKnown
       ? formatMicrosUsd(u.costMicros, showSubCent: true, isolateLtr: isRtl)
