@@ -281,9 +281,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       _node(_AssistantField.name).requestFocus();
       return;
     }
-    if (_nameRequiredError) {
-      setState(() => _nameRequiredError = false);
-    }
+    if (_nameRequiredError) setState(() => _nameRequiredError = false);
     final rawMaxText = _ctrl(_AssistantField.maxTokens).text.trim();
     int? parsedMaxTokens;
     if (rawMaxText.isNotEmpty) {
@@ -389,8 +387,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         title: _editorTitle(l10n),
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
-        body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        body: _buildEditor(l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -409,7 +407,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],
-      detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
+      detailChildrenBuilder: (_, _) => [_buildEditor(l10n, ctrl)],
     );
   }
 
@@ -463,7 +461,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   );
 
   Widget _milliSliderRow(
-    BistreLocalizationController l10n, {
+    BistreLocalizationController l10n,
+    FolioController ctrl, {
     String? anchorKey,
     required L10nKey labelKey,
     required int? milli,
@@ -481,7 +480,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           ? val.toStringAsFixed(2)
           : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
       value: milli != null,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
       onChanged: (on) => setState(() => onChanged(on ? defaultMilli : null)),
       bottom: milli != null
           ? BistreSlider(
@@ -496,11 +495,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     );
   }
 
-  Widget _buildEditor(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildEditor(BistreLocalizationController l10n, FolioController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -635,6 +630,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (!widget.inlineModal) ...[
               _milliSliderRow(
                 l10n,
+                ctrl,
                 anchorKey: 'assistants.temperature',
                 labelKey: L10nKey.settingsAssistantsTemperature,
                 milli: _temperatureMilli,
@@ -658,6 +654,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
               _milliSliderRow(
                 l10n,
+                ctrl,
                 anchorKey: 'assistants.top_p',
                 labelKey: L10nKey.settingsAssistantsTopP,
                 milli: _topPMilli,
@@ -677,14 +674,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          BistreSpacing.only(b: 8).pad(_buildActionBar(theme, l10n, ctrl)),
+          BistreSpacing.only(b: 8).pad(_buildActionBar(l10n, ctrl)),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => BistreActionBar(
