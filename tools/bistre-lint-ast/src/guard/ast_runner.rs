@@ -131,7 +131,7 @@ pub(crate) fn apply_pre_2b_ast_allowlist(
         let actual = by_key.get(key).map_or(0, Vec::len);
         if actual < baseline {
             infos.push(format!(
-                "INFO: [policy-lock] {POLICY_LOCK_REL_PATH}:1 pre_2b_ast_allowlist `{key}` improved ({actual} < baseline {baseline}); tighten during next policy update."
+                "INFO: [policy-lock] {POLICY_LOCK_REL_PATH}:1 pre_2b_ast_allowlist `{key}` improved ({actual} < baseline {baseline}); tighten via `just policy-rehash`."
             ));
         }
     }

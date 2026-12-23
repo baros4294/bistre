@@ -545,15 +545,4 @@ mixin FolioSessionMixin on FolioControllerBase {
 
   Future<void> removeSteeringMessage(String steeringId) =>
       _steeringOp((_) => gateway.deleteSteering(steeringId));
-
-  Future<void> promoteQueuedSteering(EngineSteeringMessage item) => _steeringOp(
-    (_) => gateway.promoteSteering(item.id),
-    threadId: item.threadId,
-  );
-
-  Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
-    String? steeringId,
-  }) => _steeringOp(
-    (tid) => gateway.takeSteeringMessage(tid, steeringId: steeringId),
-  );
 }

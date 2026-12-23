@@ -86,6 +86,15 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> Bi
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))
 }
 
+fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
+    if let ("export_thread", serde_json::Value::Array(arr)) = (method, &mut params)
+        && arr.len() == 2
+    {
+        arr.resize(5, serde_json::Value::Null);
+    }
+    params
+}
+
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum ScopedApprovalPayload {
@@ -117,6 +126,7 @@ macro_rules! rpc_dispatch {
             method: &str,
             params: serde_json::Value,
         ) -> BistreResult<serde_json::Value> {
+            let params = normalize_legacy_rpc_params(method, params);
             match method {
                 $(stringify!($name) => {
                     let ($($arg,)*): ($($ty,)*) = parse_params(params)?;
@@ -157,28 +167,14 @@ macro_rules! rpc_dispatch {
                             .await?,
                     )
                 }
-                "apply_subagent_worktree" => {
+                "apply_subagent_worktree" | "discard_subagent_worktree" => {
                     let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("apply".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
-                }
-                "discard_subagent_worktree" => {
-                    let (sub_run_id,): (String,) = parse_params(params)?;
-                    to_payload(
-                        &engine
-                            .manage_subagent_worktree("discard".to_owned(), Some(sub_run_id))
-                            .await?,
-                    )
+                    let op = if method.starts_with("apply") { "apply" } else { "discard" };
+                    to_payload(&engine.manage_subagent_worktree(op.to_owned(), Some(sub_run_id)).await?)
                 }
                 "gc_subagent_worktrees" => {
-                    let res = engine
-                        .manage_subagent_worktree("gc".to_owned(), None)
-                        .await?;
-                    let pruned: u32 = res.message.parse().unwrap_or(0);
-                    to_payload(&pruned)
+                    let res = engine.manage_subagent_worktree("gc".to_owned(), None).await?;
+                    to_payload(&res.message.parse::<u32>().unwrap_or(0))
                 }
                 _ => dispatch_sync_rpc(engine, method, params).await,
             }

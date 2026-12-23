@@ -487,4 +487,22 @@ mixin FolioRunsMixin on FolioControllerBase {
       notify(StoreMask.session);
     });
   }
+
+  Future<void> promoteQueuedSteering(EngineSteeringMessage item) =>
+      guardVoid(() async {
+        await gateway.promoteSteering(item.id);
+        await reloadSteering(item.threadId);
+      });
+
+  Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
+    String? steeringId,
+  }) async {
+    final tid = threadStore.activeThread?.id;
+    if (tid == null || tid.isEmpty) return null;
+    return guardNullable(() async {
+      final m = await gateway.takeSteeringMessage(tid, steeringId: steeringId);
+      await reloadSteering(tid);
+      return m;
+    }, tid);
+  }
 }

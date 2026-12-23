@@ -660,7 +660,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
@@ -687,26 +688,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           addRepaintBoundaries: false,
           itemCount: itemCount,
           itemBuilder: (context, index) {
+            final assistantName =
+                ctrl.activeAssistant?.name ??
+                l10n.t(L10nKey.shellRoleAssistant);
             if (index >= entries.length) {
               // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
+                    assistantName: assistantName,
                     provider: activeProv,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
                     hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
+                    toolActivities: uncommittedToolRows(
+                      ctrl.toolActivities,
+                      visibleNodes,
+                    ),
                     layoutMode: ctrl.layoutMode,
                     prefs: ctrl.uiPrefs,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -807,9 +809,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         attachmentPath: ctrl.sentAttachmentPath,
                         userName: ctrl.settings.userDisplayName.trim(),
                         userAvatarPath: ctrl.profileAvatarPath,
-                        assistantName:
-                            ctrl.activeAssistant?.name ??
-                            l10n.t(L10nKey.shellRoleAssistant),
+                        assistantName: assistantName,
                         activeProvider: activeProv,
                         layoutMode: ctrl.layoutMode,
                         showTokenMetrics: ctrl.showTokenMetrics,

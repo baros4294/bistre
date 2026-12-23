@@ -363,35 +363,6 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  Widget _buildAttachments(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context),
-        ctrl = widget.controller;
-    final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final att in ctrl.attachments)
-                buildComposerAttachmentChip(
-                  theme,
-                  l10n,
-                  ctrl,
-                  att,
-                ).constrain(maxWidth: maxW),
-            ],
-          ),
-        ),
-        const FolioDivider(),
-      ],
-    );
-  }
-
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
       ListenableBuilder(
         listenable: widget.controller.catalog,
@@ -672,7 +643,8 @@ class _FolioComposerState extends State<FolioComposer> {
               onClear: ctrl.clearQuote,
             ),
           if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
-          if (ctrl.attachments.isNotEmpty) _buildAttachments(context),
+          if (ctrl.attachments.isNotEmpty)
+            buildComposerAttachments(context, ctrl),
           BistreSpacing.steb(
             compact ? 10 : BistreSpacing.s16,
             compact ? 8 : 12,

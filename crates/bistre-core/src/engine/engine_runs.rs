@@ -14,7 +14,6 @@ use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_see
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
-use crate::turn_context::Steering;
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
     reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
@@ -317,20 +316,9 @@ impl DurableRun<'_> {
             return false;
         }
         if batch.steered
-            && let Some(next) = (crate::turn_context::RunTurn {
-                storage: self.storage,
-                events_tx: self.events_tx,
-                thread_id: self.thread_id,
-                run_id: self.run_id,
-                total_cost: self.total_cost,
-            })
-            .take_steering_in_lane(
-                &self.current_parent_id,
-                &mut self.step_index,
-                Some(bistre_protocol::SteeringLane::Steer),
-            )
+            && let Some(cont) = self.take_steer_boundary()
         {
-            return self.apply_steering_result(next);
+            return cont;
         }
         self.begin_next_step();
         note_write(
@@ -385,25 +373,6 @@ impl DurableRun<'_> {
         self.apply_steering_result(steering_next)
     }
 
-    fn apply_steering_result(&mut self, next: Steering) -> bool {
-        match next {
-            Steering::Continue {
-                parent_id,
-                stream_node_id,
-            } => {
-                self.reset_turn_wal();
-                self.short_retry_count = 0;
-                self.current_parent_id = parent_id;
-                self.current_stream_node_id = stream_node_id;
-                true
-            }
-            Steering::Done => false,
-            Steering::Failed(key) => {
-                self.failed_key = key;
-                false
-            }
-        }
-    }
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {
         let scope_key = crate::provider_backoff::ProviderBackoff::scope_key(
             &self.provider.id,

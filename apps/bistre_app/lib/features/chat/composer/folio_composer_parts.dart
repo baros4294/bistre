@@ -11,6 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/agent/mcp_permission_helpers.dart'
     show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
+import 'composer_asides.dart' show buildComposerAttachmentChip;
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
@@ -430,3 +431,31 @@ Widget buildComposerContextGauge(
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
   ),
 );
+
+/// Builds the composer's staged attachment strip above the text field.
+Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final att in ctrl.attachments)
+              buildComposerAttachmentChip(
+                theme,
+                l10n,
+                ctrl,
+                att,
+              ).constrain(maxWidth: maxW),
+          ],
+        ),
+      ),
+      const FolioDivider(),
+    ],
+  );
+}

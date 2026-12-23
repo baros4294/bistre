@@ -438,4 +438,40 @@ impl DurableRun<'_> {
         }
         committed
     }
+
+    pub(super) fn take_steer_boundary(&mut self) -> Option<bool> {
+        let next = (crate::turn_context::RunTurn {
+            storage: self.storage,
+            events_tx: self.events_tx,
+            thread_id: self.thread_id,
+            run_id: self.run_id,
+            total_cost: self.total_cost,
+        })
+        .take_steering_in_lane(
+            &self.current_parent_id,
+            &mut self.step_index,
+            Some(bistre_protocol::SteeringLane::Steer),
+        )?;
+        Some(self.apply_steering_result(next))
+    }
+
+    pub(super) fn apply_steering_result(&mut self, next: crate::turn_context::Steering) -> bool {
+        match next {
+            crate::turn_context::Steering::Continue {
+                parent_id,
+                stream_node_id,
+            } => {
+                self.reset_turn_wal();
+                self.short_retry_count = 0;
+                self.current_parent_id = parent_id;
+                self.current_stream_node_id = stream_node_id;
+                true
+            }
+            crate::turn_context::Steering::Done => false,
+            crate::turn_context::Steering::Failed(key) => {
+                self.failed_key = key;
+                false
+            }
+        }
+    }
 }
