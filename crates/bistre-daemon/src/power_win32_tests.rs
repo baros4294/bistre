@@ -157,12 +157,19 @@ fn ac_status_suspend_events_and_endsession_drain_behave_deterministically() {
     assert_eq!(classify_suspend_event(0x9999), None);
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (urgent_tx, urgent_rx) = watch::channel(None);
     let (drain_tx, drain_rx) = mpsc::channel();
     assert!(drain_tx.send(()).is_ok());
+    let budget = crate::ShutdownBudget::with_total(
+        std::time::Duration::from_millis(50),
+        std::time::Duration::from_millis(25),
+    );
     assert!(handle_endsession_signal(
         &shutdown_tx,
+        &urgent_tx,
         &drain_rx,
-        Duration::from_millis(50)
+        budget
     ));
     assert!(*shutdown_rx.borrow());
+    assert!(urgent_rx.borrow().is_some());
 }

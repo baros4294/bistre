@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,7 +26,10 @@ use crate::agent::bg_task_io::{
     spill_overflow_log, tail_utf8,
 };
 use crate::events::{emit, note_write};
-use crate::process_util::spawn_contained;
+use crate::process_util::{
+    ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+    ContainedStdout, spawn_contained_with_stdio,
+};
 use crate::providers::until_cancelled;
 use crate::tools::ToolExecutionOutput;
 use crate::turn_context::utc_now_unix_ms;
@@ -415,7 +417,7 @@ impl BackgroundTaskManager {
         is_daemon: bool,
         force_background: bool,
         started_at_ms: i64,
-        child_stdin: Option<tokio::process::ChildStdin>,
+        child_stdin: Option<ContainedStdin>,
     ) -> (
         Arc<Mutex<BackgroundTaskRecord>>,
         Arc<AtomicBool>,
@@ -542,10 +544,7 @@ impl BackgroundTaskManager {
                 BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
             })?;
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
             }
             entry.stdin_tx.clone()
         }
@@ -574,10 +573,7 @@ impl BackgroundTaskManager {
                 return Ok(false);
             };
             if entry.thread_id != thread_id {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ToolTierBlocked,
-                    "task_thread_mismatch",
-                ));
+                return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
             }
             entry.kill_tx.take()
         };
@@ -683,10 +679,7 @@ impl BackgroundTaskManager {
             return Ok(None);
         };
         if rec.thread_id != thread_id {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "task_thread_mismatch",
-            ));
+            return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
         }
         Ok(Some(rec))
     }
@@ -698,10 +691,7 @@ impl BackgroundTaskManager {
             .filter(|t| t.thread_id == thread_id)
             .count();
         if active >= MAX_ACTIVE_TASKS_PER_THREAD {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "bg_task_limit_reached",
-            ));
+            return Err(crate::tool_spill::err_invalid("bg_task_limit_reached"));
         }
         Ok(())
     }
@@ -710,13 +700,10 @@ impl BackgroundTaskManager {
 fn spawn_piped_shell_child(
     command: &str,
     root_path: &Path,
-) -> BistreResult<(tokio::process::Child, crate::process_util::ChildContainment)> {
+) -> BistreResult<(ContainedChild, ChildContainment)> {
     let (mut cmd, _shell) =
         crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    spawn_contained(&mut cmd)
+    spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn"))
 }
 
@@ -804,10 +791,10 @@ fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
 fn spawn_task_supervisor(
     supervisors: &Mutex<tokio::task::JoinSet<()>>,
     sup_ctx: SupervisorContext,
-    child: tokio::process::Child,
-    containment: crate::process_util::ChildContainment,
-    child_stdout: Option<tokio::process::ChildStdout>,
-    child_stderr: Option<tokio::process::ChildStderr>,
+    child: ContainedChild,
+    containment: ChildContainment,
+    child_stdout: Option<ContainedStdout>,
+    child_stderr: Option<ContainedStderr>,
     kill_rx: oneshot::Receiver<()>,
 ) {
     let mut set = lock_or_recover(supervisors, "bg_task_supervisors");
@@ -836,10 +823,10 @@ fn spawn_task_supervisor(
     reason = "Supervisor owns child pipes, containment guard, kill channel, and event/storage sinks."
 )]
 async fn supervise_child(
-    mut child: tokio::process::Child,
-    containment: crate::process_util::ChildContainment,
-    stdout: Option<tokio::process::ChildStdout>,
-    stderr: Option<tokio::process::ChildStderr>,
+    mut child: ContainedChild,
+    containment: ChildContainment,
+    stdout: Option<ContainedStdout>,
+    stderr: Option<ContainedStderr>,
     mut kill_rx: oneshot::Receiver<()>,
     snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
     promoted: &Arc<AtomicBool>,

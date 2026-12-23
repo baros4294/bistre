@@ -84,9 +84,9 @@ class MobileSettingsCard extends StatelessWidget {
                         const SizedBox(width: BistreSpacing.s12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
                           children: [
                             InkText.label(label),
-                            const SizedBox(height: 2),
                             InkText.caption(
                               summary,
                               color: theme.inkSecondary,
@@ -188,7 +188,6 @@ class DiagnosticLogCard extends StatefulWidget {
 
 class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     with SettingsControllerListenerMixin<DiagnosticLogCard> {
-  final BistreSelectionControls _selection = BistreSelectionControls();
   bool _expanded = false, _loading = false;
   String _logText = '';
 
@@ -297,14 +296,13 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
                   children: [
                     FolioSurface(
                       borderRadius: 8,
                       padding: const EdgeInsetsDirectional.all(10),
                       child: SingleChildScrollView(
-                        child: SelectableRegion(
-                          selectionControls: _selection,
-                          contextMenuBuilder: buildBistreSelectableContextMenu,
+                        child: BistreSelectableRegion(
                           child: InkText(
                             _logText,
                             role: InkTextRole.codeBlock,
@@ -313,7 +311,6 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                         ),
                       ).constrain(maxHeight: 240),
                     ),
-                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,

@@ -126,26 +126,22 @@ impl ksni::Tray for BistreTray {
     }
 }
 
-pub(crate) fn dispatch_quick_ask(
-    engine: &InProcessEngine,
-    apps: &AttachedApps,
-    token: Option<String>,
-) {
-    dispatch_window_action(engine, apps, "quick_ask", &["--quick-ask"], token);
+pub(crate) fn dispatch_quick_ask(e: &InProcessEngine, a: &AttachedApps, tok: Option<String>) {
+    dispatch_window_action(e, a, "quick_ask", &["--quick-ask"], tok);
 }
 
 fn dispatch_window_action(
-    engine: &InProcessEngine,
-    apps: &AttachedApps,
-    action: &str,
+    e: &InProcessEngine,
+    a: &AttachedApps,
+    act: &str,
     args: &[&str],
-    token: Option<String>,
+    tok: Option<String>,
 ) {
-    if apps.any() {
-        engine.emit_window_action(action.to_owned(), token);
-        return;
+    if a.any() {
+        e.emit_window_action(act.to_owned(), tok);
+    } else {
+        launch_sibling_ui(args, tok.as_deref());
     }
-    launch_sibling_ui(args, token.as_deref());
 }
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
@@ -202,7 +198,7 @@ pub(crate) fn spawn_linux_tray_task(
     mut stop: watch::Receiver<bool>,
     tray_active: Arc<watch::Sender<bool>>,
 ) -> tokio::task::JoinHandle<()> {
-    let runtime = Arc::new(TrayRuntime {
+    let rt = Arc::new(TrayRuntime {
         tray_id,
         engine,
         apps,
@@ -210,29 +206,22 @@ pub(crate) fn spawn_linux_tray_task(
         tray_active,
     });
     tokio::spawn(async move {
-        let config_changed = runtime.engine.tray_config_changed();
-        let backend = KsniBackend(Arc::clone(&runtime));
-        let active = &runtime.tray_active;
-        let mut handle = None;
-
+        let changed = rt.engine.tray_config_changed();
+        let (backend, active, mut handle) = (KsniBackend(Arc::clone(&rt)), &rt.tray_active, None);
         while !*stop.borrow() {
-            let eng = Arc::clone(&runtime.engine);
-            let Some(res) = crate::race_stop(
-                &mut stop,
-                tokio::task::spawn_blocking(move || {
-                    (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
-                }),
-            )
-            .await
-            else {
+            let eng = Arc::clone(&rt.engine);
+            let read = tokio::task::spawn_blocking(move || {
+                (tray_enabled_in_storage(&eng), tray_labels_in_storage(&eng))
+            });
+            let Some(res) = crate::race_stop(&mut stop, read).await else {
                 break;
             };
-            let (want, labels) = res.unwrap_or_else(|err| {
-                tracing::warn!(error = %err, "tray config blocking read failed");
+            let (want, labels) = res.unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "tray config blocking read failed");
                 (false, TrayLabels::default())
             });
             reconcile_tray_with(&backend, active, want, labels, &mut handle, &mut stop).await;
-            if crate::race_stop(&mut stop, config_changed.notified())
+            if crate::race_stop(&mut stop, changed.notified())
                 .await
                 .is_none()
             {
@@ -248,15 +237,11 @@ trait TrayBackend: Send + Sync {
     type Handle: Send;
     fn spawn_tray(
         &self,
-        labels: TrayLabels,
-        watcher_state: Arc<AtomicU8>,
+        l: TrayLabels,
+        ws: Arc<AtomicU8>,
     ) -> impl Future<Output = Result<Self::Handle, String>> + Send;
     fn is_open(&self, h: &Self::Handle) -> bool;
-    fn update_labels(
-        &self,
-        h: &Self::Handle,
-        labels: TrayLabels,
-    ) -> impl Future<Output = ()> + Send;
+    fn update_labels(&self, h: &Self::Handle, l: TrayLabels) -> impl Future<Output = ()> + Send;
     fn shutdown_handle(&self, h: Self::Handle) -> impl Future<Output = ()> + Send;
 }
 
@@ -269,36 +254,32 @@ impl TrayBackend for KsniBackend {
         labels: TrayLabels,
         watcher_state: Arc<AtomicU8>,
     ) -> Result<Self::Handle, String> {
-        BistreTray {
+        let tray = BistreTray {
             runtime: Arc::clone(&self.0),
             labels,
             watcher_state,
-        }
-        .disable_dbus_name(is_sandboxed())
-        .assume_sni_available(true)
-        .spawn()
-        .await
-        .map_err(|err| err.to_string())
+        };
+        tray.disable_dbus_name(is_sandboxed())
+            .assume_sni_available(true)
+            .spawn()
+            .await
+            .map_err(|e| e.to_string())
     }
     fn is_open(&self, h: &Self::Handle) -> bool {
         !h.is_closed()
     }
-    async fn update_labels(&self, h: &Self::Handle, labels: TrayLabels) {
-        let _updated = h.update(|tray| tray.labels = labels).await;
+    async fn update_labels(&self, h: &Self::Handle, l: TrayLabels) {
+        let _updated = h.update(|t| t.labels = l).await;
     }
     async fn shutdown_handle(&self, h: Self::Handle) {
         h.shutdown().await;
     }
 }
 
-fn mark_initial_online_if_not_offline(watcher_state: &AtomicU8, tray_active: &watch::Sender<bool>) {
-    if watcher_state
-        .compare_exchange(
-            WATCHER_UNREGISTERED,
-            WATCHER_ONLINE,
-            Ordering::SeqCst,
-            Ordering::SeqCst,
-        )
+fn mark_initial_online_if_not_offline(ws: &AtomicU8, tray_active: &watch::Sender<bool>) {
+    use Ordering::SeqCst;
+    if ws
+        .compare_exchange(WATCHER_UNREGISTERED, WATCHER_ONLINE, SeqCst, SeqCst)
         .is_ok()
     {
         set_tray_active(tray_active, true);
@@ -308,7 +289,7 @@ fn mark_initial_online_if_not_offline(watcher_state: &AtomicU8, tray_active: &wa
 
 async fn reconcile_tray_with<B: TrayBackend>(
     backend: &B,
-    tray_active: &watch::Sender<bool>,
+    active: &watch::Sender<bool>,
     want: bool,
     labels: TrayLabels,
     handle: &mut Option<B::Handle>,
@@ -318,7 +299,7 @@ async fn reconcile_tray_with<B: TrayBackend>(
         if let Some(h) = handle.take() {
             backend.shutdown_handle(h).await;
         }
-        return set_tray_active(tray_active, false);
+        return set_tray_active(active, false);
     }
     if let Some(existing) = handle.as_ref() {
         if backend.is_open(existing) {
@@ -326,22 +307,21 @@ async fn reconcile_tray_with<B: TrayBackend>(
             return;
         }
         *handle = None;
-        set_tray_active(tray_active, false);
+        set_tray_active(active, false);
     }
-    let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
-    let Some(spawned) =
-        crate::race_stop(stop, backend.spawn_tray(labels, Arc::clone(&watcher_state))).await
-    else {
+    let ws = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
+    let fut = backend.spawn_tray(labels, Arc::clone(&ws));
+    let Some(spawned) = crate::race_stop(stop, fut).await else {
         return;
     };
     match spawned {
         Ok(h) => {
             *handle = Some(h);
-            mark_initial_online_if_not_offline(&watcher_state, tray_active);
+            mark_initial_online_if_not_offline(&ws, active);
         }
         Err(err) => {
             tracing::warn!(error = %err, "Linux system tray unavailable on this session");
-            set_tray_active(tray_active, false);
+            set_tray_active(active, false);
         }
     }
 }

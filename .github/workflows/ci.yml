@@ -137,7 +137,7 @@ jobs:
         with:
           shared-key: rust-ast-lint-v2-ubuntu-24.04
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Setup Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -310,6 +310,47 @@ jobs:
           run_gate "CI Scripts Unit Tests" "python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'" \
             "Test .github/scripts Python helpers" \
             python3 -B -m unittest discover -v -s .github/scripts -p "test_*.py"
+
+          run_gate "Mutants Manifest Parity" "python3 -c 'import pathlib; assert pathlib.Path(\".github/mutants-targets.txt\").is_file()'" \
+            "Verify .github/mutants-targets.txt entries exist and match mutants.yml PR paths" \
+            bash -c 'python3 - <<'\''PY'\''
+          import pathlib, re, sys
+          mp = pathlib.Path(".github/mutants-targets.txt")
+          wp = pathlib.Path(".github/workflows/mutants.yml")
+          targets, seen = [], set()
+          for ln, raw in enumerate(mp.read_text(encoding="utf-8").splitlines(), 1):
+              e = raw.strip()
+              if not e or e.startswith("#"):
+                  continue
+              if e in seen:
+                  sys.exit(f"Duplicate target in {mp}:{ln}: {e}")
+              seen.add(e)
+              if not e.startswith("crates/") or not pathlib.Path(e).is_file():
+                  sys.exit(f"Invalid or missing manifest target: {e}")
+              targets.append(e)
+          if not targets:
+              sys.exit(f"Empty manifest: {mp}")
+          pr_paths, in_pr, in_paths = set(), False, False
+          for raw in wp.read_text(encoding="utf-8").splitlines():
+              if re.match(r"^  pull_request:\s*$", raw):
+                  in_pr = True
+                  continue
+              if in_pr and re.match(r"^  [a-zA-Z0-9_-]+:", raw):
+                  break
+              if in_pr and re.match(r"^    paths:\s*$", raw):
+                  in_paths = True
+                  continue
+              if in_paths:
+                  m = re.match(r"^      -\s+[\"\x27]?([^\"\x27#]+?)[\"\x27]?\s*(?:#.*)?$", raw)
+                  if m:
+                      pr_paths.add(m.group(1).strip())
+                  elif raw.strip() and not raw.strip().startswith("#"):
+                      break
+          missing = sorted((set(targets) | {str(mp), str(wp)}) - pr_paths)
+          if missing:
+              sys.exit("Paths missing from mutants.yml on.pull_request.paths: " + ", ".join(missing))
+          print(f"OK: {len(targets)} manifest targets verified.")
+          PY'
       - name: Publish Guard & Static Analysis summary
         if: always()
         shell: bash
@@ -372,7 +413,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Resolve Dart workspace dependencies
         shell: bash
         run: |
@@ -392,7 +433,7 @@ jobs:
         with:
           shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Install cargo-nextest and cargo-deny
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -728,7 +769,7 @@ jobs:
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           echo "::endgroup::"
       - name: Save Arabic fallback font cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.arabic-font-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
@@ -878,7 +919,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -907,7 +948,7 @@ jobs:
         with:
           shared-key: flutter-desktop-v5-${{ matrix.os }}
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
@@ -1090,10 +1131,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
-          cache-dependency-path: |
-            apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
-            apps/bistre_app/android/gradle/verification-metadata.xml
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-gradle-
       - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
         run: |
@@ -1106,7 +1153,7 @@ jobs:
         with:
           shared-key: android-arm64-v3
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Setup Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -1217,7 +1264,7 @@ jobs:
             exit "$rc"
           fi
       - name: Save pinned Android SDK and NDK cache on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1308,6 +1355,16 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Save Gradle cache on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
       - name: Publish Android arm64 summary
         if: always()
         shell: bash
@@ -1495,11 +1552,11 @@ jobs:
   prune-caches:
     name: Cache Hygiene
     needs: [ci-gate]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write # prune superseded GitHub Actions caches after main push succeeds
+      actions: write # prune superseded GitHub Actions caches after main CI finishes
     steps:
       - name: Prune superseded and legacy CI caches (target <= 2.2 GiB)
         shell: bash

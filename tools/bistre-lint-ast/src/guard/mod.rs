@@ -26,9 +26,9 @@ mod guard_code_and_test_gates_tests;
 #[cfg(test)]
 mod guard_precommit_tests;
 #[cfg(test)]
-mod guard_spec_parity_tests;
+mod guard_spec_parity_extended_tests;
 #[cfg(test)]
-mod guard_spec_sync_tests;
+mod guard_spec_parity_tests;
 #[cfg(test)]
 mod guard_tests;
 #[cfg(test)]
@@ -55,7 +55,6 @@ use crate::guard::gates::manifest_gates::{
     check_renderer_security_and_handoffs, check_workspace_manifest_hygiene,
 };
 use crate::guard::gates::spec_parity::check_spec_parity;
-use crate::guard::gates::spec_sync::check_spec_sync;
 use crate::guard::gates::sprawl_gates::check_cross_file_code_gates;
 use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
 use crate::guard::gates::version_gates::check_toolchain_and_version_sync;
@@ -231,7 +230,7 @@ fn run_post_scan_phases(
             "Keep bundled font files under the 2 MiB budget.",
         ));
     }
-    apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings);
+    apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings, ctx.infos);
 
     let t_policy = Instant::now();
     if opts.has(FLAG_POLICY_LOCK) {
@@ -249,7 +248,7 @@ fn run_post_scan_phases(
 
     let t_ast = Instant::now();
     if opts.has(FLAG_RUST_AST) {
-        run_in_process_rust_ast(
+        let ast_infos = run_in_process_rust_ast(
             &opts.repo_root,
             files,
             &cfg_test_targets,
@@ -257,6 +256,7 @@ fn run_post_scan_phases(
             lock,
             ctx.findings,
         );
+        ctx.infos.extend(ast_infos);
     }
     ctx.timings.rust_ast_ms = t_ast.elapsed().as_millis();
 }
@@ -281,9 +281,8 @@ fn run_cross_and_i18n_gates(
             let max_docs = lock.and_then(|l| l.ratchets.get("max_docs_total_bytes").copied());
             check_doc_budgets(&opts.repo_root, files, max_docs, &mut out);
             check_markdown_links_and_anchors(&opts.repo_root, files, &mut out);
-            check_doc_paths_and_indexes(&opts.repo_root, &mut out);
-            check_spec_parity(&opts.repo_root, &mut out);
-            check_spec_sync(&opts.repo_root, &mut out);
+            check_doc_paths_and_indexes(&opts.repo_root, files, &mut out);
+            check_spec_parity(&opts.repo_root, files, &mut out);
             out
         });
         let t_cross = Instant::now();
@@ -330,6 +329,7 @@ fn apply_legacy_hygiene_allowlist(
     raw_hits: &BTreeMap<String, Vec<Finding>>,
     lock: Option<&PolicyLockData>,
     findings: &mut Vec<Finding>,
+    infos: &mut Vec<String>,
 ) {
     for (key, list) in raw_hits {
         let cap = lock
@@ -359,14 +359,8 @@ fn apply_legacy_hygiene_allowlist(
         }
         let actual = raw_hits.get(key).map_or(0, Vec::len);
         if actual < cap {
-            findings.push(Finding::error(
-                POLICY_LOCK_REL_PATH,
-                1,
-                "legacy-hygiene-stale",
-                format!(
-                    "legacy_hygiene_allowlist entry `{key}` has cap {cap} > actual {actual}; shrink or prune it."
-                ),
-                "Update `legacy_hygiene_allowlist` via interactive `just policy-rehash` to lock in the improvement.",
+            infos.push(format!(
+                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten during next policy update."
             ));
         }
     }

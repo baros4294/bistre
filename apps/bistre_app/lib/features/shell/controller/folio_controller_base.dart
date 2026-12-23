@@ -57,8 +57,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   String tKey(L10nKey key) => translateKey?.call(key) ?? key.key;
 
-  void attachPendingCrashReport(String? report) =>
-      session.pendingCrashReport = report;
+  void attachPendingCrashReport(String? r) => session.pendingCrashReport = r;
 
   late final SessionStore session;
   final ThreadStore threadStore;
@@ -76,7 +75,9 @@ abstract class FolioControllerBase extends ChangeNotifier {
   LiveTurnNotifier get liveTurn => session.liveTurn;
   ValueNotifier<UpdateDownloadProgress?> get updateDownloadProgress =>
       catalog.updateDownloadProgress;
-  ValueNotifier<int> get voiceState => media.voiceState;
+  ValueNotifier<String?> get speakingNodeIdNotifier =>
+      media.speakingNodeIdNotifier;
+  ValueNotifier<int> get voiceControlsState => media.voiceControlsState;
   ValueNotifier<bool> get sidebarOpenNotifier => prefs.sidebarOpenNotifier;
   ValueNotifier<String> get sidebarFilterQuery => prefs.sidebarFilterQuery;
   SearchNotifier get search => threadStore.search;
@@ -170,20 +171,18 @@ abstract class FolioControllerBase extends ChangeNotifier {
 
   void fail(Object error, {String? threadId}) {
     if (session.disposed) return;
-    final key = extractDiagKey(error);
-    final detail = extractDiagDetail(error);
+    final key = extractDiagKey(error), detail = extractDiagDetail(error);
     final reason = extractDiagReason(detail);
-    if (prefs.settingsOpen && (threadId == null || threadId.isEmpty)) {
+    final forSettings = prefs.settingsOpen && (threadId?.isEmpty ?? true);
+    if (forSettings) {
       session.setSettingsDiagnostic(key, detail: detail, reason: reason);
-      recordUiLog('error', 'settings', '$key ($error)');
-      notify(StoreMask.session);
-      return;
+    } else {
+      final tid = threadId ?? activeThread?.id;
+      session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
+      session.chatState.lastDiagnosticDetail = detail;
     }
-    final tid = threadId ?? threadStore.activeThread?.id;
-    session.setDiagnosticFor(tid, key, detail: detail, reason: reason);
-    session.chatState.lastDiagnosticDetail = detail;
-    recordUiLog('error', 'action', '$key ($error)');
-    notify(StoreMask.sessionComposer);
+    recordUiLog('error', forSettings ? 'settings' : 'action', '$key ($error)');
+    notify(forSettings ? StoreMask.session : StoreMask.sessionComposer);
   }
 
   void clearSettingsDiagnostic() {
@@ -277,8 +276,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
       catalog.assistants.firstOrNull;
 
   bool get isStreaming =>
-      threadStore.activeThread != null &&
-      isThreadStreaming(threadStore.activeThread!.id);
+      activeThread != null && isThreadStreaming(activeThread!.id);
 
   bool get isSwitchingThread => threadStore.switchingToThreadId != null;
 
@@ -331,6 +329,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   String? get sideAnswer;
 
   Future<bool> refreshAgentRuns();
+  Future<void> ensureAgentRunsLoaded();
+  void maybeEnsureSubagentRunsLoaded({bool forceRefresh = false});
   Future<({List<EngineNode> nodes, bool earlier})> loadNodes(
     String threadId, {
     int keep = 0,
@@ -480,6 +480,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void handleLiveVoiceStateEvent(LiveVoiceStateEvent event);
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event);
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event);
+  void onToolActivityEvent(BistreEvent event);
   Future<void> handleHostActionRequested(HostActionRequestedEvent event);
 
   void closeInlineEditor({required bool project, bool respectGuard = false}) {
