@@ -26,8 +26,11 @@ on:
 
 permissions: {}
 
+# Per-run workflow-level concurrency satisfies the ci-security top-level concurrency
+# invariant without queueing skipped workflow_run triggers; actual merge serialization
+# is enforced by the job-level `concurrency: stitch-automerge` block after `jobs.merge.if`.
 concurrency:
-  group: stitch-automerge
+  group: stitch-automerge-run-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -46,6 +49,9 @@ jobs:
           github.event.workflow_run.actor.login == github.repository_owner
         )
       )
+    concurrency:
+      group: stitch-automerge
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: stitch-automerge
@@ -71,9 +77,222 @@ jobs:
           merged_flag="${work_dir}/merged"
           stale_candidate_file="${work_dir}/stale-candidate"
 
-          list_open_stitch_prs() {
-            gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" --paginate --slurp \
-              | jq -r --arg repo "$REPO" '[.[][] | select(.user.login == "google-labs-stitch[bot]" and (.head.repo.full_name // "") == $repo and .draft == false)] | sort_by(.number) | .[].number'
+          list_ready_stitch_prs_graphql() {
+            local owner="${REPO%%/*}"
+            local name="${REPO#*/}"
+            local gql_file="${work_dir}/open-prs-graphql.json"
+            local gql_query
+            gql_query="$(cat <<'GRAPHQL'
+          query($owner: String!, $name: String!, $endCursor: String) {
+            repository(owner: $owner, name: $name) {
+              pullRequests(states: OPEN, baseRefName: "main", first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+                nodes {
+                  number
+                  state
+                  title
+                  isDraft
+                  baseRefName
+                  headRefName
+                  headRefOid
+                  headRepository {
+                    nameWithOwner
+                  }
+                  author {
+                    __typename
+                    login
+                  }
+                  labels(first: 50) {
+                    nodes {
+                      name
+                    }
+                  }
+                  mergeable
+                  mergeStateStatus
+                  commits(first: 100) {
+                    totalCount
+                    nodes {
+                      commit {
+                        author {
+                          name
+                          email
+                          user {
+                            login
+                          }
+                        }
+                      }
+                    }
+                  }
+                  headCommit: commits(last: 1) {
+                    nodes {
+                      commit {
+                        statusCheckRollup {
+                          contexts(first: 100) {
+                            nodes {
+                              __typename
+                              ... on CheckRun {
+                                name
+                                status
+                                conclusion
+                                startedAt
+                                completedAt
+                                checkSuite {
+                                  workflowRun {
+                                    event
+                                    workflow {
+                                      name
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          GRAPHQL
+            )"
+            gh api graphql --paginate --slurp \
+              -f owner="$owner" \
+              -f name="$name" \
+              -f query="$gql_query" > "$gql_file"
+
+            python3 - "$gql_file" <<'PY'
+          import json, os, pathlib, re, sys
+
+          repo = os.environ.get("REPO", "").strip()
+          owner = repo.split("/", 1)[0] if "/" in repo else ""
+          try:
+              raw = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"ERROR: malformed GraphQL response: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          pages = raw if isinstance(raw, list) else [raw]
+          prs = []
+          for page in pages:
+              if not isinstance(page, dict):
+                  continue
+              if page.get("errors"):
+                  print(f"ERROR: GraphQL returned errors: {page['errors']}", file=sys.stderr)
+                  sys.exit(1)
+              nodes = (((page.get("data") or {}).get("repository") or {}).get("pullRequests") or {}).get("nodes") or []
+              prs.extend(n for n in nodes if isinstance(n, dict))
+
+          blocked_labels = {"do-not-merge", "hold", "wip"}
+          release_re = re.compile(r"(?i)(?:\bv?2\.7(?:\.\d+)?\b|\brelease\s+v?\d+\.\d+)")
+          bot_email_re = re.compile(r"^(?:\d+\+)?google-labs-stitch\[bot\]@users\.noreply\.github\.com$", re.IGNORECASE)
+          allowed_users = {"google-labs-stitch[bot]", "google-labs-stitch"}
+          if owner:
+              allowed_users.add(owner)
+          ok_conclusions = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+
+          def is_stitch_pr_author(author: dict) -> bool:
+              login = str((author or {}).get("login") or "")
+              typename = str((author or {}).get("__typename") or "")
+              if login == "google-labs-stitch[bot]":
+                  return True
+              return login == "google-labs-stitch" and (typename == "Bot" or not typename)
+
+          def commits_pass_prefilter(commits_conn: dict) -> bool:
+              nodes = (commits_conn or {}).get("nodes") or []
+              if not nodes:
+                  return False
+              for item in nodes:
+                  author = ((item or {}).get("commit") or {}).get("author") or {}
+                  user_login = str(((author.get("user") or {}).get("login")) or "").strip()
+                  if user_login:
+                      if user_login not in allowed_users:
+                          return False
+                  else:
+                      name = str(author.get("name") or "").strip()
+                      email = str(author.get("email") or "").strip()
+                      if name != "google-labs-stitch[bot]" and not bot_email_re.match(email):
+                          return False
+              return True
+
+          def workflow_checks_pass(contexts: list[dict], workflow_name: str, *, required: bool) -> bool:
+              latest: dict[str, tuple[str, str, str]] = {}
+              for ctx in contexts:
+                  if ctx.get("__typename") != "CheckRun":
+                      continue
+                  wf_run = ((ctx.get("checkSuite") or {}).get("workflowRun")) or {}
+                  wf_name = str(((wf_run.get("workflow") or {}).get("name")) or "")
+                  if wf_name != workflow_name:
+                      continue
+                  event = str(wf_run.get("event") or "")
+                  if event and event != "pull_request":
+                      continue
+                  job_name = str(ctx.get("name") or "")
+                  status = str(ctx.get("status") or "").upper()
+                  conclusion = str(ctx.get("conclusion") or "").upper()
+                  ts = str(ctx.get("completedAt") or ctx.get("startedAt") or ("9999" if status != "COMPLETED" else ""))
+                  prev = latest.get(job_name)
+                  if prev is None or ts >= prev[0]:
+                      latest[job_name] = (ts, status, conclusion)
+              if not latest:
+                  return not required
+              has_success = False
+              for _, status, conclusion in latest.values():
+                  if status != "COMPLETED" or conclusion not in ok_conclusions:
+                      return False
+                  if conclusion == "SUCCESS":
+                      has_success = True
+              return has_success
+
+          ready_numbers: list[int] = []
+          for pr in prs:
+              num = pr.get("number")
+              if not isinstance(num, int):
+                  continue
+              if str(pr.get("state") or "").upper() != "OPEN":
+                  continue
+              if str(pr.get("baseRefName") or "") != "main":
+                  continue
+              if pr.get("isDraft") is True:
+                  continue
+              head_repo = str(((pr.get("headRepository") or {}).get("nameWithOwner")) or "")
+              if not repo or head_repo != repo:
+                  continue
+              if not is_stitch_pr_author(pr.get("author") or {}):
+                  continue
+              labels = {
+                  str((lbl or {}).get("name") or "").strip().lower()
+                  for lbl in ((pr.get("labels") or {}).get("nodes") or [])
+              }
+              if labels & blocked_labels:
+                  continue
+              title = str(pr.get("title") or "")
+              head_ref = str(pr.get("headRefName") or "")
+              if release_re.search(title) or release_re.search(head_ref):
+                  continue
+              if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
+                  continue
+              if not commits_pass_prefilter(pr.get("commits") or {}):
+                  continue
+              head_nodes = ((pr.get("headCommit") or {}).get("nodes")) or []
+              rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
+              contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
+              contexts = [c for c in contexts if isinstance(c, dict)]
+              if not workflow_checks_pass(contexts, "CI", required=True):
+                  continue
+              if not workflow_checks_pass(contexts, "CodeQL", required=True):
+                  continue
+              if not workflow_checks_pass(contexts, "Mutation Testing (Diff-Scoped)", required=False):
+                  continue
+              ready_numbers.append(num)
+
+          for num in sorted(set(ready_numbers)):
+              print(num)
+          PY
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -84,19 +303,18 @@ jobs:
               fi
               pr_numbers="$INPUT_PR_NUMBER"
             else
-              pr_numbers="$(list_open_stitch_prs)"
+              pr_numbers="$(list_ready_stitch_prs_graphql)"
             fi
           elif [ "$EVENT_NAME" = "schedule" ]; then
-            pr_numbers="$(list_open_stitch_prs)"
+            pr_numbers="$(list_ready_stitch_prs_graphql)"
           else
             if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
               echo "ERROR: invalid tested SHA '${TESTED_SHA}'" >&2
               exit 1
             fi
-            priority_prs="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
-              --jq '.[] | select(.state == "open" and .user.login == "google-labs-stitch[bot]" and .draft == false) | .number' || true)"
-            sweep_prs="$(list_open_stitch_prs)"
-            pr_numbers="$(printf '%s\n%s\n' "$priority_prs" "$sweep_prs" | awk 'NF && !seen[$0]++')"
+            pr_numbers="$(gh api "repos/${REPO}/commits/${TESTED_SHA}/pulls" \
+              | jq -r --arg repo "$REPO" --arg sha "$TESTED_SHA" \
+                '.[] | select(.state == "open" and .base.ref == "main" and .user.login == "google-labs-stitch[bot]" and (.head.repo.full_name // "") == $repo and .head.sha == $sha and .draft == false) | .number' || true)"
           fi
 
           if [ -z "$pr_numbers" ]; then
