@@ -5,6 +5,8 @@
 //! schemas are listed but not sent. Core owns every number; the app maps each closed
 //! [`ContextCategoryKind`] to its own words.
 
+pub(crate) use crate::context::cost::{InvariantBreakdown, InvariantBreakdownCache};
+
 use bistre_protocol::{BistreResult, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -35,26 +37,6 @@ pub enum ContextCategoryKind {
     Draft,
     /// Deferred MCP schemas: loaded on demand, never part of the total.
     DeferredMcpTools,
-}
-
-impl ContextCategoryKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Messages => "messages",
-            Self::BuiltInTools => "built_in_tools",
-            Self::McpTools => "mcp_tools",
-            Self::SystemPrompt => "system_prompt",
-            Self::ProjectInstructions => "project_instructions",
-            Self::WorkspaceInstructions => "workspace_instructions",
-            Self::SkillsIndex => "skills_index",
-            Self::LoadedSkills => "loaded_skills",
-            Self::SavedMemory => "saved_memory",
-            Self::WorkspaceRules => "workspace_rules",
-            Self::Attachments => "attachments",
-            Self::Draft => "draft",
-            Self::DeferredMcpTools => "deferred_mcp_tools",
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,17 +109,30 @@ pub(crate) fn tool_schema_tokens(schema: &Value, model: Option<&str>) -> u64 {
     compaction::estimate_tokens_for_model(&schema.to_string(), model)
 }
 
-fn schema_name(schema: &Value) -> &str {
+pub(crate) fn schema_name(schema: &Value) -> &str {
     schema.get("name").and_then(Value::as_str).unwrap_or("")
 }
 
-fn first_non_empty(candidates: [Option<&str>; 4]) -> Option<String> {
+fn first_non_empty(candidates: &[Option<&str>]) -> Option<String> {
     candidates
-        .into_iter()
+        .iter()
+        .copied()
         .flatten()
         .map(str::trim)
         .find(|s| !s.is_empty())
         .map(str::to_owned)
+}
+
+fn load_turn_catalog(
+    storage: &StorageHandle,
+    thread_id: &str,
+    mode: bistre_protocol::ThreadMode,
+    history: &[NodeRecord],
+) -> BistreResult<crate::agent_tools::ActiveToolCatalog> {
+    let mut catalog =
+        crate::agent_tools::resolve_active_tool_catalog(storage, Some(thread_id), mode)?;
+    crate::agent_tools::offer_turn_tools(&mut catalog, storage, thread_id, mode, history);
+    Ok(catalog)
 }
 
 /// Token sum and count for all attachments on `history`.
@@ -145,8 +140,8 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     let mut totals = (0_u64, 0_u32);
     for node in history {
         for att in crate::attachments::parse_node_attachments(node.provider_meta_json.as_deref()) {
-            let est = data_dir.map_or(512, |dir| {
-                crate::attachments::estimate_attachment_tokens(dir, &att)
+            let est = data_dir.map_or(512, |d| {
+                crate::attachments::estimate_attachment_tokens(d, &att)
             });
             totals = (totals.0.saturating_add(est), totals.1.saturating_add(1));
         }
@@ -154,20 +149,18 @@ fn attachment_totals(history: &[NodeRecord], data_dir: Option<&std::path::Path>)
     totals
 }
 
-fn assemble_categories(
+fn assemble_base_categories(
     history: &[NodeRecord],
     model_ref: Option<&str>,
     prompts: (u64, u64, u64),
     tools: &ToolRows,
     att: (u64, u32),
-    draft: &str,
 ) -> Vec<ContextCategory> {
     use ContextCategoryKind as K;
     let msgs = compaction::estimate_branch_tokens_for_model("", history, model_ref);
     let turns = u32::try_from(history.len()).unwrap_or(u32::MAX);
-    let draft_t = compaction::estimate_tokens_for_model(draft.trim(), model_ref);
     let (bi, ms, df) = (tools.built_in, tools.mcp_sent, tools.deferred);
-    crate::context::cost::build_categories(&[
+    [
         (K::Messages, msgs, Some(turns), true),
         (K::BuiltInTools, bi.0, Some(bi.1), true),
         (K::McpTools, ms.0, Some(ms.1), true),
@@ -175,13 +168,95 @@ fn assemble_categories(
         (K::ProjectInstructions, prompts.1, None, true),
         (K::WorkspaceInstructions, prompts.2, None, true),
         (K::Attachments, att.0, Some(att.1), true),
-        (K::Draft, draft_t, None, true),
         (K::DeferredMcpTools, df.0, Some(df.1), false),
-    ])
+    ]
+    .into_iter()
+    .filter(|r| r.1 > 0)
+    .map(|(kind, tokens, count, sent)| ContextCategory {
+        kind,
+        tokens,
+        count,
+        sent,
+    })
+    .collect()
+}
+
+/// Builds the draft-independent breakdown snapshot for the branch ending at `leaf_id`.
+/// `rates_for` resolves the model's pricing and context window from core's price registry.
+pub(crate) fn build_invariant_breakdown(
+    storage: &StorageHandle,
+    data_dir: Option<&std::path::Path>,
+    thread_id: &str,
+    leaf_id: &str,
+    rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
+) -> BistreResult<InvariantBreakdown> {
+    use crate::{context::cost, engine::engine_queries, engine_runs, provider_prefs};
+    let (thread, assistant) = engine_queries::get_thread_and_assistant(storage, thread_id)?;
+    let (settings, asst) = (storage.load_settings()?, assistant.as_ref());
+    let base_prompt = thread
+        .system_prompt_override
+        .clone()
+        .unwrap_or_else(|| asst.map_or_else(String::new, |a| a.system_prompt.clone()));
+    let def = provider_prefs::load_default_models(storage);
+    let provider_id = first_non_empty(&[
+        thread.provider_id_override.as_deref(),
+        asst.map(|a| a.default_provider_id.as_str()),
+        Some(&def.global_provider_id),
+        Some(&settings.active_provider_id),
+    ]);
+    let model = first_non_empty(&[
+        thread.model_id_override.as_deref(),
+        asst.map(|a| a.default_model_id.as_str()),
+        Some(&def.global_model_id),
+        Some(&settings.active_model_id),
+    ]);
+    let (m_ref, pid) = (model.as_deref(), provider_id.as_deref());
+    let prov_adv = pid.map(|id| provider_prefs::load_provider_advanced(storage, id));
+    let rates = m_ref.and_then(rates_for);
+    let limit_tokens =
+        m_ref.and_then(|m| cost::context_limit(prov_adv.as_ref(), m, rates.as_ref()));
+    let base_prompt =
+        engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
+    let (history, _mode, effective) =
+        engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
+    let est = |s: &str| compaction::estimate_tokens_for_model(s, m_ref);
+    let sys_t = est(&base_prompt);
+    let proj_t = crate::projects::project_instructions(storage, thread_id)?.map_or(0, |b| est(&b));
+    let ws_t = est(&effective).saturating_sub(sys_t).saturating_sub(proj_t);
+    let tools = tool_rows(storage, &thread, &history, m_ref)?;
+    let att = attachment_totals(&history, data_dir);
+    let categories = assemble_base_categories(&history, m_ref, (sys_t, proj_t, ws_t), &tools, att);
+    let res = u64::from(compaction::auto_compact_reserve_percent(
+        settings.auto_compact_at_percent,
+    ));
+    let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
+    let cost_ctx = cost::resolve_request_cost_context(
+        storage,
+        thread_id,
+        pid,
+        prov_adv.as_ref(),
+        rates,
+        tools.tools_enabled,
+    )?;
+    let base = ContextBreakdown {
+        categories,
+        limit_tokens,
+        reserve_tokens,
+        mcp: tools.servers,
+        mcp_truncated: tools.truncated,
+        estimated_request_cost_micros: None,
+        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
+    };
+    Ok(InvariantBreakdown {
+        model,
+        base,
+        cost_ctx,
+    })
 }
 
 /// Builds the breakdown for the branch ending at `leaf_id`. `rates_for` resolves the model's
 /// pricing and context window from core's price registry.
+#[cfg(test)]
 pub(crate) fn branch_context_breakdown(
     storage: &StorageHandle,
     data_dir: Option<&std::path::Path>,
@@ -190,102 +265,31 @@ pub(crate) fn branch_context_breakdown(
     draft: &str,
     rates_for: &dyn Fn(&str) -> Option<crate::registry::ModelRates>,
 ) -> BistreResult<ContextBreakdown> {
-    let (thread, assistant) =
-        crate::engine::engine_queries::get_thread_and_assistant(storage, thread_id)?;
-    let settings = storage.load_settings()?;
-    let asst = assistant.as_ref();
-    let base_prompt = thread
-        .system_prompt_override
-        .clone()
-        .unwrap_or_else(|| asst.map_or_else(String::new, |a| a.system_prompt.clone()));
-    let defaults = crate::provider_prefs::load_default_models(storage);
-    let provider_id = first_non_empty([
-        thread.provider_id_override.as_deref(),
-        asst.map(|a| a.default_provider_id.as_str()),
-        Some(&defaults.global_provider_id),
-        Some(&settings.active_provider_id),
-    ]);
-    let model = first_non_empty([
-        thread.model_id_override.as_deref(),
-        asst.map(|a| a.default_model_id.as_str()),
-        Some(&defaults.global_model_id),
-        Some(&settings.active_model_id),
-    ]);
-    let (m_ref, pid) = (model.as_deref(), provider_id.as_deref());
-    let rates = m_ref.and_then(rates_for);
-    let limit_tokens =
-        m_ref.and_then(|m| crate::context::cost::context_limit(storage, pid, m, rates.as_ref()));
-    let base_prompt =
-        crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
-    let (history, _mode, effective_prompt) =
-        crate::engine_runs::load_turn_context(storage, thread_id, leaf_id, &base_prompt)?;
-    let sys_t = compaction::estimate_tokens_for_model(&base_prompt, m_ref);
-    let proj_t = crate::projects::project_instructions(storage, thread_id)?
-        .map_or(0, |b| compaction::estimate_tokens_for_model(&b, m_ref));
-    let ws_t = compaction::estimate_tokens_for_model(&effective_prompt, m_ref)
-        .saturating_sub(sys_t)
-        .saturating_sub(proj_t);
-    let tools = tool_rows(storage, &thread, &history, m_ref)?;
-    let categories = assemble_categories(
-        &history,
-        m_ref,
-        (sys_t, proj_t, ws_t),
-        &tools,
-        attachment_totals(&history, data_dir),
-        draft,
-    );
-    let res = u64::from(compaction::auto_compact_reserve_percent(
-        settings.auto_compact_at_percent,
-    ));
-    let reserve_tokens = limit_tokens.map_or(0, |l| l.saturating_mul(res) / 100);
-    let total_sent = categories.iter().filter(|c| c.sent).map(|c| c.tokens).sum();
-    let est = crate::context::cost::estimate_request_cost(
-        storage,
-        thread_id,
-        pid,
-        rates.as_ref(),
-        total_sent,
-        tools.tools_enabled,
-    )?;
-    Ok(ContextBreakdown {
-        estimated_request_cost_micros: est,
-        categories,
-        limit_tokens,
-        reserve_tokens,
-        mcp: tools.servers,
-        mcp_truncated: tools.truncated,
-        prompt_cache_hit_pct: latest_prompt_cache_hit_pct(&history),
-    })
+    Ok(
+        build_invariant_breakdown(storage, data_dir, thread_id, leaf_id, rates_for)?
+            .with_draft(draft),
+    )
 }
 
 fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> {
-    let last_asst = history
+    let last = history
         .iter()
         .rev()
         .find(|n| n.role == bistre_protocol::NodeRole::Assistant)?;
     let meta = crate::ok_opt(serde_json::from_str::<Value>(
-        last_asst.provider_meta_json.as_deref()?,
+        last.provider_meta_json.as_deref()?,
     ))?;
     let usage = meta.get("usage")?;
-    let input = usage
-        .get("input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let cached = usage
-        .get("cached_input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let total_in = input.saturating_add(cached);
-    (total_in > 0)
-        .then(|| {
-            crate::ok_opt(u8::try_from(
-                (cached.saturating_mul(100) / total_in).min(100),
-            ))
-        })
+    let field = |k| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let (input, cached) = (field("input_tokens"), field("cached_input_tokens"));
+    let total = input.saturating_add(cached);
+    (total > 0)
+        .then(|| crate::ok_opt(u8::try_from((cached.saturating_mul(100) / total).min(100))))
         .flatten()
 }
 
 /// Token sums (and counts) of the tool rows, plus the per-server MCP list.
+#[derive(Default)]
 struct ToolRows {
     built_in: (u64, u32),
     mcp_sent: (u64, u32),
@@ -302,62 +306,38 @@ fn tool_rows(
     history: &[NodeRecord],
     model: Option<&str>,
 ) -> BistreResult<ToolRows> {
-    let mut catalog =
-        crate::agent_tools::resolve_active_tool_catalog(storage, Some(&thread.id), thread.mode)?;
-    crate::agent_tools::offer_turn_tools(&mut catalog, storage, &thread.id, thread.mode, history);
+    let catalog = load_turn_catalog(storage, &thread.id, thread.mode, history)?;
     let mut rows = ToolRows {
-        built_in: (0, 0),
-        mcp_sent: (0, 0),
-        deferred: (0, 0),
-        servers: Vec::new(),
-        truncated: false,
         tools_enabled: catalog.trust_preset != bistre_protocol::TrustPreset::Off,
+        ..ToolRows::default()
     };
-    let mut sink = crate::mcp::agent_dispatch::McpUsageSink {
-        servers: &mut rows.servers,
-        truncated: &mut rows.truncated,
-        listed: 0,
-        max_servers: MAX_SERVERS,
-        max_tools: MAX_TOOLS,
-    };
-    let add = |sink: &mut crate::mcp::agent_dispatch::McpUsageSink<'_>,
-               exposed: &str,
-               tokens: u64,
-               deferred: bool| {
-        let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) else {
-            return;
-        };
-        let tool = McpToolUsage {
-            name: remote.clone(),
-            tokens,
-            deferred,
-            disabled: false,
-        };
-        sink.push(srv, tool);
-    };
-    let bump =
-        |acc: (u64, u32), tokens: u64| (acc.0.saturating_add(tokens), acc.1.saturating_add(1));
+    let mut sink = crate::mcp::agent_dispatch::McpUsageSink::new(
+        &mut rows.servers,
+        &mut rows.truncated,
+        (MAX_SERVERS, MAX_TOOLS),
+    );
+    let bump = |a: (u64, u32), t: u64| (a.0.saturating_add(t), a.1.saturating_add(1));
     for schema in &catalog.canonical_schemas {
-        let name = schema_name(schema);
-        let tokens = tool_schema_tokens(schema, model);
+        let (name, tokens) = (schema_name(schema), tool_schema_tokens(schema, model));
         if name.starts_with("mcp__") || name == "mcp_schema" || name == "mcp_call" {
             rows.mcp_sent = bump(rows.mcp_sent, tokens);
-            add(&mut sink, name, tokens, false);
+            if let Some((srv, remote)) = catalog.mcp_dispatch.get(name) {
+                sink.push(srv, remote.clone(), tokens, false, false);
+            }
         } else {
             rows.built_in = bump(rows.built_in, tokens);
         }
     }
-    let mut deferred_names: Vec<&String> = catalog.deferred_mcp_schemas.keys().collect();
-    deferred_names.sort();
-    for exposed in deferred_names {
-        let tokens = catalog
-            .deferred_mcp_schemas
-            .get(exposed)
-            .map_or(0, |s| tool_schema_tokens(s, model));
+    let mut deferred: Vec<(&String, &Value)> = catalog.deferred_mcp_schemas.iter().collect();
+    deferred.sort_by(|a, b| a.0.cmp(b.0));
+    for (exposed, schema) in deferred {
+        let tokens = tool_schema_tokens(schema, model);
         rows.deferred = bump(rows.deferred, tokens);
-        add(&mut sink, exposed, tokens, true);
+        if let Some((srv, remote)) = catalog.mcp_dispatch.get(exposed) {
+            sink.push(srv, remote.clone(), tokens, true, false);
+        }
     }
-    crate::mcp::agent_dispatch::append_disabled_mcp_tools(storage, &catalog, &mut sink);
+    crate::mcp::agent_dispatch::append_disabled_mcp_tools(&catalog, &mut sink);
     Ok(rows)
 }
 
@@ -384,19 +364,15 @@ fn prepare_inspected_turn(
     String,
     crate::agent_tools::ActiveToolCatalog,
 )> {
-    let base_prompt = thread
-        .system_prompt_override
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| assistant.map(|a| a.system_prompt.clone()))
-        .unwrap_or_default();
-    let base_prompt =
-        crate::engine_runs::with_user_name(base_prompt, &settings.user_display_name, thread.mode);
+    let base = first_non_empty(&[
+        thread.system_prompt_override.as_deref(),
+        assistant.map(|a| a.system_prompt.as_str()),
+    ])
+    .unwrap_or_default();
+    let base = crate::engine_runs::with_user_name(base, &settings.user_display_name, thread.mode);
     let leaf = thread.active_head_node_id.as_deref().unwrap_or("");
-    let (mut history, thread_mode, effective_system_prompt) =
-        crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base_prompt)?;
+    let (mut history, mode, prompt) =
+        crate::engine_runs::load_turn_context(storage, &thread.id, leaf, &base)?;
     crate::media_wire::carry_generated_media(&mut history, reads);
     if !draft.trim().is_empty() {
         history.push(NodeRecord {
@@ -409,16 +385,8 @@ fn prepare_inspected_turn(
             created_at_ms: crate::engine_runs::utc_now_unix_ms(),
         });
     }
-    let mut tool_catalog =
-        crate::agent_tools::resolve_active_tool_catalog(storage, Some(&thread.id), thread_mode)?;
-    crate::agent_tools::offer_turn_tools(
-        &mut tool_catalog,
-        storage,
-        &thread.id,
-        thread_mode,
-        &history,
-    );
-    Ok((history, effective_system_prompt, tool_catalog))
+    let catalog = load_turn_catalog(storage, &thread.id, mode, &history)?;
+    Ok((history, prompt, catalog))
 }
 
 impl crate::InProcessEngine {
@@ -429,20 +397,22 @@ impl crate::InProcessEngine {
         thread_id: &str,
         draft: &str,
     ) -> BistreResult<InspectedRequest> {
+        use crate::{
+            media_gen, paid_tools, provider_prefs, providers, replay_policy, turn_context,
+        };
         let settings = self.storage.load_settings()?;
         let (thread, assistant) =
             crate::engine::engine_queries::get_thread_and_assistant(&self.storage, thread_id)?;
         let (provider, _keys, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
-        let prov_adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider.id);
-        let spoken = prov_adv.speaking(&provider);
+        let adv = provider_prefs::load_provider_advanced(&self.storage, &provider.id);
+        let spoken = adv.speaking(&provider);
         let prices = self.pricing.snapshot();
         let rates = prices.lookup(&crate::registry::CatalogScope::of(&spoken), &model);
-        let wired = crate::media_gen::chat_wire_for(spoken, rates.as_ref());
-        let overrides =
-            crate::provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
+        let wired = media_gen::chat_wire_for(spoken, rates.as_ref());
+        let overrides = provider_prefs::load_provider_overrides(&self.storage, &provider.id)?;
         let reads = rates.as_ref().and_then(|r| r.input_modalities);
-        let (history, effective_system_prompt, tool_catalog) = prepare_inspected_turn(
+        let (history, prompt, catalog) = prepare_inspected_turn(
             &self.storage,
             &settings,
             &thread,
@@ -450,45 +420,44 @@ impl crate::InProcessEngine {
             reads,
             draft,
         )?;
-        let tools_wire = tool_catalog.wire_tools_for_dialect(wired.dialect);
-        let tools_canonical = tool_catalog.canonical_json();
-        let replay_ctx = crate::replay_policy::ReplayContext::new(
+        let tools_wire = catalog.wire_tools_for_dialect(wired.dialect);
+        let tools_json = catalog.canonical_json();
+        let replay = replay_policy::ReplayContext::new(
             wired.dialect,
             &wired.id,
             &model,
-            &effective_system_prompt,
-            &tools_canonical,
+            &prompt,
+            &tools_json,
             Some(thread_id),
         );
-        let store_enabled = crate::provider_prefs::stores_on_server(
+        let store = provider_prefs::stores_on_server(
             settings.provider_stateless_default,
             wired.use_server_state_cache,
         );
-        let chain = prov_adv
+        let chain = adv
             .use_stateful_chaining
-            .then(|| crate::replay_policy::chain_plan(&history, &replay_ctx, store_enabled))
+            .then(|| replay_policy::chain_plan(&history, &replay, store))
             .flatten();
-        let reply_prefill =
-            crate::provider_prefs::load_thread_reply_prefill(&self.storage, thread_id);
-        let tools_enabled = tool_catalog.trust_preset != bistre_protocol::TrustPreset::Off;
-        let media_pick = crate::media_gen::load_media_pick(&self.storage);
-        let opts = crate::providers::StreamRequestOptions {
-            replay_ctx: Some(&replay_ctx),
+        let tools_on = catalog.trust_preset != bistre_protocol::TrustPreset::Off;
+        let media_pick = media_gen::load_media_pick(&self.storage);
+        let capped = turn_context::spending_capped(&self.storage, thread_id);
+        let opts = providers::StreamRequestOptions {
+            replay_ctx: Some(&replay),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire.as_slice()),
             previous_server_id: chain.as_ref().map(|c| c.previous_id.as_str()),
             chain_first_new_index: chain.as_ref().map_or(0, |c| c.first_new_index),
-            store: store_enabled,
+            store,
             private_requests: settings.provider_stateless_default,
-            allow_insecure_http: prov_adv.allow_insecure_http,
-            anthropic_cache_1h: prov_adv.anthropic_cache_1h,
-            anthropic_server_compaction: prov_adv.enable_server_compaction,
-            endpoint_path: prov_adv.endpoint_path.as_deref(),
-            auth_mode: prov_adv.auth_mode,
-            disable_legacy_fallback: !prov_adv.use_legacy_fallback,
-            reply_prefill,
+            allow_insecure_http: adv.allow_insecure_http,
+            anthropic_cache_1h: adv.anthropic_cache_1h,
+            anthropic_server_compaction: adv.enable_server_compaction,
+            endpoint_path: adv.endpoint_path.as_deref(),
+            auth_mode: adv.auth_mode,
+            disable_legacy_fallback: !adv.use_legacy_fallback,
+            reply_prefill: provider_prefs::load_thread_reply_prefill(&self.storage, thread_id),
             extra_headers: overrides.headers,
             extra_body_fields: overrides.body_fields,
-            media_out: prov_adv
+            media_out: adv
                 .output_modalities(&model, rates.clone())
                 .unwrap_or_default(),
             reads,
@@ -498,32 +467,33 @@ impl crate::InProcessEngine {
                 .as_deref()
                 .or_else(|| prices.voice(&model)),
             media_pick: media_pick.clone(),
-            provider_tools: crate::turn_context::provider_tools_on(
+            provider_tools: turn_context::provider_tools_on(
                 &self.storage,
                 thread_id,
-                &prov_adv,
-                tools_enabled,
+                &adv,
+                tools_on,
             ),
-            paid_tools: crate::paid_tools::paid_tools(
-                &prov_adv,
+            paid_tools: paid_tools::paid_tools(
+                &adv,
                 wired.dialect,
                 rates.as_ref(),
-                tools_enabled,
-                crate::turn_context::spending_capped(&self.storage, thread_id),
+                tools_on,
+                capped,
             ),
-            ..crate::providers::StreamRequestOptions::default()
+            ..providers::StreamRequestOptions::default()
         };
-        let empty_uploads = std::collections::HashMap::new();
-        let wire = crate::providers::build_stream_request_full(
+        let empty = std::collections::HashMap::new();
+        let base_url = wired.base_url.trim_end_matches('/');
+        let wire = providers::build_stream_request_full(
             wired.dialect,
-            wired.base_url.trim_end_matches('/'),
+            base_url,
             &model,
-            &effective_system_prompt,
+            &prompt,
             &history,
             gen_params,
-            store_enabled,
+            store,
             Some(&self.data_dir),
-            &empty_uploads,
+            &empty,
             &opts,
         );
         let body_json = wire.body.map_or_else(
@@ -542,57 +512,16 @@ impl crate::InProcessEngine {
 }
 
 fn redacted_headers(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
+    const SECRET: [&str; 4] = ["authorization", "x-api-key", "x-goog-api-key", "api-key"];
     headers
         .iter()
-        .filter(|(name, _)| {
-            !matches!(
-                name.as_str(),
-                "authorization" | "x-api-key" | "x-goog-api-key" | "api-key"
-            )
-        })
-        .filter_map(|(name, value)| match value.to_str() {
-            Ok(v) => Some((name.as_str().to_owned(), v.to_owned())),
-            Err(_) => None,
+        .filter(|(n, _)| !SECRET.contains(&n.as_str()))
+        .filter_map(|(n, v)| {
+            crate::ok_opt(v.to_str()).map(|s| (n.as_str().to_owned(), s.to_owned()))
         })
         .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bistre_protocol::NodeRole;
-    use bistre_protocol::ThreadMode;
-
-    /// The tool rows add up to exactly what a run counts for the same catalog.
-    #[test]
-    fn tool_rows_sum_to_the_tokens_a_run_sends() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempfile::tempdir()?;
-        let storage = StorageHandle::open(dir.path().join("b.sqlite"))?;
-        let ws = dir.path().join("ws");
-        std::fs::create_dir_all(&ws)?;
-        storage.set_kv_meta(
-            "agent.workspace_root".to_owned(),
-            ws.to_string_lossy().into_owned(),
-        )?;
-        let thread = storage.create_thread(None, "t", ThreadMode::Act, None, None)?;
-        let user = storage.append_node(
-            thread.id.clone(),
-            None,
-            NodeRole::User,
-            "hi".to_owned(),
-            None,
-        )?;
-        let b = branch_context_breakdown(&storage, None, &thread.id, &user.id, "", &|_| None)?;
-        let tools = b.tokens_of(ContextCategoryKind::BuiltInTools)
-            + b.tokens_of(ContextCategoryKind::McpTools);
-        assert!(tools > 0, "a bound workspace exposes the file tools");
-        assert_eq!(
-            tools,
-            crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?
-                .schema_tokens(None)
-        );
-        assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");
-        assert_eq!(b.estimated_request_cost_micros, None);
-        Ok(())
-    }
-}
+#[path = "cost/breakdown_tests.rs"]
+mod tests;
