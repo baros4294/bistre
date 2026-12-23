@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../chat/turn_rewind_test_cases.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'shell_nav_and_notice_test_cases.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -724,6 +725,7 @@ void main() {
     },
   );
   registerTurnRewindTests();
+  registerShellNavRailTests();
 }
 
 SemanticsFlags _buttonFlags(WidgetTester tester, Finder finder) {
