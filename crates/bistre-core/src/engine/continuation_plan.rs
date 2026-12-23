@@ -229,7 +229,7 @@ impl super::engine_runs::DurableRun<'_> {
         will_stop.then(|| self.current_atomic_completion())
     }
 
-    pub(super) async fn finalize(mut self) -> (String, bool) {
+    pub(super) async fn finalize(mut self) -> (String, bool, bool) {
         if let Some(mut partial) = self.accumulated_res.take()
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
@@ -265,6 +265,7 @@ impl super::engine_runs::DurableRun<'_> {
             self.failed_key,
             self.incomplete_reason,
         );
+        let failed = disp.is_failed();
         if self.run_finalized_in_commit {
             if disp.is_stopped_or_failed() {
                 crate::goal::mark_stopped_if_open(self.storage, self.events_tx, self.thread_id);
@@ -280,6 +281,6 @@ impl super::engine_runs::DurableRun<'_> {
                 self.total_cost,
             );
         }
-        (self.current_stream_node_id, self.cancelled)
+        (self.current_stream_node_id, self.cancelled, failed)
     }
 }

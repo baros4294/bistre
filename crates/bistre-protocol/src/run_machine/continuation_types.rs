@@ -152,6 +152,11 @@ impl RunDisposition {
     }
 
     #[must_use]
+    pub const fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed(_))
+    }
+
+    #[must_use]
     pub const fn run_status(&self) -> RunStatus {
         match self {
             Self::Completed => RunStatus::Completed,

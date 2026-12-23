@@ -58,34 +58,15 @@ impl InProcessEngine {
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => { let mut job = job; if job.next_run_ms <= 0 { job.next_run_ms = cron::compute_next_run_unix_ms(&job.schedule_expr, utc_now_unix_ms())?; } let saved = self.storage.upsert_cron_job(job)?; cron::notify_cron_scheduler(); Ok(saved) };
         self.delete_cron_job(job_id: String) -> () => { self.storage.delete_cron_job(job_id)?; cron::notify_cron_scheduler(); Ok(()) };
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || Ok(v.contains(&mcp::bearer_vault_key(&server_id))? || v.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
+        self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => {
             let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone());
             let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?;
             Ok(self.finish_power_reconcile(&actions))
-        };
-        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => {
-            let (dir, prices) = (self.data_dir.clone(), self.pricing.snapshot());
-            off_worker(&self.storage, move |s| {
-                let rates_for = |model: &str| prices.lookup(&crate::registry::CatalogScope::ANY, model);
-                crate::context_breakdown::branch_context_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &draft, &rates_for)
-            }).await
-        };
-        self.set_mcp_token(server_id: String, token: String) -> () => {
-            let (storage, vault, transport) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http.clone());
-            crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&storage, &vault, &transport, &server_id, &token)).await
-        };
-        self.has_mcp_token(server_id: String) -> bool => {
-            let vault = std::sync::Arc::clone(&self.vault);
-            crate::off_worker::blocking(move || Ok(vault.contains(&mcp::bearer_vault_key(&server_id))? || vault.contains(&mcp::mcp_vault::oauth_vault_key(&server_id))?)).await
-        };
-        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => {
-            let (storage, vault) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault));
-            crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&storage, &vault, &server_id, &key, &value)).await
-        };
-        self.list_mcp_env_keys(server_id: String) -> Vec<String> => {
-            let storage = std::sync::Arc::clone(&self.storage);
-            crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&storage, &server_id))).await
         };
     }
 
@@ -107,12 +88,10 @@ impl InProcessEngine {
                 &content,
                 "[]".to_owned(),
             )?;
-            let pending_count =
-                u32::try_from(self.storage.list_pending_steering(&thread_id)?.len())
-                    .unwrap_or(u32::MAX);
+            let pending = self.storage.list_pending_steering(&thread_id)?.len();
             let ev = EngineEvent::SteeringQueueChanged {
                 thread_id: thread_id.clone(),
-                pending_count,
+                pending_count: u32::try_from(pending).unwrap_or(u32::MAX),
             };
             emit_logged(&self.storage, &self.events_tx, Some(thread_id), ev);
             Ok(msg)
@@ -142,6 +121,50 @@ impl InProcessEngine {
         u32::try_from(actions.len()).unwrap_or(u32::MAX)
     }
 
+    pub fn context_breakdown(
+        &self,
+        thread_id: String,
+        leaf_node_id: String,
+        draft: String,
+    ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
+        let prices = self.pricing.snapshot();
+        let rev = self.storage.non_draft_revision();
+        let key = (thread_id.clone(), leaf_node_id.clone(), rev);
+        if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
+            return Box::pin(async move { Ok(cached.with_draft(&draft)) });
+        }
+        let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone());
+        Box::pin(off_worker(&self.storage, move |s| {
+            let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
+            let inv = crate::context_breakdown::build_invariant_breakdown(
+                s,
+                Some(&dir),
+                &thread_id,
+                &leaf_node_id,
+                &rates,
+            )?;
+            let inv = std::sync::Arc::new(inv);
+            let breakdown = inv.with_draft(&draft);
+            cache.insert(key, prices, inv);
+            Ok(breakdown)
+        }))
+    }
+
+    pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
+        let raw = match self.vault.get(&mcp::bearer_vault_key(server_id)) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    server_id,
+                    "mcp bearer lookup failed"
+                );
+                return None;
+            }
+        };
+        let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;
+        (!s.trim().is_empty()).then_some(s)
+    }
     pub fn discover_mcp_server(
         &self,
         server: mcp::McpServerConfig,
@@ -150,17 +173,18 @@ impl InProcessEngine {
             let report =
                 mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?;
             let static_bearer = self.load_mcp_bearer(&server.id);
-            let effective = crate::mcp_refresh::effective_bearer_token(
+            let eff = crate::mcp_refresh::effective_bearer_token(
                 &self.vault,
                 &server.id,
                 static_bearer.as_deref(),
             );
+            let auth = crate::mcp_refresh::auth_context(eff.as_deref());
             crate::mcp_refresh::store_tools(
                 &self.storage,
                 &server.id,
                 &report.tools,
                 utc_now_unix_ms(),
-                &crate::mcp_refresh::auth_context(effective.as_deref()),
+                &auth,
             );
             Ok(report)
         })
