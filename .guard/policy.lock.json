@@ -48,7 +48,7 @@
   "file_lines_allowlist": {
     "apps/bistre_app/lib/bridge/bistre_engine.dart": 845,
     "apps/bistre_app/lib/design/controls/bistre_color_picker.dart": 538,
-    "apps/bistre_app/lib/design/controls/bistre_controls.dart": 712,
+    "apps/bistre_app/lib/design/controls/bistre_controls.dart": 704,
     "apps/bistre_app/lib/design/primitives/ink_primitives.dart": 739,
     "apps/bistre_app/lib/design/theme/bistre_theme.dart": 620,
     "apps/bistre_app/lib/features/chat/composer/folio_composer.dart": 645,
@@ -58,22 +58,22 @@
     "apps/bistre_app/lib/features/chat/markdown/markdown_block_parser.dart": 715,
     "apps/bistre_app/lib/features/chat/markdown/markdown_cards.dart": 491,
     "apps/bistre_app/lib/features/chat/markdown/markdown_folio_view.dart": 531,
-    "apps/bistre_app/lib/features/chat/overlays/chat_overlays.dart": 548,
+    "apps/bistre_app/lib/features/chat/overlays/chat_overlays.dart": 539,
     "apps/bistre_app/lib/features/chat/timeline/unified_thinking_tool_drawer.dart": 562,
     "apps/bistre_app/lib/features/settings/agent/agent_tools_settings_view.dart": 617,
-    "apps/bistre_app/lib/features/settings/appearance/appearance_settings_view.dart": 630,
-    "apps/bistre_app/lib/features/settings/library/assistants_settings_view.dart": 686,
+    "apps/bistre_app/lib/features/settings/appearance/appearance_settings_view.dart": 625,
+    "apps/bistre_app/lib/features/settings/library/assistants_settings_view.dart": 681,
     "apps/bistre_app/lib/features/settings/providers/provider_subpages.dart": 582,
-    "apps/bistre_app/lib/features/settings/providers/providers_settings_view.dart": 744,
-    "apps/bistre_app/lib/features/settings/shell/updates_storage_settings_view.dart": 642,
+    "apps/bistre_app/lib/features/settings/providers/providers_settings_view.dart": 742,
+    "apps/bistre_app/lib/features/settings/shell/updates_storage_settings_view.dart": 640,
     "apps/bistre_app/lib/features/shell/controller/folio_controller.dart": 464,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_catalog.dart": 735,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_media.dart": 696,
     "apps/bistre_app/lib/features/shell/controller/folio_controller_session.dart": 502,
-    "apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart": 633,
-    "apps/bistre_app/lib/features/shell/screen/folio_shell_screen.dart": 682,
+    "apps/bistre_app/lib/features/shell/controller/folio_controller_threads.dart": 627,
+    "apps/bistre_app/lib/features/shell/screen/folio_shell_screen.dart": 675,
     "apps/bistre_app/lib/features/sidebar/folio_sidebar.dart": 583,
-    "apps/bistre_app/lib/platform/desktop_host.dart": 674,
+    "apps/bistre_app/lib/platform/desktop_host.dart": 662,
     "crates/bistre-core/src/agent/agent_tools.rs": 696,
     "crates/bistre-core/src/agent/bg_tasks.rs": 774,
     "crates/bistre-core/src/agent/delegate.rs": 782,
@@ -101,8 +101,8 @@
     "crates/bistre-core/src/tools/dispatch.rs": 767,
     "crates/bistre-core/src/tools/web_search.rs": 582,
     "crates/bistre-protocol/src/records.rs": 563,
-    "crates/bistre-storage/src/catalog_repo.rs": 508,
-    "crates/bistre-storage/src/harness.rs": 538,
+    "crates/bistre-storage/src/catalog_repo.rs": 456,
+    "crates/bistre-storage/src/harness.rs": 512,
     "crates/bistre-storage/src/thread_repo.rs": 585
   },
   "pre_2b_ast_allowlist": {
@@ -140,6 +140,6 @@
     "apps/bistre_app/analysis_options.yaml": "5bd79b1564a34088451093b2777c12669b90596e1a857008b774bd4fb4a3f34a",
     "clippy.toml": "b438ee072847fb96623af920eae100b757f793affe8f243f4974ae09e4735e61",
     "deny.toml": "08d4f5a51f1f8491ef5cf7a8bd919c30b4fbe983b3e17ad844c130551c39af81",
-    "justfile": "9d5317256851d4471a465d5440252b0d678ffca8668725542a1617cc4b51b385"
+    "justfile": "fd10d9fcf1d316efb566089f3f767fc4df9b0996a811e7c6203ea1ddd871e64e"
   }
 }

@@ -201,7 +201,6 @@ fn policy_rehash_runs_deterministically_and_prunes_allowlists() -> Result<(), St
     let justfile_pos = stdout.find("  - justfile");
     assert!(deleted_pos.is_some() && justfile_pos.is_some() && deleted_pos < justfile_pos);
     assert!(stdout.contains("UPDATED: .guard/policy.lock.json (1 locked files)."));
-
     let (updated, _) = load_policy_lock(&tmp);
     let lock = updated.ok_or_else(|| "expected written policy lock".to_owned())?;
     assert_eq!(

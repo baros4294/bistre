@@ -376,10 +376,10 @@ policy-verify *flags: _ensure-ast
 # Deterministically update .guard/policy.lock.json (non-interactive)
 [group('policy')]
 [unix]
-policy-rehash: _ensure-ast
-  @target/release/bistre-lint-ast --policy-rehash
+policy-rehash *flags: _ensure-ast
+  @target/release/bistre-lint-ast --policy-rehash {{flags}}
 
 [group('policy')]
 [windows]
-policy-rehash: _ensure-ast
-  @& target/release/bistre-lint-ast.exe --policy-rehash
+policy-rehash *flags: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --policy-rehash {{flags}}
