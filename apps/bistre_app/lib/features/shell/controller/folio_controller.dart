@@ -77,7 +77,7 @@ class FolioController extends FolioControllerBase
   static const Duration sidebarSaveDebounce = UiPrefsStore.sidebarSaveDebounce;
 
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
-  /// rejecting negative, overflow, and ambiguous comma-decimal inputs (`A-047`).
+  /// rejecting negative, overflow, and ambiguous comma-decimal inputs.
   static int? parseUsdToMicros(String raw) {
     var s = raw.trim();
     if (s.startsWith(r'$')) s = s.substring(1).trim();

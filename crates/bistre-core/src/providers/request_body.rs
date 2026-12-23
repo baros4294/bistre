@@ -803,7 +803,7 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         ));
         if !t_arr.is_empty() {
             // Place `cache_control` strictly on the last non-deferred tool so deferred MCP
-            // schemas never break the cached prefix (`4B-3`, `A-009`).
+            // schemas never break the cached prefix (`4B-3`).
             if !options.disable_prompt_cache
                 && let Some(last_non_deferred) = t_arr
                     .iter_mut()

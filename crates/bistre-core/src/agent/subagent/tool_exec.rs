@@ -31,7 +31,7 @@ fn blocked(detail: &'static str) -> BistreError {
 }
 
 /// Books one helper request's real cost in place of its reservation, including `thinking_text`
-/// in fallback output token estimation (`A-038`).
+/// in fallback output token estimation.
 pub(crate) fn settle_helper_reservation(
     helper: &Helper<'_>,
     reservation: crate::wallet::SpendReservation,

@@ -64,7 +64,7 @@ pub async fn open_desktop_engine(
     })
     .await?;
     let endpoint = daemon_ipc_endpoint(&dir);
-    // Serialize cold-start daemon launches across processes to prevent WriterLock races (`A-083`).
+    // Serialize cold-start daemon launches across processes to prevent WriterLock races.
     let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
     let mut initial_health = probe_and_settle_daemon(&endpoint, &dir).await?;

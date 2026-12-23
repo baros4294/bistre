@@ -354,6 +354,7 @@ fn launch_background_helpers(
     };
     let mut lines = Vec::with_capacity(spec.tasks.len());
     for (index, task) in spec.tasks.into_iter().enumerate() {
+        // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
         let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
         let lim = (
             spec.caps.max_steps,

@@ -1,5 +1,5 @@
 //! Stream capture, bounded ring-buffer accumulation, overflow-log spilling, and confined log
-//! reads for background shell tasks (`A-053`, `A-132`).
+//! reads for background shell tasks.
 
 use std::{
     path::Path,
@@ -109,7 +109,7 @@ pub(crate) async fn spill_overflow_log(
 }
 
 /// Captures up to [`MAX_LOG_FILE_BYTES`] from a child pipe and then drains remaining output to
-/// sink without closing the pipe so chatty children never die from spurious `SIGPIPE` (`A-132`).
+/// sink without closing the pipe so chatty children never die from spurious `SIGPIPE`.
 pub(crate) async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
     mut reader: Option<R>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -144,7 +144,7 @@ pub(crate) async fn pump_pipe<R: tokio::io::AsyncRead + Unpin>(
 }
 
 /// Reads a task overflow log strictly confined to `<data_dir>/task_logs` with `O_NOFOLLOW` and a
-/// bounded `Read::take` cap (`A-053`).
+/// bounded `Read::take` cap.
 pub(crate) fn read_confined_task_log(data_dir: &Path, raw_path: &str) -> Option<Vec<u8>> {
     let log_dir = data_dir.join("task_logs");
     let Ok(canon_dir) = std::fs::canonicalize(&log_dir).map(normalize_windows_verbatim) else {

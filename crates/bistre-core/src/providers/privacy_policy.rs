@@ -1,6 +1,5 @@
-//! Fail-closed privacy invariants, HTTPS-by-default provider URL policy (`A-029`), recursive
-//! leaf-level `extra_body_fields` merge (`D4-02`), wire request types, and redacted share codes
-//! (`A-144`, `A-146`).
+//! Fail-closed privacy invariants, HTTPS-by-default provider URL policy, recursive
+//! leaf-level `extra_body_fields` merge (`D4-02`), wire request types, and redacted share codes.
 
 use std::sync::Arc;
 
@@ -48,7 +47,7 @@ pub(crate) struct WireRequest {
     pub headers: HeaderMap,
     pub body: Option<Value>,
     pub auth: AuthMode,
-    /// Explicit per-provider opt-in permitting non-loopback `http://` (`A-029`, default `false`).
+    /// Explicit per-provider opt-in permitting non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
     /// Downgrade request sent once when the primary answers `400`/`404` (Gemini Interactions).
     pub fallback: Option<Box<WireRequest>>,
@@ -73,7 +72,7 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub store: bool,
     /// Fail-closed `Private requests` flag (`AppSettings.provider_stateless_default`, default `true`).
     pub private_requests: bool,
-    /// Explicit per-provider opt-in allowing non-loopback `http://` (`A-029`, default `false`).
+    /// Explicit per-provider opt-in allowing non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
     /// Optional storage handle used to enqueue durable ephemeral remote-upload deletions (`v17`).
     pub storage: Option<&'a Arc<StorageHandle>>,
@@ -161,7 +160,7 @@ impl Default for StreamRequestOptions<'_> {
     }
 }
 
-/// Enforces `https://` for every non-loopback provider endpoint by default (`A-029`).
+/// Enforces `https://` for every non-loopback provider endpoint by default.
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
@@ -307,7 +306,7 @@ pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_
     }
 }
 
-/// Privacy flags governing media fallback requests and disk caches (`A-071`).
+/// Privacy flags governing media fallback requests and disk caches.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FallbackPolicy {
     pub private_requests: bool,

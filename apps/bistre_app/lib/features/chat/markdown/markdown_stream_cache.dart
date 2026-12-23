@@ -230,7 +230,7 @@ abstract final class MarkdownStreamCache {
               source.codeUnitAt(source.length - 1) == 0x0A
           ? source.length - 1
           : source.length;
-      // Code inside an open fence never introduces math delimiters (`A-098`).
+      // Code inside an open fence never introduces math delimiters.
       final doc = _replaceOpenFenceDoc(
         memo.doc,
         open,

@@ -41,7 +41,7 @@ pub(crate) fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32
 
 /// Runs Expand-Contract migrations from the current `PRAGMA user_version` up to
 /// [`CURRENT_SCHEMA_VERSION`] in one atomic `BEGIN IMMEDIATE` transaction with a single
-/// `PRAGMA integrity_check` before committing `CURRENT_SCHEMA_VERSION` (`D3-01`, `D3-02`, `R2-S10`).
+/// `PRAGMA integrity_check` before committing `CURRENT_SCHEMA_VERSION` (`D3-01`, `D3-02`).
 pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
     if check_schema_version(conn)?.is_none() {
         return Ok(false);
@@ -66,13 +66,13 @@ pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreRes
         crate::fail_point_bail!("migration_between_steps");
         apply_migration_step(&tx, from_version)?;
     }
-    // Verify integrity once per migration batch BEFORE committing `CURRENT_SCHEMA_VERSION` (`R2-S10`).
+    // Verify integrity once per migration batch BEFORE committing `CURRENT_SCHEMA_VERSION`.
     durability::verify_db_integrity(&tx, db_path)?;
     tx.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION)
         .map_err(map_sqlite_err)?;
     tx.commit().map_err(map_sqlite_err)?;
 
-    // Bound pre-migration backup retention after verified migration (`D3-04`, `A-121`).
+    // Bound pre-migration backup retention after verified migration (`D3-04`).
     crate::backup::prune_pre_migration_backups(db_path, 1);
     Ok(true)
 }
@@ -330,7 +330,7 @@ fn seed_group_once(
     crate::boot_snapshot::set_kv_meta_on(conn, seeded_key, "1")
 }
 
-/// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` (`A-121`) so stats writes
+/// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` so stats writes
 /// are folded into the final checkpoint rather than re-populating `-wal`.
 pub(crate) fn run_reclaim_storage(conn: &Connection) -> BistreResult<CheckpointStats> {
     conn.execute_batch("PRAGMA optimize;")

@@ -17,7 +17,7 @@ use crate::{agent_tools::TOOL_OUTPUT_SPILL_BYTES, tools::ToolExecutionOutput};
 
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
-/// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`, `A-124`).
+/// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`).
 const MAX_BLOB_SCAN_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SINGLE_LINE_BYTES: usize = 64 * 1024;
 const DEFAULT_BLOB_GREP_MATCHES: usize = 50;
@@ -56,7 +56,7 @@ pub(crate) async fn spill_off_worker(
     }
 }
 
-/// Writes `bytes` to `dir/filename` atomically with private `0o600` permissions (`A-049`):
+/// Writes `bytes` to `dir/filename` atomically with private `0o600` permissions:
 /// unique temp file, `sync_all`, then rename, so a reader never sees a partial blob.
 pub(crate) fn write_blob_atomically(
     dir: &Path,
@@ -221,7 +221,7 @@ def_err!(
 );
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
-/// without buffering the entire file in RAM (`A-124`).
+/// without buffering the entire file in RAM.
 fn stream_blob_line_window(
     file: cap_std::fs::File,
     from: usize,
@@ -383,7 +383,7 @@ pub(crate) fn grep_thread_blob(
 }
 
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
-/// so forked threads retain readable `blob:` handles (`A-058`).
+/// so forked threads retain readable `blob:` handles.
 pub(crate) fn copy_thread_blobs_for_fork(
     data_dir: &Path,
     source_thread_id: &str,

@@ -42,7 +42,7 @@ impl AssistantToolOverrides {
     }
 }
 
-/// Rejects empty paths, Windows UNC paths, and NT device prefixes (`A-130`).
+/// Rejects empty paths, Windows UNC paths, and NT device prefixes.
 pub(crate) fn sanitize_workspace_root(raw: Option<&str>) -> Option<PathBuf> {
     let clean = raw?.trim();
     if clean.is_empty() || crate::net::is_windows_unc_path(clean) {

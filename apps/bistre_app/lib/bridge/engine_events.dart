@@ -8,7 +8,7 @@ import 'engine_records.dart';
 
 export 'engine_records.dart' show DeltaChunk;
 
-/// IPC sequence and daemon epoch envelope attached to decoded [BistreEvent]s (`A-039`).
+/// IPC sequence and daemon epoch envelope attached to decoded [BistreEvent]s.
 typedef EventEnvelope = ({int? seq, int? epoch});
 
 /// Exhaustive Dart 3 sealed event hierarchy decoded from FRB event frames.
@@ -20,10 +20,10 @@ sealed class BistreEvent {
   final EventEnvelope? envelope;
   final int? _eventSeq, _daemonEpoch;
 
-  /// Monotonic per-daemon sequence number when provided by the IPC envelope (`A-039`).
+  /// Monotonic per-daemon sequence number when provided by the IPC envelope.
   int? get eventSeq => _eventSeq ?? envelope?.seq;
 
-  /// Daemon process/session epoch guarding sequence resets across restarts (`A-039`).
+  /// Daemon process/session epoch guarding sequence resets across restarts.
   int? get daemonEpoch => _daemonEpoch ?? envelope?.epoch;
 
   static BistreEvent fromFrame(frb.EventFrame frame) => switch (frame.kind) {

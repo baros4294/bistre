@@ -1,4 +1,4 @@
-//! Positive-ownership cron worktree isolation and pruning (`3B D4-6`, `A-137`).
+//! Positive-ownership cron worktree isolation and pruning (`3B D4-6`).
 //!
 //! Invariants:
 //! - Cron worktrees are created strictly under `<data_dir>/scheduled_worktrees/cron-worktrees/`
@@ -6,7 +6,7 @@
 //! - Pruning ONLY removes completed/orphaned worktrees matching BOTH the positive path prefix
 //!   AND SQLite `cron.worktrees` registration; manual user worktrees, subagent worktrees, and
 //!   active runs' worktrees are NEVER inspected or touched.
-//! - Fail-closed (`A-137`): if isolated worktree creation fails, returns a typed error instead
+//! - Fail-closed: if isolated worktree creation fails, returns a typed error instead
 //!   of silently falling back to the live user workspace.
 
 use std::{
@@ -165,7 +165,7 @@ async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> Bist
 }
 
 /// Creates a fail-closed isolated cron worktree under `<data_dir>/scheduled_worktrees/cron-worktrees/bistre-cron-<uuid>`
-/// and registers it in SQLite `kv_meta["cron.worktrees"]` (`3B D4-6`, `A-137`).
+/// and registers it in SQLite `kv_meta["cron.worktrees"]` (`3B D4-6`).
 pub async fn create_isolated_cron_worktree(
     storage: &StorageHandle,
     data_dir: &Path,

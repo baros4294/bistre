@@ -370,7 +370,7 @@ String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
 }
 
 /// Derives actual read/edited line bounds for [cp] from live tool activities or committed
-/// tool nodes (`A-155`), returning `''` when no explicit line bounds exist.
+/// tool nodes, returning `''` when no explicit line bounds exist.
 String resolveCheckpointLineRange(
   EngineCheckpoint cp,
   List<ToolActivityEntry> activities,

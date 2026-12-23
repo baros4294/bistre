@@ -1,5 +1,5 @@
 //! Live Voice WebSocket target construction (Gemini `x-goog-api-key` & ephemeral tokens,
-//! `OpenAI` Realtime GA) and inbound JSON protocol event decoding (`D3-2`, `A-056`, `A-091`).
+//! `OpenAI` Realtime GA) and inbound JSON protocol event decoding (`D3-2`).
 
 use base64::Engine as _;
 use bistre_protocol::{
@@ -48,7 +48,7 @@ impl std::fmt::Debug for LiveTarget {
 
 /// Builds the live-voice `WebSocket` target (refusing plaintext `ws://` for non-loopback hosts).
 ///
-/// Gemini Live (`A-056`):
+/// Gemini Live:
 /// - Ephemeral tokens (`auth_tokens/...`) connect to `BidiGenerateContentConstrained` with an
 ///   `Authorization: Token <token>` header.
 /// - Standard API keys connect to `BidiGenerateContent` with the `x-goog-api-key` upgrade header

@@ -145,7 +145,7 @@ pub(crate) struct ProviderAdvancedPrefs {
     /// Opt-in server-side `background: true` long decode with stream resume (only active when
     /// server storage is enabled, never under `Private requests`).
     pub background_long_decode: bool,
-    /// Explicit per-provider opt-in allowing non-loopback `http://` endpoints (`A-029`, default `false`).
+    /// Explicit per-provider opt-in allowing non-loopback `http://` endpoints (default `false`).
     pub allow_insecure_http: bool,
     pub model_overrides: HashMap<String, ModelOverride>,
 }

@@ -1,4 +1,4 @@
-//! Scoped `history_search` (`A-128`, `A-142`) and `memory_entries_fts` BM25 search (`A-007`)
+//! Scoped `history_search` and `memory_entries_fts` BM25 search
 //! with NUL-byte stripping and `SQLITE_CORRUPT_VTAB` scan fallback.
 
 use std::sync::atomic::Ordering;
@@ -13,7 +13,7 @@ use crate::search::{
     prepare_query, sanitize_fts_or_query, sanitize_fts_query,
 };
 
-/// Scoped search predicate for `history_search` (`A-128`, `A-142`): defaults strictly to
+/// Scoped search predicate for `history_search`: defaults strictly to
 /// `thread_id` and requires explicit `allow_cross_thread` opt-in with optional `workspace_root`
 /// scoping while always excluding private threads (`topic = 'private'`).
 #[derive(Debug, Clone, Default)]
@@ -59,7 +59,7 @@ pub(crate) enum MemoryScopeFilter<'a> {
 }
 
 impl StorageHandle {
-    /// Scoped full-text search for `history_search` (`A-128`, `A-142`):
+    /// Scoped full-text search for `history_search`:
     /// - Defaults strictly to `scope.thread_id`; cross-thread recall requires `allow_cross_thread`.
     /// - Enforces `workspace_root` and non-private thread predicates in SQL (never `SEARCH_ALL_SQL`).
     /// - Uses ranked `AND` FTS5 first, falling back to ranked `OR` BM25 when multi-word `AND` yields
@@ -88,7 +88,7 @@ impl StorageHandle {
     }
 
     /// Searches `memory_entries` via `memory_entries_fts` BM25 with NUL stripping and
-    /// `SQLITE_CORRUPT_VTAB` scan fallback (`A-007`).
+    /// `SQLITE_CORRUPT_VTAB` scan fallback.
     pub fn search_memory_entries(
         &self,
         query: &str,

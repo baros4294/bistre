@@ -176,7 +176,7 @@ fn needs_input(list: Option<&Value>) -> bool {
     })
 }
 
-/// A Streamable HTTP address over HTTPS pointing to a public non-loopback host (`A-030`).
+/// A Streamable HTTP address over HTTPS pointing to a public non-loopback host.
 fn remote(server: &Value) -> Option<Launch> {
     server.get("remotes")?.as_array()?.iter().find_map(|r| {
         let url = r.get("url")?.as_str()?.trim();
@@ -190,7 +190,7 @@ fn remote(server: &Value) -> Option<Launch> {
 }
 
 /// Validates a scoped or unscoped npm package name, rejecting leading dots, `..`, and non-scoped
-/// slashes (`owner/repo`, `./evil`, `../evil`, `@scope/..`) (`A-136`).
+/// slashes (`owner/repo`, `./evil`, `../evil`, `@scope/..`).
 pub(crate) fn is_safe_npm_package(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_PACKAGE_LEN
@@ -201,7 +201,7 @@ pub(crate) fn is_safe_npm_package(raw: &str) -> bool {
         && RE_NPM_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
 }
 
-/// Validates a PEP 508 `PyPI` package name, rejecting path traversal and slashes (`A-136`).
+/// Validates a PEP 508 `PyPI` package name, rejecting path traversal and slashes.
 pub(crate) fn is_safe_pypi_package(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_PACKAGE_LEN
@@ -209,7 +209,7 @@ pub(crate) fn is_safe_pypi_package(raw: &str) -> bool {
         && RE_PYPI_PACKAGE.as_ref().is_some_and(|re| re.is_match(raw))
 }
 
-/// Validates a package version string (`A-136`).
+/// Validates a package version string.
 fn is_safe_version(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_VERSION_LEN

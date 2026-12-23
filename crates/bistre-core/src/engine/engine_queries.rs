@@ -1,7 +1,7 @@
 //! Lightweight backend query methods on [`InProcessEngine`]:
 //! - Lazy workspace checkpoints (`list_checkpoints_metadata`, `get_checkpoint_blob`)
 //! - Batched unread-done summary (`list_unread_done_summary`)
-//! - `A-076` lightweight thread projections (`list_thread_summary`, `list_pinned_nodes`,
+//! - lightweight thread projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
 //!
 //! Exposed on `InProcessEngine` without breaking existing `EngineClient` / IPC wire signatures

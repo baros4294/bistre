@@ -16,7 +16,6 @@ int? _optInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 bool? _optBool(Object? v) => v is bool ? v : null;
 T? _upd<T>(T? next, T? cur, bool clear) => clear ? null : (next ?? cur);
 
-/// Returns true when [v] is a finite, strictly positive floating-point number.
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
 
 /// User-selected image generation options (`settings.media_options.image`).

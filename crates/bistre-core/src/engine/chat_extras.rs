@@ -139,7 +139,7 @@ pub(crate) fn export_chats_zip(
 }
 
 /// Streams one regular non-symlink attachment into `zip` using a fixed 64 KiB buffer and a
-/// strict `Read::take` cap tied to the validated file size (`A-124`).
+/// strict `Read::take` cap tied to the validated file size.
 fn stream_bounded_attachment_to_zip(
     path: &Path,
     rel: &str,
@@ -174,7 +174,7 @@ fn stream_bounded_attachment_to_zip(
 
 /// Imports a zip from `export_chats_zip`: validates `chats.json` schema and budgets FIRST,
 /// extracts only referenced attachments into a staged directory with blake3 verification,
-/// commits SQLite, and then promotes staged blobs atomically (`A-126`).
+/// commits SQLite, and then promotes staged blobs atomically.
 pub(crate) fn import_chats_zip(
     storage: &StorageHandle,
     data_dir: &Path,

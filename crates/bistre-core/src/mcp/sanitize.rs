@@ -1,6 +1,5 @@
 //! MCP tool schema sanitization, collision-free tool identifier mapping (`D2-2`), and rich
-//! `tools/call` result parsing with bounded media attachment caps and magic-byte MIME verification
-//! (`A-135`).
+//! `tools/call` result parsing with bounded media attachment caps and magic-byte MIME verification.
 
 use std::path::Path;
 
@@ -20,9 +19,9 @@ const MAX_MCP_SCHEMA_PROPERTIES: usize = 128;
 const MAX_MCP_SCHEMA_NODES: usize = 1024;
 /// Maximum wire length accepted by strict provider tool-name validators (`D2-2`).
 const MAX_MCP_TOOL_NAME_WIRE_LEN: usize = 64;
-/// Maximum content items scanned in one MCP `tools/call` result (`A-135`).
+/// Maximum content items scanned in one MCP `tools/call` result.
 const MAX_MCP_CONTENT_ITEMS: usize = 256;
-/// Maximum media attachments persisted from one MCP `tools/call` result (`A-135`).
+/// Maximum media attachments persisted from one MCP `tools/call` result.
 pub(crate) const MAX_MCP_MEDIA_ATTACHMENTS: usize = 8;
 /// Maximum decoded byte size for one MCP media blob (`16 MiB`).
 const MAX_MCP_MEDIA_BLOB_BYTES: usize = 16 * 1024 * 1024;
@@ -260,7 +259,7 @@ pub struct McpToolCallOutput {
 
 /// Parses an MCP `tools/call` JSON-RPC `result` object (`content[]`, `isError`), persisting up to
 /// [`MAX_MCP_MEDIA_ATTACHMENTS`] verified base64 `image` / `audio` payloads into
-/// `<data_dir>/attachments/` after magic-byte MIME sniffing (`A-135`), and capping text at `256 KiB`.
+/// `<data_dir>/attachments/` after magic-byte MIME sniffing, and capping text at `256 KiB`.
 pub(crate) fn parse_mcp_call_result(result: &Value, data_dir: Option<&Path>) -> McpToolCallOutput {
     let is_error = result
         .get("isError")
@@ -358,7 +357,7 @@ fn handle_media_item(
 }
 
 /// Decodes and persists an MCP media blob ONLY when its leading magic bytes match an expected
-/// `image/*` or `audio/*` format (`A-135`), ignoring spoofed `mimeType` claims.
+/// `image/*` or `audio/*` format, ignoring spoofed `mimeType` claims.
 fn persist_mcp_media_blob(
     data_dir: &Path,
     kind: &str,
