@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use bistre_core::VaultKey;
 use bistre_core::daemon_serve::serve_ipc_connection;
@@ -11,21 +12,26 @@ use ksni::Tray as _;
 use super::*;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestRuntime = (
+    Arc<TrayRuntime>,
+    watch::Receiver<bool>,
+    watch::Receiver<bool>,
+);
 
-fn test_runtime(
-    dir: &std::path::Path,
-) -> Result<(Arc<TrayRuntime>, watch::Receiver<bool>), Box<dyn std::error::Error>> {
+fn test_runtime(dir: &std::path::Path) -> Result<TestRuntime, Box<dyn std::error::Error>> {
     let engine = InProcessEngine::open(dir, Some(VaultKey::generate()?))?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (tray_tx, tray_rx) = watch::channel(false);
     Ok((
         Arc::new(TrayRuntime {
             tray_id: "dev.bistre.test".to_owned(),
             engine,
             apps: Arc::new(AttachedApps::default()),
             shutdown: Arc::new(shutdown_tx),
-            tray_active: Arc::new(AtomicBool::new(false)),
+            tray_active: Arc::new(tray_tx),
         }),
         shutdown_rx,
+        tray_rx,
     ))
 }
 
@@ -41,7 +47,11 @@ struct MockTrayBackend {
 impl TrayBackend for MockTrayBackend {
     type Handle = ();
 
-    fn spawn_tray(&self, labels: TrayLabels) -> impl Future<Output = Result<Self::Handle, String>> {
+    fn spawn_tray(
+        &self,
+        labels: TrayLabels,
+        _watcher_state: Arc<AtomicU8>,
+    ) -> impl Future<Output = Result<Self::Handle, String>> {
         if self.fail_spawn.load(Ordering::SeqCst) {
             return std::future::ready(Err("dbus unavailable".to_owned()));
         }
@@ -49,16 +59,17 @@ impl TrayBackend for MockTrayBackend {
         std::future::ready(Ok(()))
     }
 
-    fn update_if_open(
+    fn is_open(&self, _handle: &Self::Handle) -> bool {
+        !self.handle_closed.load(Ordering::SeqCst)
+    }
+
+    fn update_labels(
         &self,
         _handle: &Self::Handle,
         labels: TrayLabels,
-    ) -> impl Future<Output = bool> {
-        if self.handle_closed.load(Ordering::SeqCst) {
-            return std::future::ready(false);
-        }
+    ) -> impl Future<Output = ()> {
         lock_or_recover(&self.updates, "updates").push(labels);
-        std::future::ready(true)
+        std::future::ready(())
     }
 
     fn shutdown_handle(&self, _handle: Self::Handle) -> impl Future<Output = ()> {
@@ -70,7 +81,7 @@ impl TrayBackend for MockTrayBackend {
 #[tokio::test]
 async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let (runtime, shutdown_rx) = test_runtime(dir.path())?;
+    let (runtime, shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
     let mut rx = runtime.engine.subscribe_events();
 
     // Attach a live IPC event subscriber so `runtime.apps.any()` is true.
@@ -91,14 +102,15 @@ async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestR
     assert!(ready.event.is_none());
     assert!(runtime.apps.any());
 
-    let tray = BistreTray::from_runtime(
-        &runtime,
-        TrayLabels {
+    let tray = BistreTray {
+        runtime: Arc::clone(&runtime),
+        labels: TrayLabels {
             quick_ask: "Quick_Ask".to_owned(),
             open: "Open".to_owned(),
             quit: "Quit".to_owned(),
         },
-    );
+        watcher_state: Arc::new(AtomicU8::new(WATCHER_UNREGISTERED)),
+    };
     assert_eq!(tray.id(), "dev.bistre.test");
     assert_eq!(tray.title(), "Bistre");
     assert_eq!(tray.icon_name(), "bistre");
@@ -132,15 +144,52 @@ async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestR
 }
 
 #[tokio::test]
+async fn watcher_callbacks_update_tray_active_and_keep_retrying() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let (runtime, _shutdown_rx, mut tray_rx) = test_runtime(dir.path())?;
+    let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
+    let tray = BistreTray {
+        runtime: Arc::clone(&runtime),
+        labels: TrayLabels::default(),
+        watcher_state: Arc::clone(&watcher_state),
+    };
+
+    // If ksni reports watcher offline during spawn, initial registration must stay false.
+    assert!(tray.watcher_offline(ksni::OfflineReason::No));
+    mark_initial_online_if_not_offline(&watcher_state, &runtime.tray_active);
+    assert!(!*tray_rx.borrow());
+
+    // When a panel later appears, watcher_online flips tray_active to true and notifies.
+    tray.watcher_online();
+    tray_rx.changed().await?;
+    assert!(*tray_rx.borrow());
+
+    // When the panel goes away, watcher_offline flips tray_active to false and returns true.
+    assert!(tray.watcher_offline(ksni::OfflineReason::No));
+    tray_rx.changed().await?;
+    assert!(!*tray_rx.borrow());
+    Ok(())
+}
+
+#[tokio::test]
 async fn reconcile_tray_spawns_updates_respawns_on_close_and_shuts_down() -> TestResult {
     let dir = tempfile::tempdir()?;
-    let (runtime, _shutdown_rx) = test_runtime(dir.path())?;
+    let (runtime, _shutdown_rx, tray_rx) = test_runtime(dir.path())?;
+    let (_stop_tx, mut stop_rx) = watch::channel(false);
     let backend = MockTrayBackend::default();
     let mut handle = None;
 
     let active = &runtime.tray_active;
-    reconcile_tray_with(&backend, active, true, TrayLabels::default(), &mut handle).await;
-    assert!(active.load(Ordering::SeqCst));
+    reconcile_tray_with(
+        &backend,
+        active,
+        true,
+        TrayLabels::default(),
+        &mut handle,
+        &mut stop_rx,
+    )
+    .await;
+    assert!(*tray_rx.borrow());
     assert!(handle.is_some());
 
     let updated = TrayLabels {
@@ -148,22 +197,67 @@ async fn reconcile_tray_spawns_updates_respawns_on_close_and_shuts_down() -> Tes
         open: "Show".to_owned(),
         quit: "Exit".to_owned(),
     };
-    reconcile_tray_with(&backend, active, true, updated.clone(), &mut handle).await;
+    reconcile_tray_with(
+        &backend,
+        active,
+        true,
+        updated.clone(),
+        &mut handle,
+        &mut stop_rx,
+    )
+    .await;
     assert_eq!(lock_or_recover(&backend.spawns, "spawns").len(), 1);
     assert_eq!(lock_or_recover(&backend.updates, "updates").len(), 1);
 
     backend.handle_closed.store(true, Ordering::SeqCst);
-    reconcile_tray_with(&backend, active, true, updated, &mut handle).await;
+    reconcile_tray_with(&backend, active, true, updated, &mut handle, &mut stop_rx).await;
     assert_eq!(lock_or_recover(&backend.spawns, "spawns").len(), 2);
 
-    reconcile_tray_with(&backend, active, false, TrayLabels::default(), &mut handle).await;
-    assert!(!active.load(Ordering::SeqCst));
+    reconcile_tray_with(
+        &backend,
+        active,
+        false,
+        TrayLabels::default(),
+        &mut handle,
+        &mut stop_rx,
+    )
+    .await;
+    assert!(!*tray_rx.borrow());
     assert!(handle.is_none());
     assert!(backend.shutdowns.load(Ordering::SeqCst));
 
     backend.fail_spawn.store(true, Ordering::SeqCst);
-    reconcile_tray_with(&backend, active, true, TrayLabels::default(), &mut handle).await;
-    assert!(!active.load(Ordering::SeqCst));
+    reconcile_tray_with(
+        &backend,
+        active,
+        true,
+        TrayLabels::default(),
+        &mut handle,
+        &mut stop_rx,
+    )
+    .await;
+    assert!(!*tray_rx.borrow());
     assert!(handle.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn pre_cancelled_watch_exits_tray_task_immediately() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
+    let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+    let (stop_tx, stop_rx) = watch::channel(true);
+    let (tray_tx, tray_rx) = watch::channel(false);
+    let task = spawn_linux_tray_task(
+        "bistre-test".to_owned(),
+        engine,
+        Arc::new(AttachedApps::default()),
+        Arc::new(shutdown_tx),
+        stop_rx,
+        Arc::new(tray_tx),
+    );
+    tokio::time::timeout(Duration::from_millis(200), task).await??;
+    assert!(!*tray_rx.borrow());
+    drop(stop_tx);
     Ok(())
 }
