@@ -301,7 +301,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       return appTitle;
     final raw = threadStore.activeThread?.title.trim() ?? '';
     final def = defaultThreadTitle ?? threadStore.defaultThreadTitle;
-    return raw.isEmpty || raw == def ? appTitle : '$raw — $appTitle';
+    return raw.isEmpty || raw == def ? appTitle : '$raw - $appTitle';
   }
 
   void syncPrivacyWindowTitle({required String appTitle}) {

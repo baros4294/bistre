@@ -31,7 +31,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 ## 5. Model Prompts, Writing, Hygiene
 
 - Prompts the app sends are code: one bullet, one job; name the concrete failure to stop; ship prompt changes with a test on recorded output.
-- Writing: plain, specific words; zero filler or marketing slop words (`just guard`); comments explain why, invariants, units, bounds, or prevented failure, never next-line narration; UI copy is plain everyday language per locale (`just i18n-check`).
+- Writing: plain, specific words; no em dashes (U+2014), minimal markdown (plain prose and flat lists over decorative formatting), and zero filler or marketing slop words (`just guard`); comments explain why, invariants, units, bounds, or prevented failure, never next-line narration; UI copy is plain everyday language per locale (`just i18n-check`).
 - No `TODO`, `FIXME`, `HACK`, `XXX`, dead code, boilerplate, BOM, or CRLF (except `.bat`, `.cmd`, `.iss`, `.rc`); `.ps1` stays ASCII.
 - Lint exceptions: Rust `#[expect(.., reason)]` only when unavoidable, never for `unwrap_used`, `expect_used`, `panic`, `dead_code`, `unused_*`, `unreachable_*`, or `unsafe_code` outside audited shims; Dart never suppresses `bistre_*` or safety/dead-code rules.
 - File/folder names are lowercase (`-`, `_`, `.`), except tool-required names in `tools/bistre-lint-ast/src/guard/gates/doc_links.rs`.

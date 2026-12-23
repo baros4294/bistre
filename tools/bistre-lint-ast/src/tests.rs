@@ -336,3 +336,84 @@ fn workspace_scan_catches_encoding_slop_emoji_bypass_and_skips_generated_api()
     assert!(findings.iter().any(|f| f.rule == "writing"), "{findings:?}");
     Ok(())
 }
+
+#[test]
+fn workspace_scan_catches_em_dash_and_allows_ascii_punctuation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+
+    fn write_bytes(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut f = std::fs::File::create(path)?;
+        f.write_all(bytes)
+    }
+
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp")
+        .join(format!("bistre_em_dash_test_{}", std::process::id()));
+    if let Err(err) = std::fs::remove_dir_all(&dir)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(err.into());
+    }
+
+    let em = '\u{2014}';
+    write_bytes(
+        &dir.join("docs/guide.md"),
+        format!("# Guide\nPlain text {em} with em dash.\n").as_bytes(),
+    )?;
+    write_bytes(
+        &dir.join("crates/bistre-core/src/comment.rs"),
+        format!("// Note {em} avoid em dash in comments.\npub fn ok() {{}}\n").as_bytes(),
+    )?;
+    write_bytes(
+        &dir.join("apps/bistre_app/lib/label.dart"),
+        format!("const label = 'Alpha {em} Beta';\n").as_bytes(),
+    )?;
+    write_bytes(
+        &dir.join("l10n/catalog/sample.json"),
+        format!("{{\"msg\": \"Saved {em} keep current\"}}\n").as_bytes(),
+    )?;
+    write_bytes(
+        &dir.join("docs/clean.md"),
+        b"# Clean\nUse commas, colons: parentheses (like this), hyphens - or --.\n",
+    )?;
+
+    let rels = vec![
+        "docs/guide.md".to_owned(),
+        "crates/bistre-core/src/comment.rs".to_owned(),
+        "apps/bistre_app/lib/label.dart".to_owned(),
+        "l10n/catalog/sample.json".to_owned(),
+        "docs/clean.md".to_owned(),
+    ];
+    let findings = crate::workspace_scan::scan_workspace_files(&dir, &rels)?;
+    std::fs::remove_dir_all(&dir)?;
+
+    let em_hits: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.rule == "writing" && f.message.contains("em dash"))
+        .map(|f| f.file.as_str())
+        .collect();
+    assert!(em_hits.contains(&"docs/guide.md"), "{findings:?}");
+    assert!(
+        em_hits.contains(&"crates/bistre-core/src/comment.rs"),
+        "{findings:?}"
+    );
+    assert!(
+        em_hits.contains(&"apps/bistre_app/lib/label.dart"),
+        "{findings:?}"
+    );
+    assert!(
+        em_hits.contains(&"l10n/catalog/sample.json"),
+        "{findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.file == "docs/clean.md" && f.rule == "writing"),
+        "clean ASCII punctuation should pass: {findings:?}"
+    );
+    Ok(())
+}

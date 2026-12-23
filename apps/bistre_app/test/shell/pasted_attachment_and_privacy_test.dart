@@ -302,7 +302,7 @@ void main() {
 
       expect(
         ctrl.effectiveWindowTitle(appTitle: 'Bistre'),
-        'Confidential Contract — Bistre',
+        'Confidential Contract - Bistre',
       );
       await ctrl.applySettingsPatch(
         (s) => s.copyWith(maskWindowTitleAndNotifications: true),
@@ -320,13 +320,13 @@ void main() {
       );
       expect(
         ctrl.effectiveWindowTitle(appTitle: 'Bistre'),
-        'Confidential Contract — Bistre',
+        'Confidential Contract - Bistre',
       );
       nextTitle = Completer<String>();
       ctrl.syncPrivacyWindowTitle(appTitle: 'Bistre');
       if (Platform.isWindows || Platform.isLinux) {
-        expect(await nextTitle.future, 'Confidential Contract — Bistre');
-        expect(sentTitles.last, 'Confidential Contract — Bistre');
+        expect(await nextTitle.future, 'Confidential Contract - Bistre');
+        expect(sentTitles.last, 'Confidential Contract - Bistre');
       }
     });
   });
