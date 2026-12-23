@@ -326,15 +326,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   void _onMediaPlaybackFailed() =>
       widget.folioController.onMediaPlaybackFailed();
 
-  void _onFilesDropped(List<String> paths) {
-    for (final path in paths) {
-      widget.folioController.attachLocalFile(path);
-    }
-  }
+  void _onFilesDropped(List<String> paths) =>
+      paths.forEach(widget.folioController.attachLocalFile);
 
-  void _onWindowBoundsChanged(DesktopWindowBounds bounds) {
-    unawaited(widget.folioController.persistWindowBounds(bounds));
-  }
+  void _onWindowBoundsChanged(DesktopWindowBounds bounds) =>
+      unawaited(widget.folioController.persistWindowBounds(bounds));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
