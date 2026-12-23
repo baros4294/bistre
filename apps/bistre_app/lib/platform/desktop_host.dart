@@ -604,9 +604,8 @@ class BistreDesktopHost {
   static Future<bool> copyPicture(String filePath) async {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
     if (safePath == null || !canCopyPictures) return false;
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid)
       return _invokeBool('copyPicture', {'path': safePath});
-    }
     final file = File(safePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
     final buffer = await ui.ImmutableBuffer.fromUint8List(
@@ -685,9 +684,8 @@ class BistreDesktopHost {
 
   static void _deleteChimeDirSync(String dirPath) {
     final dir = Directory(dirPath);
-    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath)) {
+    if (dir.existsSync() && !FileSystemEntity.isLinkSync(dirPath))
       dir.deleteSync(recursive: true);
-    }
   }
 
   static void _sweepStaleChimeDirsSync(String tempPath) {
