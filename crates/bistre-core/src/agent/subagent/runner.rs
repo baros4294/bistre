@@ -372,16 +372,7 @@ impl Helper<'_> {
                 self.persist_transcript_node(&final_node, next);
                 return Ok(res.full_text);
             }
-            let mut meta = json!({ "tool_calls": &res.tool_calls });
-            if !res.reasoning_blocks.is_empty()
-                && let Some(obj) = meta.as_object_mut()
-                && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
-            {
-                obj.insert("reasoning_blocks".to_owned(), blocks);
-            }
-            let asst_node = self.node(NodeRole::Assistant, res.full_text, Some(meta));
-            self.persist_transcript_node(&asst_node, next);
-            history.push(asst_node);
+            self.record_assistant_tool_turn(history, &res, next);
             let (stopped, any_ok, all_failed) = self
                 .append_tool_results(history, res.tool_calls, next, stop_scope)
                 .await;
@@ -397,6 +388,24 @@ impl Helper<'_> {
             }
         }
         Err(crate::tool_spill::err_step_limit("helper"))
+    }
+
+    fn record_assistant_tool_turn(
+        &self,
+        history: &mut Vec<NodeRecord>,
+        res: &crate::providers::StreamOutcome,
+        step_index: u32,
+    ) {
+        let mut meta = json!({ "tool_calls": &res.tool_calls });
+        if !res.reasoning_blocks.is_empty()
+            && let Some(obj) = meta.as_object_mut()
+            && let Ok(blocks) = serde_json::to_value(&res.reasoning_blocks)
+        {
+            obj.insert("reasoning_blocks".to_owned(), blocks);
+        }
+        let asst_node = self.node(NodeRole::Assistant, res.full_text.clone(), Some(meta));
+        self.persist_transcript_node(&asst_node, step_index);
+        history.push(asst_node);
     }
 
     async fn append_tool_results(

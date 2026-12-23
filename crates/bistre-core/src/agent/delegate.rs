@@ -277,6 +277,41 @@ fn delegate_tool_output(
     .with_duration(started)
 }
 
+async fn execute_background_helper(
+    env: &SubagentResumeEnv,
+    cfg: HelperConfig,
+    ids: (&str, &str, Option<&str>, usize, bool, &str),
+) -> (bistre_protocol::BackgroundTaskStatus, String) {
+    let h_ctx = HelperContext {
+        provider: &env.provider,
+        keys: &env.keys,
+        model: &env.model,
+        cancel_flag: &env.parent_cancel_flag,
+    };
+    let (out, ov) = run_worktree_helper_task(
+        &env.storage,
+        &env.services,
+        &env.events_tx,
+        &h_ctx,
+        (env.catalog.clone(), cfg),
+        ids,
+    )
+    .await;
+    let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
+    finish_helper_run_record(
+        &env.storage,
+        &env.events_tx,
+        ids.2,
+        &out.result,
+        HelperFinishMeta {
+            cancelled: p_cancel,
+            child_stopped: out.child_stopped,
+            status_override: ov,
+            cost_micros: out.total_cost,
+        },
+    )
+}
+
 fn launch_background_helpers(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -316,12 +351,6 @@ fn launch_background_helpers(
         let (tid, pid) = (thread_id.to_owned(), run_id.to_owned());
         tokio::spawn(async move {
             let h_started = Instant::now();
-            let h_ctx = HelperContext {
-                provider: &env.provider,
-                keys: &env.keys,
-                model: &env.model,
-                cancel_flag: &env.parent_cancel_flag,
-            };
             let ids = (
                 tid.as_str(),
                 pid.as_str(),
@@ -330,28 +359,7 @@ fn launch_background_helpers(
                 use_wt,
                 task.as_str(),
             );
-            let (out, ov) = run_worktree_helper_task(
-                &env.storage,
-                &env.services,
-                &env.events_tx,
-                &h_ctx,
-                (env.catalog.clone(), cfg),
-                ids,
-            )
-            .await;
-            let p_cancel = env.parent_cancel_flag.load(Ordering::SeqCst);
-            let (st, summary) = finish_helper_run_record(
-                &env.storage,
-                &env.events_tx,
-                sub_id.as_deref(),
-                &out.result,
-                HelperFinishMeta {
-                    cancelled: p_cancel,
-                    child_stopped: out.child_stopped,
-                    status_override: ov,
-                    cost_micros: out.total_cost,
-                },
-            );
+            let (st, summary) = execute_background_helper(&env, cfg, ids).await;
             let wid = sub_id.unwrap_or_else(|| format!("helper_{}", index + 1));
             guard.finish_with_wakeup(crate::agent::subagent::runtime::subagent_wakeup(
                 wid, label, st, h_started, summary,

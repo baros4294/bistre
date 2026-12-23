@@ -12,6 +12,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -93,7 +94,7 @@ void main() {
         expect(c.settingsOpen, isFalse);
         final v = find.byType(InlineProjectEditorModal);
         expect(v, findsOneWidget);
-        expect(_in(v, find.text('lint.sh')), findsOneWidget);
+        expect(_in(v, find.text(bidiIsolateLtr('lint.sh'))), findsOneWidget);
         await tapScrolled(
           t,
           _in(v, _btn(s.t(L10nKey.settingsAgentHooksAllow))),

@@ -540,15 +540,7 @@ class BistreDesktopHost {
 
   /// The normalized link when [url] is `http(s)` with a host and no login, the only links
   /// Bistre hands to a browser; `null` otherwise.
-  static String? webLink(String url) {
-    final u = Uri.tryParse(url.trim());
-    return u != null &&
-            (u.scheme == 'http' || u.scheme == 'https') &&
-            u.host.isNotEmpty &&
-            u.userInfo.isEmpty
-        ? u.toString()
-        : null;
-  }
+  static String? webLink(String url) => webLinkImpl(url);
 
   /// Opens a web page in the default browser; `false` when it was not opened.
   static Future<bool> openWebLink(String url) async {
