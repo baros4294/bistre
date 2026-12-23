@@ -169,6 +169,18 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
   }
 }
 
+/// The normalized link when [url] is `http(s)` with a host and no login, the only links
+/// Bistre hands to a browser; `null` otherwise.
+String? webLinkImpl(String url) {
+  final u = Uri.tryParse(url.trim());
+  return u != null &&
+          (u.scheme == 'http' || u.scheme == 'https') &&
+          u.host.isNotEmpty &&
+          u.userInfo.isEmpty
+      ? u.toString()
+      : null;
+}
+
 Future<bool> copyPictureImpl(
   MethodChannel channel,
   String safePath, {
