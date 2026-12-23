@@ -660,7 +660,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
@@ -696,7 +697,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
                     assistantName:
                         ctrl.activeAssistant?.name ??

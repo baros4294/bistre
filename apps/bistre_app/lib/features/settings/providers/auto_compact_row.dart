@@ -138,7 +138,7 @@ class HistoryLimitRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return SettingsDropdownRow<int>(
+    return settingsDropdownRow<int>(
       anchorKey: 'providers.history_limit',
       dropdownKey: const ValueKey<String>('history_limit_dropdown'),
       label: l10n.t(L10nKey.settingsHistoryLimit),
