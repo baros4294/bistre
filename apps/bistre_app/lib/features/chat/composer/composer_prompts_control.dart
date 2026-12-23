@@ -166,6 +166,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          spacing: BistreSpacing.s8,
           children: [
             QuillInput(
               key: const Key('composer_prompts_search_input'),
@@ -177,7 +178,6 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               onChanged: (_) => setState(() {}),
               onSubmitted: () {},
             ).exp,
-            const SizedBox(width: BistreSpacing.s8),
             _compactBtn(
               'composer_prompts_new_btn',
               l10n.t(L10nKey.composerPromptsNew),

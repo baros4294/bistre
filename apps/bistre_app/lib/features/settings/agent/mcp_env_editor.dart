@@ -149,9 +149,9 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
   Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
       (const EdgeInsetsDirectional.only(bottom: 4)).pad(
         Row(
+          spacing: 8,
           children: [
             InkText(key, role: InkTextRole.codeBlock, singleLine: true).exp,
-            const SizedBox(width: 8),
             BistreIconButton(
               icon: BistreUiIcon.trash,
               size: 14,
@@ -207,6 +207,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         const SizedBox(height: 6),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
           children: [
             QuillInput(
               controller: _fields.ctrls[0],
@@ -221,7 +222,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
               onChanged: (_) => _clearError(val: false),
               onSubmitted: _fields.focus[1].requestFocus,
             ).exp,
-            const SizedBox(width: 8),
             QuillInput(
               controller: _fields.ctrls[1],
               focusNode: _fields.focus[1],
