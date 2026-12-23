@@ -186,29 +186,25 @@ Widget buildModelPickerOptionRow(
       children: [
         BistreSpacing.only(t: hasSecondLine ? 2.5 : 0)
             .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.compact(
-              modelId,
-              color: selected ? theme.accentBrass : theme.inkPrimary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (metaText.isNotEmpty)
-              BistreSpacing.only(t: 2).pad(
-                InkText.caption(
-                  metaText,
-                  color: theme.inkMuted,
-                  singleLine: true,
-                ),
+        bistreColumn([
+          InkText.compact(
+            modelId,
+            color: selected ? theme.accentBrass : theme.inkPrimary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (metaText.isNotEmpty)
+            BistreSpacing.only(t: 2).pad(
+              InkText.caption(
+                metaText,
+                color: theme.inkMuted,
+                singleLine: true,
               ),
-            if (badges.isNotEmpty)
-              BistreSpacing.only(t: 3)
-                  .pad(Wrap(spacing: 5, runSpacing: 4, children: badges)),
-          ],
-        ).exp,
+            ),
+          if (badges.isNotEmpty)
+            BistreSpacing.only(t: 3)
+                .pad(Wrap(spacing: 5, runSpacing: 4, children: badges)),
+        ]).exp,
         if (selected)
           BistreSpacing.only(t: hasSecondLine ? 3.5 : 0)
               .pad(const BistreIcon.accent(BistreUiIcon.check, size: 13)),

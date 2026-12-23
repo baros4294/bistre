@@ -42,7 +42,7 @@ enum SpendBreakdownGrouping {
 }
 
 /// On-demand settled spend breakdown by Model, Provider, or Purpose across Today, 7 days,
-/// 30 days, and All time inside Safety & Budget settings.
+/// 30 days, and All time inside Safety settings.
 class SpendBreakdownSection extends StatefulWidget {
   const SpendBreakdownSection({super.key, required this.controller});
 

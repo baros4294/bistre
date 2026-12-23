@@ -12,9 +12,7 @@ use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, parse_node_attachments,
     read_attachment_as_text_block, read_attachment_base64,
 };
-use crate::context::parsed_history::{
-    WireHistoryPrep, assistant_text_with_handoff_and_plain_calls,
-};
+use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, can_replay_gemini_thought,
     gemini_function_call_signature, safe_reasoning_blocks_for_target,
@@ -76,10 +74,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                 if let Some(res) = meta.tool_result.as_ref() {
                     if !has_tools {
                         let txt = format_plain_tool_result(&res.name, &node.content, res.is_error);
-                        out.push(json!({
-                            "type": "user_input",
-                            "content": [{ "type": "text", "text": txt }],
-                        }));
+                        out.push(json!({ "type": "user_input", "content": [{ "type": "text", "text": txt }] }));
                     } else if let Some(wire_id) = prep.ids.result(idx) {
                         out.push(json!({
                             "type": "function_result",
@@ -94,10 +89,7 @@ pub(crate) fn build_gemini_interactions_input_with_opts<S: std::hash::BuildHashe
                             &res.media_attachments,
                         );
                         if !media.is_empty() {
-                            out.push(json!({
-                                "type": "user_input",
-                                "content": media,
-                            }));
+                            out.push(json!({ "type": "user_input", "content": media }));
                         }
                     }
                 }
@@ -136,20 +128,20 @@ fn push_gemini_interactions_assistant_steps(
                 && !sig.is_empty()
             {
                 emitted_sigs.insert(sig.clone());
-                let mut thought_obj = serde_json::Map::new();
-                thought_obj.insert("type".to_owned(), json!("thought"));
-                if !text.trim().is_empty() {
-                    thought_obj.insert(
+                let mut thought = json!({ "type": "thought", "signature": sig });
+                if !text.trim().is_empty()
+                    && let Some(obj) = thought.as_object_mut()
+                {
+                    obj.insert(
                         "summary".to_owned(),
                         json!([{ "type": "text", "text": text }]),
                     );
                 }
-                thought_obj.insert("signature".to_owned(), json!(sig));
-                out.push(Value::Object(thought_obj));
+                out.push(thought);
             }
         }
     }
-    let text = assistant_text_with_handoff_and_plain_calls(
+    let text = assistant_text_with_calls(
         &node.content,
         meta,
         replay_ctx,
@@ -157,10 +149,7 @@ fn push_gemini_interactions_assistant_steps(
         has_tools,
     );
     if !text.is_empty() {
-        out.push(json!({
-            "type": "model_output",
-            "content": [{ "type": "text", "text": text }],
-        }));
+        out.push(json!({ "type": "model_output", "content": [{ "type": "text", "text": text }] }));
     }
     if has_tools {
         for call in &meta.tool_calls {
@@ -174,10 +163,7 @@ fn push_gemini_interactions_assistant_steps(
                     if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
                         && emitted_sigs.insert(sig.to_owned())
                     {
-                        out.push(json!({
-                            "type": "thought",
-                            "signature": sig,
-                        }));
+                        out.push(json!({ "type": "thought", "signature": sig }));
                     }
                 }
                 out.push(json!({
@@ -190,10 +176,7 @@ fn push_gemini_interactions_assistant_steps(
         }
     }
     if out.len() == before_len && !node.content.is_empty() {
-        out.push(json!({
-            "type": "model_output",
-            "content": [{ "type": "text", "text": node.content }],
-        }));
+        out.push(json!({ "type": "model_output", "content": [{ "type": "text", "text": node.content }] }));
     }
 }
 
@@ -447,7 +430,7 @@ pub(crate) fn build_gemini_generate_contents_with_opts<S: std::hash::BuildHasher
         match node.role {
             NodeRole::System => {}
             NodeRole::User | NodeRole::CompactionSummary => {
-                if crate::goal::is_goal_reminder(node)
+                if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
                     && let Some(parts) = prev.get_mut("parts").and_then(Value::as_array_mut)
@@ -515,7 +498,7 @@ fn build_gemini_generate_assistant_turn(
             }
         }
     }
-    let text = assistant_text_with_handoff_and_plain_calls(
+    let text = assistant_text_with_calls(
         &node.content,
         meta,
         replay_ctx,

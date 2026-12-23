@@ -59,10 +59,11 @@ String? formatModelTokenPricing(
   required bool isLocal,
 }) {
   if (catalog == null || !catalog.writesText) return null;
-  final inVal = catalog.inputPerMtokMicros ?? 0;
-  final outVal = catalog.outputPerMtokMicros ?? 0;
-  if (inVal <= 0 && outVal <= 0) return null;
-  return '${_formatMicrosUsd(inVal)} / ${_formatMicrosUsd(outVal)}';
+  final inVal = catalog.inputPerMtokMicros ?? 0,
+      outVal = catalog.outputPerMtokMicros ?? 0;
+  return inVal <= 0 && outVal <= 0
+      ? null
+      : '${_formatMicrosUsd(inVal)} / ${_formatMicrosUsd(outVal)}';
 }
 
 /// Searchable capability keywords indexed by [FuzzySearchIndex] for a model.
@@ -150,13 +151,12 @@ List<ModelPickerListItem> buildGroupedModelPickerItems({
 
   final favItems = takeRefs(favorites);
   final recItems = takeRefs(recents, kMaxRecentModels);
-  final rest = [
-    for (final o in matched)
-      if (!claimed.contains(refKey(o.provider.id, o.modelId))) o,
-  ];
   final orderedRest = [
-    ...rest.where(isActive),
-    ...rest.where((o) => !isActive(o)),
+    for (final wantActive in const [true, false])
+      for (final o in matched)
+        if (!claimed.contains(refKey(o.provider.id, o.modelId)) &&
+            isActive(o) == wantActive)
+          o,
   ];
   if (favItems.isEmpty && recItems.isEmpty) {
     return [for (final o in orderedRest) ModelPickerOptionItem(o)];

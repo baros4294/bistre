@@ -20,7 +20,7 @@ import 'provider_share_import.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
 
-/// Full-window Providers & Keys Studio:
+/// Full-window Providers Studio:
 /// - Every provider (including starter OpenAI/Gemini/Anthropic) is freely editable & deletable.
 /// - Authentic full-color offline LabIcon catalog + custom local PNG/WebP icon upload.
 /// - Unified "+ Add provider" templates + custom OpenAI-compatible endpoints.

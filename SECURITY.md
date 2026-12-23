@@ -1,6 +1,6 @@
 # Security Policy
 
-## Privacy & Telemetry Guarantee
+## Zero-Telemetry Privacy Guarantee
 Bistre collects zero telemetry, zero analytics, and zero crash-report uploads. All conversations, drafts, search indexes, and credentials stay local to the user's device.
 
 ## Security Architecture

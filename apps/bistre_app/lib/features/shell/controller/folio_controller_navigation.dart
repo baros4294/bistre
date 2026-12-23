@@ -35,7 +35,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Listenable get sidebarList =>
       stores.sidebarList(prefs.sidebarTab == SidebarTab.assistant);
 
-  /// Starts a public price-list refresh now (Settings -> Safety & Budget) and updates cached
+  /// Starts a public price-list refresh now (Settings -> Safety) and updates cached
   /// provider model metadata without re-fetching provider `/models` endpoints.
   Future<void> refreshPrices() => guardVoid(refreshCatalogPrices);
 

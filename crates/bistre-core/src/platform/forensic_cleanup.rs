@@ -252,7 +252,7 @@ pub(crate) fn remove_file_if_present(path: &Path, label: &'static str) {
 
 /// Clears in-memory raw exchange logs, in-memory diagnostic logs, and on-disk
 /// `remote_files_cache.json` during data wipe (`D4-04`).
-pub(crate) fn purge_in_memory_and_caches_on_wipe(data_dir: &Path) {
+pub(crate) fn purge_runtime_caches_on_wipe(data_dir: &Path) {
     crate::raw_exchange::clear();
     crate::diag_log::clear();
     crate::attachments::clear_remote_file_cache(data_dir);

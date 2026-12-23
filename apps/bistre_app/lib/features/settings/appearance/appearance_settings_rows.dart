@@ -66,7 +66,7 @@ class AccentSwatchPill extends StatelessWidget {
   }
 }
 
-/// Live Typography & Theme Preview Card displayed above the fold in Appearance Settings.
+/// Live Theme Preview Card displayed above the fold in Appearance Settings.
 class AppearancePreviewCard extends StatelessWidget {
   const AppearancePreviewCard({super.key});
 

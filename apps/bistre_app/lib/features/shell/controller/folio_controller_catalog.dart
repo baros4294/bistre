@@ -321,7 +321,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
     });
   }
 
-  // --- OTA Updates & Storage Management ---
+  // --- OTA Updates Management ---
 
   bool get showUpdateBanner =>
       ((catalog.updateCheck?.updateAvailable ?? false) ||
@@ -823,7 +823,7 @@ mixin FolioCatalogMixin on FolioControllerBase {
         await activateThread(threadStore.threads.first);
       }
       if (session.disposed) return;
-      await refreshHealthAndStorageStats(this);
+      await refreshStorageHealth(this);
       notify(StoreMask.thread | StoreMask.session | StoreMask.catalog);
     });
   }
