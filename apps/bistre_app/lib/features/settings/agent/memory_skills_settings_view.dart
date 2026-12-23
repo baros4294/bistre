@@ -212,7 +212,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       ),
                       BistreTwoPressConfirmButton.icon(
                         key: ValueKey('memory_delete_${mem.id}'),
-                        icon: BistreUiIcon.trash,
                         semanticsLabel: l10n.t(L10nKey.memoryDelete, {
                           'content': mem.content,
                         }),
@@ -318,7 +317,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       ),
                       BistreTwoPressConfirmButton.icon(
                         key: ValueKey('cron_delete_${job.id}'),
-                        icon: BistreUiIcon.trash,
                         semanticsLabel: l10n.t(L10nKey.automationsDelete, {
                           'name': job.name,
                         }),
