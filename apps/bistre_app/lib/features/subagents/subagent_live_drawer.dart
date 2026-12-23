@@ -49,11 +49,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _indexState =
       const AsyncPanelState.loading();
   final _loadedSlices = <int, List<EngineSubagentTranscriptEntry>>{};
-  final Set<int> _expandedSteps = {};
-  final Set<int> _loadingSteps = {};
+  final Set<int> _expandedSteps = {}, _loadingSteps = {};
   final Map<int, String> _stepErrors = {};
-  bool _sendingControl = false;
-  bool _indexInFlight = false, _indexReloadPending = false;
+  bool _sendingControl = false,
+      _indexInFlight = false,
+      _indexReloadPending = false;
   int _indexRequestSeq = 0;
   Timer? _reloadThrottleTimer;
   Object? _lastRunSnapshot;
@@ -99,12 +99,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   void _onTranscriptRevision() {
-    if (!mounted) return;
     final id = widget.controller.subagentTranscriptRevision.value.subRunId;
-    if (id != null && id != _subRunId) return;
-    if (_indexInFlight) {
-      _indexReloadPending = true;
-    } else if (!(_reloadThrottleTimer?.isActive ?? false)) {
+    if (!mounted || (id != null && id != _subRunId)) return;
+    if (!(_reloadThrottleTimer?.isActive ?? false)) {
       unawaited(_loadIndex(quiet: true));
     }
   }
@@ -164,13 +161,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   Future<void> _toggleStep(int step) async {
-    if (_expandedSteps.remove(step)) {
-      setState(() {});
-      return;
-    }
+    if (_expandedSteps.remove(step)) return setState(() {});
     setState(() => _expandedSteps.add(step));
-    if (_loadedSlices.containsKey(step) || _loadingSteps.contains(step)) return;
-    await _loadStepSlice(step);
+    if (!_loadedSlices.containsKey(step)) await _loadStepSlice(step);
   }
 
   Future<void> _loadStepSlice(int step) async {
@@ -225,13 +218,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       if (res.ok && message != null) _inputCtrl.clear();
       setState(() {
         if (res.ok) {
-          _statusNoteKey = msg.isNotEmpty
-              ? subagentControlMessageKey(msg)
-              : null;
+          _statusNoteKey = msg.isEmpty ? null : subagentControlMessageKey(msg);
         } else {
-          _controlErrorKey = msg.isNotEmpty
-              ? (L10nKey.byKey[msg]?.key ?? subagentControlMessageKey(msg).key)
-              : L10nKey.asyncPanelLoadFailed.key;
+          _controlErrorKey = msg.isEmpty
+              ? L10nKey.asyncPanelLoadFailed.key
+              : (L10nKey.byKey[msg] ?? subagentControlMessageKey(msg)).key;
         }
       });
       await widget.controller.refreshAgentRuns();
@@ -324,23 +315,19 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     );
   }
 
-  AsyncPanelState<List<EngineSubagentTranscriptIndexRow>> _localizedIndexState(
-    BistreLocalizationController l10n,
-  ) => switch (_indexState) {
-    AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
-      error,
-      message: message == null ? null : l10n.tRawKey(message),
-    ),
-    final state => state,
-  };
-
   Widget _buildTranscriptBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineAgentRun run,
   ) {
-    final panel = FolioAsyncPanel(
-      state: _localizedIndexState(l10n),
+    final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
+      state: switch (_indexState) {
+        AsyncPanelError(:final error, :final message) => AsyncPanelState.error(
+          error,
+          message: message == null ? null : l10n.tRawKey(message),
+        ),
+        final state => state,
+      },
       onRetry: () => unawaited(_loadIndex()),
       emptyBuilder: (_) => const EdgeInsetsDirectional.all(14).pad(
         InkText.compact(

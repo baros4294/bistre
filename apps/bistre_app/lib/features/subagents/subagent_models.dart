@@ -169,7 +169,6 @@ class SubagentConflictDetails {
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
 List<SubagentTreeNode> buildSubagentTree(List<EngineAgentRun> subagents) {
-  if (subagents.isEmpty) return const [];
   final sorted = List.of(subagents)
     ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
   final byId = {for (final r in sorted) r.id: r};

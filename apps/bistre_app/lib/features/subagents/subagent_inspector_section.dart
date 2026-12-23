@@ -159,7 +159,6 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     int ceilingMicros,
   ) {
     final rtl = l10n.textDirection == TextDirection.rtl;
-    final heldByKey = subagentHeldByKey(run.heldBy);
     final costStr = formatMicrosUsd(
       run.costMicros,
       showSubCent: true,
@@ -196,7 +195,7 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
               l10n.t(subagentStatusKey(run.status)),
               color: statusColor,
             ),
-            if (heldByKey != null)
+            if (subagentHeldByKey(run.heldBy) case final heldByKey?)
               InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
             InkText.caption(
               formatSubagentElapsed(run, widget.controller.now()),
