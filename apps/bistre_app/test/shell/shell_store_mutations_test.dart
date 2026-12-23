@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'onboarding_verify_picker_cases.dart';
+import 'shell_nav_notice_cases.dart';
 
 Future<void> _drainMicrotasks() async {
   for (var i = 0; i < 8; i++) {
@@ -622,6 +624,9 @@ void main() {
       (null, false),
     );
   });
+
+  registerOnboardingVerifyAndPickerTests();
+  registerShellNoticeActionTests();
 }
 
 class _CountingFolioController extends FolioController {

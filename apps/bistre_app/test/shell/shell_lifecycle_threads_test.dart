@@ -5,7 +5,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_keyboard_listbox.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -455,95 +454,6 @@ void main() {
         await ctrl.cancelStreamingFor(thread.id);
         expect(ctrl.isThreadStreaming(thread.id), isFalse);
         expect(ctrl.lastDiagnosticKey, 'diag.daemon.unavailable');
-      });
-    },
-  );
-
-  testWidgets(
-    'ComposerNotice renders declarative Reconnect, Review run, Settings, and Retry actions',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Notice Actions');
-      final userNode = gw.seedNode(
-        threadId: thread.id,
-        role: 'user',
-        content: 'Hello',
-      );
-      await withShell(t, gw: gw, (s) async {
-        final ctrl = s.controller;
-        await ctrl.selectThread(thread.id);
-        await t.pump();
-        Future<void> tapFixFor(
-          String? tid,
-          String diagKey,
-          L10nKey buttonKey,
-        ) async {
-          ctrl.session.setDiagnosticFor(tid, diagKey);
-          ctrl.notify();
-          await t.pump();
-          final btn = find.descendant(
-            of: find.byType(ComposerNotice),
-            matching: find.widgetWithText(EngravedButton, s.t(buttonKey)),
-          );
-          expect(btn, findsOneWidget);
-          await t.tap(btn);
-          await t.pump();
-        }
-
-        await tapFixFor(
-          null,
-          'diag.daemon.disconnected',
-          L10nKey.chatFixReconnect,
-        );
-        await tapFixFor(
-          null,
-          'diag.daemon.unavailable',
-          L10nKey.chatFixReconnect,
-        );
-        expect(gw.callsTo('reconnectEventStream'), hasLength(2));
-
-        await tapFixFor(
-          null,
-          'diag.run.indeterminate_halt',
-          L10nKey.chatFixReviewRun,
-        );
-        expect(ctrl.studioPaneOpen, isTrue);
-
-        for (final key in const <String>[
-          'diag.provider.body_invalid',
-          'diag.provider.headers_invalid',
-        ]) {
-          await tapFixFor(null, key, L10nKey.settingsTabProviders);
-          expect(ctrl.settingsOpen, isTrue);
-          expect(ctrl.settingsTab, SettingsTab.providers);
-          ctrl.closeSettings();
-          await t.pump();
-        }
-
-        await tapFixFor(
-          null,
-          'diag.wallet.check_unavailable',
-          L10nKey.chatFixSpendingLimit,
-        );
-        expect(ctrl.settingsTab, SettingsTab.trust);
-        ctrl.closeSettings();
-        await t.pump();
-
-        for (final key in const <String>[
-          'diag.network.captive_portal',
-          'diag.storage.io_error',
-        ]) {
-          final before = gw.callsTo('regenerateReply').length;
-          await tapFixFor(thread.id, key, L10nKey.chatActionRegenerate);
-          expect(gw.callsTo('regenerateReply').length, before + 1);
-          expect(
-            gw.callsTo('regenerateReply').last.args['userNodeId'],
-            userNode.id,
-          );
-          ctrl.session.startingRuns.remove(thread.id);
-          ctrl.notify();
-          await t.pump();
-        }
       });
     },
   );
