@@ -6,10 +6,10 @@
 //! and validates them against declarative parity rules.
 
 mod extractors;
-mod rules_build_and_i18n;
+mod rules_build_i18n;
 mod rules_core_ast;
 mod rules_core_runtime;
-mod rules_runtime_and_fgs;
+mod rules_runtime_fgs;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -70,6 +70,6 @@ pub(crate) fn check_spec_parity(repo_root: &Path, files: &[String], findings: &m
     let mut docs = DocCache::new(repo_root);
     rules_core_ast::run_core_ast_rules(&mut docs, findings);
     rules_core_runtime::run_core_runtime_rules(&mut docs, findings);
-    rules_runtime_and_fgs::run_runtime_and_fgs_rules(&mut docs, files, findings);
-    rules_build_and_i18n::run_build_and_i18n_rules(&mut docs, findings);
+    rules_runtime_fgs::run_runtime_and_fgs_rules(&mut docs, files, findings);
+    rules_build_i18n::run_build_and_i18n_rules(&mut docs, findings);
 }

@@ -6,6 +6,7 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -41,39 +42,36 @@ class MermaidCanvasView extends StatefulWidget {
   static MermaidLayoutMetrics debugMeasureLayout(
     String source, {
     double textScale = 1.0,
-    String? fontFamily,
+    BistreTypographyConfig typography = BistreTypographyConfig.defaults,
   }) => _measureLayout(
     parseMermaidDiagram(source),
     textScale: textScale,
-    fontFamily: fontFamily,
+    typography: typography,
   );
 
   static MermaidLayoutMetrics _measureLayout(
     ParsedMermaidDiagram diagram, {
     required double textScale,
-    String? fontFamily,
+    required BistreTypographyConfig typography,
   }) {
     final scale = textScale.isFinite ? textScale.clamp(1.0, 2.0) : 1.0;
+    final scaler = TextScaler.linear(scale);
+    final labelStyle = BistreTypography.captionMeta(
+      BistreThemeData.warmSepia.inkPrimary,
+      config: typography,
+    );
+    double measureH(String t, double w) =>
+        measureMermaidTextHeight(t, w, labelStyle, textScaler: scaler);
     final maxW = diagram.kind == 'sequence'
         ? 112.0
         : (diagram.horizontal ? 118.0 : 138.0);
-    var maxNodeH = 0.0;
-    for (final node in diagram.nodes.take(64)) {
-      maxNodeH = math.max(
-        maxNodeH,
-        measureMermaidTextHeight(node.label, maxW, 12.5 * scale, fontFamily) +
-            16.0,
-      );
-    }
-    var maxEdgeH = 0.0;
-    for (final edge in diagram.edges.take(64)) {
-      if (edge.label.isNotEmpty) {
-        maxEdgeH = math.max(
-          maxEdgeH,
-          measureMermaidTextHeight(edge.label, 140.0, 11.5 * scale, fontFamily),
-        );
-      }
-    }
+    final maxNodeH = diagram.nodes
+        .take(64)
+        .fold(0.0, (m, n) => math.max(m, measureH(n.label, maxW) + 16.0));
+    final maxEdgeH = diagram.edges
+        .take(64)
+        .where((e) => e.label.isNotEmpty)
+        .fold(0.0, (m, e) => math.max(m, measureH(e.label, 140.0)));
     final seqH = math.max(38.0, maxNodeH.ceilToDouble());
     final graphH = math.max(48.0, maxNodeH.ceilToDouble());
     final edgeH = math.max(20.0, maxEdgeH.ceilToDouble());
@@ -119,33 +117,27 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     }
   }
 
-  static String _formatDiagramHeader(
-    BistreLocalizationController l10n,
-    ParsedMermaidDiagram diagram,
-  ) => l10n.joinMeta(<String>[
-    l10n.t(L10nKey.chatMermaidDiagramTitle),
-    l10n.t(diagram.kindLabelKey),
-  ]);
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final diagram = _diagram;
-    final scale = (MediaQuery.maybeTextScalerOf(context)?.scale(1.0) ?? 1.0)
-        .clamp(1.0, 2.0);
-    final lKey = (widget.source, theme.typography.proseFontFamily, scale);
+    final scale = textScaleOf(context).clamp(1.0, 2.0);
+    final lKey = (widget.source, theme.typography, scale);
     if (_layout == null || _layoutKey != lKey) {
       _layoutKey = lKey;
       _layout = MermaidCanvasView._measureLayout(
         diagram,
         textScale: scale,
-        fontFamily: theme.typography.proseFontFamily,
+        typography: theme.typography,
       );
     }
     final layout = _layout!;
     final canvasSize = layout.canvasSize;
-    final headerText = _formatDiagramHeader(l10n, diagram);
+    final headerText = l10n.joinMeta([
+      l10n.t(L10nKey.chatMermaidDiagramTitle),
+      l10n.t(diagram.kindLabelKey),
+    ]);
 
     return buildMarkdownCardFrame(
       theme,
@@ -244,22 +236,18 @@ class _MermaidPainter extends CustomPainter {
     canvas.restore();
   }
 
-  (Paint, Paint) _boxPaints() => (
-    Paint()..color = theme.bgSurface,
-    Paint()
-      ..color = theme.accentBrass
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4,
-  );
+  static Paint _stroke(Color color, double width) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width;
+
+  (Paint, Paint) _boxPaints() =>
+      (Paint()..color = theme.bgSurface, _stroke(theme.accentBrass, 1.4));
 
   void _paintSequence(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
-    final linePaint = Paint()
-      ..color = theme.borderControl
-      ..strokeWidth = 1.2;
-    final arrowPaint = Paint()
-      ..color = theme.accentWax
-      ..strokeWidth = 1.6;
+    final linePaint = _stroke(theme.borderControl, 1.2);
+    final arrowPaint = _stroke(theme.accentWax, 1.6);
     final boxH = layout.seqBoxHeight;
     final boxCy = 8.0 + boxH / 2;
     final lifelineTop = 8.0 + boxH;
@@ -281,14 +269,7 @@ class _MermaidPainter extends CustomPainter {
           Offset(cx, size.height - 16),
           linePaint,
         );
-      _drawCenteredText(
-        canvas,
-        node.label,
-        Offset(cx, boxCy),
-        112,
-        theme.inkPrimary,
-        fontSize: 12.5 * layout.textScale,
-      );
+      _text(canvas, node.label, Offset(cx, boxCy), 112, theme.inkPrimary);
     }
 
     final firstEdgeY =
@@ -298,19 +279,18 @@ class _MermaidPainter extends CustomPainter {
       final y = firstEdgeY + i * edgeStep;
       if (y > size.height) break;
       final edge = diagram.edges[i];
-      final x1 = centersX[edge.from];
-      final x2 = centersX[edge.to];
+      final x1 = centersX[edge.from], x2 = centersX[edge.to];
       if (x1 == null || x2 == null) continue;
-      canvas.drawLine(Offset(x1, y), Offset(x2, y), arrowPaint);
-      _drawArrowhead(canvas, Offset(x1, y), Offset(x2, y), arrowPaint);
+      final p1 = Offset(x1, y), p2 = Offset(x2, y);
+      canvas.drawLine(p1, p2, arrowPaint);
+      _drawArrowhead(canvas, p1, p2, arrowPaint);
       if (edge.label.isNotEmpty) {
-        _drawCenteredText(
+        _text(
           canvas,
           edge.label,
           Offset((x1 + x2) / 2, y - layout.edgeLabelHeight / 2 - 4),
           (x2 - x1).abs().clamp(90.0, 220.0),
           theme.inkSecondary,
-          fontSize: 11.5 * layout.textScale,
         );
       }
     }
@@ -318,10 +298,7 @@ class _MermaidPainter extends CustomPainter {
 
   void _paintGraph(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
-    final edgePaint = Paint()
-      ..color = theme.inkMuted
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+    final edgePaint = _stroke(theme.inkMuted, 1.4);
     final nodeH = layout.graphNodeHeight;
     final rowStep = nodeH + math.max(48.0, layout.edgeLabelHeight + 28.0);
     final rects = <String, Rect>{};
@@ -350,24 +327,19 @@ class _MermaidPainter extends CustomPainter {
     }
 
     for (final edge in diagram.edges) {
-      final fromR = rects[edge.from];
-      final toR = rects[edge.to];
+      final fromR = rects[edge.from], toR = rects[edge.to];
       if (fromR == null || toR == null) continue;
-      final clippedStart = _clipToRectEdge(fromR, toR.center);
-      final clippedEnd = _clipToRectEdge(toR, fromR.center);
-      canvas.drawLine(clippedStart, clippedEnd, edgePaint);
-      _drawArrowhead(canvas, clippedStart, clippedEnd, edgePaint);
+      final start = _clipToRectEdge(fromR, toR.center);
+      final end = _clipToRectEdge(toR, fromR.center);
+      canvas.drawLine(start, end, edgePaint);
+      _drawArrowhead(canvas, start, end, edgePaint);
       if (edge.label.isNotEmpty) {
-        _drawCenteredText(
+        _text(
           canvas,
           edge.label,
-          Offset(
-            (clippedStart.dx + clippedEnd.dx) / 2,
-            (clippedStart.dy + clippedEnd.dy) / 2 - 10,
-          ),
+          Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2 - 10),
           120,
           theme.accentBrass,
-          fontSize: 11.5 * layout.textScale,
         );
       }
     }
@@ -379,14 +351,7 @@ class _MermaidPainter extends CustomPainter {
       canvas
         ..drawRRect(rrect, boxFill)
         ..drawRRect(rrect, boxStroke);
-      _drawCenteredText(
-        canvas,
-        node.label,
-        rect.center,
-        rect.width - 14,
-        theme.inkPrimary,
-        fontSize: 12.5 * layout.textScale,
-      );
+      _text(canvas, node.label, rect.center, rect.width - 14, theme.inkPrimary);
     }
   }
 
@@ -402,34 +367,30 @@ class _MermaidPainter extends CustomPainter {
 
   void _drawArrowhead(Canvas canvas, Offset from, Offset to, Paint paint) {
     final angle = math.atan2(to.dy - from.dy, to.dx - from.dx);
-    const len = 8.0;
-    const spread = 0.45;
-    final p1 = Offset(
-      to.dx - len * math.cos(angle - spread),
-      to.dy - len * math.sin(angle - spread),
-    );
-    final p2 = Offset(
-      to.dx - len * math.cos(angle + spread),
-      to.dy - len * math.sin(angle + spread),
-    );
-    canvas.drawLine(to, p1, paint);
-    canvas.drawLine(to, p2, paint);
+    for (final sign in const [-1, 1]) {
+      canvas.drawLine(
+        to,
+        Offset(
+          to.dx - 8.0 * math.cos(angle + sign * 0.45),
+          to.dy - 8.0 * math.sin(angle + sign * 0.45),
+        ),
+        paint,
+      );
+    }
   }
 
-  void _drawCenteredText(
+  void _text(
     Canvas canvas,
     String text,
     Offset center,
     double maxWidth,
-    Color color, {
-    double fontSize = 12.5,
-  }) {
+    Color color,
+  ) {
     final safeWidth = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 120.0;
     final tp = buildMermaidTextPainter(
       text,
-      fontSize,
-      theme.typography.proseFontFamily,
-      color,
+      BistreTypography.captionMeta(color, config: theme.typography),
+      textScaler: TextScaler.linear(layout.textScale),
     );
     debugMermaidTextPainters++;
     try {

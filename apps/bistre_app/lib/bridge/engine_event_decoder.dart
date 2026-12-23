@@ -53,6 +53,7 @@ final Map<String, _EvtDecoder> _eventDecoders = {
     threadId: jsonStr(m, 'thread_id'),
     nodeId: jsonStr(m, 'node_id'),
     cancelled: jsonBool(m, 'cancelled'),
+    failed: jsonBool(m, 'failed'),
     envelope: env,
   ),
   'run_state_changed': (m, env) => RunStateChangedEvent(

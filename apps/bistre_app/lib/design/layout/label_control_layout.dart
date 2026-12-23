@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_decorations.dart';
+
 /// Measures the single-line rendered width of [text] using [style], [textDirection], and [textScaler].
 double measureSingleLineWidth(
   String text,
@@ -55,7 +57,7 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
 
   _LabelControlCfg _cfg(BuildContext context) => (
     dir: Directionality.of(context),
-    scale: MediaQuery.textScalerOf(context).scale(14) / 14,
+    scale: textScaleOf(context),
     gap: gap,
     stackGap: stackGap,
     minLabelW: minLabelWidth,

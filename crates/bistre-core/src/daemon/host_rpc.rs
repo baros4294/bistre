@@ -51,7 +51,8 @@ async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
                 .get("play_sound")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            crate::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound).await?;
+            let (t, b, u) = (str_arg("title"), str_arg("body"), str_arg("urgency"));
+            crate::desktop_helpers::notify(t, b, sound, u).await?;
             Ok(Value::Null)
         }
         "open_file" => {
