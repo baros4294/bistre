@@ -256,7 +256,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
-              spacing: 8,
               children: [
                 if (hasDiff)
                   ToolDiffViewer(
@@ -268,6 +267,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   _shellCommandBox(theme, l10n, fullShellCmd)
                 else if (cleanOutput.isNotEmpty)
                   _monoScrollBox(theme, clipText(cleanOutput, 1200)),
+                if (hasDiff ||
+                    fullShellCmd.isNotEmpty ||
+                    cleanOutput.isNotEmpty)
+                  const SizedBox(height: 8),
                 ToolApprovalControls(
                   entry: e,
                   isActiveApproval: widget.isActiveApproval,

@@ -40,7 +40,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   static const Duration _kPromptSaveDebounce = Duration(milliseconds: 300);
   Timer? _promptDebounce;
   String? _pendingPromptTid, _pendingPromptText;
-  final List<int?> _preview = List<int?>.filled(3, null);
+  int? _previewTempMilli, _previewMaxTok, _previewTopPMilli;
 
   @override
   void initState() {
@@ -49,16 +49,15 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     widget.controller.addListener(_syncFromThread);
   }
 
-  void _commitPreview(int slot, int next, Future<void> op) {
-    setState(() => _preview[slot] = next);
-    unawaited(
-      op.whenComplete(() {
-        if (mounted && _preview[slot] == next) {
-          setState(() => _preview[slot] = null);
-        }
-      }),
-    );
-  }
+  void _commitPreview(
+    Future<void> op,
+    bool Function() matches,
+    VoidCallback clear,
+  ) => unawaited(
+    op.whenComplete(() {
+      if (mounted && matches()) setState(clear);
+    }),
+  );
 
   @override
   void dispose() {
@@ -128,7 +127,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     _syncedThreadId = t.id;
     _actionsOpen = false;
     _generationOpen = _numericOverrideCount(t) > 0;
-    _preview.fillRange(0, 3, null);
+    _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
     _promptCtrl.text = _unsavedPrompt[t.id] ?? storedPrompt;
   }
 
@@ -186,18 +185,10 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     FolioController ctrl,
     EngineThread? thread,
   ) {
-    final tempMilli = _preview[0] ?? thread?.temperatureMilli;
-    final maxTok = _preview[1] ?? thread?.maxOutputTokens;
-    final topPMilli = _preview[2] ?? thread?.topPMilli;
+    final tempMilli = _previewTempMilli ?? thread?.temperatureMilli;
+    final maxTok = _previewMaxTok ?? thread?.maxOutputTokens;
+    final topPMilli = _previewTopPMilli ?? thread?.topPMilli;
     final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
-    ValueChanged<double> onEnd(
-      int slot,
-      int scale,
-      Future<void> Function(int) save,
-    ) => (v) {
-      final next = (v * scale).round();
-      _commitPreview(slot, next, save(next));
-    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
@@ -214,12 +205,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
           step: 0.05,
           unset: tempMilli == null,
           unsetLabel: defaultLabel,
-          onChanged: (v) => setState(() => _preview[0] = (v * 1000).round()),
-          onChangeEnd: onEnd(
-            0,
-            1000,
-            (n) => ctrl.updateActiveThreadOverrides(temperatureMilli: n),
-          ),
+          onChanged: (v) =>
+              setState(() => _previewTempMilli = (v * 1000).round()),
+          onChangeEnd: (v) {
+            final next = (v * 1000).round();
+            setState(() => _previewTempMilli = next);
+            _commitPreview(
+              ctrl.updateActiveThreadOverrides(temperatureMilli: next),
+              () => _previewTempMilli == next,
+              () => _previewTempMilli = null,
+            );
+          },
         ),
         buildInspectorSliderRow(
           theme,
@@ -231,12 +227,16 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
           step: 256,
           unset: maxTok == null,
           unsetLabel: defaultLabel,
-          onChanged: (v) => setState(() => _preview[1] = v.round()),
-          onChangeEnd: onEnd(
-            1,
-            1,
-            (n) => ctrl.updateActiveThreadOverrides(maxOutputTokens: n),
-          ),
+          onChanged: (v) => setState(() => _previewMaxTok = v.round()),
+          onChangeEnd: (v) {
+            final next = v.round();
+            setState(() => _previewMaxTok = next);
+            _commitPreview(
+              ctrl.updateActiveThreadOverrides(maxOutputTokens: next),
+              () => _previewMaxTok == next,
+              () => _previewMaxTok = null,
+            );
+          },
         ),
         buildInspectorSliderRow(
           theme,
@@ -250,12 +250,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
           step: 0.05,
           unset: topPMilli == null,
           unsetLabel: defaultLabel,
-          onChanged: (v) => setState(() => _preview[2] = (v * 1000).round()),
-          onChangeEnd: onEnd(
-            2,
-            1000,
-            (n) => ctrl.updateActiveThreadOverrides(topPMilli: n),
-          ),
+          onChanged: (v) =>
+              setState(() => _previewTopPMilli = (v * 1000).round()),
+          onChangeEnd: (v) {
+            final next = (v * 1000).round();
+            setState(() => _previewTopPMilli = next);
+            _commitPreview(
+              ctrl.updateActiveThreadOverrides(topPMilli: next),
+              () => _previewTopPMilli == next,
+              () => _previewTopPMilli = null,
+            );
+          },
         ),
         if (thread?.hasAnyOverride == true)
           EngravedButton(
@@ -264,7 +269,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             onPressed: () {
               _promptDebounce?.cancel();
               _pendingPromptTid = _pendingPromptText = null;
-              _preview.fillRange(0, 3, null);
+              _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
               _promptCtrl.clear();
               final id = _syncedThreadId;
               if (id != null) _unsavedPrompt[id] = '';

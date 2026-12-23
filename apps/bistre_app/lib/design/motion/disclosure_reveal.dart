@@ -136,18 +136,13 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
   bool _reduceMotion() =>
       MediaQuery.disableAnimationsOf(context) || disclosureReduceMotionOverride;
 
-  double _resolvedProgress(bool reduced) =>
-      reduced ? (disclosureOpen ? 1.0 : 0.0) : _progress.value.clamp(0.0, 1.0);
-
-  void _snapIfReduced() {
-    _runToken++;
-    _progress.value = disclosureOpen ? 1.0 : 0.0;
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_progress.isAnimating && _reduceMotion()) _snapIfReduced();
+    if (_progress.isAnimating && _reduceMotion()) {
+      _runToken++;
+      _progress.value = disclosureOpen ? 1.0 : 0.0;
+    }
   }
 
   void _syncDisclosureUpdate({
@@ -157,7 +152,8 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
     if (wasReduceMotionOverride != disclosureReduceMotionOverride &&
         _progress.isAnimating &&
         _reduceMotion()) {
-      _snapIfReduced();
+      _runToken++;
+      _progress.value = disclosureOpen ? 1.0 : 0.0;
       return;
     }
     if (wasOpen == disclosureOpen) return;
@@ -229,7 +225,9 @@ class _DisclosureRevealState extends State<DisclosureReveal>
       animation: _progress,
       child: isolatedChild,
       builder: (context, child) {
-        final t = _resolvedProgress(reduced);
+        final t = reduced
+            ? (widget.open ? 1.0 : 0.0)
+            : _progress.value.clamp(0.0, 1.0);
         if (t == 0 && !widget.open) {
           _lazyChild = null;
           return const SizedBox.shrink();
@@ -258,9 +256,8 @@ class _DisclosureRevealState extends State<DisclosureReveal>
   }
 }
 
-abstract class _DisclosureClipWidget<R extends _DisclosureClipMetrics>
-    extends SingleChildRenderObjectWidget {
-  const _DisclosureClipWidget({
+class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
+  const _PixelSnappedDisclosureBox({
     required this.factor,
     required this.dpr,
     required super.child,
@@ -269,24 +266,18 @@ abstract class _DisclosureClipWidget<R extends _DisclosureClipMetrics>
   final double factor, dpr;
 
   @override
-  void updateRenderObject(BuildContext context, covariant R renderObject) {
+  _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
+      _RenderPixelSnappedDisclosureBox(factor: factor, dpr: dpr);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPixelSnappedDisclosureBox renderObject,
+  ) {
     renderObject
       ..factor = factor
       ..dpr = dpr;
   }
-}
-
-class _PixelSnappedDisclosureBox
-    extends _DisclosureClipWidget<_RenderPixelSnappedDisclosureBox> {
-  const _PixelSnappedDisclosureBox({
-    required super.factor,
-    required super.dpr,
-    required super.child,
-  });
-
-  @override
-  _RenderPixelSnappedDisclosureBox createRenderObject(BuildContext context) =>
-      _RenderPixelSnappedDisclosureBox(factor: factor, dpr: dpr);
 }
 
 mixin _DisclosureClipMetrics on RenderObject {
@@ -376,7 +367,9 @@ class _SliverDisclosureRevealState extends State<SliverDisclosureReveal>
       animation: _progress,
       child: widget.sliver,
       builder: (context, sliverChild) {
-        final t = _resolvedProgress(reduced);
+        final t = reduced
+            ? (widget.open ? 1.0 : 0.0)
+            : _progress.value.clamp(0.0, 1.0);
         if (t == 0 && !widget.open) {
           return const SliverToBoxAdapter(child: SizedBox.shrink());
         }
@@ -386,16 +379,28 @@ class _SliverDisclosureRevealState extends State<SliverDisclosureReveal>
   }
 }
 
-class _SliverClipReveal extends _DisclosureClipWidget<_RenderSliverClipReveal> {
+class _SliverClipReveal extends SingleChildRenderObjectWidget {
   const _SliverClipReveal({
-    required super.factor,
-    required super.dpr,
+    required this.factor,
+    required this.dpr,
     required Widget sliver,
   }) : super(child: sliver);
+
+  final double factor, dpr;
 
   @override
   _RenderSliverClipReveal createRenderObject(BuildContext context) =>
       _RenderSliverClipReveal(factor: factor, dpr: dpr);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSliverClipReveal renderObject,
+  ) {
+    renderObject
+      ..factor = factor
+      ..dpr = dpr;
+  }
 }
 
 class _RenderSliverClipReveal extends RenderProxySliver
