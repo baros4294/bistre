@@ -132,8 +132,7 @@ Widget buildComposerSteeringBanner(
   BuildContext context,
   FolioController controller,
 ) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final pending = controller.pendingSteering;
   return _composerBanner(
     theme.bgSurface.withValues(alpha: 0.65),
@@ -179,8 +178,7 @@ Widget buildComposerQuoteBanner(
   required String quote,
   required VoidCallback onClear,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
   return _composerBanner(
     theme.bgSurface.withValues(alpha: 0.55),
@@ -207,25 +205,27 @@ Widget _sideAnswerHeaderRow(
   BistreLocalizationController l10n,
   FolioController ctrl,
   String? answer,
-) => Row(
-  children: [
-    const BistreIcon.accent(BistreUiIcon.chat, size: 13),
-    const SizedBox(width: BistreSpacing.s8),
-    InkText.label(l10n.t(L10nKey.composerSideTitle)).exp,
-    if (answer != null)
-      BistreIconButton(
-        icon: BistreUiIcon.copy,
-        size: 13,
-        dimension: 28,
-        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-        onPressed: () => unawaited(ctrl.copyText(answer)),
-      ),
-    bistreCloseButton(l10n.t(L10nKey.shellDismiss), ctrl.dismissSideQuestion),
-  ],
+) => BistrePanelHeader(
+  title: l10n.t(L10nKey.composerSideTitle),
+  leading: const BistreIcon.accent(BistreUiIcon.chat, size: 13),
+  badge: answer == null
+      ? null
+      : BistreIconButton(
+          icon: BistreUiIcon.copy,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+          onPressed: () => unawaited(ctrl.copyText(answer)),
+        ),
+  trailing: bistreCloseButton(
+    l10n.t(L10nKey.shellDismiss),
+    ctrl.dismissSideQuestion,
+  ),
 );
 
 class _SideAnswerCard extends StatelessWidget {
   const _SideAnswerCard({required this.ctrl});
+
   final FolioController ctrl;
 
   @override
