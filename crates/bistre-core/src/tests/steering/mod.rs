@@ -114,8 +114,7 @@ fn spawn_steering_sse_server(
 }
 
 #[tokio::test]
-async fn tool_boundary_steer_skips_unstarted_tools_and_preserves_follow_up_until_reply_done()
--> TestResult {
+async fn tool_boundary_steer_skips_remaining_tools() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (_dir, engine, thread_id) = setup_loopback_engine(addr).await?;
@@ -201,7 +200,7 @@ async fn tool_boundary_steer_skips_unstarted_tools_and_preserves_follow_up_until
 }
 
 #[tokio::test]
-async fn promote_steering_and_race_safe_take_work_without_cancelling_run() -> TestResult {
+async fn promote_steering_take_preserves_run() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let thread = engine

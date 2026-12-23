@@ -2,7 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
+import 'ink_primitive_painters.dart';
 import 'ink_primitives.dart';
 
 /// True while an OS IME (Vietnamese Telex/VNI, CJK, Korean Hangul) holds a non-empty
@@ -132,3 +134,29 @@ Widget buildQuillFramelessFocusBorder(Widget child, Color color) =>
       ),
       child: child,
     );
+
+/// Builds the Escape-dismissing focus/fade wrapper for [FolioOverlay].
+Widget buildFolioOverlayChild(
+  BuildContext ctx,
+  OverlayPortalController controller,
+  WidgetBuilder overlayBuilder,
+) => Focus(
+  autofocus: true,
+  onKeyEvent: (_, event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        !isPrimaryFocusImeComposing()) {
+      if (HoverHint.dismissActive()) return KeyEventResult.handled;
+      controller.hide();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  },
+  child: switch (controller) {
+    final FolioOverlayController c => FolioOverlayFade(
+      controller: c,
+      child: overlayBuilder(ctx),
+    ),
+    _ => overlayBuilder(ctx),
+  },
+);

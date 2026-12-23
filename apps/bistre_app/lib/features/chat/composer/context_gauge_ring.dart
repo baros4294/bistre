@@ -207,6 +207,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
                     InkText.caption(
                       displayLabel,
                       color: hovered ? theme.inkSecondary : theme.inkMuted,
+                      tabularFigures: true,
                     ),
                 ],
               ),

@@ -10,7 +10,7 @@ use crate::{CURRENT_SCHEMA_VERSION, StorageHandle};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn v22_to_v23_migration_defaults_existing_steering_rows_to_follow_up_without_loss() -> TestResult {
+fn v22_v23_migration_defaults_follow_up() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("upgrade_v22.sqlite");
     let thread_id = {
@@ -61,7 +61,7 @@ fn v22_to_v23_migration_defaults_existing_steering_rows_to_follow_up_without_los
 }
 
 #[test]
-fn dual_lane_steering_drain_promote_and_race_safe_take() -> TestResult {
+fn dual_lane_steering_drain_promote_take() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dual_lane.sqlite"))?;
     let thread = storage.create_thread(None, "Dual Lane", ThreadMode::Act, None, None)?;
