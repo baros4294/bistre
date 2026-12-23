@@ -166,14 +166,14 @@ Widget buildComposerSteeringBanner(
                 singleLine: true,
               ).exp,
               EngravedButton(
-                key: ValueKey<String>('steering_edit_${item.id}'),
+                key: ValueKey('steering_edit_${item.id}'),
                 label: l.t(L10nKey.chatActionEdit),
                 compact: true,
                 onPressed: () => onEdit(item.id),
               ),
               if (!item.isSteerLane)
                 EngravedButton(
-                  key: ValueKey<String>('steering_promote_${item.id}'),
+                  key: ValueKey('steering_promote_${item.id}'),
                   label: l.t(L10nKey.composerSteerNextAction),
                   compact: true,
                   onPressed: () =>
@@ -318,6 +318,34 @@ class _SideAnswerCard extends StatelessWidget {
           : content,
     ).constrain(maxHeight: viewportCap);
   }
+}
+
+/// Builds the composer's staged attachment strip above the text field.
+Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      BistreSpacing.steb(12, 8, 12, 6).pad(
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final att in ctrl.attachments)
+              buildComposerAttachmentChip(
+                theme,
+                l10n,
+                ctrl,
+                att,
+              ).constrain(maxWidth: maxW),
+          ],
+        ),
+      ),
+      const FolioDivider(),
+    ],
+  );
 }
 
 /// Compact removable attachment pill shown above the composer text input.

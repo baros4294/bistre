@@ -37,6 +37,11 @@ class ShortcutActionSpec {
       'Ctrl+Alt+G',
     ),
     ShortcutActionSpec._('stop_reply', L10nKey.shortcutStopReply, 'Ctrl+.'),
+    ShortcutActionSpec._(
+      'toggle_plan_mode',
+      L10nKey.shortcutTogglePlanMode,
+      'Shift+Tab',
+    ),
   ];
 }
 
@@ -64,6 +69,7 @@ abstract final class ShortcutCombo {
     '/': LogicalKeyboardKey.slash,
     '.': LogicalKeyboardKey.period,
     ';': LogicalKeyboardKey.semicolon,
+    'Tab': LogicalKeyboardKey.tab,
   };
 
   static const List<LogicalKeyboardKey> _functionKeys = [
@@ -101,9 +107,10 @@ abstract final class ShortcutCombo {
     bool shift = false,
   }) {
     final name = nameOf(key);
-    if (name == null) return null;
+    if (name == null || (key == LogicalKeyboardKey.tab && control)) return null;
     final functionKey = _functionKeys.contains(key);
-    if (!functionKey && !control && !meta && !alt) {
+    final shiftTab = key == LogicalKeyboardKey.tab && shift;
+    if (!functionKey && !shiftTab && !control && !meta && !alt) {
       return (combo: null, refusal: ShortcutRefusal.needsModifier);
     }
     if ((control || meta) && !alt && _editingKeys.contains(name)) {
@@ -139,7 +146,10 @@ abstract final class ShortcutCombo {
         case 'shift':
           shift = true;
         default:
-          trigger = _keys[part.toUpperCase()];
+          final lookup = part.toLowerCase() == 'tab'
+              ? 'Tab'
+              : part.toUpperCase();
+          trigger = _keys[lookup];
       }
     }
     if (trigger == null) return null;

@@ -11,7 +11,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/agent/mcp_permission_helpers.dart'
     show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
-import 'composer_asides.dart' show buildComposerAttachmentChip;
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
@@ -77,12 +76,8 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
   }
 
   int get _form {
-    final need = _need;
-    for (var form = 0; form < need.length; form++) {
-      final w = need[form];
-      if (w == null || _width >= w) return form;
-    }
-    return need.length;
+    final i = _need.indexWhere((w) => w == null || _width >= w);
+    return i < 0 ? _measuredForms : i;
   }
 
   /// After each layout: remember the width this form needs and the toolbar width; rebuild
@@ -100,24 +95,21 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
 
   @override
   Widget build(BuildContext context) {
-    final form = _form;
-    final compact = form >= 2;
+    final form = _form, compact = form >= 2;
+    Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
+        Wrap(
+          alignment: a,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: BistreSpacing.s4,
+          children: c,
+        );
     return ComposerToolbarLayout(
       onMeasured: _onMeasured,
-      leading: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: BistreSpacing.s4,
-        children: widget.leading(compact, form >= 3),
-      ),
+      leading: wrap(widget.leading(compact, form >= 3)),
       gauge: widget.gauge(form >= 1),
       // Wraps (end-aligned) when even its own row is too narrow: Steer, Queue, and Stop
       // on a phone.
-      trailing: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: BistreSpacing.s4,
-        children: widget.trailing(compact),
-      ),
+      trailing: wrap(widget.trailing(compact), WrapAlignment.end),
     );
   }
 }
@@ -192,11 +184,11 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       theme.bgElevated,
       radius: BistreRadius.surface,
       border: theme.statusWarn.withValues(alpha: 0.5),
-      child: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6).pad(
+      child: BistreSpacing.steb(12, 6, 6, 6).pad(
         Row(
+          spacing: 8,
           children: [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            const SizedBox(width: BistreSpacing.s8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -254,15 +246,14 @@ void runComposerSlashCommand({
 }
 
 /// Types the clipboard's text at the cursor, unless it became attachments.
-Future<void> pasteIntoComposer({
-  required FolioController ctrl,
-  required BistreLocalizationController l10n,
-  required TextEditingController textController,
-  required bool Function() isMounted,
-  required ValueChanged<String> onTextChanged,
-}) async {
-  final targetThreadId = ctrl.activeThread?.id;
-  final targetEpoch = ctrl.draftEpoch;
+Future<void> pasteIntoComposer(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  TextEditingController textController,
+  bool Function() isMounted,
+  ValueChanged<String> onTextChanged,
+) async {
+  final targetThreadId = ctrl.activeThread?.id, targetEpoch = ctrl.draftEpoch;
   final text = await ctrl.takeComposerPaste(
     textFileName: l10n.t(L10nKey.composerPastedTextName),
     imageFileName: l10n.t(L10nKey.composerPastedImageName),
@@ -276,102 +267,102 @@ Future<void> pasteIntoComposer({
         targetThreadId,
         targetEpoch,
         requireEmpty: false,
-      )) {
+      ))
     return;
-  }
   textController.setTextCollapsed(text, atCursor: true);
   onTextChanged(textController.text);
 }
 
+const _continueSpecs = [
+  ('/continue', L10nKey.composerSlashContinueDesc, BistreUiIcon.reply),
+  ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
+];
+const _idleSpecs = [
+  ('/summarize', L10nKey.composerSlashSummarizeDesc, BistreUiIcon.newChat),
+  ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
+];
+const _mentionSpecs = [
+  ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
+  ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
+  ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
+  ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
+  ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
+  ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
+];
+
 /// The slash and mention suggestions the composer offers for the text typed so far.
-List<ComposerTriggerItem> buildComposerTriggerItems({
-  required String prefix,
-  required String query,
-  required BistreLocalizationController l10n,
-  required FolioController ctrl,
-}) {
+List<ComposerTriggerItem> buildComposerTriggerItems(
+  String prefix,
+  String query,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) {
   final q = query.toLowerCase();
-  ComposerTriggerItem entry(String token, L10nKey desc, BistreUiIcon icon) =>
+  ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
       ComposerTriggerItem(
-        token: token,
-        label: token.trimRight(),
-        description: l10n.t(desc),
-        icon: icon,
+        token: t,
+        label: t.trimRight(),
+        description: l10n.t(d),
+        icon: i,
       );
-  final vis = ctrl.visibleBranchNodes, idle = !ctrl.isStreaming;
-  final slashSpecs = [
-    ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-    ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
-    ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
-    ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
-    ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
-    ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
-    if (idle && vis.any((n) => n.role == 'user'))
-      ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-    ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
-    ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
-    if (vis.isNotEmpty) ...[
-      ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
-      if (idle) ...[
-        if (vis.last.role == 'assistant') ...[
-          ('/continue', L10nKey.composerSlashContinueDesc, BistreUiIcon.reply),
-          ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
-        ],
-        (
-          '/summarize',
-          L10nKey.composerSlashSummarizeDesc,
-          BistreUiIcon.newChat,
-        ),
-        ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
-      ],
-    ],
-  ];
-  final items = <ComposerTriggerItem>[
-    if (prefix == '/') ...[
-      for (final (tok, desc, icon) in slashSpecs) entry(tok, desc, icon),
-      for (final s in ctrl.discoveredSkills)
-        if (ctrl.catalog.isSkillEnabled(s.name))
-          ComposerTriggerItem(
-            token: '/${s.name}',
-            label: '/${s.name}',
-            description: s.description,
-            icon: BistreUiIcon.think,
-            badge: l10n.t(L10nKey.settingsTabMemory),
-          ),
-    ] else ...[
-      for (final (tok, desc, icon) in [
-        ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
-        ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-        ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
-        ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
-        ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
-        ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
-      ])
-        entry(tok, desc, icon),
-      for (final (name, isDir) in ctrl.workspaceEntries)
-        ComposerTriggerItem(
-          token: '@file $name ',
-          label: name,
-          description: ctrl.workspaceRootPath.trim(),
-          icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
-          descriptionDirection: TextDirection.ltr,
-        ),
-    ],
-  ];
+  final nodes = ctrl.visibleBranchNodes, idle = !ctrl.isStreaming;
+  final items = prefix == '/'
+      ? <ComposerTriggerItem>[
+          for (final (t, d, i) in [
+            ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
+            ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
+            ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
+            ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+            ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),
+            ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
+            if (idle && nodes.any((n) => n.role == 'user'))
+              ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
+            ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
+            ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
+            if (nodes.isNotEmpty) ...[
+              ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
+              if (idle && nodes.last.role == 'assistant') ..._continueSpecs,
+              if (idle) ..._idleSpecs,
+            ],
+          ])
+            entry(t, d, i),
+          for (final s in ctrl.discoveredSkills)
+            if (ctrl.catalog.isSkillEnabled(s.name))
+              ComposerTriggerItem(
+                token: '/${s.name}',
+                label: '/${s.name}',
+                description: s.description,
+                icon: BistreUiIcon.think,
+                badge: l10n.t(L10nKey.settingsTabMemory),
+              ),
+        ]
+      : <ComposerTriggerItem>[
+          for (final (t, d, i) in _mentionSpecs) entry(t, d, i),
+          for (final (name, isDir) in ctrl.workspaceEntries)
+            ComposerTriggerItem(
+              token: '@file $name ',
+              label: name,
+              description: ctrl.workspaceRootPath.trim(),
+              icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
+              descriptionDirection: TextDirection.ltr,
+            ),
+        ];
   final filtered = q.isEmpty
       ? items
-      : items
-            .where(
-              (i) =>
-                  i.label.toLowerCase().contains(q) ||
-                  i.description.toLowerCase().contains(q),
-            )
-            .toList();
+      : [
+          for (final i in items)
+            if (i.label.toLowerCase().contains(q) ||
+                i.description.toLowerCase().contains(q))
+              i,
+        ];
   if (prefix != '/') return filtered;
   if (q.isNotEmpty) {
     final exact = '/$q';
-    int rank(ComposerTriggerItem i) => i.token.toLowerCase() == exact ? 0 : 1;
-    filtered.sort((a, b) => rank(a).compareTo(rank(b)));
+    filtered.sort(
+      (a, b) => (a.token.toLowerCase() == exact ? 0 : 1).compareTo(
+        b.token.toLowerCase() == exact ? 0 : 1,
+      ),
+    );
   }
   return [
     ...filtered,
@@ -432,31 +423,3 @@ Widget buildComposerContextGauge(
     onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
   ),
 );
-
-/// Builds the composer's staged attachment strip above the text field.
-Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
-  return Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 6).pad(
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final att in ctrl.attachments)
-              buildComposerAttachmentChip(
-                theme,
-                l10n,
-                ctrl,
-                att,
-              ).constrain(maxWidth: maxW),
-          ],
-        ),
-      ),
-      const FolioDivider(),
-    ],
-  );
-}

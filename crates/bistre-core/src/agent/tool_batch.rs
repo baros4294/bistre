@@ -514,7 +514,7 @@ pub(crate) async fn execute_tool_batch(
                 if out.ok {
                     any_succeeded = true;
                     all_failed = false;
-                    waiting_for_user |= call.name == "ask_user";
+                    waiting_for_user |= matches!(call.name.as_str(), "ask_user" | "exit_plan_mode");
                 }
                 for ws in &hook_roots {
                     run_post_tool_hooks(storage, ws, tool_name, cancel_flag).await;

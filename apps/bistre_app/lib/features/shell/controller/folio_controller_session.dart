@@ -513,35 +513,4 @@ mixin FolioSessionMixin on FolioControllerBase {
       });
     });
   }
-
-  Future<T?> _steeringOp<T>(
-    Future<T?> Function(String tid) fn, {
-    String? threadId,
-    L10nKey? toast,
-  }) async {
-    final id = threadId ?? threadStore.activeThread?.id;
-    if (id == null || id.isEmpty) return null;
-    return guardNullable<T>(() async {
-      final result = await fn(id);
-      await reloadSteering(id, toast: toast);
-      return result;
-    }, id);
-  }
-
-  @override
-  Future<bool> enqueueSteeringMessage(
-    String rawText, {
-    String lane = 'steer',
-  }) async {
-    final clean = rawText.trim();
-    if (clean.isEmpty) return false;
-    final ok = await _steeringOp((tid) async {
-      await gateway.enqueueSteering(threadId: tid, content: clean, lane: lane);
-      return true;
-    }, toast: L10nKey.toastSteeringQueued);
-    return ok ?? false;
-  }
-
-  Future<void> removeSteeringMessage(String steeringId) =>
-      _steeringOp((_) => gateway.deleteSteering(steeringId));
 }
