@@ -24,6 +24,7 @@ EngineAgentRun _drawerSubRun({
   required String id,
   String threadId = 'thread-1',
   String status = 'running',
+  String? heldBy,
   String? worktreePath,
 }) => EngineAgentRun(
   id: id,
@@ -39,6 +40,7 @@ EngineAgentRun _drawerSubRun({
   lastHeartbeatMs: 16000,
   costMicros: 250000,
   spawnDepth: 1,
+  heldBy: heldBy,
   worktreePath: worktreePath,
   createdAtMs: 1000,
   updatedAtMs: 16000,

@@ -418,16 +418,17 @@ fn r2_s2_monotonic_chunks_and_r2_s7_terminal_clear_and_empty_parent_guard() -> T
     )?;
     assert_eq!(read_staged_chunks(&storage, &run.id)?.len(), 0);
 
-    // R2-S7: commit_manual_continue_atomic rejects empty parent_id.
-    let err = storage.commit_manual_continue_atomic(
-        run.id,
-        thread.id,
-        "source-node".to_owned(),
-        "   ".to_owned(),
-        "hi".to_owned(),
-        None,
-        1_700_000_000_000,
-    );
+    // R2-S7: commit_assistant_turn_atomic manual-continue rejects empty parent_id.
+    let err = storage.commit_assistant_turn_atomic(crate::AtomicAssistantCommit {
+        run_id: run.id,
+        thread_id: thread.id,
+        parent_id: Some("   ".to_owned()),
+        source_node_id: Some("source-node".to_owned()),
+        content: "hi".to_owned(),
+        provider_meta_json: None,
+        created_at_ms: 1_700_000_000_000,
+        finalization: crate::AtomicTurnFinalization::default(),
+    });
     assert!(err.is_err());
 
     storage.shutdown()?;
