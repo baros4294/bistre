@@ -185,25 +185,26 @@ pub fn apply_user_env_overlay(cmd: &mut Command, overlay: &BTreeMap<String, Stri
     }
 }
 
+pub(crate) fn canonicalize_norm(path: &Path) -> Option<PathBuf> {
+    match std::fs::canonicalize(path) {
+        Ok(c) => Some(normalize_windows_verbatim(c)),
+        Err(_) => None,
+    }
+}
+
+pub(crate) fn canonicalize_or_normalize(path: &Path) -> PathBuf {
+    canonicalize_norm(path).unwrap_or_else(|| normalize_windows_verbatim(path.to_path_buf()))
+}
+
 fn normalized_cwd() -> Option<PathBuf> {
-    let Ok(cwd) = std::env::current_dir() else {
-        return None;
-    };
-    match std::fs::canonicalize(&cwd) {
-        Ok(canon) => Some(normalize_windows_verbatim(canon)),
-        Err(_) => Some(normalize_windows_verbatim(cwd)),
+    match std::env::current_dir() {
+        Ok(cwd) => Some(canonicalize_or_normalize(&cwd)),
+        Err(_) => None,
     }
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
-    let na = match std::fs::canonicalize(a) {
-        Ok(c) => normalize_windows_verbatim(c),
-        Err(_) => normalize_windows_verbatim(a.to_path_buf()),
-    };
-    let nb = match std::fs::canonicalize(b) {
-        Ok(c) => normalize_windows_verbatim(c),
-        Err(_) => normalize_windows_verbatim(b.to_path_buf()),
-    };
+    let (na, nb) = (canonicalize_or_normalize(a), canonicalize_or_normalize(b));
     if cfg!(windows) {
         na.to_string_lossy()
             .eq_ignore_ascii_case(&nb.to_string_lossy())
@@ -416,3 +417,7 @@ pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> Bis
         BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
     })
 }
+
+#[cfg(test)]
+#[path = "path_policy_tests.rs"]
+mod tests;
