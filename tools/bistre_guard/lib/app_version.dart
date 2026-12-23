@@ -185,37 +185,9 @@ void writeAppVersion(Directory root, AppVersion next, {DateTime? releaseDate}) {
     pubspec.replaceFirst(_pubspecVersionLine, 'version: $next'),
   );
 
-  const semverBody = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
-  const semverBeforePlatform =
-      r'\d+\.\d+\.\d+(?:-(?!windows-|linux-|android-)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
-  const semverBeforeColor =
-      r'\d+\.\d+\.\d+(?:-(?![0-9A-Fa-f]{6}\b)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
-  // Keep README direct download URLs and version badge aligned with the bumped release.
   final readme = File('${root.path}/README.md');
   if (readme.existsSync()) {
-    final text = readme.readAsStringSync();
-    final updated = text
-        .replaceAll(
-          RegExp(
-            '/releases/download/v$semverBody/bistre-v$semverBeforePlatform-',
-          ),
-          '/releases/download/v${next.semver}/bistre-v${next.semver}-',
-        )
-        .replaceAll(
-          RegExp('/releases/download/v$semverBody/sha256sums-'),
-          '/releases/download/v${next.semver}/sha256sums-',
-        )
-        .replaceAll(
-          RegExp('version-v$semverBeforeColor-'),
-          'version-v${next.semver}-',
-        )
-        .replaceAll(
-          RegExp('alt="Version v$semverBody"'),
-          'alt="Version v${next.semver}"',
-        );
-    if (updated != text) {
-      readme.writeAsStringSync(updated);
-    }
+    _updateReadme(readme, next.semver);
   }
 
   final iss = File('${root.path}/packaging/windows/bistre.iss');
@@ -248,6 +220,48 @@ final RegExp _releasesBlock = RegExp(
 final RegExp _releaseTag = RegExp(r'<release\b([^>]*?)(/?)>');
 final RegExp _xmlVersionAttr = RegExp(r'\bversion\s*=\s*"([^"]+)"');
 final RegExp _xmlDateAttr = RegExp(r'(\bdate\s*=\s*)"[^"]*"');
+
+const _readmeSemverBody = r'\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+const _readmeSemverBeforePlatform =
+    r'\d+\.\d+\.\d+(?:-(?!windows-|linux-|android-)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+const _readmeSemverBeforeColor =
+    r'\d+\.\d+\.\d+(?:-(?![0-9A-Fa-f]{6}\b)[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?';
+
+final RegExp _readmeArtifactUrl = RegExp(
+  '/releases/download/v$_readmeSemverBody/bistre-v$_readmeSemverBeforePlatform-',
+);
+final RegExp _readmeReleaseDirUrl = RegExp(
+  '/releases/download/v$_readmeSemverBody/',
+);
+final RegExp _readmeBadgeVersion = RegExp(
+  'version-v$_readmeSemverBeforeColor-',
+);
+final RegExp _readmeBadgeAlt = RegExp('alt="Version v$_readmeSemverBody"');
+final RegExp _readmePolicyHeader = RegExp(
+  r'Platform & ABI policy \(v' + _readmeSemverBody + r'\)',
+);
+final RegExp _readmePolicyUnsupported = RegExp(
+  'unsupported in v$_readmeSemverBody',
+);
+
+/// Updates README.md release download URLs, checksum/asset links, version badge,
+/// and Platform & ABI policy version strings to match [nextVersion].
+void _updateReadme(File readme, String nextVersion) {
+  final text = readme.readAsStringSync();
+  final updated = text
+      .replaceAll(
+        _readmeArtifactUrl,
+        '/releases/download/v$nextVersion/bistre-v$nextVersion-',
+      )
+      .replaceAll(_readmeReleaseDirUrl, '/releases/download/v$nextVersion/')
+      .replaceAll(_readmeBadgeVersion, 'version-v$nextVersion-')
+      .replaceAll(_readmeBadgeAlt, 'alt="Version v$nextVersion"')
+      .replaceAll(_readmePolicyHeader, 'Platform & ABI policy (v$nextVersion)')
+      .replaceAll(_readmePolicyUnsupported, 'unsupported in v$nextVersion');
+  if (updated != text) {
+    readme.writeAsStringSync(updated);
+  }
+}
 
 String _formatUtcDate(DateTime dateTime) {
   final utc = dateTime.toUtc();

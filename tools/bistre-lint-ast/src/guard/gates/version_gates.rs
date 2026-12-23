@@ -50,6 +50,14 @@ lazy_re!(
     RE_README_ALT,
     r#"alt="Version v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)""#
 );
+lazy_re!(
+    RE_README_POLICY_HEADER,
+    r"Platform & ABI policy \(v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)\)"
+);
+lazy_re!(
+    RE_README_POLICY_UNSUPPORTED,
+    r"unsupported in v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)"
+);
 
 pub(crate) fn check_toolchain_and_version_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
     let ci_text = read_string_opt(&repo_root.join(".github/workflows/ci.yml"));
@@ -375,6 +383,11 @@ fn check_readme_semver(readme: &str, cargo_ver: &str, findings: &mut Vec<Finding
         ("artifact filename", RE_README_ARTIFACT.as_ref()),
         ("version badge", RE_README_BADGE.as_ref()),
         ("version badge alt text", RE_README_ALT.as_ref()),
+        ("platform policy header", RE_README_POLICY_HEADER.as_ref()),
+        (
+            "platform policy note",
+            RE_README_POLICY_UNSUPPORTED.as_ref(),
+        ),
     ] {
         let Some(re) = opt_re else { continue };
         for caps in re.captures_iter(readme) {
@@ -387,7 +400,7 @@ fn check_readme_semver(readme: &str, cargo_ver: &str, findings: &mut Vec<Finding
                     1,
                     "version-sync",
                     format!("README.md {kind} references v{found} != Cargo.toml {cargo_ver}."),
-                    "Run `just bump <version>` to synchronize README links and badges.",
+                    "Run `just bump <version>` to synchronize README links, badges, and policy strings.",
                 ));
             }
         }
