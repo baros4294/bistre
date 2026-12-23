@@ -89,25 +89,19 @@ mixin FrbSubagentRpcMixin {
     [subRunId],
   );
 
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId) =>
-      frbRpcObj(
-        'apply_subagent_worktree',
-        EngineWorktreeConflictResult.fromJson,
-        [subRunId],
-      );
+  Future<EngineWorktreeConflictResult> _worktreeConflict(
+    String method,
+    String id,
+  ) => frbRpcObj(method, EngineWorktreeConflictResult.fromJson, [id]);
 
-  Future<EngineWorktreeConflictResult> discardSubagentWorktree(
-    String subRunId,
-  ) => frbRpcObj(
-    'discard_subagent_worktree',
-    EngineWorktreeConflictResult.fromJson,
-    [subRunId],
-  );
+  Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
+      _worktreeConflict('apply_subagent_worktree', id);
 
-  Future<String> getSubagentConflictDiff(String subRunId) async =>
-      ((await frbRpcJson('get_subagent_conflict_diff', [subRunId]))
-          as String?) ??
-      '';
+  Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
+      _worktreeConflict('discard_subagent_worktree', id);
+
+  Future<String> getSubagentConflictDiff(String id) async =>
+      await frbRpcJson('get_subagent_conflict_diff', [id]) as String? ?? '';
 
   Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 

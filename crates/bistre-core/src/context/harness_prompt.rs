@@ -47,7 +47,7 @@ pub(crate) fn build_harness_prompt(
     );
     if mode == ThreadMode::Plan {
         out.push_str(
-            "- Plan mode: read-only analysis, research, and planning; write tools are disabled.\n",
+            "- Plan mode: read-only planning; write tools are disabled. Call `exit_plan_mode` when ready for approval.\n",
         );
     }
     out.trim_end().to_owned()
@@ -81,6 +81,12 @@ mod tests {
         let plan = build_harness_prompt(ThreadMode::Plan, &roots, ShellKind::Sh);
         assert!(plan.contains("Shell: sh"), "{plan}");
         assert!(plan.contains("Plan mode:"), "{plan}");
+        assert!(plan.contains("exit_plan_mode"), "{plan}");
+        let plan_tokens = crate::tokenizer::count_tokens(&plan);
+        assert!(
+            plan_tokens <= 160,
+            "plan harness prompt too large: {plan_tokens} tokens"
+        );
     }
 
     #[test]

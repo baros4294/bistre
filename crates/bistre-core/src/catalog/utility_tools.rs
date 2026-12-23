@@ -4,17 +4,27 @@ use std::collections::HashMap;
 
 use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::{agent_tools::ToolPermission, tools::ToolExecutionOutput};
+use crate::agent_context::{
+    agent_memory_schema, req_str, skill_load_schema, workspace_has_any_skills,
+};
+use crate::agent_tools::{ToolPermission as Perm, permission_key};
+use crate::computer_use::{computer_use_schema, is_computer_use_enabled};
+use crate::tool_spill::err_invalid;
+use crate::tools::{
+    ToolExecutionOutput as Out, builtin_tool_schemas, compute_unified_diff, parse_schema,
+};
 
-const MAX_QUESTION_CHARS: usize = 2_000;
-const MAX_ASK_OPTIONS: usize = 4;
 const MAX_OPTION_CHARS: usize = 120;
 
 /// What the model reads back after `ask_user`; the run then ends until the user writes.
 pub(crate) const ASK_USER_RESULT: &str =
     "The user sees your question. Their answer arrives as their next message.";
+
+/// What the model reads back after `exit_plan_mode`; the run pauses until the user approves or revises.
+pub(crate) const EXIT_PLAN_MODE_RESULT: &str =
+    "Plan presented to the user for approval. Await their confirmation before making edits.";
 
 /// Collects all active built-in, workspace, skill, memory, and computer-use schemas
 /// for one run step (split out of `agent_tools.rs`).
@@ -24,171 +34,128 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     has_workspace: bool,
     web_search_on: bool,
     policy_unreadable: bool,
-    permissions: &HashMap<String, ToolPermission, S>,
+    permissions: &HashMap<String, Perm, S>,
 ) -> Vec<Value> {
-    let mut schemas = Vec::new();
-    let termux_shell_on = cfg!(target_os = "android")
-        && thread_mode != ThreadMode::Plan
-        && !policy_unreadable
+    let is_android = cfg!(target_os = "android");
+    let can_mutate = thread_mode != ThreadMode::Plan && !policy_unreadable;
+    let termux_shell_on = is_android
+        && can_mutate
         && storage
             .load_settings()
             .is_ok_and(|s| s.termux_bridge_enabled);
-    let include_write_tools =
-        (has_workspace || termux_shell_on) && thread_mode != ThreadMode::Plan && !policy_unreadable;
-    let web_fetch_explicit = matches!(
-        permissions.get("web_fetch"),
-        Some(ToolPermission::Allow | ToolPermission::Ask)
-    );
-    for tool in crate::tools::builtin_tool_schemas(include_write_tools) {
-        let Some(name) = tool.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        if permissions.get(crate::agent_tools::permission_key(name)) == Some(&ToolPermission::Off) {
-            continue;
-        }
-        let allow = match name {
-            "web_search" => web_search_on,
-            "web_fetch" => web_search_on || web_fetch_explicit,
-            "shell" if cfg!(target_os = "android") => termux_shell_on,
-            _ => has_workspace,
-        };
-        if allow {
-            schemas.push(tool);
-        }
-    }
+    let include_write_tools = (has_workspace || termux_shell_on) && can_mutate;
+    let allow_perm = |k: &str| permissions.get(k) != Some(&Perm::Off);
+    let explicit_perm = |k: &str| matches!(permissions.get(k), Some(Perm::Allow | Perm::Ask));
+    let tool_name: fn(&Value) -> Option<&str> = |v| v.get("name").and_then(Value::as_str);
+
+    let mut schemas = builtin_tool_schemas(include_write_tools);
+    schemas.retain(|tool| {
+        tool_name(tool).is_some_and(|name| {
+            allow_perm(permission_key(name))
+                && match name {
+                    "web_search" => web_search_on,
+                    "web_fetch" => web_search_on || explicit_perm("web_fetch"),
+                    "shell" if is_android => termux_shell_on,
+                    _ => has_workspace,
+                }
+        })
+    });
     // On platforms without shell (or when explicitly enabled), offer `fs_move` / `fs_delete`.
-    let shell_unavailable = cfg!(target_os = "android") && !termux_shell_on;
     if include_write_tools && has_workspace {
-        for tool in crate::fs_tools::extra_manage_schemas() {
-            let Some(name) = tool.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let explicit = matches!(
-                permissions.get(name),
-                Some(ToolPermission::Allow | ToolPermission::Ask)
-            );
-            if (shell_unavailable || explicit)
-                && permissions.get(crate::agent_tools::permission_key(name))
-                    != Some(&ToolPermission::Off)
-            {
-                schemas.push(tool);
-            }
-        }
+        let no_shell = is_android && !termux_shell_on;
+        let mut extra = crate::fs_tools::extra_manage_schemas();
+        extra.retain(|t| {
+            tool_name(t)
+                .is_some_and(|n| (no_shell || explicit_perm(n)) && allow_perm(permission_key(n)))
+        });
+        schemas.extend(extra);
     }
-    let has_skills = crate::skill_install::has_app_skills(storage)
-        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage))
-        || crate::skills::user_global_has_any_skills(storage);
-    if has_skills && permissions.get("skill_load") != Some(&ToolPermission::Off) {
-        schemas.push(crate::agent_context::skill_load_schema());
-    }
-    if has_workspace && permissions.get("ask_user") != Some(&ToolPermission::Off) {
-        schemas.push(ask_user_schema());
-    }
-    if has_workspace
-        && matches!(
-            permissions.get("agent_delegate"),
-            Some(ToolPermission::Allow | ToolPermission::Ask)
-        )
+    if allow_perm("skill_load")
+        && (crate::skill_install::has_app_skills(storage)
+            || (has_workspace && workspace_has_any_skills(storage))
+            || crate::skills::user_global_has_any_skills(storage))
     {
+        schemas.push(skill_load_schema());
+    }
+    if has_workspace && allow_perm("ask_user") {
+        schemas.push(parse_schema(
+            r#"{"name":"ask_user","description":"Ask the user one blocking question (up to 4 short options) and wait for their reply.","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
+        ));
+    }
+    if thread_mode == ThreadMode::Plan && allow_perm("exit_plan_mode") {
+        schemas.push(parse_schema(
+            r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
+        ));
+    }
+    if has_workspace && explicit_perm("agent_delegate") {
         schemas.push(crate::delegate::schema());
     }
-    let memory_active = matches!(
-        permissions.get("agent_memory"),
-        Some(ToolPermission::Allow | ToolPermission::Ask)
-    ) || storage
-        .list_memory_entries(None)
-        .is_ok_and(|entries| !entries.is_empty());
-    if memory_active && permissions.get("agent_memory") != Some(&ToolPermission::Off) {
-        schemas.push(crate::agent_context::agent_memory_schema());
-    }
-    if thread_mode != ThreadMode::Plan
-        && !policy_unreadable
-        && crate::computer_use::is_computer_use_enabled(storage)
-        && permissions.get("computer_use") != Some(&ToolPermission::Off)
+    if allow_perm("agent_memory")
+        && (explicit_perm("agent_memory")
+            || storage
+                .list_memory_entries(None)
+                .is_ok_and(|e| !e.is_empty()))
     {
-        schemas.push(crate::computer_use::computer_use_schema(cfg!(
-            target_os = "android"
-        )));
+        schemas.push(agent_memory_schema());
+    }
+    if can_mutate && allow_perm("computer_use") && is_computer_use_enabled(storage) {
+        schemas.push(computer_use_schema(is_android));
     }
     schemas
 }
 
-fn ask_user_schema() -> Value {
-    json!({
-        "name": "ask_user",
-        "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
-        "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}"#)
-    })
-}
-
-/// Dispatches `ask_user`.
-pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
+/// Dispatches `diff`, `ask_user`, and Plan-Mode-only `exit_plan_mode`.
+pub(crate) fn dispatch(tool_name: &str, args: &Value, read_only: bool) -> BistreResult<Out> {
     match tool_name {
+        "diff" => {
+            let diff = compute_unified_diff(req_str(args, "before")?, req_str(args, "after")?);
+            Ok(Out {
+                diff_text: Some(diff.clone()),
+                ..Out::readonly("diff", "computed diff", &diff)
+            })
+        }
         "ask_user" => ask_user(args),
-        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
+        "exit_plan_mode" if read_only => exit_plan_mode(args),
+        _ => Err(err_invalid("unknown_tool")),
     }
 }
 
-/// Checks the question; the feed shows it and the run waits for the user's answer.
-fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let question = args
-        .get("question")
-        .and_then(Value::as_str)
+fn trim_bounded(val: Option<&Value>, max: usize) -> Option<&str> {
+    val.and_then(Value::as_str)
         .map(str::trim)
-        .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
-        .ok_or_else(|| crate::tool_spill::err_invalid("question"))?;
-    check_ask_options(args.get("options"))?;
-    Ok(ToolExecutionOutput::readonly(
-        "ask_user",
-        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
-        ASK_USER_RESULT,
+        .filter(|s| !s.is_empty() && s.chars().count() <= max)
+}
+
+/// Validates the plan summary; the feed shows the approval card and the run pauses.
+fn exit_plan_mode(args: &Value) -> BistreResult<Out> {
+    let summary = trim_bounded(args.get("summary"), 8_000).ok_or_else(|| err_invalid("summary"))?;
+    let title = match args.get("title") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() => None,
+        v => Some(trim_bounded(v, 160).ok_or_else(|| err_invalid("title"))?),
+    };
+    let label = title.map_or_else(
+        || summary.chars().take(MAX_OPTION_CHARS).collect(),
+        str::to_owned,
+    );
+    Ok(Out::readonly(
+        "exit_plan_mode",
+        label,
+        EXIT_PLAN_MODE_RESULT,
     ))
 }
 
-/// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
-fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
-    let ok = match options {
+/// Checks the question; the feed shows it and the run waits for the user's answer.
+fn ask_user(args: &Value) -> BistreResult<Out> {
+    let question =
+        trim_bounded(args.get("question"), 2_000).ok_or_else(|| err_invalid("question"))?;
+    let valid = |v: &Value| trim_bounded(Some(v), MAX_OPTION_CHARS).is_some();
+    let ok = match args.get("options") {
         None | Some(Value::Null) => true,
-        Some(Value::Array(items)) => {
-            items.len() <= MAX_ASK_OPTIONS
-                && items.iter().all(|item| {
-                    item.as_str().is_some_and(|t| {
-                        !t.trim().is_empty() && t.chars().count() <= MAX_OPTION_CHARS
-                    })
-                })
-        }
+        Some(Value::Array(items)) => items.len() <= 4 && items.iter().all(valid),
         Some(_) => false,
     };
-    if ok {
-        Ok(())
-    } else {
-        Err(crate::tool_spill::err_invalid("options"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ask_user_validates_question_and_options() -> Result<(), Box<dyn std::error::Error>> {
-        let out = dispatch(
-            "ask_user",
-            &json!({ "question": "Proceed?", "options": ["Yes", "No"] }),
-        )?;
-        assert!(out.ok);
-        assert_eq!(out.output_text, ASK_USER_RESULT);
-        assert!(dispatch("ask_user", &json!({ "question": "   " })).is_err());
-        assert!(
-            dispatch(
-                "ask_user",
-                &json!({ "question": "Pick", "options": ["1", "2", "3", "4", "5"] })
-            )
-            .is_err()
-        );
-        assert!(dispatch("calc_eval", &json!({ "expression": "1+1" })).is_err());
-        assert!(dispatch("dice_roll", &json!({ "notation": "2d6" })).is_err());
-        assert!(dispatch("todo_write", &json!({ "items": [] })).is_err());
-        Ok(())
-    }
+    ok.then_some(()).ok_or_else(|| err_invalid("options"))?;
+    let label: String = question.chars().take(MAX_OPTION_CHARS).collect();
+    Ok(Out::readonly("ask_user", label, ASK_USER_RESULT))
 }

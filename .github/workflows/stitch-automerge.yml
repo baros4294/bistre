@@ -8,7 +8,11 @@ name: Stitch auto-merge
 # metadata-only release PRs touching the strict release allowlist with matching, strictly
 # increasing SemVer 2.0.0 versions in both manifests and a matching `## v<version>` section in
 # CHANGELOG.md—and requires `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
-# exact head SHA before squash-merging, deleting its branch, and dispatching CI on main.
+# exact head SHA, plus strict base freshness (`mergeable == true`, `mergeable_state == "clean"`,
+# `behind_by == 0`), before squash-merging at most one PR per sweep, deleting its branch, and
+# coalescing post-merge CI on `main`. When no eligible PR is up to date with `main`, refreshes at
+# most one green stale candidate via the `update-branch` API using `STITCH_AUTOMERGE_TOKEN` so
+# fresh `pull_request` checks trigger.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
     workflows: ["CI"]
@@ -52,6 +56,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: stitch-automerge
     permissions:
       contents: write # squash-merge verified Stitch pull requests and delete their head branches
       pull-requests: write # squash-merge verified Stitch pull requests via gh
@@ -61,6 +66,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_BRANCH_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -71,6 +77,7 @@ jobs:
           work_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stitch-automerge-XXXXXX")"
           trap 'rm -rf "$work_dir"' EXIT
           merged_flag="${work_dir}/merged"
+          stale_candidate_file="${work_dir}/stale-candidate"
 
           list_ready_stitch_prs_graphql() {
             local owner="${REPO%%/*}"
@@ -665,16 +672,24 @@ jobs:
                 fi
                 sleep 2
               done
-              if [ "$mergeable" != "true" ]; then
-                echo "PR #${number} is not mergeable (mergeable=${mergeable}, state=${mergeable_state}); leaving open for Stitch Loop."
-                exit 0
-              fi
 
-              if gh pr merge "$number" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"; then
-                echo "Squash-merged PR #${number} (${head_sha})."
-                touch "$merged_flag"
+              behind_by="$(gh api "repos/${REPO}/compare/main...${head_sha}" --jq '.behind_by // -1')"
+              echo "PR #${number} freshness check: mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}"
+
+              if [ "$mergeable" = "true" ] && [ "$mergeable_state" = "clean" ] && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -eq 0 ]; then
+                if gh pr merge "$number" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"; then
+                  echo "Squash-merged PR #${number} (${head_sha})."
+                  touch "$merged_flag"
+                else
+                  echo "PR #${number} could not be merged right now (likely conflict or updated head); leaving open."
+                fi
+              elif [ "$mergeable" = "true" ] && { [ "$mergeable_state" = "behind" ] || [ "$mergeable_state" = "clean" ]; } && [[ "$behind_by" =~ ^[0-9]+$ ]] && [ "$behind_by" -gt 0 ]; then
+                echo "PR #${number} is behind main by ${behind_by} commit(s) (state=${mergeable_state}); refusing stale-base merge."
+                if [ ! -f "$stale_candidate_file" ]; then
+                  printf '%s\t%s\n' "$number" "$head_sha" > "$stale_candidate_file"
+                fi
               else
-                echo "PR #${number} could not be merged right now (likely conflict or updated head); leaving open."
+                echo "PR #${number} is not clean/up-to-date (mergeable=${mergeable}, state=${mergeable_state}, behind_by=${behind_by}); leaving open for Stitch Loop."
               fi
             )
             rc=$?
@@ -683,10 +698,38 @@ jobs:
               echo "::warning::PR #${number} evaluation failed (exit ${rc}); continuing sweep." >&2
               continue
             fi
+            if [ -f "$merged_flag" ]; then
+              echo "Serialized merge limit reached (1 PR merged in this sweep); exiting merge loop."
+              break
+            fi
           done <<<"$pr_numbers"
 
           if [ -f "$merged_flag" ]; then
             # A push made with GITHUB_TOKEN never starts a workflow run, but workflow_dispatch
-            # always does: run CI on the merged main so it is tested and its caches are saved.
-            gh workflow run ci.yml --repo "$REPO" --ref main
+            # always does: coalesce post-merge CI on main so an already queued or running run
+            # for the current main SHA is not duplicated or cancelled.
+            main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
+            active_main_run=""
+            if [[ "$main_sha" =~ $valid_sha ]]; then
+              active_main_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${main_sha}&per_page=10" \
+                --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested")] | first | .id // empty')"
+            fi
+            if [ -n "$active_main_run" ]; then
+              echo "CI is already queued or running on main (${main_sha}, run ${active_main_run}); skipping duplicate workflow_dispatch."
+            else
+              gh workflow run ci.yml --repo "$REPO" --ref main
+            fi
+          elif [ -f "$stale_candidate_file" ]; then
+            IFS=$'\t' read -r stale_number stale_head_sha < "$stale_candidate_file"
+            if [ -n "${UPDATE_BRANCH_TOKEN:-}" ]; then
+              echo "Refreshing single next-to-merge stale candidate PR #${stale_number} (${stale_head_sha}) against main."
+              if GH_TOKEN="$UPDATE_BRANCH_TOKEN" gh api -X PUT "repos/${REPO}/pulls/${stale_number}/update-branch" \
+                -f expected_head_sha="${stale_head_sha}" --silent; then
+                echo "Updated PR #${stale_number} branch against main; waiting for fresh pull_request checks."
+              else
+                echo "::warning::Failed to update PR #${stale_number} branch against main (likely conflict or updated head)." >&2
+              fi
+            else
+              echo "::warning::PR #${stale_number} is behind main, but STITCH_AUTOMERGE_TOKEN is not configured; skipping update-branch so GITHUB_TOKEN does not suppress pull_request triggers." >&2
+            fi
           fi

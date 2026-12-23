@@ -63,17 +63,15 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller,
-        effectivePreset = ctrl.effectiveTrustPreset,
-        toolsOff = effectivePreset == 'off',
-        webSearch = ctrl.effectiveWebSearchEndpoint,
+        l10n = BistreLocalizations.of(context),
+        ctrl = widget.controller,
+        toolsOff = ctrl.effectiveTrustPreset == 'off',
         label = l10n.t(L10nKey.chatToolsButton);
-    final hasActiveTool =
+    final active =
         (!toolsOff &&
-            (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
+            (ctrl.workspaceRootPath.isNotEmpty ||
+                ctrl.effectiveWebSearchEndpoint.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
-        ctrl.activeThreadMode == 'plan' ||
         !ctrl.isPersistentMode;
 
     return anchoredPopoverTrigger(
@@ -83,7 +81,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       builder: (_, isOpen) => ComposerGhostChip(
         label: widget.compact ? '' : label,
         semanticsLabel: label,
-        active: hasActiveTool,
+        active: active,
         expanded: isOpen,
         leading: Row(
           mainAxisSize: MainAxisSize.min,
@@ -91,16 +89,15 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           children: [
             BistreUiIcon.terminal.glyph(
               14,
-              hasActiveTool ? theme.accentBrass : theme.inkSecondary,
+              active ? theme.accentBrass : theme.inkSecondary,
             ),
-            if (hasActiveTool)
-              Container(
-                width: 6,
-                height: 6,
+            if (active)
+              DecoratedBox(
                 decoration: BoxDecoration(
                   color: theme.accentBrass,
                   shape: BoxShape.circle,
                 ),
+                child: const SizedBox.square(dimension: 6),
               ),
           ],
         ),
@@ -115,19 +112,20 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   Widget _buildPopover(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
-        tr = l10n.t;
-    final ctrl = widget.controller,
+        tr = l10n.t,
+        ctrl = widget.controller,
         workspace = ctrl.workspaceRootPath,
         effectivePreset = ctrl.effectiveTrustPreset,
         toolsOff = effectivePreset == 'off',
         webSearch = ctrl.effectiveWebSearchEndpoint,
-        asst = ctrl.activeAssistant,
-        hasOverride = ctrl.activeAssistantHasToolOverrides;
+        asst = ctrl.activeAssistant;
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
     Widget row(Widget a, Widget b, {double gap = 8}) =>
         Row(spacing: gap, children: [a.exp, b]);
+    Widget cap(L10nKey k, {Color? color, bool header = false}) =>
+        InkText.caption(tr(k), color: color, isHeader: header);
     return BistreAnchoredPopover(
       anchorContext: this.context,
       link: _link,
@@ -157,10 +155,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ...div,
           // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
           if (ctrl.activeThread != null) ...[
-            InkText.caption(
-              tr(L10nKey.chatModeHeading),
+            cap(
+              L10nKey.chatModeHeading,
               color: theme.inkSecondary,
-              isHeader: true,
+              header: true,
             ),
             const SizedBox(height: 6),
             BistreSegmentedControl(
@@ -183,11 +181,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 2,
                 children: [
-                  InkText.caption(
-                    tr(L10nKey.chatPersistentMode),
-                    color: theme.inkPrimary,
-                  ),
-                  InkText.caption(tr(L10nKey.chatPersistentModeHint)),
+                  cap(L10nKey.chatPersistentMode, color: theme.inkPrimary),
+                  cap(L10nKey.chatPersistentModeHint),
                 ],
               ),
               BistreSwitch(
@@ -200,10 +195,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ],
           // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
           row(
-            InkText.caption(
-              tr(L10nKey.settingsTrustPresetHeading),
+            cap(
+              L10nKey.settingsTrustPresetHeading,
               color: theme.inkSecondary,
-              isHeader: true,
+              header: true,
             ),
             BistreDropdown(
               key: const ValueKey('composer_tool_access_dropdown'),
@@ -213,7 +208,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               options: trustPresetOptions(l10n),
             ),
           ),
-          if (hasOverride && asst != null) ...[
+          if (ctrl.activeAssistantHasToolOverrides && asst != null) ...[
             const SizedBox(height: 6),
             row(
               InkText.caption(
@@ -232,7 +227,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             ),
           ],
           const SizedBox(height: 5),
-          InkText.caption(tr(trustPresetDescriptionKey(effectivePreset))),
+          cap(trustPresetDescriptionKey(effectivePreset)),
           ...div,
           // 3. Workspace folder with native OS folder picker
           row(
@@ -265,15 +260,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               icon: BistreUiIcon.globe,
               label: tr(L10nKey.chatToolsWebSearch),
               muted: toolsOff,
-              detail: toolsOff && webSearch.isNotEmpty
+              detail: webSearch.isEmpty
+                  ? null
+                  : toolsOff
                   ? tr(L10nKey.chatToolsPausedByTrustOff)
-                  : webSearch.isNotEmpty
-                  ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                        ? tr(L10nKey.settingsAgentWebFree)
-                        : webSearch.startsWith('searxng:')
-                        ? webSearch.substring('searxng:'.length)
-                        : webSearch)
-                  : null,
+                  : webSearch == 'auto' || webSearch == 'duckduckgo'
+                  ? tr(L10nKey.settingsAgentWebFree)
+                  : webSearch.replaceFirst('searxng:', ''),
               active: !toolsOff && webSearch.isNotEmpty,
             ),
             BistreSwitch(
@@ -287,10 +280,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             gap: 6,
           ),
           ...div,
-          InkText.caption(
-            tr(L10nKey.chatToolsPrefillLabel),
-            color: theme.inkSecondary,
-          ),
+          cap(L10nKey.chatToolsPrefillLabel, color: theme.inkSecondary),
           const SizedBox(height: BistreSpacing.s4),
           QuillInput(
             controller: _prefillCtrl,
@@ -307,6 +297,29 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
       ),
     );
   }
+}
+
+/// Dedicated composer pill displaying Plan Mode status and toggling Act <-> Plan on click.
+Widget buildComposerPlanModePill(
+  BuildContext context,
+  FolioController ctrl, {
+  Key? key,
+  bool compact = false,
+}) {
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  final isPlan = ctrl.activeThreadMode == 'plan', label = l.t(L10nKey.modePlan);
+  return ComposerGhostChip(
+    key: key,
+    label: compact && !isPlan ? '' : label,
+    semanticsLabel: isPlan ? label : l.t(L10nKey.shortcutTogglePlanMode),
+    active: isPlan,
+    leading: BistreUiIcon.document.glyph(
+      14,
+      isPlan ? t.accentBrass : t.inkSecondary,
+    ),
+    onPressed: () =>
+        unawaited(ctrl.setActiveThreadMode(isPlan ? 'act' : 'plan')),
+  );
 }
 
 Widget _statusRow(

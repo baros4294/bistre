@@ -207,7 +207,7 @@ pub fn should_auto_approve_tool(
     if tool_name == "computer_use" {
         return false;
     }
-    if tool_name == "ask_user" {
+    if matches!(tool_name, "ask_user" | "exit_plan_mode") {
         return true;
     }
     let strict = trust_preset == TrustPreset::Strict;

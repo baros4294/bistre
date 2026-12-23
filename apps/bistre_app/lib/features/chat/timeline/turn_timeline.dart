@@ -33,7 +33,7 @@ final class ToolTimelineStep extends TurnTimelineStep {
   final ToolActivityEntry entry;
 }
 
-/// One grouped entry in the chat feed: either a standalone node (user, compaction, ask_user)
+/// One grouped entry in the chat feed: either a standalone node (user, compaction, ask_user, exit_plan_mode)
 /// or a unified assistant turn that combines preceding tool/thought steps with its reply node.
 sealed class FeedEntry {
   const FeedEntry();
@@ -254,8 +254,7 @@ GroupedVisibleFeed groupVisibleNodes(
   var i = 0;
   while (i < nodes.length) {
     final node = nodes[i];
-    final asked = askUserQuestionOf(nodes, i);
-    if (asked != null ||
+    if (isStandaloneToolCard(nodes, i) ||
         node.role == 'user' ||
         node.role == 'compaction_summary') {
       entries.add(SingleNodeFeedEntry(node: node, nodeIndex: i));
@@ -294,10 +293,10 @@ GroupedVisibleFeed groupVisibleNodes(
         }
       }
 
-      // 1. Consume intermediate tool/thought steps (stopping before ask_user or final reply).
+      // 1. Consume intermediate tool/thought steps (stopping before standalone cards or final reply).
       while (i < nodes.length &&
           isToolStepNode(nodes[i]) &&
-          askUserQuestionOf(nodes, i) == null) {
+          !isStandaloneToolCard(nodes, i)) {
         i++;
       }
       if (i > start) {
