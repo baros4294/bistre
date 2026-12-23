@@ -509,9 +509,7 @@ fn evaluate_goal_check_step(
 #[path = "../steering.rs"]
 mod steering;
 
-pub(crate) use steering::{
-    format_turn_meter, has_pending_steer_lane, take_steering, take_steering_in_lane,
-};
+pub(crate) use steering::{format_turn_meter, has_pending_steer_lane, take_steering};
 
 /// Injects one or more completed background shell/subagent wakeups into the branch and starts
 /// the next model turn without burning tokens on polling.
@@ -553,12 +551,12 @@ pub(crate) fn continue_with_bg_wakeups(
 }
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).
-struct RunTurn<'a> {
-    storage: &'a StorageHandle,
-    events_tx: &'a broadcast::Sender<EngineEvent>,
-    thread_id: &'a str,
-    run_id: &'a str,
-    total_cost: MoneyMicros,
+pub(crate) struct RunTurn<'a> {
+    pub(crate) storage: &'a StorageHandle,
+    pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(crate) thread_id: &'a str,
+    pub(crate) run_id: &'a str,
+    pub(crate) total_cost: MoneyMicros,
 }
 
 impl RunTurn<'_> {

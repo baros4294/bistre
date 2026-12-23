@@ -66,7 +66,7 @@ impl DurableRun<'_> {
         let manual_src = self.manual_continue_source_id.take();
         let strip_tools = strip_unexecuted || combined.cancelled;
         let committed_assistant_id = self.commit_step_reply_if_nonempty(
-            step,
+            Some(step),
             request_id,
             elapsed_ms,
             cost_known,
@@ -374,7 +374,7 @@ impl DurableRun<'_> {
     )]
     pub(super) fn commit_step_reply_if_nonempty(
         &mut self,
-        step: &PreparedStep,
+        step: Option<&PreparedStep>,
         request_id: &str,
         elapsed_ms: i64,
         cost_known: bool,
@@ -393,8 +393,8 @@ impl DurableRun<'_> {
             dialect: self.provider.dialect,
             provider_id: self.provider.id.clone(),
             model_id: self.model.to_owned(),
-            system_hash: step.replay_ctx.system_hash.clone(),
-            tools_hash: step.replay_ctx.tools_hash.clone(),
+            system_hash: step.map_or_else(String::new, |s| s.replay_ctx.system_hash.clone()),
+            tools_hash: step.map_or_else(String::new, |s| s.replay_ctx.tools_hash.clone()),
         });
         let store_enabled = combined.store_enabled;
         crate::run_commit::commit_assistant_reply(

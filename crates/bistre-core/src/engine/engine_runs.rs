@@ -328,14 +328,16 @@ impl DurableRun<'_> {
             );
         }
         if batch.steered
-            && let Some(next) = crate::turn_context::take_steering_in_lane(
-                self.storage,
-                self.events_tx,
-                self.thread_id,
-                self.run_id,
+            && let Some(next) = (crate::turn_context::RunTurn {
+                storage: self.storage,
+                events_tx: self.events_tx,
+                thread_id: self.thread_id,
+                run_id: self.run_id,
+                total_cost: self.total_cost,
+            })
+            .take_steering_in_lane(
                 &self.current_parent_id,
                 &mut self.step_index,
-                self.total_cost,
                 Some(bistre_protocol::SteeringLane::Steer),
             )
         {
@@ -434,25 +436,25 @@ impl DurableRun<'_> {
     }
 
     async fn finalize(mut self) -> (String, bool) {
-        if let Some(partial) = self.accumulated_res.take() {
+        if let Some(mut partial) = self.accumulated_res.take()
+            && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
+        {
+            partial.interrupted = true;
             let manual_src = self.manual_continue_source_id.take();
-            let commit_fail = crate::run_commit::commit_interrupted_partial(
-                self.storage,
-                self.services,
-                self.events_tx,
-                self.thread_id,
-                self.run_id,
-                &self.current_parent_id,
-                self.provider,
-                self.model,
-                self.step_index,
-                i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX),
+            let req_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
+            let elapsed = i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
+            let prev_fail = self.failed_key.take();
+            drop(self.commit_step_reply_if_nonempty(
+                None,
+                &req_id,
+                elapsed,
                 self.any_cost_known,
+                &mut partial,
                 manual_src.as_deref(),
-                partial,
-            );
-            if self.failed_key.is_none() {
-                self.failed_key = commit_fail;
+                true,
+            ));
+            if prev_fail.is_some() {
+                self.failed_key = prev_fail;
             }
         }
         self.services.host_actions.clear_run(self.run_id);

@@ -6,73 +6,60 @@ use tokio::sync::broadcast;
 
 use super::{RunTurn, Steering, emit, emit_diag, evaluate_goal_check_step};
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches take_steering signature for lane-scoped turn-handoff commit."
-)]
-pub(crate) fn take_steering_in_lane(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    thread_id: &str,
-    run_id: &str,
-    parent_id: &str,
-    step_index: &mut u32,
-    total_cost: MoneyMicros,
-    lane: Option<SteeringLane>,
-) -> Option<Steering> {
-    let tid = thread_id.to_owned();
-    let res = match lane {
-        Some(l) => storage.drain_pending_steering_in_lane(tid, l),
-        None => storage.drain_pending_steering(tid),
-    };
-    let pending = match res {
-        Ok(pending) if pending.is_empty() => return None,
-        Ok(pending) => pending,
-        Err(err) => {
-            emit_diag(events_tx, err.key, "steering_queue_unavailable");
-            return Some(Steering::Failed(None));
-        }
-    };
-    let pending_count = if lane.is_some() {
-        storage
-            .list_pending_steering(thread_id)
-            .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX))
-    } else {
-        0
-    };
-    emit(
-        events_tx,
-        EngineEvent::SteeringQueueChanged {
-            thread_id: thread_id.to_owned(),
-            pending_count,
-        },
-    );
-    let steer_text = pending
-        .iter()
-        .map(|m| m.content.as_str())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let meta = serde_json::json!({
-        "steered_mid_run": true,
-        "steering_lane": lane.map(SteeringLane::as_str),
-        crate::goal::TURN_ORIGIN_KEY: "steering",
-        "run_id": run_id,
-    })
-    .to_string();
-    let run = RunTurn {
-        storage,
-        events_tx,
-        thread_id,
-        run_id,
-        total_cost,
-    };
-    Some(run.continue_with(
-        parent_id.to_owned(),
-        &steer_text,
-        meta,
-        "steering",
-        step_index,
-    ))
+impl RunTurn<'_> {
+    pub(crate) fn take_steering_in_lane(
+        &self,
+        parent_id: &str,
+        step_index: &mut u32,
+        lane: Option<SteeringLane>,
+    ) -> Option<Steering> {
+        let tid = self.thread_id.to_owned();
+        let res = match lane {
+            Some(l) => self.storage.drain_pending_steering_in_lane(tid, l),
+            None => self.storage.drain_pending_steering(tid),
+        };
+        let pending = match res {
+            Ok(pending) if pending.is_empty() => return None,
+            Ok(pending) => pending,
+            Err(err) => {
+                emit_diag(self.events_tx, err.key, "steering_queue_unavailable");
+                return Some(Steering::Failed(None));
+            }
+        };
+        let pending_count = if lane.is_some() {
+            self.storage
+                .list_pending_steering(self.thread_id)
+                .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX))
+        } else {
+            0
+        };
+        emit(
+            self.events_tx,
+            EngineEvent::SteeringQueueChanged {
+                thread_id: self.thread_id.to_owned(),
+                pending_count,
+            },
+        );
+        let steer_text = pending
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let meta = serde_json::json!({
+            "steered_mid_run": true,
+            "steering_lane": lane.map(SteeringLane::as_str),
+            crate::goal::TURN_ORIGIN_KEY: "steering",
+            "run_id": self.run_id,
+        })
+        .to_string();
+        Some(self.continue_with(
+            parent_id.to_owned(),
+            &steer_text,
+            meta,
+            "steering",
+            step_index,
+        ))
+    }
 }
 
 pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -> bool {
@@ -99,19 +86,15 @@ pub(crate) fn take_steering(
     total_cost: MoneyMicros,
     policy: crate::goal::GoalCheckPolicy,
 ) -> Steering {
-    take_steering_in_lane(
-        storage, events_tx, thread_id, run_id, &parent_id, step_index, total_cost, None,
-    )
-    .unwrap_or_else(|| {
-        let run = RunTurn {
-            storage,
-            events_tx,
-            thread_id,
-            run_id,
-            total_cost,
-        };
-        evaluate_goal_check_step(&run, parent_id, step_index, policy)
-    })
+    let run = RunTurn {
+        storage,
+        events_tx,
+        thread_id,
+        run_id,
+        total_cost,
+    };
+    run.take_steering_in_lane(&parent_id, step_index, None)
+        .unwrap_or_else(|| evaluate_goal_check_step(&run, parent_id, step_index, policy))
 }
 
 #[expect(

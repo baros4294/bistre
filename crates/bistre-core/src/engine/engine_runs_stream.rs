@@ -337,7 +337,7 @@ impl DurableRun<'_> {
             let manual_src = self.manual_continue_source_id.take();
             partial.interrupted = true;
             if let Some(saved_id) = self.commit_step_reply_if_nonempty(
-                step,
+                Some(step),
                 request_id,
                 elapsed_ms,
                 self.any_cost_known,
@@ -402,7 +402,7 @@ impl DurableRun<'_> {
         );
         let manual_src = self.manual_continue_source_id.take();
         drop(self.commit_step_reply_if_nonempty(
-            step,
+            Some(step),
             request_id,
             elapsed_ms,
             self.any_cost_known,
