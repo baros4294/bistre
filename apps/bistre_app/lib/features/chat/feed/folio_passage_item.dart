@@ -207,11 +207,11 @@ class _PassageItemState extends State<PassageItem>
                   isAssistant,
                 ),
               if (isAssistant && widget.node.isIncomplete)
-                (const EdgeInsetsDirectional.only(top: 8)).pad(
+                BistreSpacing.only(t: 8).pad(
                   Row(
+                    spacing: 6,
                     children: [
                       BistreUiIcon.info.glyph(13, theme.statusWarn),
-                      const SizedBox(width: 6),
                       InkText.caption(
                         l10n.t(
                           widget.node.truncated
@@ -220,15 +220,13 @@ class _PassageItemState extends State<PassageItem>
                         ),
                         color: theme.inkSecondary,
                       ).exp,
-                      if (widget.onContinue case final onContinue?) ...[
-                        const SizedBox(width: 8),
+                      if (widget.onContinue case final onContinue?)
                         EngravedButton(
                           label: l10n.t(L10nKey.chatActionContinue),
                           primary: true,
                           compact: true,
                           onPressed: onContinue,
                         ),
-                      ],
                     ],
                   ),
                 ),
@@ -291,16 +289,16 @@ class _PassageItemState extends State<PassageItem>
     final contentBody = widget.isExcluded && !editing
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s4,
             children: [
               InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
-              const SizedBox(height: BistreSpacing.s4),
               DecoratedBox(
                 decoration: BoxDecoration(
                   border: BorderDirectional(
                     start: BorderSide(color: theme.borderHairline, width: 2),
                   ),
                 ),
-                child: (const EdgeInsetsDirectional.only(start: 10)).pad(
+                child: BistreSpacing.only(s: 10).pad(
                   BistreTheme(data: excludedMutedTheme(theme), child: readBody),
                 ),
               ),
@@ -322,18 +320,17 @@ class _PassageItemState extends State<PassageItem>
       if (isAssistant) {
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
-        inner = (const EdgeInsetsDirectional.symmetric(vertical: 6)).pad(
+        inner = BistreSpacing.symV(6).pad(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 4,
             children: [
-              (const EdgeInsetsDirectional.symmetric(horizontal: 4))
-                  .pad(speakerHeader),
-              const SizedBox(height: 6),
+              BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
               FolioSurface(
                 tone: FolioTone.elevated,
                 padding: phone
-                    ? const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 12)
-                    : const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 14),
+                    ? BistreSpacing.steb(12, 10, 12, 12)
+                    : BistreSpacing.steb(16, 12, 16, 14),
                 borderRadius: 14,
                 boxShadow: theme.cardShadow,
                 child: contentBody,
@@ -341,7 +338,7 @@ class _PassageItemState extends State<PassageItem>
               if (phone)
                 _phoneBar(
                   actionBar,
-                  pad: BistreSpacing.steb(4, 4, 4, 0),
+                  pad: BistreSpacing.steb(4, 0, 4, 0),
                   alignStart: true,
                 ),
             ],
@@ -356,9 +353,9 @@ class _PassageItemState extends State<PassageItem>
                   IntrinsicWidth(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 4,
                       children: [
                         BistreSpacing.xy(4, 0).pad(speakerHeader),
-                        const SizedBox(height: 4),
                         FolioSurface(
                           padding: BistreSpacing.xy(
                             phone ? 12 : 15,
@@ -398,11 +395,11 @@ class _PassageItemState extends State<PassageItem>
                   .pad(
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
                       children: [
                         speakerHeader,
-                        const SizedBox(height: 6),
                         contentBody,
-                        if (phone) _phoneBar(actionBar),
+                        if (phone) _phoneBar(actionBar, pad: EdgeInsets.zero),
                       ],
                     ),
                   ),
@@ -454,6 +451,7 @@ class _PassageItemState extends State<PassageItem>
     bool isAssistant,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
     children: [
       QuillInput(
         controller: editCtrl,
@@ -464,7 +462,6 @@ class _PassageItemState extends State<PassageItem>
         submitOnEnter: false,
         onSubmitted: () => unawaited(_submitEdit()),
       ),
-      const SizedBox(height: 8),
       // Wraps so a long save label at phone width or 200% text moves to its own line.
       Wrap(
         alignment: WrapAlignment.end,
@@ -573,8 +570,9 @@ class _PassageItemState extends State<PassageItem>
     const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
     return Row(
+      spacing: BistreSpacing.s8,
       children: [
-        if (showLeadingIcon) ...[
+        if (showLeadingIcon)
           if (isAssistant)
             LabIcon(
               iconSlug: usage?.iconSlug.isNotEmpty == true
@@ -598,8 +596,6 @@ class _PassageItemState extends State<PassageItem>
             )
           else
             BistreUiIcon.user.glyph(14, theme.inkSecondary),
-          const SizedBox(width: BistreSpacing.s8),
-        ],
         // One line: the name, then the model label, which shortens first. The free room
         // stays before the actions, so they sit at the end of the row; when even a short
         // name cannot sit beside them (a phone at 200% text) they drop below it.
@@ -656,6 +652,7 @@ class _PassageItemState extends State<PassageItem>
         .scale(kCollapsedMessageHeight);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: BistreSpacing.s4,
       children: [
         if (_longOpen)
           message
@@ -666,7 +663,6 @@ class _PassageItemState extends State<PassageItem>
               child: message,
             ).constrain(maxHeight: height),
           ),
-        const SizedBox(height: BistreSpacing.s4),
         EngravedButton(
           label: l10n.t(
             _longOpen ? L10nKey.chatActionShowLess : L10nKey.chatActionShowMore,
@@ -738,7 +734,9 @@ class _PassageItemState extends State<PassageItem>
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (branch != null && widget.onBranchDelta != null) ...[
-            PassageBranchPager(
+            buildPassageBranchPager(
+              theme,
+              l10n,
               index: branch.index,
               total: branch.total,
               onDelta: widget.onBranchDelta!,
