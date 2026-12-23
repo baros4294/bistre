@@ -41,7 +41,7 @@ async fn run_helper(
 }
 
 /// The folder picker waits for the user, but never forever.
-pub const PICKER_TIMEOUT: Duration = Duration::from_secs(600);
+pub const PICKER_TIMEOUT: Duration = Duration::from_mins(10);
 /// Notifications and `xdg-open` hand off to a desktop service and return at once.
 pub const HANDOFF_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longest notification title or body passed on (in characters).

@@ -153,7 +153,7 @@ fn provider_client_builder() -> reqwest::ClientBuilder {
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(INITIAL_LINE_TIMEOUT)
         .tcp_keepalive(Duration::from_secs(15))
-        .pool_idle_timeout(Duration::from_secs(60))
+        .pool_idle_timeout(Duration::from_mins(1))
         .http2_keep_alive_interval(Some(Duration::from_secs(20)))
         .http2_keep_alive_timeout(Duration::from_secs(10))
         .http2_keep_alive_while_idle(false)
@@ -245,7 +245,7 @@ pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
             }
         }))
         .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+        .read_timeout(Duration::from_mins(1))
         .build()
         .map_err(|_| crate::err_internal("ota_client_init"))
 }
@@ -273,8 +273,8 @@ pub(crate) fn sync_client() -> BistreResult<reqwest::Client> {
         .user_agent(USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
-        .timeout(Duration::from_secs(300))
+        .read_timeout(Duration::from_mins(1))
+        .timeout(Duration::from_mins(5))
         .build()
         .map_err(|_| crate::err_internal("sync_client_init"))
 }
@@ -297,7 +297,7 @@ pub(crate) fn public_web_client(
 ) -> Result<reqwest::Client, reqwest::Error> {
     public_builder(resolver)
         .read_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(60))
+        .timeout(Duration::from_mins(1))
         .build()
 }
 

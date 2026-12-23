@@ -23,11 +23,11 @@ use crate::mcp_era::{
 
 const MAX_STDIO_SESSIONS: usize = 64;
 pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
-pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_secs(600);
+pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
 /// Default deadline for stdio `ping` liveness checks (`A-133`).
 const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
 /// Idle duration after which a reused stdio session is verified with a bounded `ping` (`A-133`).
-const STDIO_IDLE_PING_AFTER: Duration = Duration::from_secs(60);
+const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
 
 static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));

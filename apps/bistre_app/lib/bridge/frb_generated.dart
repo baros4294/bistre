@@ -109,6 +109,8 @@ abstract class BistreRustLibApi extends BaseApi {
 
   Future<void> crateApiReconnectEventStream();
 
+  Future<void> crateApiUnsubscribeEvents();
+
   String crateApiResolveProviderEndpointJson({
     required String dialect,
     required String baseUrl,
@@ -397,6 +399,33 @@ class BistreRustLibApiImpl extends BistreRustLibApiImplPlatform
 
   TaskConstMeta get kCrateApiReconnectEventStreamConstMeta =>
       const TaskConstMeta(debugName: "reconnect_event_stream", argNames: []);
+
+  @override
+  Future<void> crateApiUnsubscribeEvents() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiUnsubscribeEventsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiUnsubscribeEventsConstMeta =>
+      const TaskConstMeta(debugName: "unsubscribe_events", argNames: []);
 
   @override
   String crateApiResolveProviderEndpointJson({

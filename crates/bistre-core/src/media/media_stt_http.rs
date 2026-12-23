@@ -17,7 +17,7 @@ use super::media_gen_http::{
 use crate::credentials::{KeyRing, is_key_failover_status};
 
 /// Per-attempt timeout for STT HTTP requests (`/audio/transcriptions` or Gemini audio).
-const STT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const STT_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
 /// Body-read deadline for an STT JSON response.
 const STT_BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum STT JSON response payload (2 MiB).

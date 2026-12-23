@@ -395,7 +395,7 @@ fn spawn_linux_package_relaunch(data_dir: &Path, app: &Path) -> BistreResult<()>
 
 /// How long the password prompt and the package install may take together.
 #[cfg(not(any(windows, target_os = "android")))]
-const PACKAGE_INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+const PACKAGE_INSTALL_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(10);
 
 #[cfg(not(any(windows, target_os = "android")))]
 fn probe_host_dnf_flavor(has_tool: impl Fn(&str) -> bool) -> Option<DnfFlavor> {
