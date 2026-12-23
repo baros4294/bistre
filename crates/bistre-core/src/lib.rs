@@ -230,6 +230,11 @@ impl std::fmt::Debug for InProcessEngine {
     }
 }
 
+fn non_empty(s: &str) -> Option<&str> {
+    let t = s.trim();
+    (!t.is_empty()).then_some(t)
+}
+
 impl InProcessEngine {
     /// Opens the local SQLite WAL store and OS-backed `SecretVault` inside `data_dir`.
     /// `vault_key` seals the vault on Linux/Android (see [`vault_key::resolve_vault_key`]); Windows
@@ -435,25 +440,42 @@ impl InProcessEngine {
         profile
     }
 
-    fn enforce_wallet_shield(
+    fn select_provider_profile(
         &self,
         settings: &AppSettings,
-        provider: &ProviderProfile,
-    ) -> BistreResult<()> {
-        if net::is_loopback_url(&provider.base_url) {
-            return Ok(());
-        }
-        let Some(ceiling) = settings.wallet_daily_ceiling_micros else {
-            // Explicit Unlimited mode (`None`) imposes no daily cap.
-            return Ok(());
-        };
-        let spent_today = self
+        default_models: &provider_prefs::DefaultModelsPrefs,
+        pinned_provider_id: Option<&str>,
+    ) -> BistreResult<(ProviderProfile, KeyRing)> {
+        let profiles: Vec<ProviderProfile> = self
             .storage
-            .sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-        if spent_today >= ceiling {
-            return Err(BistreError::new(DiagnosticKey::WalletCeilingExceeded));
+            .list_providers()?
+            .into_iter()
+            .map(|p| self.hydrate_provider(p))
+            .collect();
+        if let Some(pid) = pinned_provider_id
+            && !profiles
+                .iter()
+                .any(|p| p.id == pid && p.is_enabled && (!p.requires_api_key() || p.has_api_key))
+        {
+            return Err(BistreError::new(DiagnosticKey::ProviderPinnedUnavailable));
         }
-        Ok(())
+        let requested_provider_id = pinned_provider_id
+            .or_else(|| non_empty(&default_models.global_provider_id))
+            .or_else(|| non_empty(&settings.active_provider_id));
+        let selected = requested_provider_id
+            .and_then(|pid| profiles.iter().find(|p| p.id == pid && p.is_enabled))
+            .or_else(|| {
+                profiles
+                    .iter()
+                    .find(|p| p.is_enabled && (!p.requires_api_key() || p.has_api_key))
+            })
+            .cloned()
+            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
+        let api_key = self.load_key_ring(&selected.id)?;
+        if selected.requires_api_key() && api_key.is_empty() {
+            return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
+        }
+        Ok((selected, api_key))
     }
 
     fn resolve_execution_target(
@@ -461,77 +483,41 @@ impl InProcessEngine {
         settings: &AppSettings,
         thread: &ThreadSummary,
         assistant: Option<&AssistantRecord>,
+        overrides: (Option<&str>, Option<&str>),
     ) -> BistreResult<(ProviderProfile, KeyRing, String, GenerationParams)> {
-        fn non_empty(s: &str) -> Option<&str> {
-            let t = s.trim();
-            (!t.is_empty()).then_some(t)
-        }
-        let profiles: Vec<ProviderProfile> = self
-            .storage
-            .list_providers()?
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
-
+        let (explicit_provider, explicit_model) = (
+            overrides.0.and_then(non_empty),
+            overrides.1.and_then(non_empty),
+        );
         let default_models = provider_prefs::load_default_models(&self.storage);
-        // A provider pinned by the chat or its assistant is used or the request fails:
+        // A provider pinned by the run override, chat, or assistant is used or the request fails:
         // falling back could send the chat to another, possibly paid, vendor.
-        let pinned_provider_id = thread
-            .provider_id_override
-            .as_deref()
-            .and_then(non_empty)
+        let pinned_provider_id = explicit_provider
+            .or_else(|| thread.provider_id_override.as_deref().and_then(non_empty))
             .or_else(|| assistant.and_then(|a| non_empty(&a.default_provider_id)));
-        if let Some(pid) = pinned_provider_id {
-            let usable = profiles
-                .iter()
-                .find(|p| p.id == pid && p.is_enabled && (!p.requires_api_key() || p.has_api_key));
-            if usable.is_none() {
-                return Err(BistreError::new(DiagnosticKey::ProviderPinnedUnavailable));
-            }
-        }
-        // Settings > Default models is the default for a chat that
-        // names no provider or model itself; the picker's last pick only fills in when it is
-        // unset (the picker sets the open chat's own model).
-        let requested_provider_id = pinned_provider_id
-            .or_else(|| non_empty(&default_models.global_provider_id))
-            .or_else(|| non_empty(&settings.active_provider_id));
-
-        let preferred = requested_provider_id.and_then(|pid| {
-            profiles
-                .iter()
-                .find(|p| p.id == pid && p.is_enabled)
-                .cloned()
-        });
-
-        let selected = preferred
-            .or_else(|| {
-                profiles
-                    .iter()
-                    .find(|p| p.is_enabled && (!p.requires_api_key() || p.has_api_key))
-                    .cloned()
-            })
-            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
-
-        let api_key = self.load_key_ring(&selected.id)?;
-        if selected.requires_api_key() && api_key.is_empty() {
-            return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
-        }
+        let (selected, api_key) =
+            self.select_provider_profile(settings, &default_models, pinned_provider_id)?;
 
         let matches_selected = |prov: &str| prov.is_empty() || prov == selected.id;
-        let model = thread
-            .model_id_override
-            .as_deref()
-            .and_then(non_empty)
-            .or_else(|| assistant.and_then(|a| non_empty(&a.default_model_id)))
+        let model = explicit_model
             .or_else(|| {
-                matches_selected(&default_models.global_provider_id)
-                    .then(|| non_empty(&default_models.global_model_id))
-                    .flatten()
-            })
-            .or_else(|| {
-                matches_selected(&settings.active_provider_id)
-                    .then(|| non_empty(&settings.active_model_id))
-                    .flatten()
+                explicit_provider.is_none().then(|| {
+                    thread
+                        .model_id_override
+                        .as_deref()
+                        .and_then(non_empty)
+                        .or_else(|| assistant.and_then(|a| non_empty(&a.default_model_id)))
+                        .or_else(|| {
+                            matches_selected(&default_models.global_provider_id)
+                                .then(|| non_empty(&default_models.global_model_id))
+                                .flatten()
+                        })
+                        .or_else(|| {
+                            matches_selected(&settings.active_provider_id)
+                                .then(|| non_empty(&settings.active_model_id))
+                                .flatten()
+                        })
+                })?
             })
             .unwrap_or(selected.default_model.trim())
             .to_owned();
