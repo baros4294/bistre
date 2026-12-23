@@ -133,6 +133,9 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
   );
   int _runToken = 0;
 
+  double _currentFactor(bool reduced) =>
+      reduced ? (disclosureOpen ? 1.0 : 0.0) : _progress.value.clamp(0.0, 1.0);
+
   bool _reduceMotion() =>
       MediaQuery.disableAnimationsOf(context) || disclosureReduceMotionOverride;
 
@@ -225,9 +228,7 @@ class _DisclosureRevealState extends State<DisclosureReveal>
       animation: _progress,
       child: isolatedChild,
       builder: (context, child) {
-        final t = reduced
-            ? (widget.open ? 1.0 : 0.0)
-            : _progress.value.clamp(0.0, 1.0);
+        final t = _currentFactor(reduced);
         if (t == 0 && !widget.open) {
           _lazyChild = null;
           return const SizedBox.shrink();
@@ -358,9 +359,7 @@ class _SliverDisclosureRevealState extends State<SliverDisclosureReveal>
       animation: _progress,
       child: widget.sliver,
       builder: (context, sliverChild) {
-        final t = reduced
-            ? (widget.open ? 1.0 : 0.0)
-            : _progress.value.clamp(0.0, 1.0);
+        final t = _currentFactor(reduced);
         if (t == 0 && !widget.open) {
           return const SliverToBoxAdapter(child: SizedBox.shrink());
         }
@@ -417,14 +416,9 @@ class _RenderSliverClipReveal extends RenderProxySliver
       geometry = SliverGeometry.zero;
       return;
     }
-    final scrollExtent = snapLogicalToPhysicalPixel(
-      childGeo.scrollExtent * _factor,
-      _dpr,
-    );
-    final maxPaintExtent = snapLogicalToPhysicalPixel(
-      childGeo.maxPaintExtent * _factor,
-      _dpr,
-    );
+    double snap(double v) => snapLogicalToPhysicalPixel(v * _factor, _dpr);
+    final scrollExtent = snap(childGeo.scrollExtent);
+    final maxPaintExtent = snap(childGeo.maxPaintExtent);
     final paintExtent = math.min(
       snapLogicalToPhysicalPixel(
         (childGeo.paintExtent * _factor).clamp(
@@ -435,10 +429,7 @@ class _RenderSliverClipReveal extends RenderProxySliver
       ),
       maxPaintExtent,
     );
-    final layoutExtent = math.min(
-      snapLogicalToPhysicalPixel(childGeo.layoutExtent * _factor, _dpr),
-      paintExtent,
-    );
+    final layoutExtent = math.min(snap(childGeo.layoutExtent), paintExtent);
     final cacheExtent = math.min(
       childGeo.cacheExtent * _factor,
       constraints.remainingCacheExtent,
