@@ -1,6 +1,7 @@
 //! Runtime `agentskills.io` agent tools (`skill_unload`, `skill_search`, `skill_resource`).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
@@ -38,12 +39,23 @@ pub(crate) async fn dispatch_skill_tool(
     let name = tool_name.to_owned();
     let args = args.clone();
     crate::off_worker::blocking(move || match name.as_str() {
-        "skill_load" => dispatch_skill_load(&storage, &data_dir, &roots, &tid, &args),
+        "skill_load" => dispatch_skill_load_with_home(
+            &storage,
+            &data_dir,
+            &roots,
+            &tid,
+            &args,
+            crate::rules::resolve_user_home_dir().as_deref(),
+        ),
         "skill_search" => dispatch_skill_search(&storage, &data_dir, &roots, &tid, &args),
         "skill_resource" => dispatch_skill_resource(&storage, &data_dir, &roots, &tid, &args),
         _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     })
     .await
+}
+
+fn path_denied(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail)
 }
 
 fn req_arg<'a>(args: &'a Value, key: &str, detail: &str) -> BistreResult<&'a str> {
@@ -136,9 +148,8 @@ pub(crate) fn dispatch_skill_resource_with_home(
 ) -> BistreResult<ToolExecutionOutput> {
     let slug = req_arg(args, "slug", "skill_slug_empty")?;
     let rel_path = req_arg(args, "rel_path", "skill_rel_path")?;
-    let denied = |d| BistreError::with_detail(DiagnosticKey::ToolPathDenied, d);
     if is_forbidden_secret_path(rel_path) {
-        return Err(denied("skill_resource_secret_denied"));
+        return Err(path_denied("skill_resource_secret_denied"));
     }
     let ctx = SkillRuntimeCtx::new(storage, data_dir, workspace_roots, home_dir);
     let states = ctx.list_states(thread_id)?;
@@ -148,14 +159,14 @@ pub(crate) fn dispatch_skill_resource_with_home(
         })?;
     let confined_rel = skill_dir_name.join(rel_path);
     let (file, verified_rel) = open_confined(&skills_base, &confined_rel, ConfinedOpen::Read)
-        .map_err(|_| denied("skill_resource_denied"))?;
+        .map_err(|_| path_denied("skill_resource_denied"))?;
     let verified_str = verified_rel.to_string_lossy().replace('\\', "/");
     if !verified_rel.starts_with(&skill_dir_name)
         || is_forbidden_secret_path(&verified_str)
         || !file.metadata().is_ok_and(|m| m.is_file())
         || !file_link_count(&file).is_ok_and(|n| n <= 1)
     {
-        return Err(denied("skill_resource_denied"));
+        return Err(path_denied("skill_resource_denied"));
     }
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
@@ -195,17 +206,19 @@ pub(crate) fn build_skills_index_section(
             return String::new();
         }
     };
-    let lines: String = states
-        .into_iter()
-        .filter(|s| !s.not_sent)
-        .map(|sk| {
-            if sk.description.is_empty() {
-                format!("- {} (slug: {})\n", sk.name, sk.slug)
-            } else {
-                format!("- {}: {} (slug: {})\n", sk.name, sk.description, sk.slug)
-            }
-        })
-        .collect();
+    let mut lines = String::new();
+    for sk in states.into_iter().filter(|s| !s.not_sent) {
+        let sep = if sk.description.is_empty() { "" } else { ": " };
+        if writeln!(
+            lines,
+            "- {}{sep}{} (slug: {})",
+            sk.name, sk.description, sk.slug
+        )
+        .is_err()
+        {
+            break;
+        }
+    }
     if lines.is_empty() {
         return String::new();
     }
@@ -222,25 +235,6 @@ pub(crate) fn build_skills_index_section(
 
 /// Executes `skill_load` by opaque slug or confined path across workspace, app, and opt-in
 /// user-global skill roots (fail closed on path escape, disabled, or manual-only skills).
-pub(crate) fn dispatch_skill_load(
-    storage: &StorageHandle,
-    data_dir: &Path,
-    workspace_roots: &[PathBuf],
-    thread_id: &str,
-    args: &Value,
-) -> BistreResult<ToolExecutionOutput> {
-    let home = crate::rules::resolve_user_home_dir();
-    dispatch_skill_load_with_home(
-        storage,
-        data_dir,
-        workspace_roots,
-        thread_id,
-        args,
-        home.as_deref(),
-    )
-}
-
-/// Same as [`dispatch_skill_load`] with an explicit `home_dir` for deterministic testing.
 pub(crate) fn dispatch_skill_load_with_home(
     storage: &StorageHandle,
     data_dir: &Path,
@@ -266,10 +260,7 @@ pub(crate) fn dispatch_skill_load_with_home(
             return load_verified_skill_output(&skills_base, &skill_file, raw_target);
         }
         if raw_target.starts_with("user:") && !crate::rules::external_user_dirs_enabled(storage) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolPathDenied,
-                "external_user_dirs_disabled",
-            ));
+            return Err(path_denied("external_user_dirs_disabled"));
         }
     }
     load_allowed_skill_by_path(&ctx, &states, raw_target)
@@ -313,13 +304,6 @@ fn is_skill_model_invocable(state: &SkillStateEntry) -> bool {
     state.effective_enabled && !state.disable_model_invocation
 }
 
-fn skill_policy_denied() -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "skill_disabled_or_manual_only",
-    )
-}
-
 fn load_verified_skill_output(
     root: &Path,
     skill_file: &Path,
@@ -327,7 +311,7 @@ fn load_verified_skill_output(
 ) -> BistreResult<ToolExecutionOutput> {
     let body = crate::skills::load_skill_body(root, skill_file)?;
     if super::parse_full_frontmatter(&body, "").disable_model_invocation {
-        return Err(skill_policy_denied());
+        return Err(path_denied("skill_disabled_or_manual_only"));
     }
     Ok(ToolExecutionOutput::readonly(
         "skill_load",
@@ -345,16 +329,16 @@ fn resolve_allowed_skill_for_slug(
         return Ok(None);
     };
     if !is_skill_model_invocable(state) {
-        return Err(skill_policy_denied());
+        return Err(path_denied("skill_disabled_or_manual_only"));
     }
     Ok(resolve_skill_for_slug(ctx, slug))
 }
 
 fn canon_norm(path: &Path) -> Option<PathBuf> {
-    match std::fs::canonicalize(path) {
-        Ok(p) => Some(normalize_windows_verbatim(p)),
-        Err(_) => None,
-    }
+    let Ok(p) = std::fs::canonicalize(path) else {
+        return None;
+    };
+    Some(normalize_windows_verbatim(p))
 }
 
 fn load_allowed_skill_by_path(
@@ -392,14 +376,11 @@ fn load_allowed_skill_by_path(
         };
         match skill_paths.get(&canon_full) {
             Some(true) => return load_verified_skill_output(root, &full, raw_target),
-            Some(false) => return Err(skill_policy_denied()),
+            Some(false) => return Err(path_denied("skill_disabled_or_manual_only")),
             None => {}
         }
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "skill_outside_workspace",
-    ))
+    Err(path_denied("skill_outside_workspace"))
 }
 
 fn canonical_skill_bases(canon_root: &Path, subdirs: &[&str]) -> Vec<PathBuf> {

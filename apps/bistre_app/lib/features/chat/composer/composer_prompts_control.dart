@@ -167,6 +167,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           560.0,
         ),
         reduceMotionOverride: ctrl.reduceMotionOverride,
+        restoreFocusOnlyIfUnclaimed: true,
         child: ListenableBuilder(
           listenable: ctrl.catalog,
           builder: (c, _) => _buildPopoverBody(c),

@@ -262,6 +262,7 @@ class BistreAnchoredPopover extends StatefulWidget {
     this.borderRadius = BistreRadius.r12,
     this.verticalGap = 8,
     this.autofocus = true,
+    this.restoreFocusOnlyIfUnclaimed = false,
     this.onSurfaceHoverChanged,
   });
 
@@ -276,6 +277,7 @@ class BistreAnchoredPopover extends StatefulWidget {
   final double? minWidth;
   final bool scaleWidthWithText, alignStart, preferAbove, preferBelow;
   final bool reduceMotionOverride, scrollable, autofocus;
+  final bool restoreFocusOnlyIfUnclaimed;
   final EdgeInsetsGeometry padding;
   final Key? surfaceKey;
   final ValueChanged<bool>? onSurfaceHoverChanged;
@@ -341,7 +343,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
   void dispose() {
     _escapeGuard.setActive(false);
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _restoreFocus(onlyIfUnclaimed: true);
+    _restoreFocus(onlyIfUnclaimed: widget.restoreFocusOnlyIfUnclaimed);
     _scope.dispose();
     super.dispose();
   }
