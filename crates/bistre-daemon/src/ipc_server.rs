@@ -94,18 +94,34 @@ where
     });
 }
 
-async fn race_stop<T>(
-    stop_rx: &mut watch::Receiver<Option<crate::ShutdownBudget>>,
+pub(crate) trait StopSignal {
+    fn is_stopped(&self) -> bool;
+}
+
+impl StopSignal for bool {
+    fn is_stopped(&self) -> bool {
+        *self
+    }
+}
+
+impl StopSignal for Option<crate::ShutdownBudget> {
+    fn is_stopped(&self) -> bool {
+        self.is_some()
+    }
+}
+
+pub(crate) async fn race_stop<S: StopSignal, T>(
+    stop_rx: &mut watch::Receiver<S>,
     fut: impl Future<Output = T>,
 ) -> Option<T> {
-    if stop_rx.borrow().is_some() {
+    if stop_rx.borrow().is_stopped() {
         return None;
     }
     tokio::select! {
         biased;
-        changed = stop_rx.changed() => {
-            if changed.is_err() {
-                tracing::debug!("ipc stop watch closed");
+        res = stop_rx.wait_for(StopSignal::is_stopped) => {
+            if res.is_err() {
+                tracing::debug!("daemon stop channel closed");
             }
             None
         }

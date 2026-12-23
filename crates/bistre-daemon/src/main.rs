@@ -29,7 +29,6 @@ mod tray_linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
@@ -336,32 +335,30 @@ async fn spawn_resident_tasks(
     if ipc_ready_rx.await.is_err() {
         tracing::debug!("IPC listener exited before signaling readiness");
     }
-    let (eng_resume, power_task, tray_active) = (
-        Arc::clone(engine),
-        spawn_power_event_task(Arc::clone(engine)),
-        Arc::new(AtomicBool::new(false)),
-    );
+    let eng_resume = Arc::clone(engine);
     drop(tokio::task::spawn_blocking(move || {
         if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
             tracing::warn!(key = err.key.as_key(), "startup resume failed");
         }
     }));
-    #[cfg(target_os = "linux")]
-    let tray_stop = Arc::new(tokio::sync::Notify::new());
+    let power_task = spawn_power_event_task(Arc::clone(engine));
+    let (tray_active_tx, tray_active_rx) = watch::channel(false);
     #[cfg(target_os = "linux")]
     let tray_task = tray_linux::spawn_linux_tray_task(
         bistre_core::ipc_client::data_dir_instance_key(&cli.data_dir),
         Arc::clone(engine),
         Arc::clone(&apps),
         Arc::clone(shutdown_tx),
-        Arc::clone(&tray_stop),
-        Arc::clone(&tray_active),
+        shutdown_tx.subscribe(),
+        Arc::new(tray_active_tx),
     );
+    #[cfg(not(target_os = "linux"))]
+    drop(tray_active_tx);
     #[cfg(target_os = "linux")]
     let hotkey_task = hotkey_linux::spawn_linux_hotkey_task(
         Arc::clone(engine),
         Arc::clone(&apps),
-        Arc::clone(&tray_stop),
+        shutdown_tx.subscribe(),
     );
     let idle_task = spawn_idle_and_cron_task(
         Arc::clone(engine),
@@ -369,7 +366,7 @@ async fn spawn_resident_tasks(
         Arc::clone(shutdown_tx),
         apps,
         cli.active_scoped,
-        tray_active,
+        tray_active_rx,
     );
     #[cfg(target_os = "linux")]
     let sleep_task =
@@ -379,8 +376,6 @@ async fn spawn_resident_tasks(
         ipc_task,
         idle_task,
         power_task,
-        #[cfg(target_os = "linux")]
-        tray_stop,
         #[cfg(target_os = "linux")]
         linux_tasks: [
             ("Linux tray", tray_task),
@@ -414,11 +409,16 @@ async fn run_resident_daemon(
 
     tracing::info!(data_dir = %cli.data_dir.display(), %endpoint, active_scoped = cli.active_scoped, "bistre-daemon ready");
 
-    let latched_shutdown =
-        async { while !*shutdown_rx.borrow_and_update() && shutdown_rx.changed().await.is_ok() {} };
     tokio::select! {
-        () = wait_for_os_shutdown_signal() => tracing::info!("shutdown signal received; draining"),
-        () = latched_shutdown => tracing::info!("graceful daemon shutdown requested"),
+        () = wait_for_os_shutdown_signal() => {
+            tracing::info!("shutdown signal received; draining IPC, engine, and WAL");
+        }
+        res = shutdown_rx.wait_for(|&stopped| stopped) => {
+            if res.is_err() {
+                tracing::debug!("shutdown channel closed");
+            }
+            tracing::info!("graceful daemon shutdown requested");
+        }
     }
 
     shutdown_tx.send_replace(true);
@@ -451,8 +451,6 @@ struct ResidentTasks {
     idle_task: tokio::task::JoinHandle<()>,
     power_task: tokio::task::JoinHandle<()>,
     #[cfg(target_os = "linux")]
-    tray_stop: Arc<tokio::sync::Notify>,
-    #[cfg(target_os = "linux")]
     linux_tasks: [(&'static str, tokio::task::JoinHandle<()>); 3],
 }
 
@@ -463,6 +461,7 @@ async fn drain_and_shutdown_daemon(
     tasks: ResidentTasks,
     budget: ShutdownBudget,
 ) {
+    // Signal listener to stop and drain in-flight RPCs within the active shutdown budget (`D5-5`).
     tasks.ipc_stop_tx.send_replace(Some(budget));
     if tokio::time::timeout(budget.ipc_task_timeout(), tasks.ipc_task)
         .await
@@ -472,15 +471,12 @@ async fn drain_and_shutdown_daemon(
     }
 
     #[cfg(target_os = "linux")]
-    {
-        tasks.tray_stop.notify_waiters();
-        for (label, task) in tasks.linux_tasks {
-            if tokio::time::timeout(Duration::from_secs(1), task)
-                .await
-                .is_err()
-            {
-                tracing::warn!("{label} shutdown timed out");
-            }
+    for (label, task) in tasks.linux_tasks {
+        if tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .is_err()
+        {
+            tracing::warn!("{label} shutdown timed out");
         }
     }
     tasks.idle_task.abort();
@@ -498,10 +494,12 @@ async fn shutdown_and_unlock(engine: &InProcessEngine, _lock: WriterLock) {
 
 fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
     #[cfg(windows)]
-    let backend: Arc<dyn PowerGuardBackend> = power_win32::Win32PowerGuard::new();
+    return power_win32::Win32PowerGuard::new();
     #[cfg(target_os = "linux")]
-    let backend: Arc<dyn PowerGuardBackend> = power_linux::LinuxPowerGuard::new();
+    return power_linux::LinuxPowerGuard::new();
     #[cfg(not(any(windows, target_os = "linux")))]
-    let backend: Arc<dyn PowerGuardBackend> = Arc::new(bistre_core::power::NoopPowerGuardBackend);
-    backend
+    Arc::new(bistre_core::power::NoopPowerGuardBackend)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use ipc_server::race_stop;
