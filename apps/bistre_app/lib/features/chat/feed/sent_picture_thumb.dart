@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -15,7 +16,7 @@ const int kSentThumbDecodePx = 288;
 
 /// A picture sent with a message, shown as a small thumbnail that opens its preview; a file
 /// that cannot be read shows its type icon instead.
-class SentPictureThumb extends StatelessWidget {
+class SentPictureThumb extends StatefulWidget {
   const SentPictureThumb({
     super.key,
     required this.path,
@@ -27,30 +28,67 @@ class SentPictureThumb extends StatelessWidget {
   final VoidCallback onOpen;
 
   @override
+  State<SentPictureThumb> createState() => _SentPictureThumbState();
+}
+
+class _SentPictureThumbState extends State<SentPictureThumb> {
+  bool? _exists;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncPath();
+  }
+
+  @override
+  void didUpdateWidget(covariant SentPictureThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) _syncPath();
+  }
+
+  void _syncPath() {
+    final p = widget.path.trim();
+    _exists = p.isEmpty ? false : null;
+    if (p.isNotEmpty) unawaited(_probe(p));
+  }
+
+  Future<void> _probe(String p) async {
+    final ok = (await FileStat.stat(p)).type == FileSystemEntityType.file;
+    if (mounted && widget.path.trim() == p && _exists != ok) {
+      setState(() => _exists = ok);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    Widget loading() => BistreUiIcon.eye.glyph(20, theme.inkMuted).centered;
+    Widget fallback() => BistreUiIcon.eyeOff.glyph(20, theme.inkMuted).centered;
+    final Widget body = switch (_exists) {
+      false => fallback(),
+      null => loading(),
+      true => Image(
+        image: ResizeImage(
+          FileImage(File(widget.path)),
+          width: kSentThumbDecodePx,
+          height: kSentThumbDecodePx,
+          policy: ResizeImagePolicy.fit,
+        ),
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        frameBuilder: (_, child, frame, wasSynchronouslyLoaded) =>
+            wasSynchronouslyLoaded || frame != null ? child : loading(),
+        errorBuilder: (_, _, _) => fallback(),
+      ),
+    };
     return PressableArea(
-      label: name,
-      onPressed: onOpen,
+      label: widget.name,
+      onPressed: widget.onOpen,
       child: ClipRRect(
         borderRadius: BistreRadius.control,
         child: SizedBox.square(
           dimension: kSentThumbSide,
-          child: ColoredBox(
-            color: theme.bgElevated,
-            child: Image(
-              image: ResizeImage(
-                FileImage(File(path)),
-                width: kSentThumbDecodePx,
-                height: kSentThumbDecodePx,
-                policy: ResizeImagePolicy.fit,
-              ),
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) =>
-                  BistreUiIcon.eye.glyph(20, theme.inkMuted).centered,
-            ),
-          ),
+          child: ColoredBox(color: theme.bgElevated, child: body),
         ),
       ),
     );
