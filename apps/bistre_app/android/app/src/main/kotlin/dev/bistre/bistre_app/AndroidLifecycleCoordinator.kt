@@ -59,6 +59,12 @@ internal class AndroidLifecycleCoordinator(
         if (destroyed.get()) null else registeredChannels[name]
     }
 
+    /** Detaches and removes any registered channel under [name]. */
+    fun unregisterChannel(name: String) {
+        val removed = synchronized(channelLock) { registeredChannels.remove(name) }
+        removed?.let { runCatching { it.setMethodCallHandler(null) } }
+    }
+
     /** Returns a snapshot of currently registered channel names (for diagnostics and tests). */
     fun registeredChannelNames(): Set<String> = synchronized(channelLock) {
         registeredChannels.keys.toSet()

@@ -655,35 +655,42 @@ void main() {
     },
   );
 
-  testWidgets('InkText exposes header semantics only when isHeader is true', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    try {
-      final explicitFalse = DateTime.now().year < 0;
-      await pumpFresh(
-        tester,
-        Column(
-          children: [
-            const InkText('Section Heading', isHeader: true),
-            const InkText('Default Body'),
-            InkText('Explicit Body', isHeader: explicitFalse),
-          ],
-        ),
-        settle: true,
-      );
-      Finder ink(String s) =>
-          find.byWidgetPredicate((w) => w is InkText && w.data == s);
-      bool isHdr(String s) => tester
-          .getSemantics(ink(s))
-          .getSemanticsData()
-          .flagsCollection
-          .isHeader;
-      expect(isHdr('Section Heading'), isTrue);
-      expect(isHdr('Default Body'), isFalse);
-      expect(isHdr('Explicit Body'), isFalse);
-    } finally {
-      handle.dispose();
-    }
-  });
+  testWidgets(
+    'InkText.title and BistrePanelHeader default to header semantics while body roles opt in',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await pumpFresh(
+          tester,
+          const Column(
+            children: [
+              InkText('H1', isHeader: true),
+              InkText('B1'),
+              InkText.title('T1'),
+              InkText.title('T0', isHeader: false),
+              InkText.label('L0'),
+              InkText.caption('C0'),
+              InkText.compact('K0'),
+              BistrePanelHeader(title: 'P1', subtitle: 'S0'),
+              BistrePanelHeader(title: 'P0', isHeader: false),
+            ],
+          ),
+          settle: true,
+        );
+        bool isHdr(String s) => tester
+            .getSemantics(find.text(s))
+            .getSemanticsData()
+            .flagsCollection
+            .isHeader;
+        for (final h in const ['H1', 'T1', 'P1']) {
+          expect(isHdr(h), isTrue);
+        }
+        for (final b in const ['B1', 'T0', 'L0', 'C0', 'K0', 'S0', 'P0']) {
+          expect(isHdr(b), isFalse);
+        }
+      } finally {
+        handle.dispose();
+      }
+    },
+  );
 }

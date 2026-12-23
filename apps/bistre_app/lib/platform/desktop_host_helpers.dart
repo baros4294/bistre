@@ -7,32 +7,20 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
-import 'crash_recorder.dart';
-
-Future<T> invokeHostMethod<T>(
-  MethodChannel channel,
-  String method, {
-  Object? args,
-  required T fallback,
-}) async {
-  try {
-    return await channel.invokeMethod<T>(method, args) ?? fallback;
-  } on PlatformException catch (e) {
-    debugPrint(
-      '[bistre] non-fatal $method: ${CrashRecorder.redactSecrets('$e')}',
-    );
-    return fallback;
-  } on MissingPluginException {
-    return fallback;
-  }
-}
+import 'android_host_contract.dart';
 
 /// Shared safe boolean MethodChannel invocation for platform host helpers.
 Future<bool> invokeChannelBool(
   MethodChannel channel,
   String method, [
   Object? args,
-]) => invokeHostMethod<bool>(channel, method, args: args, fallback: false);
+]) => invokeHostChannel<bool>(
+  channel,
+  method,
+  false,
+  args: args,
+  onPlatformError: (e) => debugPrint('[bistre] $method failed: ${e.code}'),
+);
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
 

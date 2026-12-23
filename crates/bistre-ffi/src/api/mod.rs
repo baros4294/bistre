@@ -2,22 +2,25 @@
 //! IPC-only desktop transport (`bistre-ipc-client`) or opt-in `in-process-engine` (`bistre-core`),
 //! zero-copy streaming deltas, binary audio/checkpoint blobs, and Linux desktop helpers.
 
-use bistre_protocol::{DiagnosticKey, EngineEvent, ProviderDialect, StreamChunk};
+use bistre_protocol::{DiagnosticKey, ProviderDialect};
 use flutter_rust_bridge::frb;
 use serde_json::{Value, json};
-use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::frb_generated::StreamSink;
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
 use crate::state::ActiveEngine;
 use crate::state::{
-    LIFECYCLE_LOCK, current_engine, current_event_stream, ffi_err, install_engine, open_engine,
-    retire_engine, wait_shutdown,
+    LIFECYCLE_LOCK, OpenedEngine, cancel_event_subscribers, current_engine, current_event_stream,
+    ffi_err, install_engine, open_engine, retire_engine,
 };
 
 mod projection;
 pub mod runtime_handler;
+mod stream;
 pub(crate) use projection::{project_agent_run_json, project_node_json, project_ui_response};
+pub(crate) use stream::pump_event_stream;
+#[cfg(test)]
+pub(crate) use stream::{buffer_deltas_with, flush_pending_with};
 
 /// Event frame pushed to Flutter: hot 16 ms text/thinking deltas bypass JSON encoding.
 /// `kind`: `0` = delta, `1` = thinking, `2` = json (`text` holds serialized `EngineEvent`), `3` = lagged.
@@ -31,7 +34,7 @@ pub struct EventFrame {
 }
 
 impl EventFrame {
-    const fn delta(thread_id: String, node_id: String, text_delta: String) -> Self {
+    pub(crate) const fn delta(thread_id: String, node_id: String, text_delta: String) -> Self {
         Self {
             kind: 0,
             thread_id,
@@ -40,7 +43,7 @@ impl EventFrame {
         }
     }
 
-    const fn thinking(thread_id: String, node_id: String, delta: String) -> Self {
+    pub(crate) const fn thinking(thread_id: String, node_id: String, delta: String) -> Self {
         Self {
             kind: 1,
             thread_id,
@@ -49,7 +52,7 @@ impl EventFrame {
         }
     }
 
-    const fn json(payload: String) -> Self {
+    pub(crate) const fn json(payload: String) -> Self {
         Self {
             kind: 2,
             thread_id: String::new(),
@@ -58,7 +61,7 @@ impl EventFrame {
         }
     }
 
-    const fn lagged() -> Self {
+    pub(crate) const fn lagged() -> Self {
         Self {
             kind: 3,
             thread_id: String::new(),
@@ -76,14 +79,38 @@ pub struct ClipboardAttachments {
     pub png: Option<Vec<u8>>,
 }
 
+pub(crate) async fn init_runtime_with<F, Fut>(open_fn: F) -> Result<String, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<OpenedEngine, String>>,
+{
+    let _lifecycle = LIFECYCLE_LOCK.lock().await;
+    if let Err(err) = retire_engine().await {
+        tracing::warn!(error = %err, "ignoring prior engine retirement error during init_runtime");
+    }
+    let opened = open_fn().await?;
+    match opened.engine.health_json().await {
+        Ok(health) => {
+            install_engine(opened);
+            Ok(health)
+        }
+        Err(err) => {
+            if let Err(shutdown_err) = opened.engine.shutdown().await {
+                tracing::warn!(
+                    error = %ffi_err(shutdown_err),
+                    "failed candidate engine shutdown error after health check failure"
+                );
+            }
+            drop(opened);
+            Err(ffi_err(err))
+        }
+    }
+}
+
 /// Initializes the local Rust engine or connects to `bistre-daemon`, returning `AppHealthSnapshot` JSON.
 #[frb]
 pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Result<String, String> {
-    let _lifecycle = LIFECYCLE_LOCK.lock().await;
-    retire_engine().await?;
-    let engine = open_engine(&data_dir, vault_key).await?;
-    install_engine(engine.clone());
-    engine.health_json().await.map_err(ffi_err)
+    init_runtime_with(|| open_engine(&data_dir, vault_key)).await
 }
 
 /// Shuts down the active engine (checkpoints SQLite WAL in-process; detaches from daemon).
@@ -144,72 +171,18 @@ pub async fn reconnect_event_stream() -> Result<(), String> {
     Ok(())
 }
 
-/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
+/// Cancels any active `subscribe_events` stream task immediately without waiting for the next event.
+#[frb]
+pub async fn unsubscribe_events() -> Result<(), String> {
+    cancel_event_subscribers();
+    Ok(())
+}
+
+/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and generation cancellation.
 #[frb]
 pub async fn subscribe_events(sink: StreamSink<EventFrame>) -> Result<(), String> {
-    let (mut rx, mut shutdown_rx) = current_event_stream()?;
-    let mut pending: Option<(String, String, String)> = None;
-    loop {
-        let next = tokio::select! {
-            biased;
-            () = wait_shutdown(&mut shutdown_rx) => break,
-            item = rx.recv() => item,
-        };
-        match next {
-            Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
-                if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
-                    break;
-                }
-                let mut trailing = None;
-                let mut lagged = false;
-                loop {
-                    match rx.try_recv() {
-                        Ok(EngineEvent::DeltaBatch { thread_id, chunks }) => {
-                            if !buffer_deltas(&mut pending, &thread_id, chunks, &sink) {
-                                return Ok(());
-                            }
-                        }
-                        Ok(other) => {
-                            trailing = Some(other);
-                            break;
-                        }
-                        Err(TryRecvError::Lagged(_)) => {
-                            lagged = true;
-                            break;
-                        }
-                        Err(TryRecvError::Empty | TryRecvError::Closed) => break,
-                    }
-                }
-                if lagged {
-                    pending = None;
-                    if sink.add(EventFrame::lagged()).is_err() {
-                        break;
-                    }
-                    continue;
-                }
-                if !flush_pending(&mut pending, &sink) {
-                    break;
-                }
-                if let Some(other) = trailing
-                    && !send_event(other, &sink)
-                {
-                    break;
-                }
-            }
-            Ok(other) => {
-                if !flush_pending(&mut pending, &sink) || !send_event(other, &sink) {
-                    break;
-                }
-            }
-            Err(RecvError::Lagged(_)) => {
-                pending = None;
-                if sink.add(EventFrame::lagged()).is_err() {
-                    break;
-                }
-            }
-            Err(RecvError::Closed) => break,
-        }
-    }
+    let stream = current_event_stream()?;
+    pump_event_stream(stream, |frame| sink.add(frame).is_ok()).await;
     Ok(())
 }
 
@@ -268,12 +241,17 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
         .map_err(|_| format!("{}:args", DiagnosticKey::InvalidInput.as_key()))?;
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {
-        let ActiveEngine::Ipc(client) = current_engine()?;
-        let out = client
-            .linux_host_call(action, args)
-            .await
-            .map_err(ffi_err)?;
-        Ok(out.to_string())
+        match current_engine()? {
+            ActiveEngine::Ipc(client) => {
+                let out = client
+                    .linux_host_call(action, args)
+                    .await
+                    .map_err(ffi_err)?;
+                Ok(out.to_string())
+            }
+            #[cfg(test)]
+            ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
+        }
     }
     #[cfg(feature = "in-process-engine")]
     {
@@ -353,11 +331,14 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
 pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {
-        let ActiveEngine::Ipc(client) = current_engine()?;
-        client
-            .linux_play_wav_bytes(&wav_bytes)
-            .await
-            .map_err(ffi_err)
+        match current_engine()? {
+            ActiveEngine::Ipc(client) => client
+                .linux_play_wav_bytes(&wav_bytes)
+                .await
+                .map_err(ffi_err),
+            #[cfg(test)]
+            ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
+        }
     }
     #[cfg(feature = "in-process-engine")]
     {
@@ -383,12 +364,17 @@ pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
 pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, String> {
     #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
     {
-        let ActiveEngine::Ipc(client) = current_engine()?;
-        let (files, png) = client
-            .linux_clipboard_attachments()
-            .await
-            .map_err(ffi_err)?;
-        Ok(ClipboardAttachments { files, png })
+        match current_engine()? {
+            ActiveEngine::Ipc(client) => {
+                let (files, png) = client
+                    .linux_clipboard_attachments()
+                    .await
+                    .map_err(ffi_err)?;
+                Ok(ClipboardAttachments { files, png })
+            }
+            #[cfg(test)]
+            ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
+        }
     }
     #[cfg(feature = "in-process-engine")]
     {
@@ -410,87 +396,6 @@ pub async fn linux_clipboard_attachments() -> Result<ClipboardAttachments, Strin
             DiagnosticKey::InvalidInput.as_key()
         ))
     }
-}
-
-pub(crate) fn flush_pending_with(
-    pending: &mut Option<(String, String, String)>,
-    emit: &mut impl FnMut(EventFrame) -> bool,
-) -> bool {
-    if let Some((thread_id, node_id, text_delta)) = pending.take() {
-        return emit(EventFrame::delta(thread_id, node_id, text_delta));
-    }
-    true
-}
-
-fn flush_pending(
-    pending: &mut Option<(String, String, String)>,
-    sink: &StreamSink<EventFrame>,
-) -> bool {
-    flush_pending_with(pending, &mut |frame| sink.add(frame).is_ok())
-}
-
-pub(crate) fn buffer_deltas_with(
-    pending: &mut Option<(String, String, String)>,
-    thread_id: &str,
-    chunks: Vec<StreamChunk>,
-    emit: &mut impl FnMut(EventFrame) -> bool,
-) -> bool {
-    for StreamChunk {
-        node_id,
-        text_delta,
-    } in chunks
-    {
-        match pending {
-            Some((t, n, buf)) if t == thread_id && *n == node_id => buf.push_str(&text_delta),
-            Some(_) => {
-                if let Some((t, n, buf)) =
-                    pending.replace((thread_id.to_owned(), node_id, text_delta))
-                    && !emit(EventFrame::delta(t, n, buf))
-                {
-                    return false;
-                }
-            }
-            None => *pending = Some((thread_id.to_owned(), node_id, text_delta)),
-        }
-    }
-    true
-}
-
-fn buffer_deltas(
-    pending: &mut Option<(String, String, String)>,
-    thread_id: &str,
-    chunks: Vec<StreamChunk>,
-    sink: &StreamSink<EventFrame>,
-) -> bool {
-    buffer_deltas_with(pending, thread_id, chunks, &mut |frame| {
-        sink.add(frame).is_ok()
-    })
-}
-
-fn send_event(event: EngineEvent, sink: &StreamSink<EventFrame>) -> bool {
-    let frame = match event {
-        EngineEvent::ThinkingDelta {
-            thread_id,
-            node_id,
-            delta,
-        } => EventFrame::thinking(thread_id, node_id, delta),
-        other => match serde_json::to_value(&other) {
-            Ok(mut val) => {
-                if let Some(node) = val.get_mut("node") {
-                    project_node_json(node);
-                }
-                if let Some(run) = val.get_mut("run") {
-                    project_agent_run_json(run);
-                }
-                EventFrame::json(val.to_string())
-            }
-            Err(err) => {
-                tracing::warn!(%err, "engine event serialization failed");
-                return true;
-            }
-        },
-    };
-    sink.add(frame).is_ok()
 }
 
 #[cfg(test)]

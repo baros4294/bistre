@@ -54,12 +54,7 @@ pub(super) enum StepPrep {
 
 pub(super) enum StreamOkOutcome {
     ContinueLoop,
-    Done {
-        committed_assistant_id: Option<String>,
-        pending_tool_calls: Vec<StoredToolCall>,
-        paused_turn: bool,
-        abnormal_stop: bool,
-    },
+    Done(Option<String>, Vec<StoredToolCall>, bool, bool),
 }
 
 pub(super) enum StreamErrOutcome {
@@ -155,12 +150,9 @@ impl DurableRun<'_> {
                     .await
                 {
                     StreamOkOutcome::ContinueLoop => continue,
-                    StreamOkOutcome::Done {
-                        committed_assistant_id: id,
-                        pending_tool_calls: tools,
-                        paused_turn: paused,
-                        abnormal_stop: abnormal,
-                    } => (id, tools, paused, abnormal),
+                    StreamOkOutcome::Done(id, tools, paused, abnormal) => {
+                        (id, tools, paused, abnormal)
+                    }
                 },
                 Err(err) => match self
                     .handle_stream_err(&mut step, &request_id, step_rec_id, elapsed_ms, err)
@@ -303,13 +295,9 @@ impl DurableRun<'_> {
             self.consecutive_tool_failures = self.consecutive_tool_failures.saturating_add(1);
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
-            self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-            emit(
-                self.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::InternalError,
-                    detail_code: Some("tool_failure_breaker".to_owned()),
-                },
+            self.emit_fatal(
+                BistreError::with_detail(DiagnosticKey::InternalError, "tool_failure_breaker"),
+                None,
             );
             return false;
         }
@@ -318,14 +306,9 @@ impl DurableRun<'_> {
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
             self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.emit_diag(
+                DiagnosticKey::RunStepLimitReached,
+                Some(format!("max_steps={}", self.max_steps)),
             );
             return false;
         }

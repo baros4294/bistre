@@ -1,4 +1,4 @@
-# ADR-0022: Focused AI Harness, Borderless Activity Timeline, Collapsible Studio Workbench, and Non-Blocking Desktop Dictation
+# ADR-0022: Focused AI Harness, Borderless Activity Timeline, Collapsible Studio Workbench, Non-Blocking Desktop Dictation
 
 - Status: Accepted
 - Deciders: Bistre owner

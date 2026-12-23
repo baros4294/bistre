@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'android_host_contract.dart';
 import 'desktop_host.dart';
-import 'desktop_host_helpers.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
 const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
@@ -19,13 +19,13 @@ const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
 /// `Skia.setResourceCacheMaxBytes`). No-op on backends that do not expose the channel.
 Future<void> configureGpuResourceCacheCap({required bool lowMemory}) =>
-    invokeHostMethod<void>(
+    invokeHostChannel<void>(
       SystemChannels.skia,
       'Skia.setResourceCacheMaxBytes',
+      null,
       args: lowMemory
           ? kGpuResourceCacheLowMemoryBytes
           : kGpuResourceCacheNormalBytes,
-      fallback: null,
     );
 
 /// Detects low-memory hardware: `< 4 GB` RAM (Windows/Linux) or Android `isLowRamDevice`.

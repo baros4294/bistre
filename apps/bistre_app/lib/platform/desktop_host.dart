@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
@@ -101,7 +102,9 @@ class BistreDesktopHost {
         final bounds = DesktopWindowBounds.tryParseMap(call.arguments);
         if (bounds != null) _notify(_windowBoundsListeners, bounds);
       default:
-        BistreQuickAskHost.handleHostCall(call);
+        if (!BistreAndroidHostCallbacks.handleHostCall(call)) {
+          BistreQuickAskHost.handleHostCall(call);
+        }
     }
   }
 
@@ -137,7 +140,13 @@ class BistreDesktopHost {
     String method, {
     Object? args,
     required T fallback,
-  }) => invokeHostMethod<T>(_channel, method, args: args, fallback: fallback);
+  }) => invokeHostChannel<T>(
+    _channel,
+    method,
+    fallback,
+    args: args,
+    onPlatformError: (e) => _logNonFatal(method, e),
+  );
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
       _invoke<bool>(method, args: args, fallback: false);

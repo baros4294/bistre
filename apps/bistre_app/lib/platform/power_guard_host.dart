@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n_keys.g.dart';
-import 'desktop_host_helpers.dart';
+import 'android_host_contract.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
 class AndroidPowerState {
@@ -74,7 +74,9 @@ class AndroidAccessibilityStatus {
 class BistrePowerGuardHost {
   const BistrePowerGuardHost._();
 
-  static const _powerChannel = MethodChannel('dev.bistre.app/power_guard');
+  static const _powerChannel = MethodChannel(
+    AndroidHostContract.powerGuardChannel,
+  );
   static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
   static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
@@ -85,8 +87,10 @@ class BistrePowerGuardHost {
   ) {
     if (!Platform.isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
-      if (call.arguments case {'event': final String kind}
-          when call.method == 'onPowerEvent' && kind.isNotEmpty) {
+      if (call.arguments
+          case {AndroidHostContract.powerEventKeyEvent: final String kind}
+          when call.method == AndroidHostContract.callbackPowerEvent &&
+              kind.isNotEmpty) {
         onEvent(kind);
       }
     });
@@ -98,42 +102,51 @@ class BistrePowerGuardHost {
   }
 
   static Future<T> _invoke<T>(
-    MethodChannel channel,
+    MethodChannel ch,
     String method,
     T fallback, [
     Map<String, Object?>? args,
-  ]) => Platform.isAndroid
-      ? invokeHostMethod<T>(channel, method, args: args, fallback: fallback)
-      : Future<T>.value(fallback);
+    bool? isAndroidOverride,
+  ]) => !(isAndroidOverride ?? Platform.isAndroid)
+      ? Future<T>.value(fallback)
+      : invokeHostChannel<T>(ch, method, fallback, args: args);
 
   static Future<Map<Object?, Object?>?> _invokeMap(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-  ]) => _invoke<Map<Object?, Object?>?>(channel, method, null, args);
+    MethodChannel ch,
+    String m, [
+    Map<String, Object?>? a,
+    bool? ov,
+  ]) => _invoke<Map<Object?, Object?>?>(ch, m, null, a, ov);
 
-  static Future<bool> _invokeBool(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-  ]) => _invoke<bool>(channel, method, false, args);
+  static Future<bool> _invokeBool(MethodChannel ch, String m) =>
+      _invoke<bool>(ch, m, false);
 
   static Future<AndroidPowerState> _invokePowerState(
-    String method, [
-    Map<String, Object?>? args,
-  ]) async => _decodePowerState(await _invokeMap(_powerChannel, method, args));
+    String m, [
+    Map<String, Object?>? a,
+    bool? ov,
+  ]) async => _decodePowerState(await _invokeMap(_powerChannel, m, a, ov));
 
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
     required String summary,
     bool holdLocks = true,
     bool keepReady = false,
-  }) => _invokePowerState('startAgentService', <String, Object?>{
-    'activeCount': activeCount,
-    'summary': summary,
-    'holdLocks': holdLocks,
-    'keepReady': keepReady,
-  });
+    bool needsMic = false,
+    bool needsMediaPlayback = false,
+    @visibleForTesting bool? isAndroidOverride,
+  }) => _invokePowerState(
+    AndroidHostContract.methodStartAgentService,
+    <String, Object?>{
+      AndroidHostContract.argActiveCount: activeCount,
+      AndroidHostContract.argSummary: summary,
+      AndroidHostContract.argHoldLocks: holdLocks,
+      AndroidHostContract.argKeepReady: keepReady,
+      AndroidHostContract.argNeedsMic: needsMic,
+      AndroidHostContract.argNeedsMediaPlayback: needsMediaPlayback,
+    },
+    isAndroidOverride,
+  );
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');
@@ -188,7 +201,7 @@ class BistrePowerGuardHost {
     String Function(L10nKey key)? translateKey,
     @visibleForTesting bool? isAndroidOverride,
   }) async {
-    String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+    String tr(L10nKey k) => translateKey?.call(k) ?? k.key;
     ({bool ok, String outputText}) fail(String msg) =>
         (ok: false, outputText: msg);
     if (!(isAndroidOverride ?? Platform.isAndroid)) {
@@ -197,17 +210,14 @@ class BistrePowerGuardHost {
     try {
       final raw = await _termuxChannel.invokeMethod<Map<Object?, Object?>>(
         'runShell',
-        <String, Object?>{
-          'command': command,
-          'workDir': workDir,
-          'timeoutMs': timeoutMs,
-        },
+        {'command': command, 'workDir': workDir, 'timeoutMs': timeoutMs},
       );
-      if (raw == null) return fail(tr(L10nKey.hostTermuxNoResponse));
-      return (
-        ok: raw['ok'] as bool? ?? false,
-        outputText: raw['outputText'] as String? ?? '',
-      );
+      return raw == null
+          ? fail(tr(L10nKey.hostTermuxNoResponse))
+          : (
+              ok: raw['ok'] as bool? ?? false,
+              outputText: raw['outputText'] as String? ?? '',
+            );
     } on PlatformException catch (e) {
       return fail(e.message ?? tr(L10nKey.hostTermuxInvocationFailed));
     } on MissingPluginException {
