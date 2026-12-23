@@ -23,15 +23,6 @@ final RegExp _kHtmlOpenTag = RegExp(r'<([A-Za-z][A-Za-z0-9-]*)(?:[\s/>]|$)');
 const String _kVoidHtmlTags =
     '|area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|';
 
-typedef _HtmlCtx = ({
-  String source,
-  List<MdScannedLine> lines,
-  int baseOffset,
-  MdParserCaches caches,
-  MdHtmlScanState state,
-  MdBlockWorkCounter? work,
-});
-
 /// Returns true when [line] starts an HTML comment or block tag at `cols <= 3`.
 bool startsHtmlBlockLine(MdScannedLine line) {
   if (line.leadingCols > 3 || line.firstNonSpaceChar != 0x3C) return false;
@@ -42,73 +33,30 @@ bool startsHtmlBlockLine(MdScannedLine line) {
 
 /// Parses an HTML comment (`<!-- ... -->`), `<details>`, or generic `<tag>...</tag>` block.
 (MdSpanBlock, int)? tryParseHtmlSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex, {
-  required int depth,
-  required int baseOffset,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
   MdHtmlScanState? htmlState,
-  MdBlockWorkCounter? work,
 }) {
-  final ctx = (
-    source: source,
-    lines: lines,
-    baseOffset: baseOffset,
-    caches: caches,
-    state: htmlState ?? MdHtmlScanState(),
-    work: work,
-  );
-  final line = lines[startIndex];
+  final state = htmlState ?? MdHtmlScanState();
+  final line = env.lines[startIndex];
   final idx = line.firstNonSpaceIdx;
   if (line.text.startsWith('<!--', idx)) {
-    return _parseHtmlComment(ctx, startIndex);
+    return _parseHtmlComment(env, startIndex, state);
   }
   final m = _kHtmlOpenTag.matchAsPrefix(line.text, idx);
   if (m == null) return null;
   final tag = m.group(1)!.toLowerCase();
-  if (tag == 'details' && depth < kMaxMarkdownBlockDepth) {
-    return _parseDetailsSpan(ctx, startIndex, depth, refs);
+  if (tag == 'details' && env.depth < kMaxMarkdownBlockDepth) {
+    return _parseDetailsSpan(env, startIndex, state);
   }
-  return _parseGenericHtmlTag(ctx, startIndex, tag);
+  return _parseGenericHtmlTag(env, startIndex, tag, state);
 }
 
-MdSpanBlock _internHtmlSpan(
-  _HtmlCtx c,
-  int startIndex,
-  int endIndex,
-  String tag, {
-  required bool closed,
-  required bool asParagraph,
-}) {
-  final start = c.lines[startIndex].startOffset;
-  final end = c.lines[endIndex].endOffset;
-  final raw = c.source.substring(start - c.baseOffset, end - c.baseOffset);
-  final meta = (tag, closed);
-  final content = c.caches.internContent(
-    MdSpanKind.htmlBlock,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: asParagraph ? MdParagraph(text: raw.trim()) : null,
-      inlineFlags: asParagraph
-          ? c.caches.inlineFlagsFor(raw)
-          : MdInlineFlags.plain,
-      closed: closed,
-    ),
-  );
-  return c.caches.internSpanBlock(start, end, content);
-}
-
-(int, int) _scanBalancedHtmlTag(_HtmlCtx c, int startIndex, String tag) {
+(int, int) _scanBalancedHtmlTag(MdBlockEnv env, int startIndex, String tag) {
   var i = startIndex, nesting = 0;
-  while (i < c.lines.length) {
-    final text = c.lines[i].text;
-    c.work?.steps += text.length + 1;
+  while (i < env.lines.length) {
+    final text = env.lines[i].text;
+    env.work?.steps += text.length + 1;
     nesting += _countHtmlTag(text, tag, closing: false);
     nesting -= _countHtmlTag(text, tag, closing: true);
     i++;
@@ -118,106 +66,96 @@ MdSpanBlock _internHtmlSpan(
 }
 
 (MdSpanBlock, int) _parseGenericHtmlTag(
-  _HtmlCtx c,
+  MdBlockEnv env,
   int startIndex,
   String tag,
+  MdHtmlScanState htmlState,
 ) {
+  final lines = env.lines;
   final selfClosed =
       _kVoidHtmlTags.contains('|$tag|') ||
-      c.lines[startIndex].text.trimRight().endsWith('/>');
+      lines[startIndex].text.trimRight().endsWith('/>');
   final (i, nesting) = selfClosed
       ? (startIndex + 1, 0)
-      : c.state.unclosedGenericTags.contains(tag)
-      ? (c.lines.length, 1)
-      : _scanBalancedHtmlTag(c, startIndex, tag);
-  if (!selfClosed && nesting > 0) c.state.unclosedGenericTags.add(tag);
+      : htmlState.unclosedGenericTags.contains(tag)
+      ? (lines.length, 1)
+      : _scanBalancedHtmlTag(env, startIndex, tag);
+  if (!selfClosed && nesting > 0) htmlState.unclosedGenericTags.add(tag);
   final closed = selfClosed || nesting <= 0;
-  return (
-    _internHtmlSpan(
-      c,
-      startIndex,
-      i - 1,
-      tag,
-      closed: closed,
-      asParagraph: true,
-    ),
+  return internMdSpan(
+    env,
+    startIndex,
+    i - 1,
     i,
+    kind: MdSpanKind.htmlBlock,
+    meta: (tag, closed),
+    closed: closed,
+    buildBlock: (raw) => MdParagraph(text: raw.trim()),
+    inlineFlags: env.caches.inlineFlagsFor,
   );
 }
 
-(MdSpanBlock, int) _parseHtmlComment(_HtmlCtx c, int startIndex) {
+(MdSpanBlock, int) _parseHtmlComment(
+  MdBlockEnv env,
+  int startIndex,
+  MdHtmlScanState htmlState,
+) {
+  final lines = env.lines;
   var i = startIndex;
-  if (c.state.noHtmlCommentClose) {
-    i = c.lines.length;
+  if (htmlState.noHtmlCommentClose) {
+    i = lines.length;
   } else {
-    while (i < c.lines.length && !c.lines[i].text.contains('-->')) {
-      c.work?.steps += c.lines[i].text.length + 1;
+    while (i < lines.length && !lines[i].text.contains('-->')) {
+      env.work?.steps += lines[i].text.length + 1;
       i++;
     }
-    if (i >= c.lines.length) c.state.noHtmlCommentClose = true;
+    if (i >= lines.length) htmlState.noHtmlCommentClose = true;
   }
-  final closed = i < c.lines.length;
-  final endIdx = closed ? i : c.lines.length - 1;
-  return (
-    _internHtmlSpan(
-      c,
-      startIndex,
-      endIdx,
-      '!--',
-      closed: closed,
-      asParagraph: false,
-    ),
-    closed ? i + 1 : c.lines.length,
+  final closed = i < lines.length;
+  return internMdSpan(
+    env,
+    startIndex,
+    closed ? i : lines.length - 1,
+    closed ? i + 1 : lines.length,
+    kind: MdSpanKind.htmlBlock,
+    meta: ('!--', closed),
+    closed: closed,
+    buildBlock: (_) => null,
   );
 }
 
 (MdSpanBlock, int) _parseDetailsSpan(
-  _HtmlCtx c,
+  MdBlockEnv env,
   int startIndex,
-  int depth,
-  Map<String, MdLinkDef> refs,
+  MdHtmlScanState htmlState,
 ) {
-  final (i, nesting) = c.state.noDetailsClose
-      ? (c.lines.length, 1)
-      : _scanBalancedHtmlTag(c, startIndex, 'details');
-  if (nesting > 0) c.state.noDetailsClose = true;
-  final collected = [for (var k = startIndex; k < i; k++) c.lines[k].text];
+  final lines = env.lines;
+  final (i, nesting) = htmlState.noDetailsClose
+      ? (lines.length, 1)
+      : _scanBalancedHtmlTag(env, startIndex, 'details');
+  if (nesting > 0) htmlState.noDetailsClose = true;
+  final collected = [for (var k = startIndex; k < i; k++) lines[k].text];
   final closed = nesting <= 0;
-  final start = c.lines[startIndex].startOffset;
-  final end = c.lines[i - 1].endOffset;
-  final raw = c.source.substring(start - c.baseOffset, end - c.baseOffset);
-  final meta = ('details', closed);
-  final content = c.caches.internContent(MdSpanKind.htmlBlock, raw, meta, () {
-    if (!closed) {
-      return MdBlockContent(
-        kind: MdSpanKind.htmlBlock,
-        raw: raw,
-        meta: meta,
-        block: MdParagraph(text: collected.join(' ').trim()),
-        inlineFlags: c.caches.inlineFlagsFor(raw),
-        closed: false,
+  return internMdSpan(
+    env,
+    startIndex,
+    i - 1,
+    i,
+    kind: MdSpanKind.htmlBlock,
+    meta: ('details', closed),
+    closed: closed,
+    inlineFlags: closed ? null : env.caches.inlineFlagsFor,
+    buildBlock: (_) {
+      if (!closed) return MdParagraph(text: collected.join(' ').trim());
+      final (summary, strippedBody) = _extractDetailsSummary(
+        _stripOuterDetailsTags(collected.join('\n')),
       );
-    }
-    final (summary, strippedBody) = _extractDetailsSummary(
-      _stripOuterDetailsTags(collected.join('\n')),
-    );
-    final inner = parseNestedMdBlocks(
-      strippedBody.trim(),
-      depth: depth + 1,
-      refs: refs,
-      caches: c.caches,
-      work: c.work,
-    );
-    return MdBlockContent(
-      kind: MdSpanKind.htmlBlock,
-      raw: raw,
-      meta: meta,
-      block: MdDetails(summary: summary, blocks: inner),
-      inlineFlags: MdInlineFlags.plain,
-      closed: true,
-    );
-  });
-  return (c.caches.internSpanBlock(start, end, content), i);
+      return MdDetails(
+        summary: summary,
+        blocks: parseNestedMdBlocks(strippedBody.trim(), env),
+      );
+    },
+  );
 }
 
 String _stripOuterDetailsTags(String joined) {
