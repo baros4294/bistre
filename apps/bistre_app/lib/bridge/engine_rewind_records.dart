@@ -93,6 +93,10 @@ abstract interface class EngineRewindGateway {
     required String workspaceRoot,
     required EngineRewindTarget target,
   });
+  Future<String?> getCheckpointDiff({
+    required String workspaceRoot,
+    required String checkpointId,
+  });
   Future<EngineRewindResult> executeRewind({
     required String threadId,
     required String workspaceRoot,
@@ -118,6 +122,12 @@ mixin FrbRewindRpcMixin {
     workspaceRoot,
     target.toJson(),
   ]);
+  Future<String?> getCheckpointDiff({
+    required String workspaceRoot,
+    required String checkpointId,
+  }) async =>
+      (await frbRpcJson('get_checkpoint_diff', [workspaceRoot, checkpointId]))
+          as String?;
 
   Future<EngineRewindResult> executeRewind({
     required String threadId,

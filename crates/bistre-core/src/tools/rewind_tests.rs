@@ -1,7 +1,7 @@
 //! Unit and integration tests for multi-file turn and checkpoint rewind (`tools/rewind.rs`).
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -55,6 +55,19 @@ fn append_turn(
     Ok((u.id, a.id))
 }
 
+fn edit_file(
+    storage: &StorageHandle,
+    ws: &Path,
+    ctx: (&str, Option<&str>, Option<&str>),
+    change: (&str, &str, &str),
+) -> Result<crate::tools::ToolExecutionOutput, Box<dyn std::error::Error>> {
+    let (tid, run, node) = ctx;
+    let (path, old, new) = change;
+    let out = tool_edit_with_mode(storage, ws, tid, run, node, path, old, new, None, false)?;
+    assert!(out.ok);
+    Ok(out)
+}
+
 fn seed_two_turn_edits(
     storage: &StorageHandle,
     ws: &PathBuf,
@@ -63,81 +76,54 @@ fn seed_two_turn_edits(
     let ledger = ReadLedger::default();
     let (u1_id, a1_id) = append_turn(storage, tid, None, "Turn 1", "E1")?;
     let (_u2_id, a2_id) = append_turn(storage, tid, Some(a1_id.clone()), "Turn 2", "E2")?;
-    let u1_id_ret = u1_id;
-    let a1 = bistre_protocol::NodeRecord {
-        id: a1_id.clone(),
-        thread_id: tid.to_owned(),
-        parent_id: None,
-        role: NodeRole::Assistant,
-        content: String::new(),
-        provider_meta_json: None,
-        created_at_ms: 0,
+    let run_fs = |run, node, tool, args| -> TestResult {
+        let out = crate::fs_tools::run(
+            storage,
+            &ledger,
+            std::slice::from_ref(ws),
+            (tid, Some(run), Some(node)),
+            tool,
+            &args,
+        )?;
+        assert!(out.ok);
+        Ok(())
     };
-    let a2_id_ref = a2_id;
-    let out = tool_edit_with_mode(
+    edit_file(
         storage,
         ws,
-        tid,
-        Some("r1"),
-        Some(&a1.id),
-        "src/a.txt",
-        "v0",
-        "v1",
-        None,
-        false,
+        (tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
     )?;
-    assert!(out.ok);
-    let out = crate::fs_tools::run(
-        storage,
-        &ledger,
-        std::slice::from_ref(ws),
-        (tid, Some("r1"), Some(&a1.id)),
+    run_fs(
+        "r1",
+        &a1_id,
         "fs_write",
-        &json!({ "path": "src/new.txt", "content": "created\n" }),
+        json!({ "path": "src/new.txt", "content": "created\n" }),
     )?;
-    assert!(out.ok);
-    let out = tool_edit_with_mode(
+    edit_file(
         storage,
         ws,
-        tid,
-        Some("r2"),
-        Some(&a2_id_ref),
-        "src/a.txt",
-        "v1",
-        "v2",
-        None,
-        false,
+        (tid, Some("r2"), Some(&a2_id)),
+        ("src/a.txt", "v1", "v2"),
     )?;
-    assert!(out.ok);
     ledger.record(
         tid,
         "src/new.txt",
         &crate::tools::bytes_blake3(b"created\n"),
     );
-    let out = crate::fs_tools::run(
-        storage,
-        &ledger,
-        std::slice::from_ref(ws),
-        (tid, Some("r2"), Some(&a2_id_ref)),
+    run_fs(
+        "r2",
+        &a2_id,
         "fs_move",
-        &json!({ "from": "src/new.txt", "to": "src/moved.txt" }),
+        json!({ "from": "src/new.txt", "to": "src/moved.txt" }),
     )?;
-    assert!(out.ok);
     ledger.record(
         tid,
         "src/del.txt",
         &crate::tools::bytes_blake3(b"remove me\n"),
     );
-    let out = crate::fs_tools::run(
-        storage,
-        &ledger,
-        std::slice::from_ref(ws),
-        (tid, Some("r2"), Some(&a2_id_ref)),
-        "fs_delete",
-        &json!({ "path": "src/del.txt" }),
-    )?;
-    assert!(out.ok);
-    Ok((u1_id_ret, a1.id))
+    run_fs("r2", &a2_id, "fs_delete", json!({ "path": "src/del.txt" }))?;
+    Ok((u1_id, a1_id))
 }
 
 #[test]
@@ -219,43 +205,23 @@ fn executes_multi_turn_rewind_and_captures_undoable_safety_snapshots() -> TestRe
 #[test]
 fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
-    let u1 = storage.append_node(tid.clone(), None, NodeRole::User, "Turn 1".into(), None)?;
-    let a1 = storage.append_node(
-        tid.clone(),
-        Some(u1.id.clone()),
-        NodeRole::Assistant,
-        "Edit".into(),
-        None,
-    )?;
-    let out = tool_edit_with_mode(
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit")?;
+    edit_file(
         &storage,
         &ws,
-        &tid,
-        Some("r1"),
-        Some(&a1.id),
-        "src/a.txt",
-        "v0",
-        "v1",
-        None,
-        false,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
     )?;
-    assert!(out.ok);
 
     bistre_protocol::atomic_write_bytes(&ws.join("src/a.txt"), b"external-edit\nkeep\n")?;
-    let target = RewindTarget::Turn { node_id: u1.id };
+    let target = RewindTarget::Turn { node_id: u1_id };
     let preview = preview_workspace_rewind(&storage, &ws, &tid, &target, false)?;
     let first = preview.files.first().ok_or("missing file preview")?;
     assert!(preview.has_conflicts && first.has_external_conflict);
     assert!(first.diff_text.contains("-external-edit") && first.diff_text.contains("+v0"));
 
-    let blocked = execute_workspace_rewind(
-        &storage,
-        &ws,
-        &tid,
-        &target,
-        &HashSet::new(),
-        &HashSet::new(),
-    );
+    let empty = HashSet::new();
+    let blocked = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &empty);
     assert_eq!(
         blocked.err().map(|e| e.key),
         Some(DiagnosticKey::ToolStaleRead)
@@ -266,16 +232,14 @@ fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestRes
     );
 
     let skip_set: HashSet<String> = ["src/a.txt".to_owned()].into_iter().collect();
-    let skipped =
-        execute_workspace_rewind(&storage, &ws, &tid, &target, &HashSet::new(), &skip_set)?;
+    let skipped = execute_workspace_rewind(&storage, &ws, &tid, &target, &empty, &skip_set)?;
     assert_eq!(skipped.skipped_files, vec!["src/a.txt".to_owned()]);
     assert_eq!(
         std::fs::read_to_string(ws.join("src/a.txt"))?,
         "external-edit\nkeep\n"
     );
 
-    let forced =
-        execute_workspace_rewind(&storage, &ws, &tid, &target, &skip_set, &HashSet::new())?;
+    let forced = execute_workspace_rewind(&storage, &ws, &tid, &target, &skip_set, &empty)?;
     assert_eq!(forced.restored_files, vec!["src/a.txt".to_owned()]);
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
     Ok(())
@@ -294,19 +258,12 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
         .storage
         .create_thread(None, "Modes", ThreadMode::Act, None, None)?;
     let (u1_id, a1_id) = append_turn(&engine.storage, &thread.id, None, "First", "Done")?;
-    let out = tool_edit_with_mode(
+    edit_file(
         &engine.storage,
         &ws,
-        &thread.id,
-        Some("r1"),
-        Some(&a1_id),
-        "f.txt",
-        "before",
-        "after",
-        None,
-        false,
+        (&thread.id, Some("r1"), Some(&a1_id)),
+        ("f.txt", "before", "after"),
     )?;
-    assert!(out.ok);
     engine
         .read_ledger
         .record(&thread.id, "f.txt", &crate::tools::bytes_blake3(b"after\n"));
@@ -319,50 +276,63 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
         .preview_rewind(thread.id.clone(), ws_str.clone(), target.clone())
         .await?;
     assert!(preview.active_run_blocking);
-    let blocked = engine
-        .execute_rewind(
+    let exec = |mode| {
+        engine.execute_rewind(
             thread.id.clone(),
             ws_str.clone(),
             target.clone(),
-            RewindMode::CodeAndConversation,
+            mode,
             Vec::new(),
             Vec::new(),
         )
-        .await;
+    };
+    let blocked = exec(RewindMode::CodeAndConversation).await;
     assert_eq!(
         blocked.err().map(|e| e.key),
         Some(DiagnosticKey::RuntimeAlreadyRunning)
     );
     lock_or_recover(&engine.cancellations, "cancellations").remove(&thread.id);
 
-    let code_only = engine
-        .execute_rewind(
-            thread.id.clone(),
-            ws_str.clone(),
-            target.clone(),
-            RewindMode::CodeOnly,
-            Vec::new(),
-            Vec::new(),
-        )
-        .await?;
+    let code_only = exec(RewindMode::CodeOnly).await?;
     assert_eq!(code_only.restored_files, vec!["f.txt".to_owned()]);
     assert!(!code_only.conversation_rewound && !engine.read_ledger.has_read(&thread.id, "f.txt"));
     assert_eq!(std::fs::read_to_string(ws.join("f.txt"))?, "before\n");
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 2);
 
     bistre_protocol::atomic_write_bytes(&ws.join("f.txt"), b"untouched\n")?;
-    let conv_only = engine
-        .execute_rewind(
-            thread.id.clone(),
-            ws_str,
-            target,
-            RewindMode::ConversationOnly,
-            Vec::new(),
-            Vec::new(),
-        )
-        .await?;
+    let conv_only = exec(RewindMode::ConversationOnly).await?;
     assert!(conv_only.restored_files.is_empty() && conv_only.conversation_rewound);
     assert_eq!(std::fs::read_to_string(ws.join("f.txt"))?, "untouched\n");
     assert_eq!(engine.storage.list_nodes(&thread.id)?.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws)?;
+    bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"alpha\nbeta\n")?;
+    let thread = engine
+        .storage
+        .create_thread(None, "Diff", ThreadMode::Act, None, None)?;
+    let out = edit_file(
+        &engine.storage,
+        &ws,
+        (&thread.id, Some("r1"), None),
+        ("note.txt", "beta", "gamma\ndelta"),
+    )?;
+    let cp_id = out.checkpoint_id.ok_or("missing checkpoint id")?;
+    let diff = engine
+        .get_checkpoint_diff(ws.to_string_lossy().into_owned(), cp_id)
+        .await?
+        .ok_or("missing checkpoint diff")?;
+    assert!(diff.contains("-beta") && diff.contains("+gamma") && diff.contains("+delta"));
+    assert_eq!(
+        std::fs::read_to_string(ws.join("note.txt"))?,
+        "alpha\ngamma\ndelta\n"
+    );
     Ok(())
 }

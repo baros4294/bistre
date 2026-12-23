@@ -662,8 +662,7 @@ class BistreDesktopHost {
       : null;
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (!_isDesktop) return;
-    await _invokeBool('setWindowBounds', bounds.toHostMap());
+    if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
@@ -713,9 +712,7 @@ class BistreDesktopHost {
     final wav = CalmChime.wavBytes();
     if (_isWinOrAndroid) {
       await playWavBytes(wav);
-      return;
-    }
-    if (Platform.isLinux) {
+    } else if (Platform.isLinux) {
       try {
         if (await core.linuxPlayWavBytes(wavBytes: wav)) return;
       } on Object catch (e) {
@@ -731,12 +728,13 @@ class BistreDesktopHost {
           chimeFile = null;
         }
         if (chimeFile == null) {
+          final sysTemp = Directory.systemTemp;
           await _runChimeIo(
             'chime_sweep',
-            () => _sweepStaleChimeDirsSync(Directory.systemTemp.path),
+            () => _sweepStaleChimeDirsSync(sysTemp.path),
           );
-          final dir = await Directory.systemTemp.createTemp(_kChimeTempPrefix);
-          chimeFile = File('${dir.path}/bistre_calm_chime.wav');
+          final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
+          chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
           await chimeFile.writeAsBytes(wav, flush: true);
           _chimeTempFile = chimeFile;
         }

@@ -34,6 +34,8 @@ class UiPrefsStore extends ChangeNotifier {
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
   bool inspectorOpen = false, studioPaneOpen = false;
+  String studioFilesFilter = 'all';
+  int studioFilesRevealVersion = 0;
   SidebarTab sidebarTab = SidebarTab.chat;
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
 

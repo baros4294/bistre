@@ -54,7 +54,6 @@ class FrbBistreEngineGateway
       (await frbRpcJson(m, p)) as String?;
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
       ((await frbRpcJson(m, p))! as List<Object?>).cast<String>();
-
   Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
       frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
