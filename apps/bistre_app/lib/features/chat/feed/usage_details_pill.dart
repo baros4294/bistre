@@ -61,8 +61,10 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   static const Duration _hoverDelay = Duration(milliseconds: 500);
   static const Duration _exitGrace = Duration(milliseconds: 150);
   Timer? _hoverTimer;
-  bool _pinned = false, _openedByHover = false, _pillHovered = false;
-  bool _surfaceHovered = false;
+  bool _pinned = false,
+      _openedByHover = false,
+      _pillHovered = false,
+      _surfaceHovered = false;
 
   void _cancelHoverTimer() {
     _hoverTimer?.cancel();
@@ -114,11 +116,9 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
 
   void _toggle() {
     _cancelHoverTimer();
-    if (_open && (_pinned || !_openedByHover)) {
-      _dismissPopover();
-    } else {
-      _openPopover(pinned: true);
-    }
+    _open && (_pinned || !_openedByHover)
+        ? _dismissPopover()
+        : _openPopover(pinned: true);
   }
 
   @override
@@ -198,76 +198,69 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => _pinIfHoverOpened(),
-        child: ScrollEdgeFade(
-          child: SingleChildScrollView(
-            padding: BistreAnchoredPopover.defaultPadding,
-            child: StatefulBuilder(
-              builder: (ctx, setPopoverState) {
-                final rtl = Directionality.of(ctx) == TextDirection.rtl;
-                final u = hasMulti && _showWholeTurn
-                    ? turn.asNodeMeta(base: widget.usage)
-                    : widget.usage;
-                Widget scopeChip(bool whole, String label, L10nKey tip) =>
-                    InkChip(
-                      label: label,
-                      tooltip: l10n.t(tip),
-                      selected: _showWholeTurn == whole,
-                      onSelected: () => setPopoverState(() {
-                        _showWholeTurn = whole;
-                      }),
-                    );
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: [
-                    Row(
+        child: ScrollEdgeFade.singleChild(
+          padding: BistreAnchoredPopover.defaultPadding,
+          child: StatefulBuilder(
+            builder: (ctx, setPopoverState) {
+              final rtl = Directionality.of(ctx) == TextDirection.rtl;
+              final u = hasMulti && _showWholeTurn
+                  ? turn.asNodeMeta(base: widget.usage)
+                  : widget.usage;
+              Widget scopeChip(bool whole, String label, L10nKey tip) =>
+                  InkChip(
+                    label: label,
+                    tooltip: l10n.t(tip),
+                    selected: _showWholeTurn == whole,
+                    onSelected: () =>
+                        setPopoverState(() => _showWholeTurn = whole),
+                  );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 6,
+                children: [
+                  BistrePanelHeader(
+                    title: u.modelId.isNotEmpty
+                        ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
+                        : l10n.t(L10nKey.shellRoleAssistant),
+                    singleLine: true,
+                    trailing: bistreCloseButton(
+                      l10n.t(L10nKey.shellClose),
+                      _dismissPopover,
+                      size: 11,
+                      dimension: 24,
+                    ),
+                  ),
+                  if (u.providerName.isNotEmpty)
+                    InkText.caption(
+                      rtl ? l10n.isolate(u.providerName) : u.providerName,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                    ),
+                  if (hasMulti)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        InkText.label(
-                          u.modelId.isNotEmpty
-                              ? (rtl ? l10n.isolateLtr(u.modelId) : u.modelId)
-                              : l10n.t(L10nKey.shellRoleAssistant),
-                          singleLine: true,
-                        ).exp,
-                        bistreCloseButton(
-                          l10n.t(L10nKey.shellClose),
-                          _dismissPopover,
-                          size: 11,
-                          dimension: 24,
+                        scopeChip(
+                          false,
+                          l10n.t(L10nKey.usageScopeLastRequest),
+                          L10nKey.usageScopeLastRequestHint,
+                        ),
+                        scopeChip(
+                          true,
+                          l10n.t(L10nKey.usageScopeWholeTurn, {
+                            'count': turn.requestCount,
+                          }),
+                          L10nKey.usageScopeWholeTurnHint,
                         ),
                       ],
                     ),
-                    if (u.providerName.isNotEmpty)
-                      InkText.caption(
-                        rtl ? l10n.isolate(u.providerName) : u.providerName,
-                        color: theme.inkMuted,
-                        singleLine: true,
-                      ),
-                    if (hasMulti)
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          scopeChip(
-                            false,
-                            l10n.t(L10nKey.usageScopeLastRequest),
-                            L10nKey.usageScopeLastRequestHint,
-                          ),
-                          scopeChip(
-                            true,
-                            l10n.t(L10nKey.usageScopeWholeTurn, {
-                              'count': turn.requestCount,
-                            }),
-                            L10nKey.usageScopeWholeTurnHint,
-                          ),
-                        ],
-                      ),
-                    const FolioDivider(),
-                    UsageBreakdownRows(usage: u),
-                  ],
-                );
-              },
-            ),
+                  const FolioDivider(),
+                  UsageBreakdownRows(usage: u),
+                ],
+              );
+            },
           ),
         ),
       ),

@@ -326,9 +326,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                Text(
+                InkText.title(
                   l10n.t(L10nKey.quickAskTitle),
-                  style: BistreTypography.titleMedium(theme.inkPrimary),
                   textAlign: TextAlign.center,
                 ),
                 Text(

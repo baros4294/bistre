@@ -12,6 +12,7 @@ import 'ink_primitive_painters.dart';
 import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
+export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'ink_primitive_painters.dart'
     show
         BistreIconTintScope,
@@ -165,14 +166,14 @@ class InkText extends StatelessWidget {
     super.key,
     this.color,
     this.singleLine = false,
+    this.textAlign,
     this.textDirection,
-    this.isHeader = false,
+    this.isHeader = true,
   }) : role = InkTextRole.titleMedium,
        fontWeight = null,
        maxLines = null,
        overflow = null,
-       softWrap = null,
-       textAlign = null;
+       softWrap = null;
 
   final String data;
   final InkTextRole role;

@@ -207,9 +207,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
     KeyEvent event,
     double rowExtent,
   ) {
-    if (entries.isEmpty || isImeComposing(_filterCtrl.value)) {
+    if (entries.isEmpty || isImeComposing(_filterCtrl.value))
       return KeyEventResult.ignored;
-    }
     final next = BistreListboxStep.nextIndex(
       event,
       currentIndex: _selectedRow,
@@ -292,28 +291,25 @@ class _MessageNavRailState extends State<MessageNavRail> {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              children: [
-                                InkText.label(mapTitle, singleLine: true).exp,
-                                InkChip(
-                                  label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                  tooltip: l10n.t(
-                                    L10nKey.chatNavPromptsOnlyHint,
-                                  ),
-                                  selected: _promptsOnly,
-                                  onSelected: () => setState(() {
-                                    _promptsOnly = !_promptsOnly;
-                                    _selectedRow = 0;
-                                  }),
-                                ),
-                                const SizedBox(width: 4),
-                                bistreCloseButton(
-                                  l10n.t(L10nKey.shellClose),
-                                  _hideMap,
-                                  size: 12,
-                                  dimension: 24,
-                                ),
-                              ],
+                            BistrePanelHeader(
+                              title: mapTitle,
+                              singleLine: true,
+                              badge: InkChip(
+                                label: l10n.t(L10nKey.chatNavPromptsOnly),
+                                tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
+                                selected: _promptsOnly,
+                                onSelected: () => setState(() {
+                                  _promptsOnly = !_promptsOnly;
+                                  _selectedRow = 0;
+                                }),
+                              ),
+                              trailing: bistreCloseButton(
+                                l10n.t(L10nKey.shellClose),
+                                _hideMap,
+                                size: 12,
+                                dimension: 24,
+                              ),
+                              trailingGap: 4,
                             ),
                             const SizedBox(height: 8),
                             QuillInput(

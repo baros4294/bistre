@@ -63,7 +63,7 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkText.label(l10n.t(L10nKey.chatCostUnavailableTitle)),
+          BistrePanelHeader(title: l10n.t(L10nKey.chatCostUnavailableTitle)),
           const SizedBox(height: 4),
           InkText.compact(
             l10n.t(L10nKey.chatCostUnavailableBody),
