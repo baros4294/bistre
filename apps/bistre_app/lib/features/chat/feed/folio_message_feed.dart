@@ -690,6 +690,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
     final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
     void rewindCp(String cpId) => ctrl.openRewindMenu(checkpointId: cpId);
     if (index >= entries.length) {
       // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
@@ -703,9 +705,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           child: buildStreamingPassageCard(
             context,
             controller: ctrl,
-            assistantName:
-                ctrl.activeAssistant?.name ??
-                l10n.t(L10nKey.shellRoleAssistant),
+            assistantName: assistantName,
             provider: activeProv,
             modelId: ctrl.activeModelId,
             committedSteps: grouped.trailingLiveSteps,
@@ -818,9 +818,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 attachmentPath: ctrl.sentAttachmentPath,
                 userName: ctrl.settings.userDisplayName.trim(),
                 userAvatarPath: ctrl.profileAvatarPath,
-                assistantName:
-                    ctrl.activeAssistant?.name ??
-                    l10n.t(L10nKey.shellRoleAssistant),
+                assistantName: assistantName,
                 activeProvider: activeProv,
                 layoutMode: ctrl.layoutMode,
                 showTokenMetrics: ctrl.showTokenMetrics,
