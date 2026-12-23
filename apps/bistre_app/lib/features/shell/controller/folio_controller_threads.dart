@@ -155,10 +155,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       }
       final health = await gateway.getHealth();
       if (session.disposed) return false;
-      final base =
-          renamed ??
-          threadStore.threads.where((t) => t.id == active.id).firstOrNull ??
-          active;
+      final base = renamed ?? threadStore.findThread(active.id) ?? active;
       final ts = committed.createdAtMs > 0
           ? committed.createdAtMs
           : now().millisecondsSinceEpoch;
@@ -216,10 +213,7 @@ mixin FolioThreadsMixin on FolioControllerBase {
       if (respectManualRename &&
           threadStore.manuallyRenamedThreads.contains(threadId)) {
         // Restore the user's manual title if they renamed the chat while generation ran.
-        final manual = threadStore.threads
-            .where((t) => t.id == threadId)
-            .firstOrNull
-            ?.title;
+        final manual = threadStore.findThread(threadId)?.title;
         if (manual != null && manual.isNotEmpty && manual != updated.title) {
           await gateway.updateThread(threadId: threadId, title: manual);
         }
