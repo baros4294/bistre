@@ -248,7 +248,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final tr = l10n.t;
     final ctrl = widget.controller;
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
@@ -262,7 +261,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             options: kUpdatesSubTabs,
             selected: subTab,
             onSelected: selectSubTab,
-            semanticsLabel: tr(L10nKey.settingsTabUpdates),
+            semanticsLabel: l10n.t(L10nKey.settingsTabUpdates),
           ),
           const SizedBox(height: BistreSpacing.s16),
           if (subTab == UpdatesSubTab.updates)
@@ -288,8 +287,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
-        !(check != null && check.updateAvailable) &&
-        ctrl.pendingUpdateVersion == null;
+        check?.updateAvailable != true && ctrl.pendingUpdateVersion == null;
     final checkButton = _compactBtn(
       ctrl.checkingUpdates
           ? L10nKey.settingsOtaChecking
@@ -517,7 +515,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     FolioController ctrl,
   ) {
     final tr = l10n.t;
-    final health = ctrl.health, stats = ctrl.storageStats;
+    final health = ctrl.health;
+    final stats = ctrl.storageStats;
     return [
       BistreSettingsSection(
         title: tr(L10nKey.settingsStorageExportImportTitle),
