@@ -179,6 +179,42 @@ fn has_forbidden_secret_segment(raw: &str) -> bool {
     })
 }
 
+/// Yields candidate path values from a shell token: the token itself, any value after `=`, and
+/// each non-empty suffix following leading ASCII alphabetic letters of a single-dash short-flag
+/// token (stripping surrounding quotes).
+pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
+    fn strip_quotes(s: &str) -> &str {
+        s.trim().trim_matches(['\'', '"']).trim()
+    }
+    let trimmed = token.trim();
+    let eq_val = trimmed
+        .split_once('=')
+        .map(|(_, v)| strip_quotes(v))
+        .filter(|v| !v.is_empty());
+    let short_rest = trimmed
+        .strip_prefix('-')
+        .filter(|rest| !rest.is_empty() && !rest.starts_with('-'))
+        .unwrap_or("");
+    let mut short_offset = 0_usize;
+    let short_tails = std::iter::from_fn(move || {
+        let byte = *short_rest.as_bytes().get(short_offset)?;
+        if !byte.is_ascii_alphabetic() {
+            short_offset = short_rest.len();
+            return None;
+        }
+        short_offset += 1;
+        let tail = strip_quotes(short_rest.get(short_offset..)?);
+        (!tail.is_empty()).then_some(tail)
+    });
+    [
+        Some(strip_quotes(trimmed)).filter(|t| !t.is_empty()),
+        eq_val,
+    ]
+    .into_iter()
+    .flatten()
+    .chain(short_tails)
+}
+
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
@@ -197,17 +233,7 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
                 let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
-                let eq_val = tok
-                    .split_once('=')
-                    .map(|(_, v)| v.trim_matches(['\'', '"']));
-                let f_val = tok
-                    .strip_prefix("-f")
-                    .map(|r| r.trim_matches(['\'', '"']))
-                    .filter(|r| !r.is_empty());
-                [Some(tok), eq_val, f_val]
-                    .into_iter()
-                    .flatten()
-                    .any(has_forbidden_secret_segment)
+                token_path_candidates(tok).any(has_forbidden_secret_segment)
             })
 }
 

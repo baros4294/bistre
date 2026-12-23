@@ -133,19 +133,9 @@ fn has_dangerous_git_arg(argv: &[&str]) -> bool {
 
 fn has_unsafe_path_arg(argv: &[&str]) -> bool {
     argv.iter().filter(|a| **a != "--").any(|arg| {
-        let cand = arg
-            .starts_with('-')
-            .then(|| arg.split_once('=').map(|(_, v)| v))
-            .flatten()
-            .or_else(|| {
-                arg.strip_prefix("-f")
-                    .or_else(|| arg.strip_prefix("-g"))
-                    .filter(|r| !r.is_empty())
-            })
-            .unwrap_or(arg)
-            .trim();
-        !cand.is_empty()
-            && (cand.starts_with('~') || crate::tools::secret_paths::is_forbidden_secret_path(cand))
+        crate::tools::secret_paths::token_path_candidates(arg).any(|cand| {
+            cand.starts_with('~') || crate::tools::secret_paths::is_forbidden_secret_path(cand)
+        })
     })
 }
 
