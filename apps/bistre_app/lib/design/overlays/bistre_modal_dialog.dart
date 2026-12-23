@@ -24,8 +24,9 @@ Future<void> pushBistreModal(
 class BistreModalDialog extends StatelessWidget {
   const BistreModalDialog({
     super.key,
-    this.title = '',
-    this.titleWidget,
+    required this.title,
+    this.subtitle,
+    this.singleLineTitle = true,
     this.icon,
     required this.closeLabel,
     required this.onClose,
@@ -43,14 +44,18 @@ class BistreModalDialog extends StatelessWidget {
   });
 
   final String title, closeLabel, debugLabel;
-  final Widget? titleWidget, headerTrailing, footer;
+  final String? subtitle;
+  final Widget? headerTrailing, footer;
   final BistreUiIcon? icon;
   final VoidCallback? onClose;
   final Widget child;
   final double maxWidth, closeIconSize;
   final double? maxHeight;
   final EdgeInsetsGeometry padding;
-  final bool reduceMotionOverride, showDivider, registerInPopoverRegistry;
+  final bool singleLineTitle,
+      reduceMotionOverride,
+      showDivider,
+      registerInPopoverRegistry;
 
   @override
   Widget build(BuildContext context) {
@@ -76,24 +81,21 @@ class BistreModalDialog extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: BistreSpacing.s12,
                   children: [
-                    Row(
-                      spacing: BistreSpacing.s8,
-                      children: [
-                        if (icon != null) BistreIcon.accent(icon!),
-                        (titleWidget ??
-                                Semantics(
-                                  header: true,
-                                  child: InkText.title(title, singleLine: true),
-                                ))
-                            .exp,
-                        if (headerTrailing != null) headerTrailing!,
-                        bistreCloseButton(
-                          closeLabel,
-                          onClose,
-                          size: closeIconSize,
-                          dimension: 34,
-                        ),
-                      ],
+                    BistrePanelHeader(
+                      title: title,
+                      role: InkTextRole.titleMedium,
+                      singleLine: singleLineTitle,
+                      subtitle: subtitle,
+                      leading: icon == null ? null : BistreIcon.accent(icon!),
+                      badge: headerTrailing,
+                      badgeGap: BistreSpacing.s8,
+                      trailing: bistreCloseButton(
+                        closeLabel,
+                        onClose,
+                        size: closeIconSize,
+                        dimension: 34,
+                      ),
+                      trailingGap: BistreSpacing.s8,
                     ),
                     if (showDivider) const FolioDivider(),
                     child.flexible,

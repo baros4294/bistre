@@ -317,10 +317,8 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
                 mainAxisSize: MainAxisSize.min,
                 spacing: 6,
                 children: [
-                  InkText(
+                  InkText.title(
                     l10n.t(L10nKey.quickAskTitle),
-                    role: InkTextRole.titleMedium,
-                    color: theme.inkPrimary,
                     textAlign: TextAlign.center,
                   ),
                   InkText.caption(

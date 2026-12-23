@@ -86,8 +86,7 @@ pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> Bi
 }
 
 fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
-    if method == "export_thread"
-        && let serde_json::Value::Array(ref mut arr) = params
+    if let ("export_thread", serde_json::Value::Array(arr)) = (method, &mut params)
         && arr.len() == 2
     {
         arr.resize(5, serde_json::Value::Null);
@@ -160,11 +159,8 @@ macro_rules! rpc_dispatch {
                     to_payload(&engine.manage_subagent_worktree(op.to_owned(), Some(sub_run_id)).await?)
                 }
                 "gc_subagent_worktrees" => {
-                    let res = engine
-                        .manage_subagent_worktree("gc".to_owned(), None)
-                        .await?;
-                    let pruned: u32 = res.message.parse().unwrap_or(0);
-                    to_payload(&pruned)
+                    let res = engine.manage_subagent_worktree("gc".to_owned(), None).await?;
+                    to_payload(&res.message.parse::<u32>().unwrap_or(0))
                 }
                 _ => dispatch_sync_rpc(engine, method, params).await,
             }

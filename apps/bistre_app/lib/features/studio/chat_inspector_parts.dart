@@ -43,6 +43,7 @@ Widget buildInspectorDisclosure(
                 color: theme.inkPrimary,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+                isHeader: true,
               ).exp,
               if (badge != null)
                 InkText.caption(badge, color: theme.accentBrass, maxLines: 1),
@@ -217,12 +218,12 @@ Widget buildInspectorProjectDropdown(
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
       BistreDropdown<String>(
         options: [
-          BistreDropdownOption<String>(
+          BistreDropdownOption(
             value: '',
             label: l10n.t(L10nKey.chatInspectorNoProject),
           ),
           for (final p in ctrl.projects)
-            BistreDropdownOption<String>(
+            BistreDropdownOption(
               value: p.id,
               label: p.name,
               leading: BistreUiIcon.folder.glyph(
