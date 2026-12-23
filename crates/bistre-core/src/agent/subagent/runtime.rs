@@ -287,9 +287,7 @@ pub(crate) async fn run_worktree_helper_task(
         None
     };
     let outcome = make_helper(
-        storage,
-        services,
-        events_tx,
+        (storage, services, events_tx),
         ctx,
         &tools,
         cfg,
@@ -397,9 +395,7 @@ async fn run_resumed_subagent_task(
                 cancel_flag: &env.parent_cancel_flag,
             };
             let out = make_helper(
-                &env.storage,
-                &env.services,
-                &env.events_tx,
+                (&env.storage, &env.services, &env.events_tx),
                 &h_ctx,
                 &s.tools,
                 s.cfg,
@@ -440,18 +436,20 @@ async fn run_resumed_subagent_task(
 }
 
 fn make_helper<'a>(
-    storage: &'a Arc<StorageHandle>,
-    services: &'a StreamServices,
-    events_tx: &'a broadcast::Sender<EngineEvent>,
+    infra: (
+        &'a Arc<StorageHandle>,
+        &'a StreamServices,
+        &'a broadcast::Sender<EngineEvent>,
+    ),
     ctx: &'a HelperContext<'a>,
     tools: &'a ActiveToolCatalog,
     cfg: HelperConfig,
     ids: (&'a str, &'a str, Option<&'a str>, usize),
 ) -> Helper<'a> {
     Helper {
-        storage,
-        services,
-        events_tx,
+        storage: infra.0,
+        services: infra.1,
+        events_tx: infra.2,
         ctx,
         tools,
         cfg,
