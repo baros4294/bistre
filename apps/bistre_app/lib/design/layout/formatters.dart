@@ -25,21 +25,16 @@ String formatMicrosUsd(
   final abs = micros == -0x8000000000000000 ? 0x7fffffffffffffff : micros.abs();
   final dollars = abs ~/ 1000000;
   final rem = abs % 1000000;
-  final String formatted;
-  if (exact) {
-    final frac = rem
-        .toString()
-        .padLeft(6, '0')
-        .replaceFirst(_trailingZerosPattern, '')
-        .padRight(2, '0');
-    formatted = '$sign$symbol$dollars.$frac';
-  } else if (showSubCent && abs > 0 && abs < 10000) {
-    final frac4 = (abs ~/ 100).toString().padLeft(4, '0');
-    formatted = '$sign$symbol$dollars.$frac4';
-  } else {
-    final cents = (rem ~/ 10000).toString().padLeft(2, '0');
-    formatted = '$sign$symbol$dollars.$cents';
-  }
+  final frac = exact
+      ? rem
+            .toString()
+            .padLeft(6, '0')
+            .replaceFirst(_trailingZerosPattern, '')
+            .padRight(2, '0')
+      : (showSubCent && abs > 0 && abs < 10000)
+      ? (abs ~/ 100).toString().padLeft(4, '0')
+      : (rem ~/ 10000).toString().padLeft(2, '0');
+  final formatted = '$sign$symbol$dollars.$frac';
   return isolateLtr ? bidiIsolateLtr(formatted) : formatted;
 }
 
@@ -54,12 +49,43 @@ String formatLocalizedUsd(
   isolateLtr: l10n.textDirection == TextDirection.rtl,
 );
 
+/// Whole percent, the same on the ring and in the breakdown panel (40 for 39.8). A share
+/// that is not empty never reads 0, and one that is not full never reads 100.
+String contextPercent(int tokens, int limit, {bool isolateLtr = false}) {
+  final pct = tokens <= 0 || limit <= 0 ? 0 : (tokens * 100 / limit).round();
+  final raw = tokens <= 0 || limit <= 0
+      ? '0'
+      : tokens >= limit
+      ? '$pct'
+      : pct < 1
+      ? '<1'
+      : '${pct > 99 ? 99 : pct}';
+  return isolateLtr ? bidiIsolateLtr(raw) : raw;
+}
+
+/// Isolates a numeric percentage group (`<1%`, `40%`) in RTL so `<` never mirrors to `>` and `%` stays trailing.
+String isolateRtlPercent(
+  BistreLocalizationController l10n,
+  String text,
+  String pct,
+) => l10n.textDirection == TextDirection.rtl
+    ? text.replaceFirst('$pct%', bidiIsolateLtr('$pct%'))
+    : text;
+
+/// Formats a localized context percentage key with RTL-safe `<1%` isolation.
+String formatContextPercent(
+  BistreLocalizationController l10n,
+  L10nKey key,
+  int tokens,
+  int limit,
+) {
+  final pct = contextPercent(tokens, limit);
+  return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
+}
+
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
 String normalizeTrustPreset(String raw) => switch (raw) {
-  'off' => 'off',
-  'guided_craft' => 'guided_craft',
-  'unchained_sandbox' => 'unchained_sandbox',
-  'parchment' || 'parchment_safe' || 'strict' => 'strict',
+  'off' || 'guided_craft' || 'unchained_sandbox' => raw,
   _ => 'strict',
 };
 
@@ -67,20 +93,11 @@ String normalizeTrustPreset(String raw) => switch (raw) {
 List<BistreDropdownOption<String>> trustPresetOptions(
   BistreLocalizationController l10n,
 ) => <BistreDropdownOption<String>>[
-  BistreDropdownOption(
-    value: 'off',
-    label: l10n.t(L10nKey.settingsTrustOffLabel),
-  ),
-  BistreDropdownOption(
-    value: 'strict',
-    label: l10n.t(L10nKey.settingsTrustParchment),
-  ),
-  BistreDropdownOption(
-    value: 'guided_craft',
-    label: l10n.t(L10nKey.settingsTrustGuided),
-  ),
-  BistreDropdownOption(
-    value: 'unchained_sandbox',
-    label: l10n.t(L10nKey.settingsTrustUnchained),
-  ),
+  for (final (value, key) in const [
+    ('off', L10nKey.settingsTrustOffLabel),
+    ('strict', L10nKey.settingsTrustParchment),
+    ('guided_craft', L10nKey.settingsTrustGuided),
+    ('unchained_sandbox', L10nKey.settingsTrustUnchained),
+  ])
+    BistreDropdownOption(value: value, label: l10n.t(key)),
 ];
