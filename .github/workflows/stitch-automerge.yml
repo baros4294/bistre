@@ -2,12 +2,12 @@ name: Stitch auto-merge
 
 # Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI), periodic schedule fallback,
 # and manual workflow_dispatch:
-# Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API—
+# Inspects PR metadata, commit authors, labels, and changed files strictly via the GitHub API,
 # refusing forks, drafts, non-Stitch PRs, third-party commits, and do-not-merge/hold/wip labels
 # fail-closed. Version bumps in Cargo.toml or apps/bistre_app/pubspec.yaml are allowed only for
 # metadata-only release PRs touching the strict release allowlist with matching, strictly
 # increasing SemVer 2.0.0 versions in both manifests and a matching `## v<version>` section in
-# CHANGELOG.md—and requires `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
+# CHANGELOG.md. Requires `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
 # exact head SHA, plus strict base freshness (`mergeable == true`, `mergeable_state == "clean"`,
 # `behind_by == 0`), before squash-merging at most one PR per sweep, deleting its branch, and
 # coalescing post-merge CI on `main`. When no eligible PR is up to date with `main`, refreshes at

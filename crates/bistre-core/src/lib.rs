@@ -107,6 +107,7 @@ pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
 };
+pub use engine::run_machine;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
@@ -677,11 +678,11 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
-    fn spawn_prepared_stream(
+    pub(crate) fn spawn_durable_run_worker(
         &self,
         turn: engine::engine_queries::PreparedTurn,
+        durable_run: AgentRunRecord,
         parent_user_node_id: String,
-        origin: agent::RunApprovalPolicy,
         continuation_seed: Option<continuation::ContinuationSeed>,
     ) -> BistreResult<String> {
         let engine::engine_queries::PreparedTurn {
@@ -693,15 +694,6 @@ impl InProcessEngine {
             gen_params,
             stateless_default,
         } = turn;
-        let durable_run = self.storage.create_agent_run(CreateAgentRunParams {
-            thread_id: thread.id.clone(),
-            parent_run_id: None,
-            root_node_id: Some(parent_user_node_id.clone()),
-            mode: thread.mode,
-            max_steps: engine_runs::UNLIMITED_RUN_STEPS,
-            unattended_policy: origin.policy,
-            worktree_path: origin.sandbox.map(|p| p.display().to_string()),
-        })?;
         let pending_id = Uuid::now_v7().to_string();
         let run_id = durable_run.id.clone();
         let max_steps = durable_run.max_steps;

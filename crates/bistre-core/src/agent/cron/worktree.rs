@@ -42,7 +42,7 @@ pub struct RegisteredCronWorktree {
     pub created_at_ms: i64,
 }
 
-/// Returns `<data_dir>/scheduled_worktrees/cron-worktrees` — dedicated root for cron worktrees.
+/// Returns `<data_dir>/scheduled_worktrees/cron-worktrees`: dedicated root for cron worktrees.
 pub fn cron_worktrees_root(data_dir: &Path) -> PathBuf {
     data_dir
         .join("scheduled_worktrees")

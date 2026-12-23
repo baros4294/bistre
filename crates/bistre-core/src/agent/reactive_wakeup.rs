@@ -94,8 +94,9 @@ fn set_run_status(
     status: RunStatus,
     msg: &str,
 ) {
-    match storage.update_agent_run(
-        run_id.to_owned(),
+    match crate::engine::run_machine::transitions::transition_agent_run(
+        storage,
+        run_id,
         AgentRunUpdate {
             status: Some(status),
             ..AgentRunUpdate::default()

@@ -13,6 +13,7 @@ use crate::agent_tools::{
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
 };
+use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::engine_runs::StreamServices;
 use crate::events::{emit, emit_logged, note_write};
 use crate::replay_policy::StoredToolCall;
@@ -160,11 +161,14 @@ pub(crate) async fn execute_tool_batch(
         cancel_flag,
         thread_id,
         run_id,
+        *run_step_seq,
         run_policy,
         calls,
     )
     .await;
-    let last_idx = calls.len().saturating_sub(1);
+    if let Some(meter) = meter_footer.filter(|m| !m.is_empty()) {
+        crate::diag_log::record("debug", "turn_meter", meter);
+    }
 
     for (call_idx, call) in calls.iter().enumerate() {
         let commit_failed = |parent_id: &str,
@@ -196,19 +200,10 @@ pub(crate) async fn execute_tool_batch(
         let reject = |p: &str, r: ToolRiskTier, out: &str| {
             commit_failed(p, r, None, ToolStepSettlement::Skip, out, 0)
         };
-        let append_meter = |mut text: String| -> String {
-            if call_idx == last_idx
-                && let Some(meter) = meter_footer
-                && !meter.is_empty()
-            {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(meter);
-            }
-            text
-        };
-        *run_step_seq = run_step_seq.saturating_add(1);
+        let prefetched_hit = prefetched.remove(&call_idx);
+        *run_step_seq = prefetched_hit
+            .as_ref()
+            .map_or_else(|| run_step_seq.saturating_add(1), |p| p.step_seq);
         // Arguments are parsed once; anything but a JSON object (an empty string means
         // no arguments) is an error result with no permit, never an empty `{}` call.
         let Some(parsed_args) = parse_tool_arguments(&call.arguments_json) else {
@@ -283,8 +278,10 @@ pub(crate) async fn execute_tool_batch(
             parent_id = reject(&parent_id, risk, msg);
             continue;
         }
-        let (permit, approval_feedback) =
-            if shell_ctx.auto_approve || unattended == Some(UnattendedApproval::RunInSandbox) {
+        let approval_feedback = if prefetched_hit.is_none() {
+            let (permit, approval_feedback) = if shell_ctx.auto_approve
+                || unattended == Some(UnattendedApproval::RunInSandbox)
+            {
                 (
                     services.broker.issue(thread_id, tool_name, &parsed_args),
                     None,
@@ -316,8 +313,9 @@ pub(crate) async fn execute_tool_batch(
                 let set_run_status = |tag: &'static str, status: RunStatus| {
                     note_write(
                         tag,
-                        storage.update_agent_run(
-                            run_id.to_owned(),
+                        transition_agent_run(
+                            storage,
+                            run_id,
                             AgentRunUpdate {
                                 status: Some(status),
                                 ..AgentRunUpdate::default()
@@ -381,18 +379,22 @@ pub(crate) async fn execute_tool_batch(
                     }
                 }
             };
-        // Claim the one-use, argument-bound permit immediately before dispatch.
-        if let Err(err) = services
-            .broker
-            .claim(&permit, thread_id, tool_name, &parsed_args)
-        {
-            parent_id = reject(
-                &parent_id,
-                risk,
-                &format!("Approval permit rejected: {err}"),
-            );
-            continue;
-        }
+            // Claim the one-use, argument-bound permit immediately before dispatch.
+            if let Err(err) = services
+                .broker
+                .claim(&permit, thread_id, tool_name, &parsed_args)
+            {
+                parent_id = reject(
+                    &parent_id,
+                    risk,
+                    &format!("Approval permit rejected: {err}"),
+                );
+                continue;
+            }
+            approval_feedback
+        } else {
+            None
+        };
 
         let emit_simple_update =
             |status: &str, summary: String, output_text: String, duration_ms: i64| {
@@ -466,32 +468,29 @@ pub(crate) async fn execute_tool_batch(
             continue;
         }
 
-        let pre_dispatch = match begin_tool_pre_dispatch(
-            storage,
-            &ToolPreDispatchInput {
-                run_id,
-                step_index: *run_step_seq,
-                call_id: &call.call_id,
-                tool_name: &call.name,
-                risk_tier: risk,
-                arguments_json: &call.arguments_json,
-                now_ms: crate::turn_context::utc_now_unix_ms(),
-            },
-        ) {
-            Ok(outcome) => outcome,
-            Err(err) => {
-                note_write::<()>("tool_pre_dispatch", Err(err));
-                let msg = "Tool execution aborted: durable intent journal unavailable.";
-                parent_id = reject(&parent_id, risk, msg);
-                continue;
-            }
-        };
-        let step_id = pre_dispatch.step_id;
-        let replay_safe = pre_dispatch.replay_safe;
-
-        let (exec_res, duration_ms) = if let Some((res, dur)) = prefetched.remove(&call_idx) {
-            (res, dur)
+        let (pre_dispatch, exec_res, duration_ms) = if let Some(hit) = prefetched_hit {
+            (hit.pre_dispatch, hit.outcome, hit.duration_ms)
         } else {
+            let pre_dispatch = match begin_tool_pre_dispatch(
+                storage,
+                &ToolPreDispatchInput {
+                    run_id,
+                    step_index: *run_step_seq,
+                    call_id: &call.call_id,
+                    tool_name: &call.name,
+                    risk_tier: risk,
+                    arguments_json: &call.arguments_json,
+                    now_ms: crate::turn_context::utc_now_unix_ms(),
+                },
+            ) {
+                Ok(outcome) => outcome,
+                Err(err) => {
+                    note_write::<()>("tool_pre_dispatch", Err(err));
+                    let msg = "Tool execution aborted: durable intent journal unavailable.";
+                    parent_id = reject(&parent_id, risk, msg);
+                    continue;
+                }
+            };
             let res = tokio::select! {
                 biased;
                 () = crate::providers::until_cancelled(cancel_flag) => {
@@ -513,10 +512,12 @@ pub(crate) async fn execute_tool_batch(
                 ) => r,
             };
             (
+                pre_dispatch,
                 res,
                 i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
             )
         };
+        let (step_id, replay_safe) = (pre_dispatch.step_id, pre_dispatch.replay_safe);
 
         let settle_step = |status: &str, output_json: Value| {
             step_id.map_or(ToolStepSettlement::Skip, |id| {
@@ -543,10 +544,8 @@ pub(crate) async fn execute_tool_batch(
                     &out.output_text,
                 )
                 .await;
-                let committed_text = append_meter(append_approval_feedback(
-                    spilled.clone(),
-                    approval_feedback.as_deref(),
-                ));
+                let committed_text =
+                    append_approval_feedback(spilled.clone(), approval_feedback.as_deref());
                 if out.ok {
                     any_succeeded = true;
                     all_failed = false;

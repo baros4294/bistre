@@ -262,8 +262,12 @@ impl ControlCtx<'_> {
         Ok(queued.seq)
     }
 
-    fn update_run(&self, id: String, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
-        let run = self.storage.update_agent_run(id, update)?;
+    fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
+        let run = crate::engine::run_machine::transitions::transition_agent_run(
+            self.storage,
+            id,
+            update,
+        )?;
         emit(
             self.events_tx,
             EngineEvent::RunStateChanged { run: run.clone() },
@@ -275,7 +279,7 @@ impl ControlCtx<'_> {
         let _signaled = self.registry.signal_stop(sub_run_id);
         let reason = format!("stopped_by_{}", self.actor.as_sender());
         let updated = self.update_run(
-            sub_run_id.to_owned(),
+            sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Stopped),
                 held_by: Some(Some(self.actor.as_sender().to_owned())),
@@ -315,7 +319,7 @@ impl ControlCtx<'_> {
             .map(|text| self.enqueue_mailbox(&run, "continue", text.to_owned()))
             .transpose()?;
         let updated = self.update_run(
-            req.sub_run_id.clone(),
+            &req.sub_run_id,
             AgentRunUpdate {
                 status: Some(RunStatus::Running),
                 held_by: Some(None),
@@ -382,8 +386,9 @@ pub(crate) fn record_subagent_worktree(
 ) {
     crate::events::note_write(
         "subagent_worktree_path",
-        storage.update_agent_run(
-            sub_run_id.to_owned(),
+        crate::engine::run_machine::transitions::apply_run_metadata_update(
+            storage,
+            sub_run_id,
             AgentRunUpdate {
                 worktree_path: Some(Some(worktree_path.to_owned())),
                 worktree_owner: Some(Some("subagent".to_owned())),
