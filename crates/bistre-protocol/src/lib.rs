@@ -80,7 +80,7 @@ pub use spend::{
 pub use subagent::{
     SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
     SubagentInspectMode, SubagentTranscriptEntry, SubagentTranscriptIndexRow,
-    SubagentTranscriptSlice, WorktreeConflictResult,
+    SubagentTranscriptSlice, WorktreeConflictResult, WorktreePreviewResult,
 };
 pub use sync::*;
 pub use text_utils::{

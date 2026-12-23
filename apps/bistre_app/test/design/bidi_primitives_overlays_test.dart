@@ -28,7 +28,7 @@ import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'panel_header_semantics_suite.dart';
 import 'responsive_primitives_cases.dart';
-import 'two_press_destructive_controls_suite.dart' as two_press_suite;
+import 'two_press_controls_suite.dart' as two_press_suite;
 
 Widget _focusBtn(FocusNode node, String label, VoidCallback onTap) =>
     BistreInteractive(

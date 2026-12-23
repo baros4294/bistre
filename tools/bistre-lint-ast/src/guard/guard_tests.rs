@@ -390,6 +390,7 @@ fn doc_anchors_naming_and_cache_roundtrip() -> Result<(), String> {
             ast_mod_decls: Vec::new(),
             ast_is_test: Some(false),
             ast_findings: Vec::new(),
+            ident_naming_hits: Vec::new(),
         },
     );
     cache.save(&tmp);
