@@ -43,11 +43,6 @@ class MessageNavRail extends StatefulWidget {
 }
 
 class _MessageNavRailState extends State<MessageNavRail> {
-  static const double _preferredMaxWidth = 340,
-      _minBesideRailWidth = 200,
-      _preferredMaxHeight = 420,
-      _railGap = 10;
-
   final FolioOverlayController _mapOverlay = FolioOverlayController();
   final LayerLink _mapLink = LayerLink();
   final GlobalKey _railKey = GlobalKey();
@@ -73,13 +68,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
     super.dispose();
   }
 
-  bool _hasAtLeastTwoTurns() {
-    var c = 0;
-    for (final n in widget.nodes) {
-      if (!isToolStepNode(n) && ++c >= 2) return true;
-    }
-    return false;
-  }
+  bool _hasAtLeastTwoTurns() =>
+      widget.nodes.where((n) => !isToolStepNode(n)).take(2).length == 2;
 
   List<(int, int, EngineNode)> _visibleTurns() {
     var n = 0;
@@ -108,10 +98,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
     context,
     anchorContext: _railKey.currentContext,
     dir: dir,
-    preferredWidth: _preferredMaxWidth,
-    minBesideWidth: _minBesideRailWidth,
-    preferredMaxHeight: _preferredMaxHeight,
-    gap: _railGap,
+    preferredWidth: 340,
+    minBesideWidth: 200,
+    preferredMaxHeight: 420,
+    gap: 10,
   );
 
   @override
@@ -356,9 +346,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                               onChanged: (_) =>
                                   setState(() => _selectedRow = 0),
                               onSubmitted: () {
-                                if (entries.isNotEmpty) {
+                                if (entries.isNotEmpty)
                                   _jumpAndHide(entries[_selectedRow].$1);
-                                }
                               },
                             ),
                             const SizedBox(height: 8),
@@ -420,8 +409,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
   ) {
     final (nodeIdx, visibleNum, node) = entry;
     final isUser = node.role == 'user';
-    final turnNum = '#$visibleNum';
-    final preview = _turnPreview(l10n, node);
+    final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
     return BistreInteractive(
       semanticsLabel: '$turnNum $preview',
       selected: rowIdx == _selectedRow,
