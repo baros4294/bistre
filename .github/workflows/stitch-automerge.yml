@@ -1,13 +1,11 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL, Mutation Testing
-# (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL,
+# Mutation Testing (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
 # API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
 # v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—and requires
-# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA (and
-# refuses any non-success/non-missing `bistre/policy-gate` status fail-closed; `missing` is allowed
-# only after same-repo `ALLOW:` eligibility verification when Policy Gate runners are backlogged)
+# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA
 # before squash-merging, deleting its branch, and dispatching CI on main.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
@@ -49,9 +47,8 @@ jobs:
       contents: write # squash-merge verified Stitch pull requests and delete their head branches
       pull-requests: write # squash-merge verified Stitch pull requests via gh
       actions: write # verify CI/CodeQL/mutants workflow conclusions and dispatch CI on main after merge
-      statuses: read # verify bistre/policy-gate commit status on the tested head SHA
     steps:
-      - name: Verify Stitch PR guards, policy gate, CI, CodeQL, and mutants before squash-merging
+      - name: Verify Stitch PR guards, CI, CodeQL, and mutants before squash-merging
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,11 +119,6 @@ jobs:
                           contexts(first: 100) {
                             nodes {
                               __typename
-                              ... on StatusContext {
-                                context
-                                state
-                                createdAt
-                              }
                               ... on CheckRun {
                                 name
                                 status
@@ -242,21 +234,6 @@ jobs:
                       has_success = True
               return has_success
 
-          def policy_gate_passes(contexts: list[dict]) -> bool:
-              latest_ts = ""
-              latest_state = ""
-              for ctx in contexts:
-                  if ctx.get("__typename") != "StatusContext":
-                      continue
-                  if str(ctx.get("context") or "") != "bistre/policy-gate":
-                      continue
-                  ts = str(ctx.get("createdAt") or "")
-                  state = str(ctx.get("state") or "").lower()
-                  if not latest_state or ts >= latest_ts:
-                      latest_ts = ts
-                      latest_state = state
-              return latest_state in ("", "success")
-
           ready_numbers: list[int] = []
           for pr in prs:
               num = pr.get("number")
@@ -291,8 +268,6 @@ jobs:
               rollup = ((head_nodes[0].get("commit") or {}).get("statusCheckRollup")) if head_nodes else None
               contexts = ((rollup or {}).get("contexts") or {}).get("nodes") or []
               contexts = [c for c in contexts if isinstance(c, dict)]
-              if not policy_gate_passes(contexts):
-                  continue
               if not workflow_checks_pass(contexts, "CI", required=True):
                   continue
               if not workflow_checks_pass(contexts, "CodeQL", required=True):
@@ -433,17 +408,6 @@ jobs:
               echo "PR #${number} eligibility verdict: ${verdict}"
               if [[ "$verdict" != ALLOW:* ]]; then
                 exit 0
-              fi
-
-              policy_state="$(gh api "repos/${REPO}/commits/${head_sha}/status" \
-                --jq '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"')"
-              echo "PR #${number} policy gate status on ${head_sha}: ${policy_state}"
-              if [ "$policy_state" != "success" ] && [ "$policy_state" != "missing" ]; then
-                echo "PR #${number} policy gate status is '${policy_state}' (requires 'success' or 'missing' after same-repo ALLOW); skipping."
-                exit 0
-              fi
-              if [ "$policy_state" = "missing" ]; then
-                echo "PR #${number} policy gate status is 'missing'; proceeding after same-repo ALLOW eligibility check."
               fi
 
               ready=true

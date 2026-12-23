@@ -690,6 +690,15 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn('workflows: ["CI"]', policy_wf)
         self.assertIn("types: [completed]", policy_wf)
         self.assertNotIn("types: [requested, completed]", policy_wf)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", policy_wf)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", policy_wf)
+        self.assertIn("github.event.workflow_run.head_repository.full_name != github.repository", policy_wf)
+        self.assertIn(
+            "group: policy-gate-${{ inputs.pr_number || github.event.workflow_run.pull_requests[0].number || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}",
+            policy_wf,
+        )
+        self.assertIn("cancel-in-progress: true", policy_wf)
+        self.assertNotIn("group: policy-gate-${{ github.event.workflow_run.head_sha", policy_wf)
         self.assertIn("workflow_dispatch:", policy_wf)
         self.assertIn("pr_number:", policy_wf)
         self.assertIn("statuses: write", policy_wf)
@@ -705,7 +714,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("needs: [validate-metadata]", automerge_wf)
         self.assertIn('context="bistre/dependabot-metadata"', automerge_wf)
         self.assertIn('select(.context == "bistre/dependabot-metadata")', automerge_wf)
-        self.assertIn('select(.context == "bistre/policy-gate")', automerge_wf)
+        self.assertNotIn("bistre/policy-gate", automerge_wf)
+        self.assertIn("head_repo != repo", automerge_wf)
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
@@ -831,6 +841,15 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(status.get("context"), "bistre/policy-gate")
         self.assertEqual(status.get("state"), "failure")
+
+        rc, status, summary = run_case(
+            head_repo=None,
+            files=[{"filename": ".github/workflows/ci.yml"}],
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(status.get("context"), "bistre/policy-gate")
+        self.assertEqual(status.get("state"), "failure")
+        self.assertIn("| Same-Repo PR | `false` |", summary)
 
     def test_dependabot_metadata_validator_enforces_fail_closed_semver_policy(self) -> None:
         automerge_wf = (REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml").read_text(encoding="utf-8")
@@ -1084,75 +1103,23 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 ).startswith("REJECT:")
             )
 
-    def test_stitch_automerge_policy_gate_allows_success_or_missing_and_fails_closed(self) -> None:
-        if os.name == "nt":
-            self.skipTest("bash workflow simulation runs on POSIX hosts")
-        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
-        allow_idx = wf.index('if [[ "$verdict" != ALLOW:* ]]; then')
-        policy_start = wf.index('              policy_state="$(gh api "repos/${REPO}/commits/${head_sha}/status"')
-        policy_end = wf.index("\n              ready=true\n", policy_start)
-        self.assertLess(allow_idx, policy_start)
+    def test_stitch_automerge_and_sync_goldens_decoupled_from_policy_gate(self) -> None:
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
+        sync_wf = (workflows_dir / "sync-goldens.yml").read_text(encoding="utf-8")
 
-        gate_lines = [
-            ln[14:] if ln.startswith(" " * 14) else ln
-            for ln in wf[policy_start:policy_end].splitlines()
-        ]
-        harness = (
-            "set -euo pipefail\n"
-            + "\n".join(gate_lines)
-            + "\necho PROCEEDED\n"
-        )
+        self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
+        self.assertNotIn("Policy Gate (Lane 2)", stitch_wf)
+        self.assertNotIn("bistre/policy-gate", stitch_wf)
+        self.assertNotIn("statuses: read", stitch_wf)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", stitch_wf)
+        self.assertIn("head_repo != repo", stitch_wf)
+        self.assertIn("for wf in ci.yml codeql.yml; do", stitch_wf)
+        self.assertIn("workflows/mutants.yml/runs", stitch_wf)
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = pathlib.Path(tmpdir)
-            bin_dir = tmp / "bin"
-            bin_dir.mkdir()
-            gh_stub = bin_dir / "gh"
-            gh_stub.write_text(
-                "#!/usr/bin/env python3\n"
-                "import json, os, subprocess, sys\n"
-                "args = sys.argv[1:]\n"
-                "assert args and args[0] == 'api', args\n"
-                "state = os.environ.get('FAKE_POLICY_STATE', '')\n"
-                "statuses = [{'context': 'bistre/policy-gate', 'state': state}] if state else []\n"
-                "payload = json.dumps({'statuses': statuses})\n"
-                "expr = args[args.index('--jq') + 1]\n"
-                "proc = subprocess.run(['jq', '-r', expr], input=payload, text=True, capture_output=True, check=True)\n"
-                "sys.stdout.write(proc.stdout)\n",
-                encoding="utf-8",
-                newline="\n",
-            )
-            gh_stub.chmod(0o755)
-
-            def run_gate(fake_state: str) -> subprocess.CompletedProcess[str]:
-                env = {
-                    **os.environ,
-                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-                    "REPO": "baros4294/bistre",
-                    "number": "321",
-                    "head_sha": "a" * 40,
-                    "FAKE_POLICY_STATE": fake_state,
-                }
-                return subprocess.run(
-                    ["bash", "-c", harness],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-
-            for allowed_state in ("success", ""):
-                with self.subTest(allowed_state=allowed_state or "missing"):
-                    proc = run_gate(allowed_state)
-                    self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                    self.assertIn("PROCEEDED", proc.stdout)
-
-            for blocked_state in ("failure", "error", "pending"):
-                with self.subTest(blocked_state=blocked_state):
-                    proc = run_gate(blocked_state)
-                    self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                    self.assertNotIn("PROCEEDED", proc.stdout)
-                    self.assertIn("skipping.", proc.stdout)
+        self.assertIn('gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH"', sync_wf)
+        self.assertNotIn("policy-gate.yml", sync_wf)
+        self.assertNotIn("bistre/policy-gate", sync_wf)
 
     def test_automerge_workflows_use_job_level_concurrency_and_strict_actor_branch_filters(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"
@@ -1203,7 +1170,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             commit_author_login: str | None = None,
             commit_author_name: str = "google-labs-stitch[bot]",
             commit_author_email: str = "315546542+google-labs-stitch[bot]@users.noreply.github.com",
-            policy_state: str | None = "SUCCESS",
             ci_status: str = "COMPLETED",
             ci_conclusion: str | None = "SUCCESS",
             codeql_status: str = "COMPLETED",
@@ -1212,15 +1178,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             mutants_conclusion: str | None = None,
         ) -> dict:
             contexts: list[dict] = []
-            if policy_state is not None:
-                contexts.append(
-                    {
-                        "__typename": "StatusContext",
-                        "context": "bistre/policy-gate",
-                        "state": policy_state,
-                        "createdAt": "2026-12-22T20:00:00Z",
-                    }
-                )
             if ci_status:
                 contexts.append(
                     {
@@ -1299,7 +1256,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             make_gql_pr(104, labels=["hold"]),
             make_gql_pr(105, title="chore: release v2.8.0"),
             make_gql_pr(106, commit_author_login="outsider"),
-            make_gql_pr(107, policy_state="FAILURE"),
+            make_gql_pr(107, author_login="someone-else", author_type="User"),
             make_gql_pr(108, ci_status="IN_PROGRESS", ci_conclusion=None),
             make_gql_pr(109, codeql_status="", codeql_conclusion=None),
             make_gql_pr(110, mutants_status="QUEUED", mutants_conclusion=None),
@@ -1354,8 +1311,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
                     "    elif '/pulls/101/files' in ep:\n"
                     "        payload = [[{'filename': 'docs/notes.md', 'patch': '+ok'}]]\n"
-                    "    elif f'/commits/{sha101}/status' in ep:\n"
-                    "        payload = {'statuses': [{'context': 'bistre/policy-gate', 'state': 'success'}]}\n"
                     "    elif '/actions/workflows/mutants.yml/runs' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
                     "    elif '/actions/workflows/' in ep:\n"
