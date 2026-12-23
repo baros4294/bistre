@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
+import 'android_host_contract.dart';
 import 'desktop_host.dart';
 
 /// Native desktop host bridge for the dedicated floating Quick Ask mini-window
@@ -49,13 +50,19 @@ class BistreQuickAskHost {
     Map<String, Object?>? args,
   ]) async {
     if (debugInvokeOverride case final hook?) return hook(method, args);
-    try {
-      return await _channel.invokeMethod<bool>(method, args) ?? false;
-    } on PlatformException catch (e) {
-      debugPrint('[bistre] non-fatal quick_ask.$method: $e');
-      return false;
-    } on MissingPluginException {
-      return false;
+    return invokeHostChannel<bool>(
+      _channel,
+      method,
+      false,
+      args: args,
+      onPlatformError: (e) =>
+          debugPrint('[bistre] non-fatal quick_ask.$method: $e'),
+    );
+  }
+
+  static void _notify<T>(Set<void Function(T)> set, T value) {
+    for (final cb in List<void Function(T)>.of(set)) {
+      cb(value);
     }
   }
 
@@ -72,12 +79,6 @@ class BistreQuickAskHost {
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
     return () => listeners.remove(callback);
-  }
-
-  static void _notify<T>(Set<void Function(T)> set, T value) {
-    for (final cb in List<void Function(T)>.of(set)) {
-      cb(value);
-    }
   }
 
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
