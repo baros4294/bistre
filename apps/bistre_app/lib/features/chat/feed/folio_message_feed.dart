@@ -785,9 +785,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             final branchInfo = ctrl.branchInfoFor(node);
             final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
-            final nodeSources = isAst
-                ? ctrl.groundingFor(node.id)
-                : const <EngineGroundingSource>[];
             return ReadingColumn(
               key: revealKey,
               child: KeyedSubtree(
@@ -856,7 +853,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         onTranslate: hasBody
                             ? whenIdle(() => ctrl.translateMessage(node))
                             : null,
-                        sources: nodeSources,
+                        sources: isAst ? ctrl.groundingFor(node.id) : const [],
                         onOpenLink: ctrl.openLink,
                         turnGroup: turnGroup,
                         onRewindCheckpoint: rewindCheckpoint,
