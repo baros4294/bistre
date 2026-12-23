@@ -28,6 +28,7 @@ import '../support/settings_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
+import 'settings_display_a11y_test_cases.dart';
 
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 
@@ -686,6 +687,8 @@ void main() {
       });
     },
   );
+
+  registerSettingsDisplayA11yTests();
 }
 
 Future<void> _tapSubTab(WidgetTester t, Finder f) async {

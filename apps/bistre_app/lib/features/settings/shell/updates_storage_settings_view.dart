@@ -287,8 +287,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
-        !(check != null && check.updateAvailable) &&
-        ctrl.pendingUpdateVersion == null;
+        check?.updateAvailable != true && ctrl.pendingUpdateVersion == null;
     final checkButton = _compactBtn(
       ctrl.checkingUpdates
           ? L10nKey.settingsOtaChecking
