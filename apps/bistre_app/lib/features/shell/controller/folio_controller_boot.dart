@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../platform/android_host_contract.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
 import '../../../platform/host_memory.dart';
@@ -223,6 +224,11 @@ mixin FolioBootMixin on FolioControllerBase {
     void run() {
       if (session.disposed) return;
       session.postBootDeferred = false;
+      final pendingShare = session.pendingSharedText;
+      if (pendingShare != null) {
+        session.pendingSharedText = null;
+        insertDraftText(pendingShare);
+      }
       syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());
@@ -328,4 +334,62 @@ mixin FolioBootMixin on FolioControllerBase {
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);
   }
+
+  AndroidPendingPickerResult? get lastRecoveredPickerResult =>
+      session.lastRecoveredPickerResult;
+
+  void handleSharedText(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty || session.disposed) return;
+    if (session.bootState == BootState.ready) return insertDraftText(clean);
+    final prev = session.pendingSharedText;
+    session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
+  }
+
+  void handlePendingPickerResult(AndroidPendingPickerResult result) {
+    if (session.disposed) return;
+    session.lastRecoveredPickerResult = result;
+    switch (result.kind) {
+      case AndroidHostContract.pickerKindFile:
+        attachLocalFile(result.path);
+      case AndroidHostContract.pickerKindFolder:
+        unawaited(setWorkspaceRootPath(result.path));
+      default:
+        notify(StoreMask.session);
+    }
+  }
+
+  void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
+    final issues = reports.where((r) => r.hasIssue).toList(growable: false);
+    if (session.disposed || issues.isEmpty) return;
+    final detail = issues
+        .take(4)
+        .map((r) {
+          final msg = r.conflicts.isNotEmpty
+              ? r.conflicts.map((c) => '${c.path} (${c.reason})').join(', ')
+              : (r.error ?? '');
+          return '${r.mirrorPath}: $msg';
+        })
+        .join(' | ');
+    final conflict = issues.any((r) => r.conflicts.isNotEmpty);
+    session.setDiagnosticFor(
+      null,
+      conflict ? 'diag.sync.conflict' : 'diag.sync.failed',
+      detail: detail,
+    );
+    notify(StoreMask.sessionComposer);
+  }
+}
+
+/// Refreshes the Android foreground service when microphone or media-playback
+/// requirements change.
+void syncAndroidVoiceService(FolioControllerBase ctrl) {
+  final m = ctrl.media;
+  final live = m.liveVoiceSessionId != null || m.liveVoiceConnecting;
+  final flags =
+      ((m.dictatingActive || live) ? 1 : 0) |
+      ((m.speakingNodeId != null || live) ? 2 : 0);
+  if (flags == ctrl.session.lastAndroidVoiceFlags) return;
+  ctrl.session.lastAndroidVoiceFlags = flags;
+  if (BistrePowerGuardHost.isAndroid) unawaited(ctrl.syncAndroidService());
 }
