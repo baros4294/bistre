@@ -84,10 +84,7 @@ pub(crate) fn parse_tasks(args: &Value) -> BistreResult<Vec<String>> {
         .map(|t| t.chars().take(MAX_TASK_CHARS).collect())
         .collect();
     if tasks.is_empty() || tasks.len() > MAX_HELPERS {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "tasks_count",
-        ));
+        return Err(crate::tool_spill::err_invalid("tasks_count"));
     }
     Ok(tasks)
 }
@@ -289,17 +286,14 @@ fn delegate_tool_output(
     output_text: String,
     started: Instant,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: "agent_delegate".to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
+    ToolExecutionOutput::simple(
+        "agent_delegate",
+        ToolRiskTier::Tier0ReadOnly,
         ok,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-        media_attachments: Vec::new(),
-    }
+    )
+    .with_duration(started)
 }
 
 #[expect(
@@ -842,10 +836,7 @@ impl Helper<'_> {
         if !in_catalog
             || crate::tools::classify_tool_risk(name, &args) != ToolRiskTier::Tier0ReadOnly
         {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "helper_tool_not_allowed",
-            ));
+            return Err(crate::tool_spill::err_tier("helper_tool_not_allowed"));
         }
         let storage = Arc::clone(self.storage);
         let ledger = Arc::clone(&self.services.read_ledger);
