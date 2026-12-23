@@ -156,21 +156,14 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = crate::query_opt(
-                tx,
-                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                [&run_id],
-                map_agent_run_row,
-            )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = load_agent_run(tx, &run_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
-                || patch.status.is_some_and(|st| {
-                    matches!(
-                        st,
-                        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
-                    )
-                });
+                || matches!(
+                    patch.status,
+                    Some(RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
+                );
             let touch_buffers =
                 patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
             let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
@@ -187,12 +180,7 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut run = crate::query_opt(
-            &conn,
-            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-            [run_id],
-            map_agent_run_row,
-        )?;
+        let mut run = load_agent_run(&conn, run_id)?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }
@@ -209,21 +197,17 @@ impl StorageHandle {
     ) -> BistreResult<Vec<AgentRunRecord>> {
         let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let where_sql = match (thread_id.is_some(), only_active) {
-            (true, true) => format!("WHERE thread_id = ?1 AND {ACTIVE_RUN_STATUS_SQL}"),
-            (true, false) => "WHERE thread_id = ?1".to_owned(),
-            (false, true) => format!("WHERE {ACTIVE_RUN_STATUS_SQL}"),
-            (false, false) => String::new(),
-        };
-        let mut runs = if let Some(tid) = thread_id {
-            let sql =
-                format!("{AGENT_RUN_SELECT} {where_sql} ORDER BY updated_at_ms DESC LIMIT ?2");
-            crate::query_all(&conn, &sql, params![tid, capped], map_agent_run_row)?
-        } else {
-            let sql =
-                format!("{AGENT_RUN_SELECT} {where_sql} ORDER BY updated_at_ms DESC LIMIT ?1");
-            crate::query_all(&conn, &sql, params![capped], map_agent_run_row)?
-        };
+        let mut q = crate::search::SqlQuery::new(format!("{AGENT_RUN_SELECT} WHERE 1=1"));
+        q.opt(
+            " AND thread_id = ?",
+            thread_id.map(|t| rusqlite::types::Value::Text(t.into())),
+        );
+        if only_active {
+            q.sql.push_str(" AND ");
+            q.sql.push_str(ACTIVE_RUN_STATUS_SQL);
+        }
+        q.int(" ORDER BY updated_at_ms DESC LIMIT ?", capped);
+        let mut runs = q.query(&conn, map_agent_run_row)?;
         crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
         Ok(runs)
     }
@@ -231,14 +215,10 @@ impl StorageHandle {
     /// Marks all `running` or `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout.
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
         let now = now_unix_ms();
-        self.write(move |conn| {
-            let changed = exec_cached(
-                conn,
-                "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')",
-                [now],
-            )?;
-            Ok(u32::try_from(changed).unwrap_or(u32::MAX))
-        })
+        let sql = "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')";
+        self.write(
+            move |conn| Ok(u32::try_from(exec_cached(conn, sql, [now])?).unwrap_or(u32::MAX)),
+        )
     }
 
     /// Records a journaled execution step with deterministic idempotency key.
@@ -307,12 +287,8 @@ impl StorageHandle {
 
     /// Lists all steps for an `agent_runs` execution in order.
     pub fn list_run_steps(&self, run_id: &str) -> BistreResult<Vec<RunStepRecord>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE run_id = ?1 ORDER BY step_index ASC, created_at_ms ASC",
-            [run_id],
-            map_run_step_row,
-        )
+        let sql = "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE run_id = ?1 ORDER BY step_index ASC, created_at_ms ASC";
+        crate::query_all(&*self.open_reader()?, sql, [run_id], map_run_step_row)
     }
 
     /// Enqueues a mid-stream user steering message persisted in SQLite WAL.
@@ -375,14 +351,8 @@ impl StorageHandle {
 
     /// Cancels and removes a pending steering message before it is injected.
     pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            exec_cached(
-                conn,
-                "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1",
-                [&steering_id],
-            )
-            .map(|_| ())
-        })
+        let sql = "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1";
+        self.write(move |conn| exec_cached(conn, sql, [&steering_id]).map(|_| ()))
     }
 
     /// Appends an `EngineEvent` into the bounded monotonic `engine_events_log` table and returns its cursor.
@@ -478,17 +448,19 @@ impl StorageHandle {
     }
 }
 
+fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRecord>> {
+    let sql = format!("{AGENT_RUN_SELECT} WHERE id = ?1");
+    crate::query_opt(conn, &sql, [id], map_agent_run_row)
+}
+
 fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {
-    let step_idx: i64 = row.get(2)?;
-    let kind_raw: String = row.get(3)?;
-    let risk_raw: i64 = row.get(5)?;
     Ok(RunStepRecord {
         id: row.get(0)?,
         run_id: row.get(1)?,
-        step_index: u32::try_from(step_idx).unwrap_or(0),
-        kind: RunStepKind::parse(&kind_raw),
+        step_index: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+        kind: RunStepKind::parse(&row.get::<_, String>(3)?),
         tool_name: row.get(4)?,
-        risk_tier: ToolRiskTier::from_u8(u8::try_from(risk_raw).unwrap_or(3)),
+        risk_tier: ToolRiskTier::from_u8(u8::try_from(row.get::<_, i64>(5)?).unwrap_or(3)),
         idempotency_key: row.get(6)?,
         status: row.get(7)?,
         input_json: row.get(8)?,
@@ -503,12 +475,8 @@ pub(crate) fn list_pending_steering_on(
     conn: &Connection,
     thread_id: &str,
 ) -> BistreResult<Vec<SteeringMessage>> {
-    crate::query_all(
-        conn,
-        "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC",
-        [thread_id],
-        map_steering_row,
-    )
+    let sql = "SELECT id, thread_id, run_id, content, attachments_json, status, created_at_ms FROM steering_queue WHERE thread_id = ?1 AND status = 'pending' ORDER BY created_at_ms ASC";
+    crate::query_all(conn, sql, [thread_id], map_steering_row)
 }
 
 fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
@@ -538,7 +506,6 @@ fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceChec
 }
 
 pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
-    let pinned: i64 = row.get(6)?;
     Ok(MemoryEntryRecord {
         id: row.get(0)?,
         scope: row.get(1)?,
@@ -546,7 +513,7 @@ pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Memory
         key: row.get(3)?,
         content: row.get(4)?,
         source_thread_id: row.get(5)?,
-        pinned: pinned != 0,
+        pinned: row.get::<_, i64>(6)? != 0,
         updated_at_ms: row.get(7)?,
     })
 }

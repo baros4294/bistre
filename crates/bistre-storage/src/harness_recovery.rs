@@ -23,12 +23,8 @@ use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let raw: i64 = crate::query_one(
-        conn,
-        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-        [],
-        |row| row.get(0),
-    )?;
+    let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
+    let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
     Ok(u64::try_from(raw).unwrap_or(0))
 }
 
@@ -96,11 +92,8 @@ pub(crate) fn write_agent_run_update(
         ],
     )?;
     if clear_chunks {
-        exec_cached(
-            tx,
-            "DELETE FROM agent_run_chunks WHERE run_id = ?1",
-            [&updated.id],
-        )?;
+        let sql = "DELETE FROM agent_run_chunks WHERE run_id = ?1";
+        exec_cached(tx, sql, [&updated.id])?;
     }
     Ok(())
 }
@@ -234,11 +227,8 @@ impl StorageHandle {
                 let (indeterminate_tool_intents, replayable_tool_intents) =
                     crate::schema_v18::recover_tool_intents_in_tx(tx, now)?;
 
-                let recovered_cron = exec_cached(
-                    tx,
-                    "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')",
-                    [],
-                )?;
+                let cron_sql = "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')";
+                let recovered_cron = exec_cached(tx, cron_sql, [])?;
 
                 Ok((
                     InterruptedRecoveryBatch {
@@ -335,12 +325,8 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
 }
 
 fn load_active_runs(tx: &rusqlite::Transaction<'_>) -> BistreResult<Vec<AgentRunRecord>> {
-    crate::query_all(
-        tx,
-        "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC",
-        [],
-        map_agent_run_row,
-    )
+    let sql = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC";
+    crate::query_all(tx, sql, [], map_agent_run_row)
 }
 
 fn interrupt_running_tool_steps(
@@ -389,14 +375,10 @@ fn interrupt_running_tool_steps(
 fn fail_active_runs(tx: &rusqlite::Transaction<'_>, now: i64) -> BistreResult<()> {
     // Unfinished active subagent writers transition to `interrupted` while `stopped` children
     // stay parked with their durable mailbox intact.
+    let sql = "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
     exec_cached(
         tx,
-        "UPDATE agent_runs SET status = 'interrupted', stop_reason = 'daemon_restart', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE worktree_owner = 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
-        params![DiagnosticKey::RunInterrupted.as_key(), now],
-    )?;
-    exec_cached(
-        tx,
-        "UPDATE agent_runs SET status = 'failed', error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE COALESCE(worktree_owner, '') != 'subagent' AND status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')",
+        sql,
         params![DiagnosticKey::RunInterrupted.as_key(), now],
     )
     .map(|_| ())
@@ -431,11 +413,8 @@ fn append_recovery_event_logs(
         && cursor > MAX_RETAINED_EVENT_LOG_ROWS
     {
         let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-        exec_cached(
-            tx,
-            "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [prune_before],
-        )?;
+        let sql = "DELETE FROM engine_events_log WHERE cursor <= ?1";
+        exec_cached(tx, sql, [prune_before])?;
     }
     Ok(records)
 }

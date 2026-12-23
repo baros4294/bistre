@@ -107,12 +107,8 @@ impl StorageHandle {
         &self,
         sub_run_id: &str,
     ) -> BistreResult<Vec<SubagentTranscriptNode>> {
-        query_all(
-            &*self.open_reader()?,
-            "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid ASC",
-            [sub_run_id],
-            map_transcript_row,
-        )
+        let sql = "SELECT id, sub_run_id, thread_id, role, content, provider_meta_json, created_at_ms FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid ASC";
+        query_all(&*self.open_reader()?, sql, [sub_run_id], map_transcript_row)
     }
 
     /// Enqueues a durable FIFO steering message for `sub_run_id` with monotonic `seq`.
@@ -201,24 +197,16 @@ impl StorageHandle {
         sub_run_id: String,
         provider_meta_json: Option<String>,
     ) -> BistreResult<()> {
+        let sql = "UPDATE subagent_transcript_nodes SET provider_meta_json = ?2 WHERE rowid = (SELECT rowid FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid DESC LIMIT 1)";
         self.write(move |conn| {
-            exec_cached(
-                conn,
-                "UPDATE subagent_transcript_nodes SET provider_meta_json = ?2 WHERE rowid = (SELECT rowid FROM subagent_transcript_nodes WHERE sub_run_id = ?1 ORDER BY rowid DESC LIMIT 1)",
-                params![sub_run_id, provider_meta_json],
-            )
-            .map(|_| ())
+            exec_cached(conn, sql, params![sub_run_id, provider_meta_json]).map(|_| ())
         })
     }
 
     /// Lists all `worktree_path` values belonging to active, stopped, or conflict-preserved runs
     /// without any row cap so worktree GC never prunes protected worktrees.
     pub fn list_protected_worktree_paths(&self) -> BistreResult<Vec<String>> {
-        query_all(
-            &*self.open_reader()?,
-            "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'conflict_preserved')",
-            [],
-            |row| row.get(0),
-        )
+        let sql = "SELECT DISTINCT worktree_path FROM agent_runs WHERE worktree_path IS NOT NULL AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'stopped', 'conflict_preserved')";
+        query_all(&*self.open_reader()?, sql, [], |row| row.get(0))
     }
 }
