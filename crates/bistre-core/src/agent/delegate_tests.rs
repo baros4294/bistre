@@ -610,13 +610,12 @@ async fn mid_stream_stop_reconciles_and_continue_run_resumes_with_mailbox() -> T
             .iter()
             .any(|n| n.content.contains("Resumed complete."))
     );
-    assert_eq!(
+    assert!(
         harness
             .engine
             .storage
-            .list_subagent_mailbox(&child.id, true)?
-            .len(),
-        0
+            .consume_next_subagent_mailbox(child.id.clone(), 99)?
+            .is_none()
     );
     harness.engine.storage.shutdown()?;
     Ok(())

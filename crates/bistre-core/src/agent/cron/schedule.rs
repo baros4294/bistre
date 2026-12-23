@@ -14,36 +14,24 @@ const MAX_SEARCH_DAYS: i64 = 4 * 366;
 pub enum MisfirePolicy {
     /// Fire at most one coalesced run after sleep/wake and advance strictly past `now_unix_ms`.
     CoalesceOne,
-    /// Skip firing when overdue by more than `max_lateness_ms` and advance strictly past `now_unix_ms`.
-    SkipIfStale { max_lateness_ms: i64 },
 }
 
 /// Result of applying a [`MisfirePolicy`] to a due cron job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MisfireDecision {
     FireOnce { next_run_ms: i64 },
-    SkipAndAdvance { next_run_ms: i64 },
 }
 
-/// Evaluates whether a due job should fire once (coalescing any burst of missed intervals)
-/// or skip because it is stale beyond the configured misfire window (`D4-7`).
+/// Evaluates whether a due job should fire once (coalescing any burst of missed intervals) (`D4-7`).
 pub fn evaluate_misfire(
     schedule_expr: &str,
-    scheduled_next_ms: i64,
+    _scheduled_next_ms: i64,
     now_unix_ms: i64,
     policy: MisfirePolicy,
 ) -> BistreResult<MisfireDecision> {
     let next_run_ms = compute_next_run_unix_ms(schedule_expr, now_unix_ms)?;
     match policy {
         MisfirePolicy::CoalesceOne => Ok(MisfireDecision::FireOnce { next_run_ms }),
-        MisfirePolicy::SkipIfStale { max_lateness_ms } => {
-            let lateness = now_unix_ms.saturating_sub(scheduled_next_ms);
-            if lateness > max_lateness_ms.max(0) {
-                Ok(MisfireDecision::SkipAndAdvance { next_run_ms })
-            } else {
-                Ok(MisfireDecision::FireOnce { next_run_ms })
-            }
-        }
     }
 }
 
