@@ -33,12 +33,12 @@ const SEARCH_RESPONSE_MAX_BYTES: usize = 512 * 1024;
 const PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const SEARX_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 const SEARX_CACHE_TTL: Duration = Duration::from_hours(6);
-const PROVIDER_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60);
+const PROVIDER_RATE_LIMIT_COOLDOWN: Duration = Duration::from_mins(1);
 const PROVIDER_ERROR_COOLDOWN: Duration = Duration::from_mins(15);
 const MAX_SEARX_ATTEMPTS: usize = 3;
 const MAX_COOLDOWN_ENTRIES: usize = 128;
 const MAX_SEARCH_CACHE_ENTRIES: usize = 64;
-const SEARCH_CACHE_TTL: Duration = Duration::from_secs(600);
+const SEARCH_CACHE_TTL: Duration = Duration::from_mins(10);
 const DDG_MIN_SPACING: Duration = Duration::from_millis(1_200);
 
 /// Parsed search backend selected from `agent.web_search`.

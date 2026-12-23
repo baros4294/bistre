@@ -47,7 +47,7 @@ pub(crate) const GEMINI_URI_TTL_MS: u64 = 40 * 3_600 * 1_000;
 /// `OpenAI` & Anthropic Files API cache reuse window (24 hours when `store: true`).
 pub(crate) const REMOTE_FILE_TTL_MS: u64 = 24 * 3_600 * 1_000;
 /// Max time spent polling Gemini `PROCESSING -> ACTIVE` per file.
-pub(crate) const GEMINI_POLL_MAX_WAIT: Duration = Duration::from_secs(60);
+pub(crate) const GEMINI_POLL_MAX_WAIT: Duration = Duration::from_mins(1);
 const REMOTE_CACHE_VERSION: u32 = 1;
 const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
 const MAX_REMOTE_CACHE_DIRS: usize = 16;

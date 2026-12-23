@@ -28,7 +28,7 @@ pub const MCP_PROTOCOL_2025: &str = "2025-11-25";
 /// Network read cap for one MCP HTTP response (`4 x` the rendered tool-result cap).
 pub const MAX_MCP_HTTP_RESPONSE_BYTES: usize = 4 * MAX_MCP_TOOL_RESULT_BYTES;
 /// Per-request / per-SSE-chunk idle timeout for MCP HTTP requests.
-pub const MCP_CALL_TIMEOUT: Duration = Duration::from_secs(60);
+pub const MCP_CALL_TIMEOUT: Duration = Duration::from_mins(1);
 /// Longest MCP server token kept, in bytes.
 pub const MAX_MCP_TOKEN_BYTES: usize = 8 * 1024;
 

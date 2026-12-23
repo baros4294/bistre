@@ -40,7 +40,7 @@ pub(crate) const MAX_SCROLL_DELTA: i64 = 10_000;
 /// Maximum concurrent in-flight host-action requests.
 const MAX_PENDING_HOST_ACTIONS: usize = 16;
 /// Maximum time to wait for the native host bridge to finish one action.
-const HOST_ACTION_TIMEOUT: Duration = Duration::from_secs(60);
+const HOST_ACTION_TIMEOUT: Duration = Duration::from_mins(1);
 /// Maximum base64 screenshot bytes kept transiently for the next turn (`2 MiB`).
 pub(crate) const MAX_TRANSIENT_SCREENSHOT_B64_BYTES: usize = 2 * 1024 * 1024;
 
