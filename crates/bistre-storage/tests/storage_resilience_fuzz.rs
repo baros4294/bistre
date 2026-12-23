@@ -580,7 +580,7 @@ fn v18_tool_execution_intents_crash_recovery_is_fail_closed() -> TestResult {
         Some(ToolIntentState::Indeterminate)
     );
     assert_eq!(ToolIntentState::parse("unknown"), None);
-    // R2-S6: deleting the owning thread cascades tool_execution_intents cleanly.
+    // deleting the owning thread cascades tool_execution_intents cleanly.
     storage.delete_thread(thread_id)?;
     assert_eq!(storage.list_tool_execution_intents(&run_id)?.len(), 0);
     let _stats = storage.shutdown()?;

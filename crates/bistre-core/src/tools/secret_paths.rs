@@ -1,5 +1,5 @@
 //! Shared secret-path policy, Windows reserved-name/8.3/ADS normalization, and handle-confined
-//! workspace file I/O (`3D D1-03`, `A-051`, `A-052`, `A-054`, `A-176`).
+//! workspace file I/O (`3D D1-03`).
 
 use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
@@ -62,8 +62,7 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
 }
 
 /// Normalizes a workspace-relative path for `ReadLedger` comparison: trims whitespace, folds `\`
-/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows
-/// (`A-176`).
+/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows.
 #[must_use]
 pub fn normalize_rel(rel_path: &str) -> String {
     let joined = rel_path
@@ -81,7 +80,7 @@ pub fn normalize_rel(rel_path: &str) -> String {
 }
 
 /// Returns `true` when `raw` attempts traversal, uses Windows NT/UNC/ADS/device names, or targets
-/// secret or VCS-hook paths across both read and write operations (`3D D1-03`, `A-052`).
+/// secret or VCS-hook paths across both read and write operations (`3D D1-03`).
 #[must_use]
 pub fn is_forbidden_secret_path(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -223,7 +222,7 @@ pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static st
 }
 
 /// Reads at most `max_bytes` from an already-opened file using `Read::take(max_bytes + 1)`
-/// (`A-132`, zero `metadata().len()` TOCTOU).
+/// (zero `metadata().len()` TOCTOU).
 pub(crate) fn read_open_file_bounded(file: std::fs::File, max_bytes: u64) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut limited = file.take(max_bytes.saturating_add(1));
@@ -315,8 +314,7 @@ pub(crate) fn verify_no_reparse_ancestors(
 }
 
 /// Verifies that no existing ancestor of `rel_path` inside `workspace_root` is a symlink/junction,
-/// and if the target file already exists it is not a symlink, not secret, and has `nlink <= 1`
-/// (`A-054`).
+/// and if the target file already exists it is not a symlink, not secret, and has `nlink <= 1`.
 pub fn verify_workspace_target_writable(workspace_root: &Path, rel_path: &str) -> BistreResult<()> {
     let trimmed = rel_path.trim();
     let _canon = verify_no_reparse_ancestors(workspace_root, trimmed)?;
@@ -327,7 +325,7 @@ pub fn verify_workspace_target_writable(workspace_root: &Path, rel_path: &str) -
     }
 }
 
-/// Atomic CSPRNG `O_EXCL` temp-file write + rename inside `workspace_root` (`A-051`, `A-054`).
+/// Atomic CSPRNG `O_EXCL` temp-file write + rename inside `workspace_root`.
 pub(crate) fn atomic_write_in_workspace(
     workspace_root: &Path,
     dir: &Dir,
@@ -386,7 +384,7 @@ pub(crate) fn atomic_write_in_workspace(
     Ok(())
 }
 
-/// Ensures `to` does not exist inside `dir` (without following symlinks) (`A-177`).
+/// Ensures `to` does not exist inside `dir` (without following symlinks).
 pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     match dir.symlink_metadata(to) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -396,7 +394,7 @@ pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
 }
 
 /// Atomically renames `from` to `to` without overwrite inside `canon_root`, rolling back any
-/// newly created empty parent directory on failure (`A-177`).
+/// newly created empty parent directory on failure.
 pub(crate) fn rename_with_rollback(
     canon_root: &Path,
     dir: &Dir,

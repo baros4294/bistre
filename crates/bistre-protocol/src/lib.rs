@@ -108,7 +108,6 @@ impl MoneyMicros {
         Self(micros)
     }
 
-    /// Returns the raw integer micro-USD count.
     pub const fn as_micros(self) -> i64 {
         self.0
     }

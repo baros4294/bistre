@@ -4,7 +4,7 @@
 //!   `NonIdempotent` and `ReplaySafe` tool steps, `engine_events_log` entries, and orphaned
 //!   `"started"` cron jobs into ONE `BEGIN IMMEDIATE` transaction (200 runs in `<= 15 ms`).
 //! - `hydrate_runs_chunks_batch`: hydrates `agent_run_chunks` across a slice of runs in one
-//!   batched query (`A-123`) so `list_agent_runs` matches `get_agent_run`.
+//!   batched query so `list_agent_runs` matches `get_agent_run`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
@@ -98,12 +98,12 @@ pub(crate) fn write_agent_run_update(
     Ok(())
 }
 
-/// Maximum unstripped live events retained in RAM for lossless reconnect replay (`A-034`).
+/// Maximum unstripped live events retained in RAM for lossless reconnect replay.
 const LIVE_EVENT_RING_CAP: usize = 2_048;
 
 /// Bounded in-memory ring buffer of full (unstripped) events paired with exact SQLite cursors.
 /// Persisted `engine_events_log` rows stay content-stripped for privacy, while live reconnects
-/// within the ring window replay full frames without blanking goals or approvals (`A-034`).
+/// within the ring window replay full frames without blanking goals or approvals.
 #[derive(Debug, Default)]
 pub(crate) struct EventReplayRing {
     entries: Mutex<VecDeque<CursorEventRecord>>,
@@ -258,7 +258,7 @@ impl StorageHandle {
     }
 
     /// Replays live events strictly newer than `after_cursor` without ever emitting
-    /// content-stripped audit records as live state transitions (`A-034`).
+    /// content-stripped audit records as live state transitions.
     ///
     /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
     /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
@@ -353,7 +353,7 @@ fn append_recovery_event_logs(
         .collect()
 }
 
-/// Hydrates `agent_run_chunks` for every run in `runs` in batched queries (`A-123`).
+/// Hydrates `agent_run_chunks` for every run in `runs` in batched queries.
 pub(crate) fn hydrate_runs_chunks_batch(
     conn: &rusqlite::Connection,
     runs: &mut [AgentRunRecord],

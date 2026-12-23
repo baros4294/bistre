@@ -192,7 +192,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   }
 
   /// Whether async work bound to `(threadId, threadGen, branchGen)` may still mutate
-  /// the open thread's DAG/branch state (`A-040`).
+  /// the open thread's DAG/branch state.
   bool isSameBranchState(String threadId, int threadGen, int branchGen) =>
       !session.disposed &&
       threadStore.activeThread?.id == threadId &&
@@ -204,7 +204,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   List<String> activeThreadIdsIn(Iterable<String> candidateIds) =>
       session.activeThreadIdsIn(candidateIds);
 
-  /// Clears all per-thread maps, attachments, and split-pane references (`A-040` / `A-095`).
+  /// Clears all per-thread maps, attachments, and split-pane references.
   void cleanupThreadState(String threadId) {
     session.clearThreadData(threadId);
     media.clearAttachmentsFor(threadId);

@@ -1,5 +1,5 @@
 //! STT model discovery (catalog/prefs-driven, zero hardcoded model IDs) and Wallet Shield
-//! billing reservations for audio transcription fallbacks (`A-014`, `A-036`) and Live Voice.
+//! billing reservations for audio transcription fallbacks and Live Voice.
 
 use std::sync::Arc;
 
@@ -155,7 +155,7 @@ pub(super) fn load_wallet_settings(
     })
 }
 
-/// RAII Wallet Shield spend reservation for one STT fallback request (`A-036`).
+/// RAII Wallet Shield spend reservation for one STT fallback request.
 /// Dropping without [`Self::settle`] releases the reservation at `$0` (zero-charge error path).
 pub(crate) struct SttReservation<'a> {
     storage: &'a StorageHandle,
@@ -355,7 +355,7 @@ impl LiveVoiceBilling {
     }
 
     /// Incrementally enforces `wallet_daily_ceiling_micros` as PCM/usage accumulates during a
-    /// live voice session (`R2-E9`).
+    /// live voice session.
     pub(crate) fn check_daily_ceiling(&self) -> BistreResult<()> {
         let Some(ceiling) = self.daily_ceiling else {
             return Ok(());

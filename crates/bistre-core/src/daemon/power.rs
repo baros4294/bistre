@@ -94,7 +94,6 @@ pub struct PowerCoordinator {
 }
 
 impl PowerCoordinator {
-    /// Creates a new coordinator backed by a concrete platform `PowerGuardBackend`.
     pub fn new(backend: Arc<dyn PowerGuardBackend>) -> Arc<Self> {
         let on_ac = backend.is_on_ac_power();
         let (events_tx, _) = broadcast::channel(POWER_EVENT_CAP);

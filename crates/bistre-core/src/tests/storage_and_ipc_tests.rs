@@ -1,6 +1,6 @@
-//! Integration tests for lossless event replay (`A-034`), multiplexed IPC pooling,
-//! lightweight backend queries (`A-076`), bounded file I/O (`A-124`), snapshot GC (`A-125`),
-//! archive version checks (`A-175`), and typed SSE fast-path decoding.
+//! Integration tests for lossless event replay, multiplexed IPC pooling,
+//! lightweight backend queries, bounded file I/O, snapshot GC,
+//! archive version checks, and typed SSE fast-path decoding.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,7 +26,7 @@ fn test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>> {
 
 use bistre_protocol::BistreResult;
 
-/// `A-034`: In-memory ring buffer replays full `GoalUpdated` and `ToolApprovalRequested` frames
+/// In-memory ring buffer replays full `GoalUpdated` and `ToolApprovalRequested` frames
 /// without blanking content, while post-restart SQLite fallback omits stripped rows and signals
 /// `events_resync_required` instead of emitting empty payloads.
 #[tokio::test]
@@ -138,7 +138,7 @@ async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -
     Ok(())
 }
 
-/// `A-076` + lazy checkpoints + batched unread-done via `InProcessEngine`.
+// + lazy checkpoints + batched unread-done via `InProcessEngine`.
 #[tokio::test]
 async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -234,7 +234,7 @@ async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
     Ok(())
 }
 
-/// `A-124`, `A-125`, `A-175`: bounded streaming reads, snapshot paginated GC (preserving SQL
+/// bounded streaming reads, snapshot paginated GC (preserving SQL
 /// and steering attachments past 512 orphans), and rejecting unsupported archive versions.
 #[test]
 fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
@@ -242,7 +242,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
 
-    // `A-124`: bounded attachment ingest + streaming tool spill window read.
+    // bounded attachment ingest + streaming tool spill window read.
     let root = cap_std::fs::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority())?;
     let src_file = dir.path().join("sample.txt");
     root.write("sample.txt", b"hello-bounded")?;
@@ -263,7 +263,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
         None
     );
 
-    // `A-125`: keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
+    // keep SQLite `attachments` + `steering_queue` blobs while cleaning > 550 orphans.
     storage.seed_legacy_attachment_for_test(&thread.id, "h1", "attachments/sql_keep.txt", "")?;
     root.write("attachments/sql_keep.txt", b"keep")?;
     root.write("attachments/steer_keep.txt", b"keep")?;
@@ -283,7 +283,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
     assert!(root.exists("attachments/steer_keep.txt"));
     assert!(!root.exists("attachments/orphan_0559.txt"));
 
-    // `A-175`: unsupported archive format_version fails closed explicitly.
+    // unsupported archive format_version fails closed explicitly.
     let future = r#"{"format_version":3,"exported_at_ms":1,"threads":[]}"#;
     let err = crate::storage_files::import_threads_json(&storage, future)
         .err()

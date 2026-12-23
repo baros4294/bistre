@@ -387,7 +387,7 @@ pub(crate) async fn execute_tool_batch(
             0,
         );
         let started = Instant::now();
-        // Pre-tool hooks gate the call across primary + target secondary roots (`A-178`) before
+        // Pre-tool hooks gate the call across primary + target secondary roots before
         // committing pre-dispatch state so blocked calls execute one atomic failure write.
         let hook_roots = crate::agent_approvals::resolve_hook_roots_for_call(
             &catalog.workspace_roots,

@@ -97,7 +97,7 @@ pub struct UnreadDoneEntry {
     pub has_viewed_rev: bool,
 }
 
-/// Lightweight thread counts, token usage, and settled spend for inspector and dock UIs (`A-076`).
+/// Lightweight thread counts, token usage, and settled spend for inspector and dock UIs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadNodeSummary {
     pub thread_id: String,
@@ -111,7 +111,7 @@ pub struct ThreadNodeSummary {
     pub history_rev: i64,
 }
 
-/// Compact node entry for tree navigation overlays without full bodies or metadata (`A-076`).
+/// Compact node entry for tree navigation overlays without full bodies or metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeOutlineNode {
     pub id: String,

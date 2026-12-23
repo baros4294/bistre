@@ -185,7 +185,7 @@ impl StorageHandle {
     }
 
     /// Lists recent durable agent runs (optionally filtered to active/recoverable statuses),
-    /// consistently hydrating any streamed `agent_run_chunks` (`A-123`).
+    /// consistently hydrating any streamed `agent_run_chunks`.
     pub fn list_agent_runs(
         &self,
         thread_id: Option<&str>,
@@ -351,7 +351,7 @@ impl StorageHandle {
         thread_id: Option<String>,
         event: &EngineEvent,
     ) -> BistreResult<u64> {
-        // The disk log keeps ids and states only; full frames live only in the bounded RAM ring (`A-034`).
+        // The disk log keeps ids and states only; full frames live only in the bounded RAM ring.
         let event_json = crate::tool_commit::serialize_stripped_event(event)?;
         let full_event = event.clone();
         let ring_thread = thread_id.clone();

@@ -3,9 +3,9 @@
 //! Proves that when `Private requests` is active, no combination of HTTP 400/422 auto-heals,
 //! persisted `no_openrouter_zdr` cache entries, arbitrary nested `extra_body_fields` overrides,
 //! or settings-bundle imports can weaken `store: false`, `provider.zdr: true`, or
-//! `provider.data_collection: "deny"`. Also verifies HTTPS-by-default (`A-029`), `raw_exchange`
-//! fail-closed recording (`A-071`), redacted `Debug` impls (`A-144`), IPv4-mapped IPv6 SSRF
-//! blocking + cross-origin redirect allowlist (`A-145`), share-code redaction (`A-146`), and
+//! `provider.data_collection: "deny"`. Also verifies HTTPS-by-default, `raw_exchange`
+//! fail-closed recording, redacted `Debug` impls, IPv4-mapped IPv6 SSRF
+//! blocking + cross-origin redirect allowlist, share-code redaction, and
 //! startup drain of `pending_remote_deletions` (`D4-03`).
 
 use std::collections::HashMap;
@@ -184,7 +184,7 @@ proptest! {
     }
 }
 
-/// Verifies HTTPS-by-default (`A-029`): non-loopback `http://` fails closed unless opted in,
+/// Verifies HTTPS-by-default: non-loopback `http://` fails closed unless opted in,
 /// while `https://` and loopback `http://` hosts are permitted.
 #[test]
 fn https_by_default_blocks_remote_http_allows_loopback_and_opt_in() {
@@ -236,8 +236,8 @@ fn https_by_default_blocks_remote_http_allows_loopback_and_opt_in() {
     assert!(media_body.get("provider").is_none());
 }
 
-/// Verifies `raw_exchange` fails closed under `Private requests` (`A-071`) and both `raw_exchange`
-/// and `diag_log` scrub `ai-provider:v1:` credential-bearing share codes (`A-146`).
+/// Verifies `raw_exchange` fails closed under `Private requests` and both `raw_exchange`
+/// and `diag_log` scrub `ai-provider:v1:` credential-bearing share codes.
 #[test]
 fn raw_exchange_fails_closed_under_private_requests_and_scrubs_share_codes() {
     let share_token = [
@@ -277,8 +277,8 @@ fn raw_exchange_fails_closed_under_private_requests_and_scrubs_share_codes() {
     assert!(scrubbed.contains("[REDACTED]"), "{scrubbed}");
 }
 
-/// Verifies manual redacting `Debug` impls (`A-144`) leak zero secrets, SSRF unmaps IPv4-mapped
-/// IPv6 addresses (`A-145`), and cross-origin redirect forwarding applies a strict safe allowlist.
+/// Verifies manual redacting `Debug` impls leak zero secrets, SSRF unmaps IPv4-mapped
+/// IPv6 addresses, and cross-origin redirect forwarding applies a strict safe allowlist.
 #[test]
 fn secret_debug_redaction_ssrf_ipv4_mapped_v6_and_redirect_header_allowlist() -> TestResult {
     let canary = "BISTRE_CANARY_TOKEN_98765";

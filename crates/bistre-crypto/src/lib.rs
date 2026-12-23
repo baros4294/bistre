@@ -127,7 +127,7 @@ pub use local_vault::{LocalSecretVault, VaultProtection};
 
 /// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix / owner-only DACL on
 /// Windows) temp file with random suffix (`create_new`), `sync_all`, drop-guard `.tmp` cleanup
-/// on rename failure (`A-143`), then rename over the target.
+/// on rename failure, then rename over the target.
 pub(crate) fn write_atomic_restricted(path: &Path, bytes: &[u8]) -> BistreResult<()> {
     let vault_err = || BistreError::new(DiagnosticKey::CryptoVaultUnavailable);
     bistre_protocol::atomic_write_bytes_private(path, bytes).map_err(|_| vault_err())?;

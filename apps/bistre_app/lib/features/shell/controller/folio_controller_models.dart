@@ -230,7 +230,7 @@ AndroidServicePlan androidServicePlan({
   );
 }
 
-/// Volatile provider-opaque metadata keys stripped on portable export (`A-070`, mirrors Rust
+/// Volatile provider-opaque metadata keys stripped on portable export (mirrors Rust
 /// `bistre_storage::sanitize_portable_meta`).
 final Set<String> kVolatilePortableMetaKeys =
     'server_state reasoning_blocks signature encrypted_content '
@@ -239,7 +239,7 @@ final Set<String> kVolatilePortableMetaKeys =
         .toSet();
 
 /// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
-/// keeping portable thinking text, attachments, and usage (`A-070`).
+/// keeping portable thinking text, attachments, and usage.
 String? sanitizePortableMetaJson(String? raw) {
   if (raw == null) return null;
   final decoded = _tryDecodeJson(raw);
@@ -273,7 +273,7 @@ Object? _scrubPortableMetaValue(Object? value) {
 }
 
 /// Scrubs volatile `provider_meta_json` fields from exported thread JSON payloads before mobile
-/// clipboard copy (`A-070`). Non-JSON exports (Markdown) pass through unchanged.
+/// clipboard copy. Non-JSON exports (Markdown) pass through unchanged.
 String sanitizePortableExport(String content, String format) {
   if (format.toLowerCase() != 'json') return content;
   final decoded = _tryDecodeJson(content);

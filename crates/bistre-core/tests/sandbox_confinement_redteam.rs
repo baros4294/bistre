@@ -1,6 +1,5 @@
 //! Deterministic sandbox-confinement, CWD-safe shell-grant, two-stage env-scrubbing, and
-//! trust/task-ownership integration suite (`3D-P0-1`, `3D-P0-2`, `A-021`, `A-052`, `A-053`,
-//! `A-054`, `A-055`, `A-130`, `A-176`).
+//! trust/task-ownership integration suite (`3D-P0-1`, `3D-P0-2`).
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -239,7 +239,6 @@ impl StreamingWalCheckpointer {
         }
     }
 
-    /// Returns total unsaved bytes across all tracked streams.
     #[must_use]
     pub fn total_unsaved_bytes(&self) -> usize {
         self.unsaved_bytes
