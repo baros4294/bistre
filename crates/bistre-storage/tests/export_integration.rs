@@ -1,5 +1,5 @@
 use bistre_protocol::{NodeRecord, NodeRole, ThreadMode, ThreadPatch};
-use bistre_storage::StorageHandle;
+use bistre_storage::{ExportBranchScope, StorageHandle, ThreadExportOptions};
 use tempfile::{TempDir, tempdir};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -223,5 +223,136 @@ fn export_formats_utc_calendar_boundary_dates() -> TestResult {
     for (_, expected) in cases {
         assert!(md.contains(&format!("## You · {expected}\n")));
     }
+    Ok(())
+}
+
+#[test]
+fn export_options_filter_markdown_and_html_branch_thinking_and_tools() -> TestResult {
+    let f = Fixture::open("opts_md.sqlite", "Filtered export")?;
+    let u1 = f.add(None, NodeRole::User, "Debug the build", None)?;
+    let _alt = f.add(
+        Some(&u1.id),
+        NodeRole::Assistant,
+        "Alternate branch answer",
+        None,
+    )?;
+    let meta = r#"{"model_id":"test-reasoning-model","thinking_text":"Check cargo lock","signature":"secret_sig","tool_calls":[{"call_id":"c1","name":"read_file","thought_signature":"ts_secret"}]}"#;
+    let a1 = f.add(
+        Some(&u1.id),
+        NodeRole::Assistant,
+        "Running read_file",
+        Some(meta),
+    )?;
+    let t1 = f.add(Some(&a1.id), NodeRole::Tool, "Cargo.toml contents", None)?;
+    let _a2 = f.add(Some(&t1.id), NodeRole::Assistant, "Fixed the issue", None)?;
+
+    let all_md = f.storage.export_thread_with_options(
+        &f.tid,
+        "markdown",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::AllBranches),
+            include_thinking: true,
+            include_tools: true,
+        },
+    )?;
+    assert!(all_md.contains("Alternate branch answer") && all_md.contains("Check cargo lock"));
+    assert!(all_md.contains("Cargo.toml contents") && !all_md.contains("secret_sig"));
+
+    let clean_opts = ThreadExportOptions {
+        branch_scope: Some(ExportBranchScope::ActiveBranch),
+        include_thinking: false,
+        include_tools: false,
+    };
+    let clean_md = f
+        .storage
+        .export_thread_with_options(&f.tid, "markdown", clean_opts)?;
+    assert!(
+        !clean_md.contains("Alternate branch answer") && !clean_md.contains("Check cargo lock")
+    );
+    assert!(!clean_md.contains("Cargo.toml contents") && clean_md.contains("Fixed the issue"));
+
+    let clean_html = f
+        .storage
+        .export_thread_with_options(&f.tid, "html", clean_opts)?;
+    assert!(
+        !clean_html.contains("Alternate branch answer") && !clean_html.contains("Check cargo lock")
+    );
+    assert!(!clean_html.contains("Cargo.toml contents") && clean_html.contains("Fixed the issue"));
+
+    let full_html = f.storage.export_thread_with_options(
+        &f.tid,
+        "html",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: true,
+            include_tools: true,
+        },
+    )?;
+    assert!(
+        full_html.contains("<details class=\"thinking\">")
+            && full_html.contains("Check cargo lock")
+    );
+    assert!(full_html.contains("Cargo.toml contents"));
+    Ok(())
+}
+
+#[test]
+fn export_options_filter_json_branch_thinking_and_tools() -> TestResult {
+    let f = Fixture::open("opts_json.sqlite", "Filtered JSON export")?;
+    let u1 = f.add(None, NodeRole::User, "Debug the build", None)?;
+    let alt = f.add(
+        Some(&u1.id),
+        NodeRole::Assistant,
+        "Alternate branch answer",
+        None,
+    )?;
+    let meta = r#"{"model_id":"test-reasoning-model","thinking_text":"Check cargo lock","signature":"secret_sig","tool_calls":[{"call_id":"c1","name":"read_file","thought_signature":"ts_secret"}]}"#;
+    let a1 = f.add(
+        Some(&u1.id),
+        NodeRole::Assistant,
+        "Running read_file",
+        Some(meta),
+    )?;
+    let t1 = f.add(Some(&a1.id), NodeRole::Tool, "Cargo.toml contents", None)?;
+    let _a2 = f.add(Some(&t1.id), NodeRole::Assistant, "Fixed the issue", None)?;
+
+    let clean_json = f.storage.export_thread_with_options(
+        &f.tid,
+        "json",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: false,
+            include_tools: false,
+        },
+    )?;
+    assert!(!clean_json.contains(&alt.id) && !clean_json.contains(&t1.id));
+    assert!(!clean_json.contains("Check cargo lock") && !clean_json.contains("tool_calls"));
+    assert!(!clean_json.contains("secret_sig") && clean_json.contains("Fixed the issue"));
+
+    let no_thinking_json = f.storage.export_thread_with_options(
+        &f.tid,
+        "json",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: false,
+            include_tools: true,
+        },
+    )?;
+    assert!(!no_thinking_json.contains("Check cargo lock"));
+    assert!(no_thinking_json.contains(&t1.id) && no_thinking_json.contains("tool_calls"));
+    assert!(!no_thinking_json.contains("secret_sig") && !no_thinking_json.contains("ts_secret"));
+
+    let no_tools_json = f.storage.export_thread_with_options(
+        &f.tid,
+        "json",
+        ThreadExportOptions {
+            branch_scope: Some(ExportBranchScope::ActiveBranch),
+            include_thinking: true,
+            include_tools: false,
+        },
+    )?;
+    assert!(no_tools_json.contains("Check cargo lock"));
+    assert!(!no_tools_json.contains(&t1.id) && !no_tools_json.contains("tool_calls"));
+    assert!(!no_tools_json.contains("secret_sig"));
     Ok(())
 }

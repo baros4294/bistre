@@ -89,9 +89,13 @@ Widget buildSubagentDrawerHeader(
             ),
             if (heldByKey != null)
               InkText.caption(l10n.t(heldByKey), color: theme.accentBrass),
-            if (run.isConflictPreserved && onOpenConflict != null)
+            if (run.hasPendingWorktreeReview && onOpenConflict != null)
               EngravedButton(
-                label: l10n.t(L10nKey.subagentConflictOpen),
+                label: l10n.t(
+                  run.isReviewPending
+                      ? L10nKey.subagentReviewOpen
+                      : L10nKey.subagentConflictOpen,
+                ),
                 compact: true,
                 onPressed: onOpenConflict,
               ),

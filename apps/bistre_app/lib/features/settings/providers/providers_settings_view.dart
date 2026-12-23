@@ -20,7 +20,7 @@ import 'provider_share_import.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
 
-/// Full-window Providers & Keys Studio:
+/// Full-window Providers Studio:
 /// - Every provider (including starter OpenAI/Gemini/Anthropic) is freely editable & deletable.
 /// - Authentic full-color offline LabIcon catalog + custom local PNG/WebP icon upload.
 /// - Unified "+ Add provider" templates + custom OpenAI-compatible endpoints.
@@ -567,7 +567,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         FolioSurface(
           tone: FolioTone.elevated,
           padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          borderRadius: 12,
+          borderRadius: BistreRadius.r12,
           boxShadow: theme.cardShadow,
           child: LayoutBuilder(
             builder: (context, cardBox) {
@@ -694,7 +694,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         BistreSettingsSection(
           title: l10n.t(L10nKey.providerSectionTitle),
           children: [
-            SettingsToggleRow(
+            settingsToggleRow(
               anchorKey: 'providers.enabled',
               label: l10n.t(L10nKey.providerEnabledToggle),
               value: p.isEnabled,

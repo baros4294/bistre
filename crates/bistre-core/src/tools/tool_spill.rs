@@ -16,7 +16,7 @@ use crate::tools::ToolExecutionOutput;
 
 const SPILL_HALF_PREVIEW_BYTES: usize = 2 * 1024;
 const MAX_BLOB_READ_BYTES: usize = 32 * 1024;
-/// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`, `A-124`).
+/// Upper bound on bytes streamed when scanning one spilled tool blob (`64 MiB`).
 const MAX_BLOB_SCAN_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SINGLE_LINE_BYTES: usize = 64 * 1024;
 const DEFAULT_BLOB_GREP_MATCHES: usize = 50;
@@ -55,7 +55,7 @@ pub(crate) async fn spill_off_worker(
     }
 }
 
-/// Writes `bytes` to `dir/filename` atomically with private `0o600` permissions (`A-049`):
+/// Writes `bytes` to `dir/filename` atomically with private `0o600` permissions:
 /// unique temp file, `sync_all`, then rename, so a reader never sees a partial blob.
 pub(crate) fn write_blob_atomically(
     dir: &Path,
@@ -219,7 +219,7 @@ pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
 }
 
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
-/// without buffering the entire file in RAM (`A-124`).
+/// without buffering the entire file in RAM.
 fn stream_blob_line_window(
     file: cap_std::fs::File,
     from: usize,
@@ -388,29 +388,8 @@ pub(crate) fn grep_thread_blob(
     ))
 }
 
-/// Removes all spilled tool blobs owned by `thread_id` (invoked on thread delete/wipe).
-pub(crate) fn gc_thread_blobs(data_dir: &Path, thread_id: &str) -> u32 {
-    let dir_path = data_dir.join("tool_blobs");
-    let Ok(entries) = std::fs::read_dir(&dir_path) else {
-        return 0;
-    };
-    let prefix = thread_blob_prefix(thread_id);
-    let mut removed = 0_u32;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with(&prefix) {
-            match std::fs::remove_file(entry.path()) {
-                Ok(()) => removed = removed.saturating_add(1),
-                Err(err) => tracing::warn!(%err, file = %name_str, "failed to remove thread blob"),
-            }
-        }
-    }
-    removed
-}
-
 /// Copies spilled tool blobs from `source_thread_id` to `target_thread_id` prefix on branch fork
-/// so forked threads retain readable `blob:` handles (`A-058`).
+/// so forked threads retain readable `blob:` handles.
 pub(crate) fn copy_thread_blobs_for_fork(
     data_dir: &Path,
     source_thread_id: &str,

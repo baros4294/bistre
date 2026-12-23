@@ -1,5 +1,5 @@
 //! Cross-process `StartupLock` (`daemon.start.lock`), `WriterLock` (`daemon.lock`),
-//! version-mismatch settling (`A-082`), and `bundled_daemon_exe` discovery.
+//! version-mismatch settling, and `bundled_daemon_exe` discovery.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,7 +56,7 @@ pub(crate) fn emit_sequenced_event(
 pub const DAEMON_START_WAIT: Duration = Duration::from_secs(10);
 
 /// Cross-process startup lock (`daemon.start.lock`) serializing cold-start daemon launches so
-/// concurrent windows never race `WriterLock` (`A-083`).
+/// concurrent windows never race `WriterLock`.
 #[derive(Debug)]
 pub struct StartupLock {
     _file: std::fs::File,
@@ -196,25 +196,25 @@ pub fn detached_daemon_relauncher(exe: PathBuf, data_dir: PathBuf) -> DaemonRela
     })
 }
 
-/// Single-connection startup probe combining liveness, ordered protocol/semver settling (`A-082`),
+/// Single-connection startup probe combining liveness, ordered protocol/semver settling,
 /// and initial health fetch: returns `Ok(Some(health))` when a compatible daemon is already running,
 /// `Ok(None)` when absent or after an older daemon releases `daemon.lock`, or an error when a newer
 /// or unparseable daemon blocks replacement.
-pub async fn probe_and_settle_daemon(
+pub async fn probe_daemon_health(
     endpoint: &str,
     data_dir: &Path,
 ) -> BistreResult<Option<AppHealthSnapshot>> {
-    probe_and_settle_daemon_opt(endpoint, Some(data_dir)).await
+    probe_daemon_health_opt(endpoint, Some(data_dir)).await
 }
 
-pub(crate) async fn probe_and_settle_daemon_opt(
+pub(crate) async fn probe_daemon_health_opt(
     endpoint: &str,
     data_dir: Option<&Path>,
 ) -> BistreResult<Option<AppHealthSnapshot>> {
-    probe_and_settle_with_target(endpoint, data_dir, IPC_PROTOCOL_VERSION, CORE_VERSION).await
+    probe_daemon_health_with_target(endpoint, data_dir, IPC_PROTOCOL_VERSION, CORE_VERSION).await
 }
 
-pub(crate) async fn probe_and_settle_with_target(
+pub(crate) async fn probe_daemon_health_with_target(
     endpoint: &str,
     data_dir: Option<&Path>,
     client_protocol: u32,

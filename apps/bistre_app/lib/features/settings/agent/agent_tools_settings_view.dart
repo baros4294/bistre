@@ -45,6 +45,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     with
         SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab>,
         SettingsControllerListenerMixin<AgentToolsSettingsView> {
+  late BistreThemeData _t;
+  late BistreLocalizationController _l;
   final SettingsTextFields _mcpFields = SettingsTextFields(2);
 
   String _mcpTransport = 'http';
@@ -216,17 +218,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     ('agent_delegate', L10nKey.settingsAgentToolAgentDelegate),
   ];
 
-  Widget _mcpField(
-    String Function(L10nKey) tr,
-    int i,
-    L10nKey label,
-    L10nKey ph,
-  ) => SettingsLabeledInput(
-    label: tr(label),
+  Widget _mcpField(int i, L10nKey label, L10nKey ph) => SettingsLabeledInput(
+    label: _l.t(label),
     controller: _mcpFields.ctrls[i],
     focusNode: _mcpFields.focus[i],
-    placeholder: tr(ph),
-    errorText: _mcpErrors[i] == null ? null : tr(_mcpErrors[i]!),
+    placeholder: _l.t(ph),
+    errorText: _mcpErrors[i] == null ? null : _l.t(_mcpErrors[i]!),
     technical: i == 1,
     onChanged: (_) =>
         _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
@@ -234,46 +231,50 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   );
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    _t = BistreTheme.of(context);
+    _l = BistreLocalizations.of(context);
     return SettingsScrollAnchorHost(
       controller: subTabScroll,
       child: ScrollEdgeFade(
-        fadeColor: theme.bgCanvas,
+        fadeColor: _t.bgCanvas,
         child: ListView(
           controller: subTabScroll,
           padding: settingsPagePadding(context, top: 22, bottom: 32),
           children: [
-            SettingsSubTabBar<AgentSubTab>(
-              keyPrefix: 'agent',
-              options: kAgentSubTabs,
-              selected: subTab,
-              onSelected: selectSubTab,
-              semanticsLabel: l10n.t(L10nKey.settingsTabAgent),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s16,
+              children: [
+                buildSettingsSubTabBar<AgentSubTab>(
+                  context,
+                  keyPrefix: 'agent',
+                  options: kAgentSubTabs,
+                  selected: subTab,
+                  onSelected: selectSubTab,
+                  semanticsLabel: _l.t(L10nKey.settingsTabAgent),
+                ),
+                if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
+                if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
+                if (subTab == AgentSubTab.memory)
+                  MemorySkillsSettingsView(
+                    controller: widget.controller,
+                    embedded: true,
+                  ),
+              ],
             ),
-            const SizedBox(height: BistreSpacing.s16),
-            if (subTab == AgentSubTab.workspace)
-              ..._buildWorkspaceTab(theme, l10n, ctrl),
-            if (subTab == AgentSubTab.mcp) ..._buildMcpTab(theme, l10n, ctrl),
-            if (subTab == AgentSubTab.memory)
-              MemorySkillsSettingsView(controller: ctrl, embedded: true),
           ],
         ),
       ),
     );
   }
 
-  List<Widget> _buildWorkspaceTab(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final tr = l10n.t;
+  List<Widget> _buildWorkspaceTab() {
+    final tr = _l.t, ctrl = widget.controller;
     return [
       BistreSettingsSection(
         title: tr(L10nKey.chatPersistentMode),
         children: [
-          SettingsToggleRow(
+          settingsToggleRow(
             anchorKey: 'agent.persistent_mode',
             label: tr(L10nKey.settingsAgentPersistentMode),
             description: tr(L10nKey.settingsAgentPersistentModeHint),
@@ -283,7 +284,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
@@ -299,12 +299,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 if (ctrl.workspaceFolders.isEmpty)
                   InkText.compact(
                     tr(L10nKey.settingsAgentNoFolders),
-                    color: theme.inkMuted,
+                    color: _t.inkMuted,
                   )
                 else
                   for (final folder in ctrl.workspaceFolders)
                     buildAgentRemovableListRow(
-                      theme,
+                      _t,
                       BistreUiIcon.folder,
                       folder,
                       removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
@@ -347,7 +347,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       LayoutBuilder(
         builder: (context, constraints) {
           final dir = Directionality.of(context);
@@ -361,7 +360,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
             ctrl.settings.locale,
             dir,
             scaler.scale(14),
-            theme.typography,
+            _t.typography,
           );
           if (_permMeasureKey != mk) {
             double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
@@ -370,7 +369,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               textDirection: dir,
               textScaler: scaler,
             );
-            final tp = theme.typography, ink = theme.inkPrimary;
+            final tp = _t.typography, ink = _t.inkPrimary;
             _cachedSegWidth = permPairs.fold(
               72.0,
               (a, p) =>
@@ -401,42 +400,34 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                           selected: ctrl.toolPermissionFor(tool),
                           onSelected: (v) =>
                               unawaited(ctrl.setToolPermission(tool, v)),
-                          options: settingsDropdownOptions(l10n, permPairs),
+                          options: settingsDropdownOptions(_l, permPairs),
                         )
                       : BistreSegmentedControl<String>(
                           semanticsLabel: tr(name),
                           selected: ctrl.toolPermissionFor(tool),
                           onSelected: (v) =>
                               unawaited(ctrl.setToolPermission(tool, v)),
-                          options: settingsSegmentedOptions(l10n, permPairs),
+                          options: settingsSegmentedOptions(_l, permPairs),
                         ),
                 ),
             ],
           );
         },
       ),
-      const SizedBox(height: 16),
       ShellPrefixAllowlistCard(controller: ctrl),
-      const SizedBox(height: 16),
-      if (ctrl.workspaceHooks case final hooks?) ...[
+      if (ctrl.workspaceHooks case final hooks?)
         buildWorkspaceHooksCard(
-          l10n,
+          _l,
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
-        const SizedBox(height: 16),
-      ],
       WebSearchSettingsCard(controller: ctrl),
     ];
   }
 
-  List<Widget> _buildMcpTab(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final tr = l10n.t, s = ctrl.settings, servers = ctrl.mcpServers;
-    final isAndroid = BistrePowerGuardHost.isAndroid;
+  List<Widget> _buildMcpTab() {
+    final tr = _l.t, ctrl = widget.controller, s = ctrl.settings;
+    final servers = ctrl.mcpServers, isAndroid = BistrePowerGuardHost.isAndroid;
     void patch(EngineSettings next) => unawaited(ctrl.updateSettings(next));
     EngravedButton compactBtn(L10nKey label, VoidCallback onTap) =>
         EngravedButton(label: tr(label), compact: true, onPressed: onTap);
@@ -449,7 +440,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         child: FolioSurface(
           tone: FolioTone.elevated,
           padding: const EdgeInsetsDirectional.all(18),
-          boxShadow: theme.cardShadow,
+          boxShadow: _t.cardShadow,
           child: LayoutBuilder(
             builder: (context, mcpBox) {
               final narrow = mcpBox.maxWidth < BistreBreakpoints.compactPane;
@@ -464,9 +455,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                               : BistreUiIcon.chevronDown)
                           .glyph(
                             11,
-                            _registryOpen
-                                ? theme.accentBrass
-                                : theme.inkSecondary,
+                            _registryOpen ? _t.accentBrass : _t.inkSecondary,
                           ),
                   onPressed: () =>
                       setState(() => _registryOpen = !_registryOpen),
@@ -479,13 +468,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               ];
               final isHttp = _mcpTransport == 'http';
               final nameF = _mcpField(
-                tr,
                 0,
                 L10nKey.settingsAgentMcpNameLabel,
                 L10nKey.settingsAgentMcpServerPlaceholder,
               );
               final targetF = _mcpField(
-                tr,
                 1,
                 isHttp
                     ? L10nKey.settingsAgentMcpUrlLabel
@@ -532,7 +519,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       _mcpTransport = v;
                       _mcpErrors[0] = _mcpErrors[1] = null;
                     }),
-                    options: settingsSegmentedOptions(l10n, const [
+                    options: settingsSegmentedOptions(_l, const [
                       ('http', L10nKey.settingsAgentTransportHttp),
                       ('stdio', L10nKey.settingsAgentTransportStdio),
                     ]),
@@ -579,51 +566,41 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ),
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         title: tr(L10nKey.settingsSleepSectionTitle),
         subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
         children: [
-          for (final (anc, lbl, dsc, val, fn) in [
-            (
-              'agent.keep_awake',
-              L10nKey.settingsSleepKeepAwake,
-              null,
-              s.keepAwakeWhileRunning,
-              (bool v) => s.copyWith(keepAwakeWhileRunning: v),
-            ),
-            if (ctrl.powerStatus.daemonConnected)
-              (
-                null,
-                L10nKey.settingsSleepDaemonActive,
-                L10nKey.settingsSleepDaemonActiveDesc,
-                s.daemonKeepAliveWhenActive,
-                (bool v) => s.copyWith(daemonKeepAliveWhenActive: v),
-              ),
-            if (Platform.isWindows)
-              (
-                'agent.windows_battery',
-                L10nKey.settingsSleepWindowsBattery,
-                L10nKey.settingsSleepWindowsBatteryDesc,
-                s.windowsKeepAwakeOnBattery,
-                (bool v) => s.copyWith(windowsKeepAwakeOnBattery: v),
-              ),
-          ])
-            SettingsToggleRow(
-              anchorKey: anc,
-              label: tr(lbl),
-              description: dsc == null ? null : tr(dsc),
-              value: val,
+          settingsToggleRow(
+            anchorKey: 'agent.keep_awake',
+            label: tr(L10nKey.settingsSleepKeepAwake),
+            value: s.keepAwakeWhileRunning,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (v) => patch(s.copyWith(keepAwakeWhileRunning: v)),
+          ),
+          if (ctrl.powerStatus.daemonConnected)
+            settingsToggleRow(
+              label: tr(L10nKey.settingsSleepDaemonActive),
+              description: tr(L10nKey.settingsSleepDaemonActiveDesc),
+              value: s.daemonKeepAliveWhenActive,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(fn(v)),
+              onChanged: (v) => patch(s.copyWith(daemonKeepAliveWhenActive: v)),
             ),
-          SettingsDropdownRow<String>(
+          if (Platform.isWindows)
+            settingsToggleRow(
+              anchorKey: 'agent.windows_battery',
+              label: tr(L10nKey.settingsSleepWindowsBattery),
+              description: tr(L10nKey.settingsSleepWindowsBatteryDesc),
+              value: s.windowsKeepAwakeOnBattery,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onChanged: (v) => patch(s.copyWith(windowsKeepAwakeOnBattery: v)),
+            ),
+          settingsDropdownRow<String>(
             anchorKey: 'agent.unattended_policy',
             dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
             label: tr(L10nKey.settingsSleepUnattendedPolicy),
             selected: s.unattendedPolicy,
             onSelected: (v) => patch(s.copyWith(unattendedPolicy: v)),
-            options: settingsDropdownOptions(l10n, const [
+            options: settingsDropdownOptions(_l, const [
               ('pause_and_notify', L10nKey.settingsSleepPolicyPause),
               ('deny_tier2_and_continue', L10nKey.settingsSleepPolicyDeny),
               ('sandbox_worktree_auto', L10nKey.settingsSleepPolicySandbox),
@@ -631,7 +608,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
           if (!(Platform.isLinux &&
               (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
-            SettingsToggleRow(
+            settingsToggleRow(
               key: const ValueKey('agent_phone_use_row'),
               anchorKey: isAndroid ? 'agent.phone_use' : 'agent.computer_use',
               label: tr(
@@ -661,17 +638,15 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ),
                     ).align(AlignmentDirectional.centerStart),
             ),
-          if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, l10n),
+          if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, _l),
         ],
       ),
-      if (isAndroid) ...[
-        const SizedBox(height: 16),
+      if (isAndroid)
         AndroidTermuxBridgeCard(
           controller: ctrl,
           onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
           onRequestGrant: () => unawaited(_requestTermuxGrant()),
         ),
-      ],
     ];
   }
 }

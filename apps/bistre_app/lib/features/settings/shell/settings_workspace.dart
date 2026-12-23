@@ -15,9 +15,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'settings_error_banner.dart';
-import 'settings_helpers.dart' show SettingsHoverTile;
+import 'settings_helpers.dart' show buildSettingsHoverTile;
 import 'settings_mobile.dart';
-import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages (ADR-0022).
@@ -41,7 +41,7 @@ const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
     ];
 
 /// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.
-/// Provides generous breathing room for Providers & Keys, Assistants, Appearance/Fonts,
+/// Provides generous breathing room for Providers, Assistants, Appearance/Fonts,
 /// Safety & Unlimited Budget, Updates & Local Storage, Language, and Custom Shortcuts.
 ///
 /// At 720 px and wider the page list sits beside the page. Narrower windows (phones, large
@@ -312,7 +312,8 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         primary: false,
         padding: BistreSpacing.steb(12, 16, 12, 20),
         children: [
-          SettingsSearchField(
+          buildSettingsSearchField(
+            l10n,
             controller: _query,
             focusNode: _focus,
             placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
@@ -388,7 +389,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     String label,
     bool selected,
     VoidCallback onTap,
-  ) => SettingsHoverTile(
+  ) => buildSettingsHoverTile(
     label: label,
     selected: selected,
     borderRadius: BistreRadius.card,
@@ -403,17 +404,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       child: BistreSpacing.xy(11, 9).pad(
         Row(
           children: [
-            if (selected)
-              BistreSpacing.only(e: 8).pad(
-                SizedBox(
-                  width: kRubricMarkWidth,
-                  height: 16,
-                  child: bistrePanel(
-                    theme.accentWax,
-                    radius: BistreRadius.tiny,
-                  ),
-                ),
-              ),
+            if (selected) const RubricMark.bar(height: 16),
             icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
             const SizedBox(width: 10),
             InkText(

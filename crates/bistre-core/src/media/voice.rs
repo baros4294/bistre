@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
 pub use super::live_voice_wire::{LiveTarget, live_ws_target};
-use super::media_gen_http::{MediaHttpConfig, build_media_url_and_headers, key_attempt_slots};
+use super::media_gen_http::{MediaHttpConfig, build_media_request, key_attempt_slots};
 pub(crate) use super::pcm_audio::wrap_pcm16_as_wav;
 use super::pcm_audio::{
     AUDIO_TOKENS_PER_SECOND, audio_duration_to_tokens, estimate_audio_duration_ms,
@@ -36,9 +36,9 @@ const MAX_TTS_TEXT_CHARS: usize = 8_000;
 const MAX_TTS_AUDIO_BYTES: usize = 24 * 1024 * 1024;
 pub(crate) const MAX_WS_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const LIVE_VOICE_CHANNEL_CAP: usize = 64;
-/// Per-attempt HTTP request timeout for TTS synthesis (`A-091`).
+/// Per-attempt HTTP request timeout for TTS synthesis.
 const TTS_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
-/// Body-read timeout for a TTS audio stream (`A-091`).
+/// Body-read timeout for a TTS audio stream.
 const TTS_BODY_READ_TIMEOUT: Duration = Duration::from_mins(1);
 /// Conservative speaking rate (characters/second) for pre-flight audio-token TTS reservations.
 const TTS_CHARS_PER_SECOND: u64 = 12;
@@ -175,7 +175,7 @@ async fn post_tts_with_rotation(
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
+        let target = build_media_request(url, cfg, *key, &mut headers)?;
         let resp = http
             .post(target)
             .headers(headers)

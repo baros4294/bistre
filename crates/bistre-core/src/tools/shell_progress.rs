@@ -136,20 +136,17 @@ pub(crate) async fn tool_shell_with_progress(
     if combined.len() > MAX_SHELL_CAPTURE_BYTES {
         combined = crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
     }
-    Ok(crate::tools::ToolExecutionOutput {
-        tool_name: "shell".to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+    Ok(crate::tools::ToolExecutionOutput::simple(
+        "shell",
+        ToolRiskTier::Tier2ExternalSideEffect,
         ok,
-        summary: format!(
+        format!(
             "shell (exit {code}) {}",
             first_line_preview(command_str, 120)
         ),
-        output_text: combined,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: Vec::new(),
-    })
+        combined,
+    )
+    .with_duration(started))
 }
 
 const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;

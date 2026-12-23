@@ -210,12 +210,11 @@ mixin FolioRunsMixin on FolioControllerBase {
             event.callId,
           ) =>
         (() {
-          recordToolActivity(
-            SessionStore.entryFromApproval(
-              event,
-              approvalSummary(event.toolName, event.argumentsJson),
-            ),
-          );
+          final summary = approvalSummary(event.toolName, event.argumentsJson);
+          recordToolActivity(SessionStore.entryFromApproval(event, summary));
+          if (prefs.uiPrefs.desktopNotifyOnApproval) {
+            notifyDesktopAlert('approval', event.threadId, detail: summary);
+          }
           return (event.threadId, event.runId, event.toolName, true);
         })(),
       ToolExecutionUpdatedEvent() => (() {
@@ -259,7 +258,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   }
 
   /// Full active-thread, live-run, steering, and approval reconciliation after an IPC
-  /// event-stream drop (`A-039`).
+  /// event-stream drop.
   @override
   Future<void> reconcileAfterReconnect() async {
     if (session.disposed || session.engineShutDown) return;
@@ -391,7 +390,7 @@ mixin FolioRunsMixin on FolioControllerBase {
   }
 
   /// Opens [threadId] at [nodeId]: jumps directly to a centered target window via
-  /// `listNodesWindowAround` when [nodeId] is not yet loaded (`A-076`), selects the branch
+  /// `listNodesWindowAround` when [nodeId] is not yet loaded, selects the branch
   /// that holds the message, and asks the feed to scroll it into view.
   Future<void> revealNode(String threadId, String nodeId) async {
     if (threadStore.activeThread?.id != threadId) await selectThread(threadId);

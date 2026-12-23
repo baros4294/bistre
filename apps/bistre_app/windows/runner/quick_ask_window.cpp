@@ -1,5 +1,6 @@
 #include "quick_ask_window.h"
 
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <windows.h>
 
@@ -8,7 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "computer_use.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "host_dialogs.h"
 #include "host_drop.h"
 #include "utils.h"
 
@@ -65,6 +68,12 @@ flutter::DartProject MakeQuickAskProject(const flutter::DartProject& base) {
   return project;
 }
 
+struct ScopedAutoHideSuppress {
+  explicit ScopedAutoHideSuppress(int& depth) : depth_(depth) { ++depth_; }
+  ~ScopedAutoHideSuppress() { --depth_; }
+  int& depth_;
+};
+
 }  // namespace
 
 QuickAskWindow::QuickAskWindow(
@@ -100,7 +109,18 @@ bool QuickAskWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   RegisterHostChannel();
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  const HWND view = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(view);
+  if (RegisterFileDrop(view, [this](std::vector<std::string> paths) {
+        if (!host_channel_) return;
+        flutter::EncodableList list;
+        for (auto& path : paths) list.emplace_back(std::move(path));
+        host_channel_->InvokeMethod(
+            "onFilesDropped",
+            std::make_unique<flutter::EncodableValue>(std::move(list)));
+      })) {
+    file_drop_hwnd_ = view;
+  }
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
     first_frame_ready_ = true;
@@ -115,6 +135,10 @@ bool QuickAskWindow::OnCreate() {
 
 void QuickAskWindow::OnDestroy() {
   shutting_down_ = true;
+  if (file_drop_hwnd_ != nullptr) {
+    RevokeFileDrop(file_drop_hwnd_);
+    file_drop_hwnd_ = nullptr;
+  }
   host_channel_.reset();
   flutter_controller_.reset();
   Win32Window::OnDestroy();
@@ -234,6 +258,43 @@ void QuickAskWindow::HandleHostCall(
     result->Success(flutter::EncodableValue(true));
     return;
   }
+  if (method == "pickLocalFile" && args != nullptr) {
+    ScopedAutoHideSuppress suppress(suppress_auto_hide_depth_);
+    auto chosen = ShowOpenFileDialog(
+        GetHandle(), Utf8ToWide(QuickAskStringArg(*args, "title")),
+        Utf8ToWide(QuickAskStringArg(*args, "filterLabel")),
+        Utf8ToWide(QuickAskStringArg(*args, "filterSpec")));
+    if (GetHandle() != nullptr && IsWindowVisible(GetHandle()) &&
+        !shutting_down_) {
+      SetForegroundWindow(GetHandle());
+    }
+    if (chosen.has_value()) {
+      result->Success(flutter::EncodableValue(*chosen));
+    } else {
+      result->Success();
+    }
+    return;
+  }
+  if (method == "captureQuickAskScreenshot") {
+    ScopedAutoHideSuppress suppress(suppress_auto_hide_depth_);
+    HWND hwnd = GetHandle();
+    const bool was_visible = hwnd != nullptr && IsWindowVisible(hwnd) != FALSE;
+    if (was_visible) {
+      ShowWindow(hwnd, SW_HIDE);
+      DwmFlush();
+      DwmFlush();
+    }
+    const ScreenCaptureResult captured = CapturePrimaryScreenPngBase64();
+    if (was_visible && !shutting_down_) {
+      ShowOverlay();
+    }
+    if (captured.ok && !captured.image_base64.empty()) {
+      result->Success(flutter::EncodableValue(captured.image_base64));
+    } else {
+      result->Success();
+    }
+    return;
+  }
   if (method == "clipboardAttachments") {
     flutter::EncodableList files;
     for (auto& path : ClipboardFilePaths(GetHandle())) {
@@ -330,7 +391,8 @@ LRESULT QuickAskWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_ACTIVATE:
-      if (LOWORD(wparam) == WA_INACTIVE && !pinned_ && !shutting_down_) {
+      if (LOWORD(wparam) == WA_INACTIVE && !pinned_ && !shutting_down_ &&
+          suppress_auto_hide_depth_ == 0) {
         HideOverlay();
       }
       break;

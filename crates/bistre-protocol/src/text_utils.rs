@@ -1,5 +1,5 @@
-//! Relocatable `data_dir` path helpers (`A-159`), O(len) single-pass ID reference rewriter,
-//! and Unicode case-fold-safe search snippet builder (`A-174`).
+//! Relocatable `data_dir` path helpers, O(len) single-pass ID reference rewriter,
+//! and Unicode case-fold-safe search snippet builder.
 
 use std::collections::HashMap;
 use std::path::{Component, Path};
@@ -7,14 +7,14 @@ use std::path::{Component, Path};
 use crate::path_utils::{canonicalize_existing_ancestor, normalize_windows_verbatim};
 
 /// Sentinel prefix marking paths stored relative to the active `data_dir` so moving `data_dir`
-/// preserves workspace and project bindings (`A-159`).
+/// preserves workspace and project bindings.
 pub const DATA_DIR_PATH_PREFIX: &str = "${DATA_DIR}/";
 const DATA_DIR_SENTINEL: &str = "${DATA_DIR}";
 const KV_WORKSPACE_ROOT: &str = "agent.workspace_root";
 const KV_WORKSPACE_FOLDERS: &str = "agent.workspace_folders";
 
 /// Converts `raw` to `${DATA_DIR}/<rel>` when it points at or inside `data_dir`, leaving external
-/// workspace folders untouched so relocating `data_dir` keeps internal paths valid (`A-159`).
+/// workspace folders untouched so relocating `data_dir` keeps internal paths valid.
 #[must_use]
 pub fn relativize_under_data_dir(data_dir: &Path, raw: &str) -> String {
     let trimmed = raw.trim();
@@ -48,7 +48,7 @@ pub fn relativize_under_data_dir(data_dir: &Path, raw: &str) -> String {
 }
 
 /// Expands a `${DATA_DIR}`-prefixed path back onto `data_dir`, rejecting traversal segments
-/// fail-closed; external absolute paths pass through unchanged (`A-159`).
+/// fail-closed; external absolute paths pass through unchanged.
 #[must_use]
 pub fn resolve_under_data_dir(data_dir: &Path, stored: &str) -> String {
     let trimmed = stored.trim();
@@ -70,7 +70,7 @@ pub fn resolve_under_data_dir(data_dir: &Path, stored: &str) -> String {
 }
 
 /// Relativizes (`to_stored = true`) or resolves (`to_stored = false`) workspace path KV values
-/// under `data_dir` so relocating `data_dir` preserves internal workspace bindings (`A-159`).
+/// under `data_dir` so relocating `data_dir` preserves internal workspace bindings.
 #[must_use]
 pub fn rewrite_relocatable_kv(
     key: &str,
@@ -184,7 +184,7 @@ impl<'a> IdRefRewriter<'a> {
 }
 
 /// Extracts ~80 characters around the first case-insensitive match of `needle_lower`, immune to
-/// Unicode case-fold expansions (`A-174`), optionally bracketing the match with `[...]`.
+/// Unicode case-fold expansions, optionally bracketing the match with `[...]`.
 #[must_use]
 pub fn build_search_snippet(content: &str, needle_lower: &str, bracket_match: bool) -> String {
     if content.is_empty() {

@@ -4,7 +4,7 @@
 //!   `NonIdempotent` and `ReplaySafe` tool steps, `engine_events_log` entries, and orphaned
 //!   `"started"` cron jobs into ONE `BEGIN IMMEDIATE` transaction (200 runs in `<= 15 ms`).
 //! - `hydrate_runs_chunks_batch`: hydrates `agent_run_chunks` across a slice of runs in one
-//!   batched query (`A-123`) so `list_agent_runs` matches `get_agent_run`.
+//!   batched query so `list_agent_runs` matches `get_agent_run`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -23,12 +23,8 @@ use crate::{StorageHandle, ToolExecutionIntent, now_unix_ms};
 
 /// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
 pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let raw: i64 = crate::query_one(
-        conn,
-        "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log",
-        [],
-        |row| row.get(0),
-    )?;
+    let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
+    let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
     Ok(u64::try_from(raw).unwrap_or(0))
 }
 
@@ -99,12 +95,12 @@ pub(crate) fn write_agent_run_update(
     Ok(())
 }
 
-/// Maximum unstripped live events retained in RAM for lossless reconnect replay (`A-034`).
+/// Maximum unstripped live events retained in RAM for lossless reconnect replay.
 const LIVE_EVENT_RING_CAP: usize = 2_048;
 
 /// Bounded in-memory ring buffer of full (unstripped) events paired with exact SQLite cursors.
 /// Persisted `engine_events_log` rows stay content-stripped for privacy, while live reconnects
-/// within the ring window replay full frames without blanking goals or approvals (`A-034`).
+/// within the ring window replay full frames without blanking goals or approvals.
 #[derive(Debug, Default)]
 pub(crate) struct EventReplayRing {
     entries: Mutex<VecDeque<CursorEventRecord>>,
@@ -120,13 +116,12 @@ impl EventReplayRing {
     }
 
     pub(crate) fn purge_thread(&self, thread_id: &str) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
+        lock_or_recover(&self.entries, "event_replay_ring")
+            .retain(|rec| rec.thread_id.as_deref() != Some(thread_id));
     }
 
     pub(crate) fn clear(&self) {
-        let mut ring = lock_or_recover(&self.entries, "event_replay_ring");
-        ring.clear();
+        lock_or_recover(&self.entries, "event_replay_ring").clear();
     }
 
     pub(crate) fn read_after(
@@ -139,13 +134,13 @@ impl EventReplayRing {
         if after_cursor.saturating_add(1) < oldest {
             return None;
         }
-        let items: Vec<CursorEventRecord> = ring
-            .iter()
-            .filter(|rec| rec.cursor > after_cursor)
-            .take(limit)
-            .cloned()
-            .collect();
-        Some(items)
+        Some(
+            ring.iter()
+                .filter(|rec| rec.cursor > after_cursor)
+                .take(limit)
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -201,15 +196,13 @@ impl StorageHandle {
         self.write(move |conn| {
             let (batch, logged_events) = crate::run_tx(conn, |tx| {
                 let mut runs = load_active_runs(tx)?;
-                let mut non_idempotent_steps: u32 = 0;
-                let mut replay_safe_steps: u32 = 0;
+                let (mut non_idempotent_steps, mut replay_safe_steps) = (0_u32, 0_u32);
                 let mut logged_events: Vec<CursorEventRecord> = Vec::new();
 
                 if !runs.is_empty() {
                     hydrate_runs_chunks_batch(tx, &mut runs)?;
-                    let (non_idem, replay_safe) = interrupt_running_tool_steps(tx, &safe_set)?;
-                    non_idempotent_steps = non_idem;
-                    replay_safe_steps = replay_safe;
+                    (non_idempotent_steps, replay_safe_steps) =
+                        interrupt_running_tool_steps(tx, &safe_set)?;
                     fail_active_runs(tx, now)?;
                     let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
                     for run in &mut runs {
@@ -247,31 +240,37 @@ impl StorageHandle {
                     logged_events,
                 ))
             })?;
-            if let Some(last) = logged_events.last() {
-                latest_cursor.fetch_max(last.cursor, Ordering::Release);
-            }
             for rec in logged_events {
+                latest_cursor.fetch_max(rec.cursor, Ordering::Release);
                 event_ring.push(rec);
             }
             Ok(batch)
         })
     }
 
-    /// Replays live events strictly newer than `after_cursor` without ever emitting
-    /// content-stripped audit records as live state transitions (`A-034`).
-    ///
-    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
-    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
-    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
-    pub fn replay_live_events_after(
+    /// Serves full unstripped live events from the bounded in-memory ring buffer when
+    /// `after_cursor` is covered, or returns `None` on ring miss so async callers can offload
+    /// [`Self::replay_persisted_events_after`] to a blocking worker.
+    #[must_use]
+    pub fn try_replay_live_events_from_ring(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> Option<Vec<CursorEventRecord>> {
+        self.event_ring.read_after(
+            after_cursor,
+            usize::try_from(limit.clamp(1, 500)).unwrap_or(500),
+        )
+    }
+
+    /// Synchronous SQLite fallback for [`Self::replay_live_events_after`] when the in-memory
+    /// ring misses (e.g., after daemon restart). Omits stripped content-bearing events and
+    /// emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_persisted_events_after(
         &self,
         after_cursor: u64,
         limit: u32,
     ) -> BistreResult<Vec<CursorEventRecord>> {
-        let capped = usize::try_from(limit.clamp(1, 500)).unwrap_or(500);
-        if let Some(full) = self.event_ring.read_after(after_cursor, capped) {
-            return Ok(full);
-        }
         let persisted = self.read_engine_events_after(after_cursor, limit)?;
         let mut out = Vec::with_capacity(persisted.len());
         let mut skipped_max_cursor: Option<u64> = None;
@@ -280,7 +279,7 @@ impl StorageHandle {
                 out.push(rec);
             } else {
                 skipped_max_cursor =
-                    Some(skipped_max_cursor.map_or(rec.cursor, |prev| prev.max(rec.cursor)));
+                    Some(skipped_max_cursor.map_or(rec.cursor, |p| p.max(rec.cursor)));
             }
         }
         if let Some(resync_cursor) = skipped_max_cursor {
@@ -295,6 +294,24 @@ impl StorageHandle {
             });
         }
         Ok(out)
+    }
+
+    /// Replays live events strictly newer than `after_cursor` without ever emitting
+    /// content-stripped audit records as live state transitions.
+    ///
+    /// Serves full events from the bounded in-memory ring buffer whenever `after_cursor` is
+    /// covered; on SQLite fallback (e.g., after daemon restart), omits stripped content-bearing
+    /// events and emits a single `events_resync_required` signal so callers reload authoritative state.
+    pub fn replay_live_events_after(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> BistreResult<Vec<CursorEventRecord>> {
+        self.try_replay_live_events_from_ring(after_cursor, limit)
+            .map_or_else(
+                || self.replay_persisted_events_after(after_cursor, limit),
+                Ok,
+            )
     }
 }
 
@@ -382,7 +399,7 @@ fn append_recovery_event_logs(
     Ok(records)
 }
 
-/// Hydrates `agent_run_chunks` for every run in `runs` in batched queries (`A-123`).
+/// Hydrates `agent_run_chunks` for every run in `runs` in batched queries.
 pub(crate) fn hydrate_runs_chunks_batch(
     conn: &rusqlite::Connection,
     runs: &mut [AgentRunRecord],
@@ -412,12 +429,11 @@ pub(crate) fn hydrate_runs_chunks_batch(
             if let Some(&idx) = by_id.get(&run_id)
                 && let Some(run) = runs.get_mut(idx)
             {
-                let dst = if kind == "thinking" {
-                    &mut run.partial_thinking_buffer
+                if kind == "thinking" {
+                    run.partial_thinking_buffer.push_str(&payload);
                 } else {
-                    &mut run.partial_text_buffer
-                };
-                dst.push_str(&payload);
+                    run.partial_text_buffer.push_str(&payload);
+                }
             }
         }
     }

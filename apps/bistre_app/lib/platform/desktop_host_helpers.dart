@@ -37,20 +37,16 @@ Future<bool> playWavBytesImpl(
   MethodChannel channel,
   List<int> wavBytes, {
   bool waitForCompletion = false,
-}) async {
-  if (wavBytes.isEmpty) return false;
-  if (Platform.isLinux) {
-    return playLinuxWavBytesImpl(
-      wavBytes,
-      waitForCompletion: waitForCompletion,
-    );
-  }
-  if (!(Platform.isWindows || Platform.isAndroid)) return false;
-  return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
-    'bytes': Uint8List.fromList(wavBytes),
-    'waitForCompletion': waitForCompletion,
-  });
-}
+}) => wavBytes.isEmpty
+    ? Future<bool>.value(false)
+    : Platform.isLinux
+    ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
+    : (Platform.isWindows || Platform.isAndroid)
+    ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
+        'bytes': Uint8List.fromList(wavBytes),
+        'waitForCompletion': waitForCompletion,
+      })
+    : Future<bool>.value(false);
 
 Future<bool> playLinuxWavBytesImpl(
   List<int> wavBytes, {
@@ -93,11 +89,8 @@ String linuxAutostartEntryImpl(String executable) {
     RegExp(r'["`$\\]'),
     (m) => m[0] == '\\' ? r'\\\\' : '\\${m[0]}',
   );
-  return '[Desktop Entry]\n'
-      'Type=Application\n'
-      'Name=Bistre\n'
-      'Exec="$quoted"\n'
-      'X-GNOME-Autostart-enabled=true\n';
+  return '[Desktop Entry]\nType=Application\nName=Bistre\n'
+      'Exec="$quoted"\nX-GNOME-Autostart-enabled=true\n';
 }
 
 Future<bool> speakTextAloudImpl(
@@ -157,15 +150,11 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
     'outputText': msg,
   };
   try {
-    final res = Platform.isAndroid
-        ? await phoneUseChannel.invokeMethod<Map<Object?, Object?>>(
-            'phoneUse',
-            action,
-          )
-        : await desktopChannel.invokeMethod<Map<Object?, Object?>>(
-            'computerUse',
-            action,
-          );
+    final res = await (Platform.isAndroid ? phoneUseChannel : desktopChannel)
+        .invokeMethod<Map<Object?, Object?>>(
+          Platform.isAndroid ? 'phoneUse' : 'computerUse',
+          action,
+        );
     if (res == null) return fail(tr(L10nKey.hostActionNoResult));
     return <String, Object?>{
       'ok': res['ok'] as bool? ?? false,
@@ -177,5 +166,60 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
     return fail(e.message ?? tr(L10nKey.hostActionFailed));
   } on MissingPluginException {
     return fail(tr(L10nKey.hostActionScreenBridgeUnavailable));
+  }
+}
+
+Future<bool> copyPictureImpl(
+  MethodChannel channel,
+  String safePath, {
+  required int maxFileBytes,
+  required int maxSidePx,
+  void Function(ui.ImmutableBuffer buffer)? onBuffer,
+}) async {
+  if (Platform.isAndroid) {
+    return invokeChannelBool(channel, 'copyPicture', {'path': safePath});
+  }
+  final file = File(safePath);
+  if (await file.length() > maxFileBytes) return false;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(
+    await file.readAsBytes(),
+  );
+  onBuffer?.call(buffer);
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  ui.Image? image;
+  try {
+    try {
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+    } on Exception {
+      return false;
+    }
+    final w = descriptor.width, h = descriptor.height;
+    final side = w > h ? w : h;
+    final scale = side > maxSidePx ? maxSidePx / side : 1.0;
+    int dim(int d) => side <= 0 ? d : (d * scale).round().clamp(1, maxSidePx);
+    codec = await descriptor.instantiateCodec(
+      targetWidth: dim(w),
+      targetHeight: dim(h),
+    );
+    image = (await codec.getNextFrame()).image;
+    final rgba = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    final png = Platform.isWindows
+        ? await image.toByteData(format: ui.ImageByteFormat.png)
+        : null;
+    if (rgba == null) return false;
+    return await invokeChannelBool(channel, 'copyPicture', {
+      'rgba': rgba.buffer.asUint8List(),
+      'width': image.width,
+      'height': image.height,
+      if (png != null) 'png': png.buffer.asUint8List(),
+    });
+  } finally {
+    image?.dispose();
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer.dispose();
   }
 }

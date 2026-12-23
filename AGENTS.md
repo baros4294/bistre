@@ -1,13 +1,14 @@
 # AGENTS.md
 
 Core repository invariants and skill router for Bistre. Keep this file under 70 lines and at most 10 invariants.
-Stack conventions live in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, and procedures in `.agents/skills/*/SKILL.md`.
+Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STACK.md`, UI design rules in `docs/DESIGN.md`, and procedures in `.agents/skills/*/SKILL.md`.
 
 ## Execution Context
 
 - Build / Check: `cargo check -p <crate>` (use PowerShell on Windows; Git Bash `link` shadows MSVC `link.exe`), `just codegen-frb` after FFI edits
 - Test: `cargo nextest run -p <crate> <name>`, `flutter test <file> --plain-name <name>`, `just test-android`
 - Lint / Guard: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
+- Policy Lock: `just policy-rehash` (deterministic lockfile update) and `just policy-verify`
 - Deterministic Gates: `just check-fast` (static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Perf: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
 - Merge / Goldens: `stitch-automerge.yml` serializes `behind_by == 0` merges (1/sweep); sync goldens via `sync-goldens.yml` `workflow_dispatch`
@@ -36,7 +37,6 @@ Load at most 1-2 matching `SKILL.md` files on demand.
 | Bug diagnosis, test failure, perf regression | `.agents/skills/debug/SKILL.md` | Greenfield feature with no failing behavior |
 | Test authoring, assertion audit, pre-merge check | `.agents/skills/verify-test/SKILL.md` | Initial scoping before any code change |
 | UI layout, styling, full-stack architecture, ADR | `.agents/skills/fullstack-architect/SKILL.md` | Trivial single-file doc edit |
-| Spec, harness, security lead, major PR audit | `.agents/skills/open-peer-review/SKILL.md` | Routine single-file typo or doc tweak |
 
 ## Specification Index
 

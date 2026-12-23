@@ -8,6 +8,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -21,7 +22,7 @@ import '../providers/providers_settings_view.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
 import 'settings_error_banner.dart';
 import 'settings_helpers.dart' show disposeNotifiers;
-import 'settings_rows.dart' show SettingsSearchField;
+import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
@@ -51,7 +52,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
 
   /// The open page, or null at the root list. A general "open Settings" lands on the list;
-  /// an explicit link to a specific page (including Providers & Keys) opens that page directly.
+  /// an explicit link to a specific page (including Providers) opens that page directly.
   late SettingsTab? _mobilePage = widget.controller.settingsOpenedExplicitly
       ? widget.controller.settingsTab
       : null;
@@ -154,7 +155,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     final q = _mobileQuery.text.trim().toLowerCase();
     final rtl = Directionality.of(context) == TextDirection.rtl;
     // At large text scales the page name gets its own row instead of ellipsizing beside buttons.
-    final stackTitle = MediaQuery.textScalerOf(context).scale(1) >= 1.3;
+    final stackTitle = textScaleOf(context) >= 1.3;
     final pageEntry = page == null
         ? null
         : kSettingsTabs.firstWhere((t) => t.$1 == page);
@@ -221,7 +222,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               if (pageEntry != null && stackTitle)
                 _pageTitle(theme, l10n, pageEntry),
               if (page == null)
-                SettingsSearchField(
+                buildSettingsSearchField(
+                  l10n,
                   controller: _mobileQuery,
                   focusNode: _mobileQueryFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),

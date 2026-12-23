@@ -22,7 +22,7 @@ pub(crate) mod terminal_tokens;
 pub(crate) mod terminal_ui;
 
 #[cfg(test)]
-mod guard_code_and_test_gates_tests;
+mod guard_code_gates_tests;
 #[cfg(test)]
 mod guard_precommit_tests;
 #[cfg(test)]
@@ -47,13 +47,12 @@ use crate::guard::ast_runner::{resolve_cfg_test_targets, run_in_process_rust_ast
 use crate::guard::cache::GuardCache;
 use crate::guard::fs_util::{list_workspace_files, run_cli_command};
 use crate::guard::gates::doc_indexes::check_doc_paths_and_indexes;
-use crate::guard::gates::doc_links::{
-    check_doc_budgets, check_file_names, check_markdown_links_and_anchors,
-};
+use crate::guard::gates::doc_links::{check_doc_budgets, check_markdown_links_and_anchors};
 use crate::guard::gates::i18n_catalog::check_i18n_in_guard;
 use crate::guard::gates::manifest_gates::{
     check_renderer_security_and_handoffs, check_workspace_manifest_hygiene,
 };
+use crate::guard::gates::naming_gates::{apply_ident_naming_allowlist, check_file_names_with_lock};
 use crate::guard::gates::spec_parity::check_spec_parity;
 use crate::guard::gates::sprawl_gates::check_cross_file_code_gates;
 use crate::guard::gates::test_pyramid::check_flutter_pyramid_and_shards;
@@ -83,7 +82,6 @@ pub(crate) const FLAG_POLICY_VERIFY_ONLY: u16 = 1 << 10;
 pub(crate) const FLAG_I18N_ONLY: u16 = 1 << 11;
 pub(crate) const FLAG_PRE_COMMIT: u16 = 1 << 12;
 pub(crate) const FLAG_POLICY_REHASH: u16 = 1 << 13;
-pub(crate) const FLAG_POLICY_REHASH_YES: u16 = 1 << 14;
 
 /// Configuration for running native repository guards.
 #[derive(Debug, Clone)]
@@ -232,6 +230,7 @@ fn run_post_scan_phases(
         ));
     }
     apply_legacy_hygiene_allowlist(files, &agg.raw_hygiene, lock, ctx.findings, ctx.infos);
+    apply_ident_naming_allowlist(files, &agg.ident_naming, lock, ctx.findings, ctx.infos);
 
     let t_policy = Instant::now();
     if opts.has(FLAG_POLICY_LOCK) {
@@ -296,7 +295,7 @@ fn run_cross_and_i18n_gates(
             &mut cross_out,
         );
         check_flutter_pyramid_and_shards(&opts.repo_root, files, &mut cross_out);
-        check_file_names(files, &mut cross_out);
+        check_file_names_with_lock(files, lock, &mut cross_out);
         check_workspace_manifest_hygiene(&opts.repo_root, &mut cross_out);
         check_toolchain_and_version_sync(&opts.repo_root, &mut cross_out);
         check_renderer_security_and_handoffs(&opts.repo_root, files, &mut cross_out);
@@ -354,14 +353,14 @@ fn apply_legacy_hygiene_allowlist(
                 format!(
                     "legacy_hygiene_allowlist entry `{key}` references removed or untracked file `{rel}`."
                 ),
-                "Prune stale legacy_hygiene_allowlist entries via interactive `just policy-rehash`.",
+                "Prune stale legacy_hygiene_allowlist entries via `just policy-rehash`.",
             ));
             continue;
         }
         let actual = raw_hits.get(key).map_or(0, Vec::len);
         if actual < cap {
             infos.push(format!(
-                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten during next policy update."
+                "INFO: [legacy-hygiene-stale] {POLICY_LOCK_REL_PATH}:1 legacy_hygiene_allowlist `{key}` improved ({actual} < cap {cap}); tighten via `just policy-rehash`."
             ));
         }
     }

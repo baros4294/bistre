@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
@@ -36,7 +37,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 
-/** Thrown when `rustls-platform-verifier` Android JNI initialization fails (`A-110` fail-closed). */
+/** Thrown when `rustls-platform-verifier` Android JNI initialization fails ( fail-closed). */
 class TlsVerifierInitException(
     message: String,
     cause: Throwable? = null,
@@ -397,9 +398,13 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        registerMethodChannels(flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    internal fun registerMethodChannels(messenger: BinaryMessenger) {
         val powerChannel = lifecycleCoordinator.registerChannel(
             POWER_CHANNEL,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, POWER_CHANNEL),
+            MethodChannel(messenger, POWER_CHANNEL),
         ) { call, result ->
             when (call.method) {
                 AndroidHostContract.METHOD_START_AGENT_SERVICE -> {
@@ -485,7 +490,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         lifecycleCoordinator.registerChannel(
             VAULT_CHANNEL,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VAULT_CHANNEL),
+            MethodChannel(messenger, VAULT_CHANNEL),
         ) { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
@@ -512,7 +517,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         lifecycleCoordinator.registerChannel(
             TERMUX_CHANNEL,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TERMUX_CHANNEL),
+            MethodChannel(messenger, TERMUX_CHANNEL),
         ) { call, result ->
             when (call.method) {
                 "getStatus" -> result.success(TermuxBridge.statusMap(this))
@@ -557,7 +562,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         lifecycleCoordinator.registerChannel(
             HOST_CHANNEL,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HOST_CHANNEL),
+            MethodChannel(messenger, HOST_CHANNEL),
         ) { call, result ->
             when (call.method) {
                 "clipboardAttachments" -> {
@@ -749,7 +754,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         lifecycleCoordinator.registerChannel(
             PHONE_USE_CHANNEL,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_USE_CHANNEL),
+            MethodChannel(messenger, PHONE_USE_CHANNEL),
         ) { call, result ->
             when (call.method) {
                 "getAccessibilityStatus" -> {
@@ -1145,7 +1150,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         /**
-         * Initializes `rustls-platform-verifier` fail-closed (`A-110`): throws
+         * Initializes `rustls-platform-verifier` fail-closed: throws
          * [TlsVerifierInitException] if loading `bistre_ffi` or JNI verifier init fails.
          */
         internal fun ensureTlsVerifierInitialized(context: Context) {

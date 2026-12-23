@@ -32,7 +32,7 @@ Widget buildAppearancePreferencesExtraSliver(
     (
       L10nKey.settingsPrefsDisplayHeading,
       [
-        (_) => SettingsDropdownRow<String>(
+        (_) => settingsDropdownRow<String>(
           anchorKey: 'appearance.prefs.message_nav',
           dropdownKey: const ValueKey('prefs_message_nav_dropdown'),
           label: l10n.t(L10nKey.settingsPrefsMessageNav),
@@ -68,7 +68,8 @@ Widget buildAppearancePreferencesExtraSliver(
     slivers: [
       for (final (titleKey, rows) in sections) ...[
         const SliverToBoxAdapter(child: SizedBox(height: BistreSpacing.s24)),
-        SliverSettingsSection(
+        buildSliverSettingsSection(
+          theme,
           title: l10n.t(titleKey),
           itemCount: rows.length,
           itemBuilder: (ctx, i) => rows[i](ctx),
@@ -88,7 +89,7 @@ WidgetBuilder _toggleBuilder(
   ValueChanged<bool>? sideEffect,
   Widget? bottom,
 }) =>
-    (_) => SettingsToggleRow(
+    (_) => settingsToggleRow(
       anchorKey: anchorKey,
       label: l10n.t(key),
       value: json[field] as bool,
@@ -109,10 +110,11 @@ List<WidgetBuilder> _toggleRows(
   BistreLocalizationController l10n,
   FolioController ctrl,
   Map<String, Object?> json,
-  List<(String, L10nKey, String)> specs,
-) => [
+  List<(String, L10nKey, String)> specs, {
+  String prefix = 'appearance.prefs.',
+}) => [
   for (final (a, k, f) in specs)
-    _toggleBuilder(l10n, ctrl, json, 'appearance.prefs.$a', k, f),
+    _toggleBuilder(l10n, ctrl, json, '$prefix$a', k, f),
 ];
 
 const _kDisplayToggles = [
@@ -232,14 +234,19 @@ List<WidgetBuilder> _desktopRowBuilders(
   FolioController ctrl,
   Map<String, Object?> json,
 ) => [
-  _toggleBuilder(
-    l10n,
-    ctrl,
-    json,
-    'appearance.desktop.notify',
-    L10nKey.settingsDesktopNotify,
-    'desktopNotifyOnComplete',
-  ),
+  ..._toggleRows(l10n, ctrl, json, const [
+    ('notify', L10nKey.settingsDesktopNotify, 'desktopNotifyOnComplete'),
+    (
+      'notify_approval',
+      L10nKey.settingsDesktopNotifyApproval,
+      'desktopNotifyOnApproval',
+    ),
+    (
+      'notify_failure',
+      L10nKey.settingsDesktopNotifyFailure,
+      'desktopNotifyOnFailure',
+    ),
+  ], prefix: 'appearance.desktop.'),
   _toggleBuilder(
     l10n,
     ctrl,

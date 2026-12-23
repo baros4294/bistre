@@ -1,12 +1,10 @@
-//! Policy lock rehash (`bistre-lint-ast --policy-rehash [--yes | --non-interactive]`).
+//! Deterministic policy lock rehash (`bistre-lint-ast --policy-rehash`).
 //!
-//! Interactive by default: requires stdin and stdout terminals plus the exact confirmation
-//! phrase `CONFIRM POLICY UPDATE` before writing `.guard/policy.lock.json`. Passing `--yes`,
-//! `-y`, or `--non-interactive` bypasses the TTY check and prompt for local/agent use while
-//! keeping `--policy-verify` strictness unchanged.
+//! Recomputes `.guard/policy.lock.json` hashes and ratchets, prints changed paths,
+//! and writes the lockfile atomically in both TTY and headless environments.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, BufRead, IsTerminal as _, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 use serde::Serialize;
@@ -15,6 +13,9 @@ use crate::Finding;
 use crate::guard::fs_util::{
     atomic_write_bytes, has_ext_ci, list_workspace_files, read_bytes_opt, read_string_opt,
     sha256_hex,
+};
+use crate::guard::gates::naming_gates::{
+    has_strict_file_name_violation, scan_dart_ident_naming, scan_rust_ident_naming,
 };
 use crate::guard::gates::rust_perf_gates::check_rust_static_perf_slop_file;
 use crate::guard::gates::test_hygiene::scan_test_hygiene_file;
@@ -28,8 +29,6 @@ use crate::guard::sloc::is_test_source_path;
 use crate::guard::source_scanner::strip_rust_cfg_test_blocks;
 use crate::workspace_scan::EXACT_GENERATED_FILES;
 
-pub(crate) const CONFIRMATION_PHRASE: &str = "CONFIRM POLICY UPDATE";
-
 /// Serialized `.guard/policy.lock.json` schema.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PolicyLockPayload {
@@ -42,95 +41,37 @@ pub(crate) struct PolicyLockPayload {
     pub(crate) file_lines_allowlist: BTreeMap<String, usize>,
     pub(crate) pre_2b_ast_allowlist: BTreeMap<String, usize>,
     pub(crate) legacy_hygiene_allowlist: BTreeMap<String, usize>,
+    pub(crate) legacy_file_name_allowlist: Vec<String>,
+    pub(crate) legacy_ident_naming_allowlist: BTreeMap<String, usize>,
     pub(crate) clippy_complexity_baseline: BTreeMap<String, usize>,
     pub(crate) files: BTreeMap<String, String>,
 }
 
-/// Terminal streams, TTY flags, and confirmation mode for [`run_interactive_policy_rehash_with`].
-pub(crate) struct RehashIo<'a, R, W1, W2> {
-    pub(crate) stdin_is_tty: bool,
-    pub(crate) stdout_is_tty: bool,
-    pub(crate) non_interactive: bool,
-    pub(crate) reader: &'a mut R,
-    pub(crate) out: &'a mut W1,
-    pub(crate) err: &'a mut W2,
-}
-
-/// CLI entrypoint for `bistre-lint-ast --policy-rehash [--yes | --non-interactive]`.
-/// Enforces interactive stdin/stdout TTY confirmation unless `non_interactive` is explicitly set.
-pub(crate) fn run_policy_rehash_mode(
-    repo_root: &Path,
-    non_interactive: bool,
-) -> Result<usize, String> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let stderr = io::stderr();
-    let stdin_is_tty = stdin.is_terminal();
-    let stdout_is_tty = stdout.is_terminal();
+/// CLI entrypoint for `bistre-lint-ast --policy-rehash`.
+pub(crate) fn run_policy_rehash_mode(repo_root: &Path) -> Result<usize, String> {
     let files = list_workspace_files(repo_root);
-    let mut reader = stdin.lock();
+    let stdout = io::stdout();
     let mut out = stdout.lock();
-    let mut err = stderr.lock();
-    let mut io_ctx = RehashIo {
-        stdin_is_tty,
-        stdout_is_tty,
-        non_interactive,
-        reader: &mut reader,
-        out: &mut out,
-        err: &mut err,
-    };
-    run_interactive_policy_rehash_with(repo_root, &files, &mut io_ctx)
+    run_policy_rehash_with(repo_root, &files, &mut out)
 }
 
-pub(crate) fn run_interactive_policy_rehash_with<R: BufRead, W1: Write, W2: Write>(
+pub(crate) fn run_policy_rehash_with<W: Write>(
     repo_root: &Path,
     files: &[String],
-    io_ctx: &mut RehashIo<'_, R, W1, W2>,
+    out: &mut W,
 ) -> Result<usize, String> {
-    if !io_ctx.non_interactive && (!io_ctx.stdin_is_tty || !io_ctx.stdout_is_tty) {
-        writeln!(
-            io_ctx.err,
-            "ERROR: `just policy-rehash` requires an interactive human TTY (stdin & stdout terminals) \
-             unless `--yes` / `--non-interactive` is passed."
-        )
-        .map_err(|e| format!("stderr write failed: {e}"))?;
-        return Ok(1);
-    }
-
     let (existing, _) = load_policy_lock(repo_root);
     let next = build_policy_lock_payload(repo_root, files, existing.as_ref())?;
     let changed = diff_locked_files(existing.as_ref(), &next.files);
 
     writeln!(
-        io_ctx.out,
+        out,
         "Policy lock update summary ({} changed file(s)):",
         changed.len()
     )
     .map_err(|e| format!("stdout write failed: {e}"))?;
     for path in &changed {
-        writeln!(io_ctx.out, "  - {path}").map_err(|e| format!("stdout write failed: {e}"))?;
-    }
-    if !io_ctx.non_interactive {
-        write!(
-            io_ctx.out,
-            "Type \"{CONFIRMATION_PHRASE}\" to write {POLICY_LOCK_REL_PATH}: "
-        )
-        .map_err(|e| format!("stdout write failed: {e}"))?;
-        io_ctx
-            .out
-            .flush()
-            .map_err(|e| format!("stdout flush failed: {e}"))?;
-
-        let mut line = String::new();
-        io_ctx
-            .reader
-            .read_line(&mut line)
-            .map_err(|e| format!("failed reading confirmation line: {e}"))?;
-        if line.trim() != CONFIRMATION_PHRASE {
-            writeln!(io_ctx.err, "ABORTED: confirmation phrase did not match.")
-                .map_err(|e| format!("stderr write failed: {e}"))?;
-            return Ok(1);
-        }
+        writeln!(out, "  - {path}").map_err(|e| format!("stdout write failed: {e}"))?;
     }
 
     let mut encoded = serde_json::to_string_pretty(&next)
@@ -138,7 +79,7 @@ pub(crate) fn run_interactive_policy_rehash_with<R: BufRead, W1: Write, W2: Writ
     encoded.push('\n');
     atomic_write_bytes(&repo_root.join(POLICY_LOCK_REL_PATH), encoded.as_bytes())?;
     writeln!(
-        io_ctx.out,
+        out,
         "UPDATED: {POLICY_LOCK_REL_PATH} ({} locked files).",
         next.files.len()
     )
@@ -204,6 +145,13 @@ pub(crate) fn build_policy_lock_payload(
         files,
         existing.map(|e| &e.legacy_hygiene_allowlist),
     );
+    let legacy_file_name_allowlist =
+        prune_legacy_file_name_allowlist(files, existing.map(|e| &e.legacy_file_name_allowlist));
+    let legacy_ident_naming_allowlist = prune_legacy_ident_naming_allowlist(
+        repo_root,
+        files,
+        existing.map(|e| &e.legacy_ident_naming_allowlist),
+    );
     let ratchets: BTreeMap<String, usize> = compiled_numeric_ratchets()
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -222,6 +170,8 @@ pub(crate) fn build_policy_lock_payload(
         file_lines_allowlist,
         pre_2b_ast_allowlist: existing.map_or_default(|e| e.pre_2b_ast_allowlist.clone()),
         legacy_hygiene_allowlist,
+        legacy_file_name_allowlist,
+        legacy_ident_naming_allowlist,
         clippy_complexity_baseline: existing
             .map_or_default(|e| e.clippy_complexity_baseline.clone()),
         files: file_hashes,
@@ -324,6 +274,83 @@ fn prune_legacy_hygiene_allowlist(
         }
     }
     out
+}
+
+fn is_contract_legacy_path(rel: &str) -> bool {
+    rel.starts_with("docs/adr/")
+        || rel.starts_with("docs/specs/")
+        || rel.starts_with("apps/bistre_app/test/goldens/")
+}
+
+fn prune_legacy_file_name_allowlist(
+    files: &[String],
+    existing: Option<&BTreeSet<String>>,
+) -> Vec<String> {
+    let present: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let mut kept = Vec::new();
+    match existing {
+        Some(prev) if !prev.is_empty() => {
+            for rel in prev {
+                if present.contains(rel.as_str()) && has_strict_file_name_violation(rel) {
+                    kept.push(rel.clone());
+                }
+            }
+        }
+        _ => {
+            for rel in files {
+                if is_contract_legacy_path(rel) && has_strict_file_name_violation(rel) {
+                    kept.push(rel.clone());
+                }
+            }
+        }
+    }
+    kept.sort();
+    kept
+}
+
+fn prune_legacy_ident_naming_allowlist(
+    repo_root: &Path,
+    files: &[String],
+    existing: Option<&BTreeMap<String, usize>>,
+) -> BTreeMap<String, usize> {
+    let mut measured: BTreeMap<String, usize> = BTreeMap::new();
+    for rel in files {
+        if EXACT_GENERATED_FILES.contains(&rel.as_str()) {
+            continue;
+        }
+        let is_rs = has_ext_ci(rel, "rs")
+            && (rel.starts_with("crates/") || rel.starts_with("tools/bistre-lint-ast/"));
+        let is_dart = has_ext_ci(rel, "dart")
+            && (rel.starts_with("apps/bistre_app/") || rel.starts_with("tools/"));
+        if !is_rs && !is_dart {
+            continue;
+        }
+        let Some(text) = read_string_opt(&repo_root.join(rel)) else {
+            continue;
+        };
+        let count = if is_rs {
+            syn::parse_file(&text).map_or(0, |ast| scan_rust_ident_naming(rel, &ast).len())
+        } else {
+            scan_dart_ident_naming(rel, &text).len()
+        };
+        if count > 0 {
+            measured.insert(rel.clone(), count);
+        }
+    }
+    match existing {
+        Some(prev) if !prev.is_empty() => {
+            let mut out = BTreeMap::new();
+            for (rel, &cap) in prev {
+                let actual = measured.get(rel).copied().unwrap_or(0);
+                let next = actual.min(cap);
+                if next > 0 {
+                    out.insert(rel.clone(), next);
+                }
+            }
+            out
+        }
+        _ => measured,
+    }
 }
 
 fn diff_locked_files(

@@ -1,6 +1,5 @@
-//! Fail-closed privacy invariants, HTTPS-by-default provider URL policy (`A-029`), recursive
-//! leaf-level `extra_body_fields` merge (`D4-02`), wire request types, and redacted share codes
-//! (`A-144`, `A-146`).
+//! Fail-closed privacy invariants, HTTPS-by-default provider URL policy, recursive
+//! leaf-level `extra_body_fields` merge (`D4-02`), wire request types, and redacted share codes.
 
 use std::sync::Arc;
 
@@ -29,7 +28,7 @@ const MAX_EXTRA_BODY_MERGE_DEPTH: usize = 16;
 
 /// How the API key travels (Advanced > Authentication).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AuthMode {
+pub enum AuthMode {
     /// The dialect's own header (`Authorization: Bearer`, `x-api-key`, `x-goog-api-key`).
     #[default]
     Native,
@@ -48,7 +47,7 @@ pub(crate) struct WireRequest {
     pub headers: HeaderMap,
     pub body: Option<Value>,
     pub auth: AuthMode,
-    /// Explicit per-provider opt-in permitting non-loopback `http://` (`A-029`, default `false`).
+    /// Explicit per-provider opt-in permitting non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
     /// Downgrade request sent once when the primary answers `400`/`404` (Gemini Interactions).
     pub fallback: Option<Box<WireRequest>>,
@@ -73,7 +72,7 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub store: bool,
     /// Fail-closed `Private requests` flag (`AppSettings.provider_stateless_default`, default `true`).
     pub private_requests: bool,
-    /// Explicit per-provider opt-in allowing non-loopback `http://` (`A-029`, default `false`).
+    /// Explicit per-provider opt-in allowing non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
     /// Optional storage handle used to enqueue durable ephemeral remote-upload deletions (`v17`).
     pub storage: Option<&'a Arc<StorageHandle>>,
@@ -119,6 +118,8 @@ pub(crate) struct StreamRequestOptions<'a> {
     pub disable_prompt_cache: bool,
     /// Converts historical tool calls into compact plain text when tools are disabled.
     pub flatten_tool_history: bool,
+    /// Optional explicit Gemini `cachedContents/<id>` resource name for `generateContent` reuse.
+    pub gemini_cached_content: Option<&'a str>,
 }
 
 impl Default for StreamRequestOptions<'_> {
@@ -157,11 +158,12 @@ impl Default for StreamRequestOptions<'_> {
             disable_continuation: false,
             disable_prompt_cache: false,
             flatten_tool_history: false,
+            gemini_cached_content: None,
         }
     }
 }
 
-/// Enforces `https://` for every non-loopback provider endpoint by default (`A-029`).
+/// Enforces `https://` for every non-loopback provider endpoint by default.
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
@@ -289,10 +291,7 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
         obj.insert("provider".to_owned(), Value::Object(Map::new()));
     }
     if let Some(provider) = obj.get_mut("provider").and_then(Value::as_object_mut) {
-        provider.insert(
-            "data_collection".to_owned(),
-            Value::String("deny".to_owned()),
-        );
+        provider.insert("data_collection".to_owned(), Value::from("deny"));
         if private_requests {
             provider.insert("zdr".to_owned(), Value::Bool(true));
         }
@@ -302,15 +301,53 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
 /// Applies `OpenRouter` `provider.data_collection: "deny"` (and `provider.zdr: true` when
 /// `private_requests` is enabled) to non-chat media/TTS request bodies (`D4-04`).
 pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_requests: bool) {
-    if !is_canonical_openrouter_url(base_url) {
-        return;
-    }
-    if let Some(obj) = body.as_object_mut() {
+    if is_canonical_openrouter_url(base_url)
+        && let Some(obj) = body.as_object_mut()
+    {
         apply_openrouter_privacy_fields(obj, private_requests);
     }
 }
 
-/// Privacy flags governing media fallback requests and disk caches (`A-071`).
+/// Inserts either `cachedContent` (when active) or inline `tools` + `systemInstruction` into a
+/// Gemini `generateContent` request JSON object.
+pub(crate) fn apply_gemini_gc_prefix(
+    obj: &mut Map<String, Value>,
+    system_prompt: &str,
+    base_tools: &[Value],
+    has_tools: bool,
+    options: &StreamRequestOptions<'_>,
+) {
+    if !options.disable_prompt_cache
+        && let Some(cache_name) = options
+            .gemini_cached_content
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        obj.insert(
+            "cachedContent".to_owned(),
+            Value::String(cache_name.to_owned()),
+        );
+        return;
+    }
+    if has_tools {
+        let gc_tools = crate::wire_history_gemini::gemini_generate_content_tools(
+            base_tools,
+            options.paid_tools.search,
+            options.provider_tools,
+        );
+        if !gc_tools.is_empty() {
+            obj.insert("tools".to_owned(), Value::Array(gc_tools));
+        }
+    }
+    if !system_prompt.trim().is_empty() {
+        obj.insert(
+            "systemInstruction".to_owned(),
+            serde_json::json!({ "parts": [{ "text": system_prompt }] }),
+        );
+    }
+}
+
+/// Privacy flags governing media fallback requests and disk caches.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FallbackPolicy {
     pub private_requests: bool,

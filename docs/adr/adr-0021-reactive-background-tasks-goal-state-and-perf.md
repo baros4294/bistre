@@ -26,5 +26,5 @@ Long-running shell commands and delegated helper subagents previously blocked th
 - Using `VectorGraphic` raster strategy with fixed low-res textures: introduces bilinear blur on HiDPI displays and loses exact-DPR crispness.
 
 ## Consequences & Verification
-- Verified by Rust unit tests in `crates/bistre-core/src/agent/{bg_tasks.rs, goal.rs, reactive_wakeup.rs}` and `crates/bistre-ffi/src/api/mod.rs`, plus Flutter invariant suites `apps/bistre_app/test/design/design_invariants_test.dart` and `apps/bistre_app/test/chat/chat_streaming_and_perf_test.dart`.
+- Verified by Rust unit tests in `crates/bistre-core/src/agent/{bg_tasks.rs, goal.rs, reactive_wakeup.rs}` and `crates/bistre-ffi/src/api/mod.rs`, plus Flutter invariant suites `apps/bistre_app/test/design/design_invariants_test.dart` and `apps/bistre_app/test/chat/chat_streaming_perf_test.dart`.
 - Full local verification runs `just check-all`, `just dead-code --strict`, `just ui-gallery`, and `just perf --strict`.

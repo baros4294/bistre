@@ -12,7 +12,7 @@ import android.widget.VideoView
  * Plays one video file Bistre holds, with the system's play, pause, and seek controls. It
  * ends with `RESULT_OK` when the user leaves or the video ends, and `RESULT_CANCELED` when
  * the file cannot be played, so the app can open it elsewhere. Releases media resources cleanly
- * on `onStop` and `onDestroy` (`A-166`).
+ * on `onStop` and `onDestroy`.
  */
 class VideoActivity : Activity() {
     private var videoView: VideoView? = null

@@ -22,6 +22,37 @@ mixin FolioStudioMixin on FolioControllerBase {
   bool get sessionTreePromptsOnly => prefs.sessionTreePromptsOnly;
   bool get rewindMenuOpen => prefs.rewindMenuOpen;
   String? get rewindCheckpointId => prefs.rewindCheckpointId;
+  String get studioFilesFilter => prefs.studioFilesFilter;
+  int get studioFilesRevealVersion => prefs.studioFilesRevealVersion;
+
+  void setStudioFilesFilter(String filter) {
+    if (prefs.studioFilesFilter == filter) return;
+    prefs.studioFilesFilter = filter;
+    notify(StoreMask.prefs);
+  }
+
+  void openStudioDiff() {
+    prefs.studioFilesFilter = 'edited';
+    prefs.studioFilesRevealVersion++;
+    unawaited(refreshCheckpoints());
+    if (!prefs.studioPaneOpen) {
+      prefs.studioPaneOpen = true;
+      prefs.inspectorOpen = false;
+      unawaited(refreshRunsAndPower());
+      unawaited(refreshThreadSummary());
+    }
+    notify(StoreMask.prefs);
+  }
+
+  Future<String?> loadCheckpointDiff(String checkpointId) {
+    final root = workspaceRootPath.trim();
+    if (root.isEmpty) return Future<String?>.value();
+    return gateway.getCheckpointDiff(
+      workspaceRoot: root,
+      checkpointId: checkpointId,
+    );
+  }
+
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
   List<EngineNode> get allThreadNodes => threadStore.nodes;
@@ -97,7 +128,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     notify(StoreMask.threadCtx);
   }
 
-  /// Attaches a file to the target thread's composer, capping images at 4 (`A-095`).
+  /// Attaches a file to the target thread's composer, capping images at 4.
   void addAttachment(ComposerAttachment item, {String? threadId}) {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);
@@ -317,7 +348,7 @@ mixin FolioStudioMixin on FolioControllerBase {
   List<EngineCronJob> get cronJobs => catalog.cronJobs;
 
   Future<void> refreshMemorySkillsAndCron({String? workspaceRootPath}) =>
-      runRefreshMemorySkillsAndCron(this, workspaceRootPath: workspaceRootPath);
+      refreshAgentWorkspace(this, workspaceRootPath: workspaceRootPath);
 
   Future<void> setSkillEnabled({
     required String slug,

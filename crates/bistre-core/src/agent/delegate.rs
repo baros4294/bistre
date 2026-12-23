@@ -207,7 +207,7 @@ pub(crate) async fn run_helpers(
             let tools_base = tools.clone();
             let writer_sem = writer_semaphore.clone();
             async move {
-                let (res, final_cost, conflict_preserved) =
+                let (res, final_cost, status_override) =
                     match acquire_writer_permit(writer_sem, ctx.cancel_flag).await {
                         Ok(_writer_permit) => {
                             let mut child_tools = tools_base;
@@ -247,15 +247,15 @@ pub(crate) async fn run_helpers(
                                 index: index + 1,
                             };
                             let res = helper.run(task).await;
-                            let conflict_preserved = match wt_state {
+                            let status_override = match wt_state.as_ref() {
                                 Some(state) => {
-                                    worktree::finish_subagent_worktree(&state, res.is_ok()).await
+                                    worktree::finish_subagent_worktree(state, res.is_ok()).await
                                 }
-                                None => false,
+                                None => None,
                             };
-                            (res, helper.accumulated_cost(), conflict_preserved)
+                            (res, helper.accumulated_cost(), status_override)
                         }
-                        Err(err) => (Err(err), MoneyMicros::ZERO, false),
+                        Err(err) => (Err(err), MoneyMicros::ZERO, None),
                     };
                 finish_helper_run_record(
                     storage,
@@ -264,7 +264,7 @@ pub(crate) async fn run_helpers(
                     &res,
                     ctx.cancel_flag.load(Ordering::SeqCst),
                     final_cost,
-                    conflict_preserved,
+                    status_override,
                 );
                 res
             }
@@ -296,7 +296,6 @@ fn delegate_tool_output(
     )
     .with_duration(started)
 }
-
 #[expect(
     clippy::too_many_arguments,
     reason = "Clones immutable run context into detached background helper tasks."
@@ -315,7 +314,7 @@ fn launch_background_helpers(
 ) -> ToolExecutionOutput {
     let mut lines = Vec::with_capacity(tasks.len());
     for (index, task) in tasks.into_iter().enumerate() {
-        // R2-S3 + A-037: register notifier & RAII active_subagents guard BEFORE persisting or spawning.
+        // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
         let subagent_guard = services.bg_tasks.track_async_subagent_start(thread_id);
         let sub_run_id = start_helper_run_record(storage, events_tx, thread_id, run_id, &task);
         let title: String = task.chars().take(72).collect();
@@ -362,7 +361,7 @@ fn launch_background_helpers(
                 &res,
                 cancel_c.load(Ordering::SeqCst),
                 final_cost,
-                false,
+                None,
             );
             subagent_guard.finish_with_wakeup(CompletedWakeup {
                 kind: WakeupKind::Subagent,
@@ -431,7 +430,7 @@ fn start_helper_run_record(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Finalizes subagent run record with explicit cancellation, cost, and conflict-preserved state."
+    reason = "Explicit storage, event bus, run result, cost, and optional worktree status override."
 )]
 pub(crate) fn finish_helper_run_record(
     storage: &StorageHandle,
@@ -440,16 +439,12 @@ pub(crate) fn finish_helper_run_record(
     res: &BistreResult<String>,
     cancelled: bool,
     cost_micros: MoneyMicros,
-    conflict_preserved: bool,
+    status_override: Option<RunStatus>,
 ) -> (BackgroundTaskStatus, String) {
-    let (bg_status, run_status, summary_text, err_key) = match res {
+    let (bg_status, default_status, summary_text, err_key) = match res {
         Ok(s) => (
             BackgroundTaskStatus::Completed,
-            if conflict_preserved {
-                RunStatus::ConflictPreserved
-            } else {
-                RunStatus::Completed
-            },
+            RunStatus::Completed,
             cap_subagent_summary(s),
             None,
         ),
@@ -475,6 +470,7 @@ pub(crate) fn finish_helper_run_record(
             )
         }
     };
+    let run_status = status_override.unwrap_or(default_status);
     if let Some(id) = sub_run_id {
         match storage.update_agent_run(
             id.to_owned(),
@@ -589,7 +585,7 @@ impl Helper<'_> {
     }
 
     /// Books one helper request's real cost in place of its reservation, including `thinking_text`
-    /// in fallback output token estimation (`A-038`).
+    /// in fallback output token estimation.
     fn settle(
         &self,
         reservation: crate::wallet::SpendReservation,
@@ -675,7 +671,7 @@ impl Helper<'_> {
                         },
                     );
                 }
-                // Bounded in-worker compaction (`A-072`): condense oldest middle turns if history grows large.
+                // Bounded in-worker compaction: condense oldest middle turns if history grows large.
                 if history.len() > 24 {
                     let keep_tail = history.split_off(history.len().saturating_sub(10));
                     let summary = compact_subagent_history_summary(&history, self.handoff_ledgers);
@@ -803,7 +799,7 @@ impl Helper<'_> {
                 Ok(out) => (out.output_text, !out.ok),
                 Err(err) => (format!("Error: {}", err.key.as_key()), true),
             };
-            // Spill oversized tool outputs inside subagents (`A-072`).
+            // Spill oversized tool outputs inside subagents.
             let text = crate::tools::tool_spill::spill_off_worker(
                 &self.services.data_dir,
                 self.thread_id,

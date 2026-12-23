@@ -131,7 +131,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       },
       child: bistrePanel(
         theme.bgElevated,
-        radius: BorderRadius.circular(10),
+        radius: BistreRadius.card,
         border: theme.borderHairline,
         child: (const EdgeInsetsDirectional.all(BistreSpacing.s8)).pad(
           Column(
@@ -217,23 +217,22 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     final subtitle = widget.subtitleOf?.call(item) ?? '';
     final leading = widget.leadingOf?.call(item, selected);
     return PressableArea(
-      label: label,
+      label: subtitle.isNotEmpty ? '$label, $subtitle' : label,
       selected: selected,
       onPressed: () => widget.onSelected(item),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentWax.withValues(alpha: 0.12)
-              : highlighted
-              ? theme.hoverTint
-              : null,
-          borderRadius: BorderRadius.circular(7),
-          border: highlighted
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : selected
-              ? Border.all(color: theme.accentWax)
-              : null,
-        ),
+      child: bistrePanel(
+        selected
+            ? theme.accentWax.withValues(alpha: 0.12)
+            : highlighted
+            ? theme.hoverTint
+            : null,
+        radius: BistreRadius.chip,
+        border: highlighted
+            ? theme.accentBrass
+            : selected
+            ? theme.accentWax
+            : null,
+        borderWidth: highlighted ? 2 : 1,
         child: BistreSpacing.xy(10, 7).pad(
           Row(
             children: [

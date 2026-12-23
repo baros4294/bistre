@@ -35,7 +35,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Listenable get sidebarList =>
       stores.sidebarList(prefs.sidebarTab == SidebarTab.assistant);
 
-  /// Starts a public price-list refresh now (Settings -> Safety & Budget).
+  /// Starts a public price-list refresh now (Settings -> Safety).
   Future<void> refreshPrices() => guardVoid(gateway.refreshPrices);
 
   Future<void> _commitFont(
@@ -98,7 +98,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   }
 
   /// A resize sends bounds on every tick; they join the serialized settings patch pipeline
-  /// so a change made meanwhile is never undone (`A-045`).
+  /// so a change made meanwhile is never undone.
   Future<void> persistWindowBounds(
     DesktopWindowBounds bounds, {
     bool immediate = false,
@@ -460,7 +460,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
   // --- Settings Persistence ---
 
   /// Applies [patch] to the latest settings state (merging any pending quiet update) and
-  /// serializes writes through `prefs.settingsSaveChain` keyed by `prefs.settingsSeq` (`A-045`).
+  /// serializes writes through `prefs.settingsSaveChain` keyed by `prefs.settingsSeq`.
   Future<bool> applySettingsPatch(
     EngineSettings Function(EngineSettings current) patch, {
     bool quiet = false,
@@ -511,7 +511,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
     );
   }
 
-  /// Applies [next] at once through the serialized settings patch pipeline (`A-045`).
+  /// Applies [next] at once through the serialized settings patch pipeline.
   Future<bool> updateSettings(EngineSettings next, {bool quiet = false}) =>
       applySettingsPatch((_) => next, quiet: quiet);
 

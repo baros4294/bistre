@@ -151,3 +151,82 @@ fn version_sync_checks_linux_metainfo_release_version() -> Result<(), String> {
     rm_dir(&tmp);
     Ok(())
 }
+
+#[test]
+fn version_sync_checks_readme_version_strings() -> Result<(), String> {
+    let tmp = make_tmp_dir("ver_sync_readme")?;
+    atomic_write_bytes(
+        &tmp.join("Cargo.toml"),
+        b"[workspace.package]\nversion = \"2.7.1\"\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/pubspec.yaml"),
+        b"name: bistre_app\nversion: 2.7.1+32\n",
+    )?;
+
+    // All README version references synchronized.
+    atomic_write_bytes(
+        &tmp.join("README.md"),
+        concat!(
+            "https://example.invalid/releases/download/v2.7.1/bistre-v2.7.1-linux-x64.AppImage\n",
+            "https://example.invalid/releases/download/v2.7.1/sha256sums-linux-x64.txt\n",
+            "https://img.shields.io/badge/version-v2.7.1-9C5D18 alt=\"Version v2.7.1\"\n",
+            "**Platform & ABI policy (v2.7.1):** Linux. **macOS and iOS are unsupported in v2.7.1.**\n",
+        )
+        .as_bytes(),
+    )?;
+    let mut ok_hits = Vec::new();
+    check_toolchain_and_version_sync(&tmp, &mut ok_hits);
+    assert!(!ok_hits.iter().any(|f| f.file == "README.md"));
+
+    // Drifted Platform & ABI policy strings are flagged.
+    atomic_write_bytes(
+        &tmp.join("README.md"),
+        concat!(
+            "https://example.invalid/releases/download/v2.7.1/bistre-v2.7.1-linux-x64.AppImage\n",
+            "https://example.invalid/releases/download/v2.7.1/sha256sums-linux-x64.txt\n",
+            "https://img.shields.io/badge/version-v2.7.1-9C5D18 alt=\"Version v2.7.1\"\n",
+            "**Platform & ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n",
+        )
+        .as_bytes(),
+    )?;
+    let mut policy_hits = Vec::new();
+    check_toolchain_and_version_sync(&tmp, &mut policy_hits);
+    assert!(policy_hits.iter().any(|f| {
+        f.file == "README.md"
+            && f.rule == "version-sync"
+            && f.message.contains("platform policy header")
+            && f.message.contains("v2.7.0")
+    }));
+    assert!(policy_hits.iter().any(|f| {
+        f.file == "README.md"
+            && f.rule == "version-sync"
+            && f.message.contains("platform policy note")
+            && f.message.contains("v2.7.0")
+    }));
+
+    // Prerelease versions also synchronize cleanly.
+    atomic_write_bytes(
+        &tmp.join("Cargo.toml"),
+        b"[workspace.package]\nversion = \"2.8.0-rc.1\"\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("apps/bistre_app/pubspec.yaml"),
+        b"name: bistre_app\nversion: 2.8.0-rc.1+33\n",
+    )?;
+    atomic_write_bytes(
+        &tmp.join("README.md"),
+        concat!(
+            "https://example.invalid/releases/download/v2.8.0-rc.1/bistre-v2.8.0-rc.1-linux-x64.AppImage\n",
+            "https://img.shields.io/badge/version-v2.8.0-rc.1-9C5D18 alt=\"Version v2.8.0-rc.1\"\n",
+            "**Platform & ABI policy (v2.8.0-rc.1):** Linux. **macOS and iOS are unsupported in v2.8.0-rc.1.**\n",
+        )
+        .as_bytes(),
+    )?;
+    let mut pre_hits = Vec::new();
+    check_toolchain_and_version_sync(&tmp, &mut pre_hits);
+    assert!(!pre_hits.iter().any(|f| f.file == "README.md"));
+
+    rm_dir(&tmp);
+    Ok(())
+}

@@ -22,7 +22,7 @@ const List<(String, L10nKey)> _kAssistantOverrideTools = <(String, L10nKey)>[
   ('mcp', L10nKey.settingsAgentToolMcp),
 ];
 
-/// Per-assistant `Tools & Agent` override section inside `AssistantsSettingsView`.
+/// Per-assistant `Agent tools` override section inside `AssistantsSettingsView`.
 /// When custom overrides are off, the assistant inherits global tool settings.
 Widget buildAssistantToolsSection(
   BistreLocalizationController l10n, {
@@ -49,7 +49,7 @@ Widget buildAssistantToolsSection(
   return BistreSettingsSection(
     title: l10n.t(L10nKey.settingsAssistantToolsHeading),
     children: [
-      SettingsToggleRow(
+      settingsToggleRow(
         anchorKey: 'assistants.custom_tools',
         label: l10n.t(L10nKey.settingsAssistantToolsCustomToggle),
         description: l10n.t(L10nKey.settingsAssistantToolsCustomHint),
@@ -66,7 +66,7 @@ Widget buildAssistantToolsSection(
         ),
       ),
       if (enabled) ...[
-        SettingsDropdownRow(
+        settingsDropdownRow(
           dropdownKey: const ValueKey('assistant_tool_access_dropdown'),
           label: l10n.t(L10nKey.settingsTrustPresetHeading),
           description: l10n.t(trustPresetDescriptionKey(effectivePreset)),
@@ -74,7 +74,7 @@ Widget buildAssistantToolsSection(
           onSelected: (next) => onChanged(value.copyWith(trustPreset: next)),
           options: trustPresetOptions(l10n),
         ),
-        SettingsDropdownRow(
+        settingsDropdownRow(
           dropdownKey: const ValueKey('assistant_web_search_dropdown'),
           label: l10n.t(L10nKey.chatToolsWebSearch),
           selected: webMode,
@@ -99,7 +99,7 @@ Widget buildAssistantToolsSection(
           ]),
         ),
         for (final (toolKey, labelKey) in _kAssistantOverrideTools)
-          SettingsDropdownRow(
+          settingsDropdownRow(
             dropdownKey: ValueKey('assistant_tool_perm_dropdown_$toolKey'),
             label: l10n.t(labelKey),
             selected: value.toolPermissions[toolKey] ?? 'global',

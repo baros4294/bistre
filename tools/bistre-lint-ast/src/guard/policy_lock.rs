@@ -38,6 +38,10 @@ pub(crate) const MAX_FAKE_GATEWAY_BYTES: usize = 12_000;
 pub(crate) const MAX_GOLDEN_BASELINES: usize = 96;
 pub(crate) const MAX_TRACKED_FILE_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_TOTAL_FONT_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_FILE_NAME_LEN: usize = 38;
+pub(crate) const MAX_FILE_NAME_SEGMENTS: usize = 4;
+pub(crate) const MAX_IDENT_LEN: usize = 50;
+pub(crate) const MAX_IDENT_SEGMENTS: usize = 6;
 
 pub(crate) const ROOT_MD_ALLOWLIST: &[&str] = &[
     "AGENTS.md",
@@ -46,6 +50,7 @@ pub(crate) const ROOT_MD_ALLOWLIST: &[&str] = &[
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
+    "SOUL.md",
     "THIRD_PARTY_NOTICES.md",
 ];
 
@@ -84,12 +89,16 @@ pub(crate) struct PolicyLockData {
     #[serde(default)]
     pub(crate) legacy_hygiene_allowlist: BTreeMap<String, usize>,
     #[serde(default)]
+    pub(crate) legacy_file_name_allowlist: BTreeSet<String>,
+    #[serde(default)]
+    pub(crate) legacy_ident_naming_allowlist: BTreeMap<String, usize>,
+    #[serde(default)]
     pub(crate) clippy_complexity_baseline: BTreeMap<String, usize>,
     #[serde(default)]
     pub(crate) files: BTreeMap<String, String>,
 }
 
-pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 21] {
+pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 25] {
     [
         ("max_cargo_lock_packages", MAX_CARGO_LOCK_PACKAGES),
         ("max_duplicate_cargo_crates", MAX_DUPLICATE_CARGO_CRATES),
@@ -118,6 +127,10 @@ pub(crate) fn compiled_numeric_ratchets() -> [(&'static str, usize); 21] {
         ("max_golden_baselines", MAX_GOLDEN_BASELINES),
         ("max_tracked_file_bytes", MAX_TRACKED_FILE_BYTES),
         ("max_total_font_bytes", MAX_TOTAL_FONT_BYTES),
+        ("max_file_name_len", MAX_FILE_NAME_LEN),
+        ("max_file_name_segments", MAX_FILE_NAME_SEGMENTS),
+        ("max_ident_len", MAX_IDENT_LEN),
+        ("max_ident_segments", MAX_IDENT_SEGMENTS),
     ]
 }
 
@@ -168,10 +181,8 @@ pub(crate) fn check_policy_lock_mode(
             POLICY_LOCK_REL_PATH,
             1,
             "policy-lock",
-            format!(
-                "{POLICY_LOCK_REL_PATH}:1 missing or invalid JSON; run interactive `just policy-rehash` in a human TTY."
-            ),
-            "Revert unauthorized edits or run interactive `just policy-rehash` in a human TTY.",
+            format!("{POLICY_LOCK_REL_PATH}:1 missing or invalid JSON; run `just policy-rehash`."),
+            "Revert unauthorized edits or run `just policy-rehash`.",
         ));
         return;
     };
@@ -190,7 +201,7 @@ pub(crate) fn check_policy_lock_mode(
                 1,
                 "policy-lock",
                 format!("policy-protected file is not locked in {POLICY_LOCK_REL_PATH}."),
-                "Revert unauthorized policy file additions or update via interactive `just policy-rehash`.",
+                "Revert unauthorized policy file additions or update via `just policy-rehash`.",
             ));
             continue;
         };
@@ -216,9 +227,9 @@ pub(crate) fn check_policy_lock_mode(
                 1,
                 "policy-lock",
                 format!(
-                    "SHA-256 mismatch against {POLICY_LOCK_REL_PATH} (tamper detected; requires interactive TTY `just policy-rehash`)."
+                    "SHA-256 mismatch against {POLICY_LOCK_REL_PATH} (run `just policy-rehash` after intentional policy updates)."
                 ),
-                "Revert unauthorized guard/lint/hook/config edits or run interactive `just policy-rehash`.",
+                "Revert unauthorized guard/lint/hook/config edits or run `just policy-rehash`.",
             ));
         }
     }
@@ -238,7 +249,7 @@ fn check_locked_deletions_and_ratchets(
                 1,
                 "policy-lock",
                 "locked policy file was deleted or is missing from workspace.",
-                "Restore the deleted policy file or run interactive `just policy-rehash`.",
+                "Restore the deleted policy file or run `just policy-rehash`.",
             ));
         }
     }
@@ -253,7 +264,7 @@ fn check_locked_deletions_and_ratchets(
                 format!(
                     "ratchet `{key}` ({locked_val:?}) disagrees with guard constant ({expected_val})."
                 ),
-                "Align ratchet constant with `.guard/policy.lock.json` via interactive `just policy-rehash`.",
+                "Align ratchet constant with `.guard/policy.lock.json` via `just policy-rehash`.",
             ));
         }
     }

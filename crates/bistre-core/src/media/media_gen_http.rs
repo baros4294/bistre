@@ -1,7 +1,7 @@
 //! Authenticated provider HTTP transport, `KeyRing` rotation, `ProviderAdvancedPrefs` request
 //! builders, and media/STT helpers shared by `media_gen`, `media_fallback`, and `voice`.
 //!
-//! Enforces HTTPS-by-default (`A-029`) on every same-origin provider endpoint and routes
+//! Enforces HTTPS-by-default on every same-origin provider endpoint and routes
 //! third-party media URLs strictly through credential-free `PublicWebTransport`.
 
 use std::time::Duration;
@@ -53,7 +53,7 @@ pub(super) fn is_official_openai_base(base: &str) -> bool {
 
 /// Validates HTTPS policy, attaches validated custom headers, and applies `AuthMode`
 /// (`Native`, `Bearer`, or send-time `Query`) without mutating persisted URLs.
-pub(crate) fn build_media_url_and_headers(
+pub(crate) fn build_media_request(
     url: &str,
     cfg: &MediaHttpConfig,
     api_key: Option<&str>,
@@ -135,7 +135,7 @@ async fn send_media_response(
     let slots = key_attempt_slots(turn.keys, &turn.provider.base_url)?;
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
-        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
+        let target = build_media_request(url, cfg, *key, &mut headers)?;
         let builder = match &body {
             MediaReqBody::Get => turn.services.http.get(target),
             MediaReqBody::Json(b) => turn.services.http.post(target).json(b),

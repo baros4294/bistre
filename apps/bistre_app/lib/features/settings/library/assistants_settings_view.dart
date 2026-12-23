@@ -145,10 +145,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     if (!_lastWide &&
         (_mobileShowingDetail || _creating) &&
         widget.controller.assistants.isNotEmpty) {
-      setState(() {
-        _creating = false;
-        _mobileShowingDetail = false;
-      });
+      setState(() => _creating = _mobileShowingDetail = false);
       return true;
     }
     return false;
@@ -281,9 +278,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       _node(_AssistantField.name).requestFocus();
       return;
     }
-    if (_nameRequiredError) {
-      setState(() => _nameRequiredError = false);
-    }
+    if (_nameRequiredError) setState(() => _nameRequiredError = false);
     final rawMaxText = _ctrl(_AssistantField.maxTokens).text.trim();
     int? parsedMaxTokens;
     if (rawMaxText.isNotEmpty) {
@@ -389,8 +384,8 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         title: _editorTitle(l10n),
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
-        body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        body: _buildEditor(l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -409,7 +404,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
       masterChildrenBuilder: (_, wide) => [
         _buildList(theme, l10n, ctrl, phone: !wide),
       ],
-      detailChildrenBuilder: (_, _) => [_buildEditor(theme, l10n, ctrl)],
+      detailChildrenBuilder: (_, _) => [_buildEditor(l10n, ctrl)],
     );
   }
 
@@ -463,8 +458,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   );
 
   Widget _milliSliderRow(
-    BistreLocalizationController l10n,
-    FolioController ctrl, {
+    BistreLocalizationController l10n, {
     String? anchorKey,
     required L10nKey labelKey,
     required int? milli,
@@ -475,14 +469,14 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
   }) {
     final val = (milli ?? defaultMilli) / 1000.0;
     final label = l10n.t(labelKey);
-    return SettingsToggleRow(
+    return settingsToggleRow(
       anchorKey: anchorKey,
       label: label,
       description: milli != null
           ? val.toStringAsFixed(2)
           : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
       value: milli != null,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       onChanged: (on) => setState(() => onChanged(on ? defaultMilli : null)),
       bottom: milli != null
           ? BistreSlider(
@@ -497,11 +491,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     );
   }
 
-  Widget _buildEditor(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
+  Widget _buildEditor(BistreLocalizationController l10n, FolioController ctrl) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -603,13 +593,15 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               bottom: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsOptionTile(
+                  buildSettingsOptionTile(
+                    context,
                     label: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
                     selected: _defaultProviderId.isEmpty,
                     onTap: () => setState(() => _defaultProviderId = ''),
                   ),
                   for (final p in ctrl.providers)
-                    SettingsOptionTile(
+                    buildSettingsOptionTile(
+                      context,
                       label: p.name,
                       leading: providerLabIcon(p, size: 15),
                       selected: _defaultProviderId == p.id,
@@ -634,7 +626,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (!widget.inlineModal) ...[
               _milliSliderRow(
                 l10n,
-                ctrl,
                 anchorKey: 'assistants.temperature',
                 labelKey: L10nKey.settingsAssistantsTemperature,
                 milli: _temperatureMilli,
@@ -658,7 +649,6 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
               ),
               _milliSliderRow(
                 l10n,
-                ctrl,
                 anchorKey: 'assistants.top_p',
                 labelKey: L10nKey.settingsAssistantsTopP,
                 milli: _topPMilli,
@@ -678,14 +668,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          BistreSpacing.only(b: 8).pad(_buildActionBar(theme, l10n, ctrl)),
+          BistreSpacing.only(b: 8).pad(_buildActionBar(l10n, ctrl)),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => BistreActionBar(
@@ -702,7 +691,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           label: l10n.t(L10nKey.threadCancel),
           onPressed: ctrl.dismissAssistantEditor,
         ),
-      if (!widget.inlineModal && !_creating && _selectedId != null)
+      if (!widget.inlineModal && !_creating && _selectedId != null) ...[
         EngravedButton(
           label: l10n.t(L10nKey.settingsAssistantsDuplicate),
           icon: BistreUiIcon.copy,
@@ -722,19 +711,17 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             }
           },
         ),
-      if (!widget.inlineModal &&
-          !_creating &&
-          _selectedId != null &&
-          ctrl.assistants.length > 1)
-        BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('assistant_delete_$_selectedId'),
-          label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
-          icon: BistreUiIcon.trash,
-          iconSize: 13,
-          compact: false,
-          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
-        ),
+        if (ctrl.assistants.length > 1)
+          BistreTwoPressConfirmButton.labeled(
+            key: ValueKey<String>('assistant_delete_$_selectedId'),
+            label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+            confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+            icon: BistreUiIcon.trash,
+            iconSize: 13,
+            compact: false,
+            onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
+          ),
+      ],
     ],
   );
 }

@@ -53,6 +53,7 @@ use durability::{
 };
 #[cfg(test)]
 use maintenance::restore;
+pub use maintenance::{ExportBranchScope, ThreadExportOptions};
 use maintenance::{backup, forensic_scrub, post_boot};
 use migrations::{
     schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22,
@@ -161,7 +162,7 @@ pub struct StorageHandle {
     read_pool: ReadPool,
     /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
     latest_cursor: Arc<AtomicU64>,
-    /// Bounded full-event ring buffer for lossless reconnect replay (`A-034`).
+    /// Bounded full-event ring buffer for lossless reconnect replay.
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Startup integrity state and one-shot deferred post-boot maintenance controller.
     post_boot: post_boot::PostBootState,
@@ -171,9 +172,11 @@ pub struct StorageHandle {
     fts_repair: maintenance::fts_repair::FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
+    /// Subset of `write_commits` originating from `save_draft`.
+    draft_commits: Arc<AtomicU64>,
     /// Coalesces rapid back-to-back deletes into a single background forensic scrub pass.
     forensic_scrub_deadline: Arc<Mutex<Option<Instant>>>,
-    /// Tracks whether `.pre-v*.bak` files may exist on disk so steady-state deletes skip `read_dir` (`EVO-01`).
+    /// Tracks whether `.pre-v*.bak` files may exist on disk so steady-state deletes skip `read_dir`.
     has_pre_migration_backups: Arc<AtomicBool>,
     /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
     writer_poisoned: Arc<AtomicBool>,
@@ -196,9 +199,7 @@ impl StorageHandle {
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
         let db_path = db_path.to_path_buf();
-        if let Some(parent) = db_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
+        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             ensure_private_dir(parent).map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
             })?;
@@ -223,13 +224,13 @@ impl StorageHandle {
         seed_builtin_providers_once(&writer_conn)?;
         schema_v21::purge_legacy_builtin_prompts(&writer_conn)?;
         // Rebuild any stale FTS5 index BEFORE enabling `secure-delete = 1` so the rebuild never
-        // resets `secure-delete` back to default (`R2-S5`).
+        // resets `secure-delete` back to default.
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
         let fts_repair =
             maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
-        // the flag so steady-state deletes skip `read_dir` walks (`EVO-01`).
+        // the flag so steady-state deletes skip `read_dir` walks.
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
         forensic_scrub::run_pending_forensic_scrub_with_quiesce(
             &writer_conn,
@@ -268,7 +269,6 @@ impl StorageHandle {
             fts_repair.clone(),
         );
 
-        let fts_stale = Arc::clone(&fts_repair.fts_stale);
         Ok(Arc::new(Self {
             db_path,
             writer_tx,
@@ -277,9 +277,10 @@ impl StorageHandle {
             latest_cursor,
             event_ring,
             post_boot,
-            fts_stale,
+            fts_stale: Arc::clone(&fts_repair.fts_stale),
             fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),
+            draft_commits: Arc::new(AtomicU64::new(0)),
             forensic_scrub_deadline,
             has_pre_migration_backups,
             writer_poisoned: Arc::new(AtomicBool::new(false)),
@@ -293,6 +294,13 @@ impl StorageHandle {
         self.write_commits.load(Ordering::Acquire)
     }
 
+    /// Monotonic revision incremented on every committed write except `save_draft`.
+    #[must_use]
+    pub fn non_draft_revision(&self) -> u64 {
+        let total = self.write_commits.load(Ordering::Acquire);
+        total.saturating_sub(self.draft_commits.load(Ordering::Acquire))
+    }
+
     /// Whether full deep integrity verification has completed for this handle.
     ///
     /// Immediately `true` after a schema migration; on clean or unclean non-migrated restarts,
@@ -304,20 +312,18 @@ impl StorageHandle {
     }
 
     /// Executes `f` inside an `IMMEDIATE` transaction on the single-writer actor thread.
-    pub(crate) fn write_tx<T, F>(&self, f: F) -> BistreResult<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
-    {
+    pub(crate) fn write_tx<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&rusqlite::Transaction<'_>) -> BistreResult<T> + Send + 'static,
+    ) -> BistreResult<T> {
         self.write(move |conn| run_tx(conn, f))
     }
 
     /// Executes a synchronous write closure on the single-writer actor thread.
-    fn write<T, F>(&self, f: F) -> BistreResult<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(&mut Connection) -> BistreResult<T> + Send + 'static,
-    {
+    fn write<T: Send + 'static, F: FnOnce(&mut Connection) -> BistreResult<T> + Send + 'static>(
+        &self,
+        f: F,
+    ) -> BistreResult<T> {
         let db_path = self.db_path.clone();
         let write_commits = Arc::clone(&self.write_commits);
         self.write_conn_slot(move |conn_slot| {
@@ -335,10 +341,11 @@ impl StorageHandle {
     /// Enqueues a write closure onto the single-writer actor without blocking the caller.
     /// Returns `Ok(true)` if queued, `Ok(false)` when the bounded writer queue is full,
     /// preserving strict FIFO ordering relative to subsequent `write` calls.
-    fn try_write_queued<F>(&self, label: &'static str, f: F) -> BistreResult<bool>
-    where
-        F: FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
-    {
+    fn try_write_queued(
+        &self,
+        label: &'static str,
+        f: impl FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
+    ) -> BistreResult<bool> {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
@@ -388,7 +395,6 @@ impl StorageHandle {
         health_on(&*self.open_reader()?)
     }
 
-    /// Returns the filesystem path of the SQLite database file.
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
@@ -410,12 +416,14 @@ impl StorageHandle {
     /// Upserts a persistent unsent draft for `thread_id`.
     pub fn save_draft(&self, thread_id: String, text: String) -> BistreResult<DraftRecord> {
         let now = now_unix_ms();
+        let draft_commits = Arc::clone(&self.draft_commits);
         self.write(move |conn| {
             thread_repo::exec_cached(
                 conn,
                 "INSERT INTO drafts (thread_id, text, updated_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
                 params![thread_id, text, now],
             )?;
+            draft_commits.fetch_add(1, Ordering::Release);
             Ok(DraftRecord { thread_id, text, updated_at_ms: now })
         })
     }
@@ -473,7 +481,7 @@ impl StorageHandle {
     /// readers and the single-writer actor, persists or clears `storage.clean_shutdown` according
     /// to `clean`, then truncates the WAL file.
     pub fn shutdown_with_clean(&self, clean: bool) -> BistreResult<CheckpointStats> {
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         if let Err(err) = self.flush_forensic_scrub() {
             tracing::warn!(
                 key = err.key.as_key(),
@@ -503,7 +511,7 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
-        self.post_boot.cancel_and_join();
+        self.post_boot.shutdown_worker();
         self.event_ring.clear();
         self.read_pool.drain_idle();
         if let Some(handle) = lock_or_recover(&self.writer_thread, "writer_thread").take() {
@@ -536,11 +544,12 @@ where
     Ok(out)
 }
 
-pub(crate) fn query_all<T, P, F>(conn: &Connection, sql: &str, p: P, f: F) -> BistreResult<Vec<T>>
-where
-    P: rusqlite::Params,
-    F: FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
-{
+pub(crate) fn query_all<T, P: rusqlite::Params>(
+    conn: &Connection,
+    sql: &str,
+    p: P,
+    f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> BistreResult<Vec<T>> {
     let mut stmt = conn.prepare_cached(sql).map_err(map_sqlite_err)?;
     let rows = stmt.query_map(p, f).map_err(map_sqlite_err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(map_sqlite_err)

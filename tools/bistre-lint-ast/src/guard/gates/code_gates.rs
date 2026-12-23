@@ -51,6 +51,7 @@ lazy_re!(
     RE_SQLITE_FFI_NEW,
     r"(?s)\bffi::Error::new\s*\([^)]{0,200}\bErrorCode::"
 );
+lazy_re!(RE_AUDIT_ID, r"\b(?:A-\d{3}|R2-[A-Z]\d+|EVO-\d+)\b");
 
 /// Flags disallowed unsafe lint suppressions in Rust text.
 pub(crate) fn check_rust_unsafe_text(rel: &str, text: &str, findings: &mut Vec<Finding>) {
@@ -330,4 +331,130 @@ pub(crate) fn check_rust_ffi_and_sqlite_file(
             }
         }
     }
+}
+
+/// Bans internal tracking/audit IDs inside source comments under `crates/`, `apps/`, and `tools/`.
+pub(crate) fn check_audit_id_comments(
+    rel: &str,
+    ext: &str,
+    name: &str,
+    text: &str,
+    findings: &mut Vec<Finding>,
+) {
+    if !(rel.starts_with("crates/") || rel.starts_with("apps/") || rel.starts_with("tools/")) {
+        return;
+    }
+    let Some(re) = RE_AUDIT_ID.as_ref() else {
+        return;
+    };
+    if !re.is_match(text) {
+        return;
+    }
+    let hash_comments = matches!(ext, ".sh" | ".ps1" | ".py" | ".yml" | ".yaml" | ".cmake")
+        || name == "CMakeLists.txt";
+    let semicolon_comments = ext == ".iss";
+    let single_quote_strings = ext == ".dart";
+    let mut in_block = false;
+    for (idx, line) in text.lines().enumerate() {
+        let matched = if hash_comments {
+            extract_hash_comment(line).and_then(|c| re.find(c).map(|m| m.as_str()))
+        } else if semicolon_comments {
+            let trimmed = line.trim_start();
+            trimmed
+                .starts_with(';')
+                .then(|| re.find(trimmed).map(|m| m.as_str()))
+                .flatten()
+        } else {
+            find_audit_id_c_comments(line, single_quote_strings, &mut in_block, re)
+        };
+        if let Some(id) = matched {
+            findings.push(Finding::error(
+                rel,
+                idx + 1,
+                "audit-id-comment",
+                format!(
+                    "[audit-id-comment] {rel}:{} cites internal tracking/audit ID `{id}` in a comment; state the invariant directly instead.",
+                    idx + 1
+                ),
+                "Remove the internal tracking ID and state the invariant directly.",
+            ));
+        }
+    }
+}
+
+fn extract_hash_comment(line: &str) -> Option<&str> {
+    let bytes = line.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if let Some(q) = quote {
+            if b == b'\\' && q == b'"' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'#' {
+            return line.get(i..);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_audit_id_c_comments<'a>(
+    line: &'a str,
+    single_quote_strings: bool,
+    in_block: &mut bool,
+    re: &regex::Regex,
+) -> Option<&'a str> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        if *in_block {
+            let start = i;
+            if let Some(end_rel) = line.get(start..).and_then(|s| s.find("*/")) {
+                let seg = line.get(start..start + end_rel).unwrap_or("");
+                *in_block = false;
+                if let Some(m) = re.find(seg) {
+                    return Some(m.as_str());
+                }
+                i = start + end_rel + 2;
+                continue;
+            }
+            let seg = line.get(start..).unwrap_or("");
+            return re.find(seg).map(|m| m.as_str());
+        }
+        let Some(&b) = bytes.get(i) else { break };
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || (single_quote_strings && b == b'\'') {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return line.get(i..).and_then(|s| re.find(s)).map(|m| m.as_str());
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            *in_block = true;
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    None
 }

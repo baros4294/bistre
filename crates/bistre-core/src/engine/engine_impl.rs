@@ -23,8 +23,9 @@ use crate::{
     UpdateCheckResult, broadcast, credentials, hooks, mcp, ota, ota_install, providers, skills,
 };
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, ToolApprovalResponse, WalletSpendBreakdown,
-    lock_or_recover,
+    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
+    SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
+    WalletSpendBreakdown, WorktreeConflictResult, WorktreePreviewResult, lock_or_recover,
 };
 
 /// Longest direction a guided Regenerate sends, in characters.
@@ -47,15 +48,8 @@ impl InProcessEngine {
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
-        self.delete_thread(thread_id: String) -> () => {
-            let res = self.delete_thread_inner(thread_id.clone()).await;
-            if res.is_ok() {
-                let removed = crate::tool_spill::gc_thread_blobs(&self.data_dir, &thread_id);
-                tracing::debug!(%thread_id, removed, "thread blob gc completed");
-            }
-            res
-        };
-        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => self.storage.list_threads(workspace_id.as_deref());
+        self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
+        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
         self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
@@ -67,14 +61,14 @@ impl InProcessEngine {
         self.wallet_daily_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms());
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => self.storage.thread_spend_micros(&thread_id);
-        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => self.storage.wallet_usage_by_purpose(since_unix_ms);
-        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => self.storage.wallet_spend_breakdown(since_unix_ms);
+        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => off_worker(&self.storage, move |s| s.wallet_usage_by_purpose(since_unix_ms)).await;
+        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
         self.load_draft(thread_id: String) -> Option<DraftRecord> => self.storage.load_draft(&thread_id);
         self.load_settings() -> AppSettings => self.storage.load_settings();
         self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
         self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
-        self.export_thread(thread_id: String, format: String) -> String => off_worker(&self.storage, move |s| s.export_thread(&thread_id, &format)).await;
+        self.export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String => off_worker(&self.storage, move |s| s.export_thread_with_options(&thread_id, &format, bistre_storage::ThreadExportOptions::from_rpc(branch_scope.as_deref(), include_thinking, include_tools))).await;
         self.backup_database(dest_path: String) -> () => off_worker(&self.storage, move |s| s.backup_database(Path::new(&dest_path))).await;
         self.list_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes(&thread_id)).await;
         self.search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes(&query, thread_id.as_deref(), limit)).await;
@@ -137,8 +131,11 @@ impl InProcessEngine {
             }).await
         };
         self.storage_stats() -> StorageStats => {
-            let h = self.storage.health()?;
-            Ok(StorageStats { data_dir: self.data_dir.to_string_lossy().into_owned(), db_size_bytes: self.storage.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed) })
+            let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs));
+            off_worker(&self.storage, move |s| {
+                let h = s.health()?;
+                Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) })
+            }).await
         };
         self.install_staged_update() -> ota_install::StagedInstall => {
             let (dir, active) = (self.data_dir.clone(), self.active_runs.load(Ordering::Relaxed));
@@ -159,34 +156,30 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::PowerStatusChanged { status });
             Ok(saved)
         };
-    }
-    pub fn update_provider(
-        &self,
-        provider_id: String,
-        patch: ProviderPatch,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
+        self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => {
             let sets_default = matches!(&patch.default_model, Some(m) if !m.trim().is_empty());
             let updated = self.storage.update_provider(provider_id, patch)?;
             // Saved custom headers belong to one server: a new origin clears them.
-            if crate::provider_prefs::drop_headers_if_origin_changed(
-                &self.storage,
-                &updated.id,
-                &updated.base_url,
-            )? {
-                emit(
-                    &self.events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderHeadersCleared,
-                        detail_code: None,
-                    },
-                );
+            if crate::provider_prefs::drop_headers_if_origin_changed(&self.storage, &updated.id, &updated.base_url)? {
+                emit(&self.events_tx, EngineEvent::DiagnosticRaised { key: DiagnosticKey::ProviderHeadersCleared, detail_code: None });
             }
             if sets_default {
                 self.activate_provider_if_unset(&updated.id, &updated.default_model, false)?;
             }
             Ok(self.hydrate_provider(updated))
-        })
+        };
+        self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => {
+            // Several keys may be pasted at once (one per line); each is sanitized of
+            // control/zero-width characters and they rotate round-robin per request.
+            self.require_hydrated_provider(&provider_id)?;
+            let updated = self
+                .store_provider_keys(&provider_id, &api_key, true)?
+                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
+            // Auto-select this provider if none is currently active, and trigger pricing
+            // refresh now that a real provider is configured.
+            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
+            Ok(self.hydrate_provider(updated))
+        };
     }
 
     fn store_provider_keys(
@@ -207,29 +200,6 @@ impl InProcessEngine {
             ..ProviderPatch::default()
         };
         self.storage.update_provider(id.to_owned(), patch).map(Some)
-    }
-
-    pub fn set_provider_api_key(
-        &self,
-        provider_id: String,
-        api_key: String,
-    ) -> BoxFuture<'_, BistreResult<ProviderProfile>> {
-        Box::pin(async move {
-            // Several keys may be pasted at once (one per line); each is sanitized of
-            // control/zero-width characters and they rotate round-robin per request.
-            self.require_hydrated_provider(&provider_id)?;
-            let updated = self
-                .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
-                })?;
-
-            // Auto-select this provider if none is currently active, and trigger pricing
-            // refresh now that a real provider is configured.
-            self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
-
-            Ok(self.hydrate_provider(updated))
-        })
     }
 
     #[expect(
@@ -329,13 +299,7 @@ impl InProcessEngine {
                 crate::agent::RunApprovalPolicy::INTERACTIVE,
             )
         };
-    }
-
-    pub fn check_for_updates(
-        &self,
-        feed_url_override: Option<String>,
-    ) -> BoxFuture<'_, BistreResult<UpdateCheckResult>> {
-        Box::pin(async move {
+        self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => {
             let settings = self.storage.load_settings()?;
             let feed_url = feed_url_override
                 .map(|u| u.trim().to_owned())
@@ -349,14 +313,12 @@ impl InProcessEngine {
                 &settings.ota_channel,
                 self.active_runs.load(Ordering::Relaxed),
                 self.ota_release_key.get().map(String::as_str),
-                *self
-                    .ota_target
-                    .get_or_init(crate::ota_manifest::OtaTarget::current),
+                *self.ota_target.get_or_init(crate::ota_manifest::OtaTarget::current),
             )
             .await?;
             *lock_or_recover(&self.verified_update, "verified_update") = Some(verified);
             Ok(summary)
-        })
+        };
     }
 
     pub fn update_handed_over(&self) -> bool {
@@ -375,20 +337,10 @@ macro_rules! in_process_methods {
     };
 }
 
-use bistre_protocol::{
-    SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
-    SubagentTranscriptSlice, WorktreeConflictResult,
-};
-
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
     in_process_methods! {
-        Work Mutating fn synthesize_speech(
-            provider_id: String,
-            model_id: String,
-            text: String,
-            voice: Option<String>,
-        ) -> Vec<u8>;
+        Work Mutating fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
         Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
         Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }

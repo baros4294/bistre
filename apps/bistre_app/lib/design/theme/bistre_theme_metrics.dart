@@ -6,7 +6,8 @@ export 'bistre_decorations.dart'
         isCompactHeight,
         isCompactViewport,
         isPhoneWidth,
-        kPhoneBreakpoint;
+        kPhoneBreakpoint,
+        tonalAccentSurface;
 
 /// Dynamic typography & reading geometry owned by the end user (zero forced presets).
 @immutable
@@ -58,6 +59,8 @@ class BistreTypography {
               'Liberation Mono,Noto Sans Mono,Inter,BistreArabicFallback'
           .split(',');
 
+  static const _tabular = [FontFeature.tabularFigures()];
+
   static TextStyle _style(
     Color color,
     BistreTypographyConfig c,
@@ -66,6 +69,7 @@ class BistreTypography {
     FontWeight weight = FontWeight.w400,
     bool mono = false,
     double? letterSpacing,
+    bool tabularFigures = false,
   }) => TextStyle(
     fontFamily: (mono ? c.monoFontFamily : c.proseFontFamily).trim().isEmpty
         ? (mono ? fontMono : fontProse)
@@ -77,6 +81,7 @@ class BistreTypography {
     fontWeight: weight,
     color: color,
     letterSpacing: letterSpacing,
+    fontFeatures: tabularFigures ? _tabular : null,
   );
 
   static const _d = BistreTypographyConfig.defaults;
@@ -84,6 +89,7 @@ class BistreTypography {
   static TextStyle titleLarge(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
@@ -91,11 +97,13 @@ class BistreTypography {
     1.32,
     weight: FontWeight.w600,
     letterSpacing: -0.35,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle titleMedium(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
@@ -103,54 +111,84 @@ class BistreTypography {
     1.36,
     weight: FontWeight.w600,
     letterSpacing: -0.15,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle bodyProse(
     Color color, {
     BistreTypographyConfig config = _d,
-  }) => _style(color, config, config.baseFontSizePx, config.lineHeightFactor);
+    bool tabularFigures = false,
+  }) => _style(
+    color,
+    config,
+    config.baseFontSizePx,
+    config.lineHeightFactor,
+    tabularFigures: tabularFigures,
+  );
 
   static TextStyle bodyCompact(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
     1.44,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle labelStrong(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
     1.38,
     weight: FontWeight.w600,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle captionMeta(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
     1.34,
     weight: FontWeight.w500,
+    tabularFigures: tabularFigures,
   );
 
   static TextStyle codeBlock(
     Color color, {
     BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.5).clamp(10.0, 32.0),
     1.52,
     mono: true,
+    tabularFigures: tabularFigures,
+  );
+
+  static TextStyle kbdKey(
+    Color color, {
+    BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
+  }) => _style(
+    color,
+    config,
+    (config.baseFontSizePx - 3.5).clamp(10.0, 16.0),
+    1.25,
+    weight: FontWeight.w600,
+    mono: true,
+    tabularFigures: tabularFigures,
   );
 }
 
@@ -183,22 +221,20 @@ class BistreMotion {
       copiedFeedback = Duration(milliseconds: 1400);
   static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
 
+  static SpringDescription _spring(double s, [double r = 1]) =>
+      SpringDescription.withDampingRatio(mass: 1, stiffness: s, ratio: r);
+
   /// Shared spring physics specs (single source of truth across all design primitives).
-  static final SpringDescription pressScaleSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 680, ratio: 0.78);
-  static final SpringDescription hoverLiftSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 560);
-  static final SpringDescription sliderThumbSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 520);
-  static final SpringDescription disclosureSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 420);
+  static final SpringDescription pressScaleSpring = _spring(680, 0.78),
+      hoverLiftSpring = _spring(560),
+      sliderThumbSpring = _spring(520),
+      disclosureSpring = _spring(420),
+      toastPopSpring = _spring(580);
   static const SpringDescription drawerSettleSpring = SpringDescription(
     mass: 1.0,
     stiffness: 380.0,
     damping: 39.0,
   );
-  static final SpringDescription toastPopSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 580);
 
   static const Tolerance springTolerance = Tolerance(
     distance: 0.002,
@@ -231,16 +267,25 @@ class BistreMotion {
 
 /// Canonical corner radii for Bistre surfaces, cards, controls, chips, and pills.
 abstract final class BistreRadius {
-  static const double r4 = 4, r6 = 6, r8 = 8, r10 = 10, r12 = 12, r16 = 16;
-  static const double pill = 999;
+  static const double r4 = 4, r6 = 6, r8 = 8, r10 = 10;
+  static const double r12 = 12, r14 = 14, r16 = 16, pill = 999;
 
   static const BorderRadius tiny = BorderRadius.all(Radius.circular(r4)),
       chip = BorderRadius.all(Radius.circular(r6)),
       control = BorderRadius.all(Radius.circular(r8)),
       card = BorderRadius.all(Radius.circular(r10)),
       surface = BorderRadius.all(Radius.circular(r12)),
+      modal = BorderRadius.all(Radius.circular(r14)),
       sheet = BorderRadius.all(Radius.circular(r16)),
       full = BorderRadius.all(Radius.circular(pill));
+
+  /// Derives a uniform [BorderRadius] from a canonical [BistreRadius] token.
+  static BorderRadius circular(double r) =>
+      BorderRadius.all(Radius.circular(r));
+
+  /// Computes a concentric inner [BorderRadius] inset inside a bordered surface.
+  static BorderRadius concentric(double outer, double inset) =>
+      circular((outer - inset).clamp(0.0, double.infinity));
 }
 
 /// 8pt spacing scale & layout geometry constants.

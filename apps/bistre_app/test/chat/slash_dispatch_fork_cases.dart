@@ -1,0 +1,314 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/overlays/overlay_focus_trap.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
+import 'package:bistre_app/features/chat/overlays/session_tree_overlay.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/chat_fixtures.dart';
+import '../support/shell_fixtures.dart' show isNavRailVisible;
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+Finder _composerEditable() => find.descendant(
+  of: find.byKey(const Key('composer_input')),
+  matching: find.byType(EditableText),
+);
+
+void registerSlashDispatchAndForkTests() {
+  testWidgets(
+    'Send button executes bare slash commands locally and preserves path pass-through',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        Future<void> tapSend(String text) async {
+          await t.enterText(_composerEditable(), text);
+          await t.pump();
+          await t.tap(sendBtn);
+          await pumpFrames(t, 2);
+        }
+
+        final srcThread = s.controller.activeThread!.id;
+        await tapSend('/compact');
+        expect(gw.callsTo('compactThread').single.args['instructions'], isNull);
+        expect(find.byType(ComposerTriggerMenu), findsNothing);
+
+        await tapSend('/tree');
+        expect(s.controller.sessionTreeOpen, isTrue);
+        s.controller.closeSessionTree();
+        await pumpFrames(t, 2);
+
+        await tapSend('/rewind');
+        expect(s.controller.rewindMenuOpen, isTrue);
+        s.controller.closeRewindMenu();
+        await pumpFrames(t, 2);
+
+        final forkTarget = s.controller.visibleBranchNodes.last.id;
+        await tapSend('/fork');
+        expect(gw.callsTo('forkThread').single.args['nodeId'], forkTarget);
+
+        await s.controller.selectThread(srcThread);
+        await pumpFrames(t, 2);
+        await tapSend('/summarize');
+        expect(gw.callsTo('summarizeIntoNewChat').single.arg(0), srcThread);
+
+        await s.controller.selectThread(srcThread);
+        await pumpFrames(t, 2);
+        await tapSend('/continue');
+        expect(gw.callsTo('continueTurn'), hasLength(1));
+
+        await tapSend('/clear');
+        expect(s.controller.visibleBranchNodes, isEmpty);
+
+        for (final guarded in const [
+          '/fork',
+          '/rewind',
+          '/continue',
+          '/summarize',
+        ]) {
+          await tapSend(guarded);
+        }
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+
+        await tapSend('/etc/hosts');
+        expect(gw.callsTo('sendAndStreamReply'), hasLength(1));
+      });
+    },
+  );
+
+  testWidgets('SessionTreeOverlay fork button calls forkThread with node ID', (
+    t,
+  ) async {
+    final gw = seedTripGateway();
+    await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+      final srcThread = s.controller.activeThread!.id;
+      final firstNodeId = s.controller.visibleBranchNodes.first.id;
+
+      await t.tap(_composerEditable());
+      await t.enterText(_composerEditable(), '/for');
+      await pumpFrames(t, 2);
+      final menu = t.widget<ComposerTriggerMenu>(
+        find.byType(ComposerTriggerMenu),
+      );
+      expect(menu.items.any((i) => i.token == '/fork'), isTrue);
+
+      s.controller.openSessionTree();
+      await pumpFrames(t, 2);
+      expect(find.byType(SessionTreeOverlay), findsOneWidget);
+
+      final forkButtons = find.descendant(
+        of: find.byType(SessionTreeOverlay),
+        matching: iconButtonByLabel(s.t(L10nKey.chatActionBranchNewChat)),
+      );
+      expect(forkButtons, findsWidgets);
+      await t.tap(forkButtons.first);
+      await pumpFrames(t, 2);
+
+      expect(find.byType(SessionTreeOverlay), findsNothing);
+      expect(gw.callsTo('forkThread').single.args['nodeId'], firstNodeId);
+      expect(s.controller.activeThread!.id, isNot(srcThread));
+    });
+  });
+
+  testWidgets(
+    'MessageNavRail with revealOnFocus opens on Tab, keeps rail visible across Map Escape, and hides on blur',
+    (tester) async {
+      final beforeFocus = FocusNode(debugLabel: 'before_rail');
+      final afterFocus = FocusNode(debugLabel: 'after_rail');
+      final focusEvents = <bool>[];
+      addTearDown(() {
+        beforeFocus.dispose();
+        afterFocus.dispose();
+      });
+
+      Widget focusBtn(FocusNode node, String label) => BistreInteractive(
+        focusNode: node,
+        onTap: () {},
+        builder: (_, _, _) => InkText(label),
+      );
+
+      await pumpFresh(
+        tester,
+        Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.tab): NextFocusIntent(),
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{NextFocusIntent: NextFocusAction()},
+            child: Column(
+              children: [
+                focusBtn(beforeFocus, 'Before Rail'),
+                MessageNavRail(
+                  nodes: const <EngineNode>[
+                    EngineNode(
+                      id: 'n-0',
+                      threadId: 't-1',
+                      role: 'user',
+                      content: 'First',
+                      createdAtMs: 1,
+                    ),
+                    EngineNode(
+                      id: 'n-1',
+                      threadId: 't-1',
+                      role: 'assistant',
+                      content: 'Second',
+                      createdAtMs: 2,
+                    ),
+                  ],
+                  visible: false,
+                  revealOnFocus: true,
+                  reduceMotionOverride: true,
+                  onFocusChanged: focusEvents.add,
+                  onJumpTop: () {},
+                  onJumpPrev: () {},
+                  onJumpNext: () {},
+                  onJumpLatest: () {},
+                  onJumpToIndex: (_) {},
+                ),
+                focusBtn(afterFocus, 'After Rail'),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(800, 600),
+        settle: true,
+      );
+
+      final railExclude = tester.widget<ExcludeFocus>(
+        find
+            .descendant(
+              of: find.byType(MessageNavRail),
+              matching: find.byType(ExcludeFocus),
+            )
+            .first,
+      );
+      expect(railExclude.excluding, isFalse);
+      expect(isNavRailVisible(tester), isFalse);
+
+      beforeFocus.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(isNavRailVisible(tester), isTrue);
+      expect(focusEvents.last, isTrue);
+
+      // Tab twice more to reach the Message Map trigger (3rd of 5 rail buttons).
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final mapBtnFocus = FocusManager.instance.primaryFocus;
+      expect(mapBtnFocus, isNotNull);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreOverlayFocusTrap), findsOneWidget);
+      expect(isNavRailVisible(tester), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(BistreOverlayFocusTrap), findsNothing);
+      expect(isNavRailVisible(tester), isTrue);
+      expect(FocusManager.instance.primaryFocus, equals(mapBtnFocus));
+
+      // Tab past the remaining two rail buttons onto afterFocus.
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(afterFocus.hasFocus, isTrue);
+      expect(isNavRailVisible(tester), isFalse);
+      expect(focusEvents.last, isFalse);
+    },
+  );
+
+  testWidgets(
+    'while_scrolling MessageNavRail reveals on focus, pauses 5s cooldown, and hides cleanly on hidden',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await seedConversation(
+        gw,
+        title: 'Keyboard rail thread',
+        messages: 16,
+        updatedAtMs: 2000,
+        body: (i) =>
+            'Turn $i with enough text to fill vertical viewport space.\nSecond line of turn $i.',
+      );
+      await withShell(t, gw: gw, (s) async {
+        Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
+        Future<void> setVis(String v) async {
+          await s.controller.saveUiPrefs(
+            s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+            quiet: true,
+          );
+          await t.pumpAndSettle();
+        }
+
+        FocusNode firstRailButtonFocus() => Focus.of(
+          t.element(
+            find
+                .descendant(
+                  of: find.byType(MessageNavRail),
+                  matching: find.byType(BistreIcon),
+                )
+                .first,
+          ),
+        );
+
+        await setVis('while_scrolling');
+        expect(isNavRailVisible(t), isFalse);
+
+        // Idle rail reveals on keyboard focus and stays open past 5 s.
+        final railFocus = firstRailButtonFocus();
+        railFocus.requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+        expect(railFocus.hasFocus, isTrue);
+
+        // Leaving focus hides the idle rail immediately.
+        railFocus.unfocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isFalse);
+
+        // Scroll reveals the rail; focusing pauses the 5 s cooldown until blur.
+        await t.drag(find.byType(CustomScrollView), const Offset(0, 240));
+        await t.pump();
+        await ms(250);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().requestFocus();
+        await t.pump();
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().unfocus();
+        await ms(4600);
+        expect(isNavRailVisible(t), isTrue);
+        await ms(800);
+        expect(isNavRailVisible(t), isFalse);
+
+        // Switching to hidden while focused re-enables ExcludeFocus and drops focus.
+        firstRailButtonFocus().requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await setVis('hidden');
+        expect(isNavRailVisible(t), isFalse);
+        expect(firstRailButtonFocus().hasFocus, isFalse);
+      });
+    },
+  );
+}

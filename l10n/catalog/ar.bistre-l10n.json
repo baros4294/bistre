@@ -615,7 +615,7 @@
       "placeholders": {}
     },
     "chat.action.save_resend": {
-      "message": "حفظ وإعادة إرسال",
+      "message": "إعادة إرسال التعديل",
       "context": "Confirm edited user prompt and regenerate reply",
       "tone": "concise_action",
       "max_chars": 32,
@@ -1551,6 +1551,90 @@
       "max_chars": 60,
       "placeholders": {}
     },
+    "chat.export.branch_scope": {
+      "message": "نطاق الفرع",
+      "context": "Section label for selecting active branch vs all branches in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.confirm": {
+      "message": "تصدير",
+      "context": "Primary confirmation button in the Export conversation sheet",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.content": {
+      "message": "المحتوى",
+      "context": "Section label for optional thinking and tool output toggles in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format": {
+      "message": "التنسيق",
+      "context": "Section label for choosing Markdown, HTML, or JSON in the export sheet",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.export.format_html": {
+      "message": "HTML",
+      "context": "HTML export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_html_hint": {
+      "message": "طباعة / PDF",
+      "context": "Subtitle on the HTML export format tile",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.export.format_json": {
+      "message": "JSON",
+      "context": "JSON export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.format_markdown": {
+      "message": "Markdown",
+      "context": "Markdown export format tile title",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "chat.export.include_thinking": {
+      "message": "تضمين التفكير",
+      "context": "Checkbox label to include model thinking blocks in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.include_tools": {
+      "message": "تضمين مخرجات الأدوات",
+      "context": "Checkbox label to include tool output and tool calls in exported thread",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "chat.export.scope_active": {
+      "message": "الفرع النشط",
+      "context": "Branch scope segment option to export only the active conversation branch",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.export.scope_all": {
+      "message": "جميع الفروع",
+      "context": "Branch scope segment option to export every branch in the conversation",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "chat.find_match_count": {
       "message": "{current} من {total}",
       "context": "Active match index and total match count in the inline find bar",
@@ -1643,7 +1727,7 @@
       "placeholders": {}
     },
     "chat.fix.raise_and_retry": {
-      "message": "رفع وإعادة المحاولة",
+      "message": "رفع الحد",
       "context": "Primary inline button on the spending-limit notice that raises the limit and retries the blocked message",
       "tone": "concise_action",
       "max_chars": 28,
@@ -1858,7 +1942,7 @@
       "placeholders": {}
     },
     "chat.inspector.usage_spend_limit": {
-      "message": "الاستخدام وحد الإنفاق",
+      "message": "حد الإنفاق",
       "context": "Section header in Chat parameters for active chat token usage, cost, and spend cap",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -3794,6 +3878,20 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "composer.prompts.fill_hint_multi": {
+      "message": "Enter للحقل التالي · Enter بالأخير أو Ctrl+Enter للإدراج",
+      "context": "Keyboard hint in variable-fill dialog when multiple fields exist",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
+    "composer.prompts.fill_hint_single": {
+      "message": "Enter أو Ctrl+Enter للإدراج",
+      "context": "Keyboard hint in variable-fill dialog when one field exists",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "composer.prompts.fill_title": {
       "message": "تعبئة القالب: {title}",
       "context": "Dialog title when filling template variables before inserting into composer",
@@ -3832,6 +3930,13 @@
       "context": "File picker filter label for prompt library JSON import/export",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "composer.prompts.nav_hint": {
+      "message": "أعلى/أسفل للتنقل · Enter للاختيار · Esc للإغلاق",
+      "context": "Compact keyboard navigation hint in the prompt library popover footer",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.prompts.new": {
@@ -3970,6 +4075,13 @@
       "context": "Slash command menu: /continue asks the model to go on from its last reply",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.slash.diff_desc": {
+      "message": "فحص ملفات مساحة العمل المعدّلة والفروقات",
+      "context": "Description for /diff slash command: opens Studio Files filtered to edited files",
+      "tone": "calm_editorial",
+      "max_chars": 48,
       "placeholders": {}
     },
     "composer.slash.draft_desc": {
@@ -5340,7 +5452,7 @@
       "placeholders": {}
     },
     "provider.setup.cta": {
-      "message": "تحقق واربط",
+      "message": "ربط",
       "context": "Primary onboarding CTA button verifying and saving the first provider inline",
       "tone": "concise_action",
       "max_chars": 40,
@@ -5579,6 +5691,20 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "quick_ask.screenshot_failed": {
+      "message": "تعذر التقاط لقطة الشاشة.",
+      "context": "Floating Quick Ask mini-window notice when taking a screen capture fails or is cancelled",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "quick_ask.take_screenshot": {
+      "message": "التقاط لقطة شاشة",
+      "context": "Floating Quick Ask mini-window composer button that captures the current screen as an image attachment",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "quick_ask.title": {
       "message": "سؤال سريع",
       "context": "Title of the floating Quick Ask mini-window",
@@ -5663,6 +5789,13 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "rewind.execute_error": {
+      "message": "تعذّر تطبيق التراجع",
+      "context": "Inline error title inside the rewind modal when applying the rewind fails",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "rewind.files_count": {
       "message": "{count} ملفات",
       "context": "Changed file count label on a turn row in the rewind menu",
@@ -5682,8 +5815,22 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "rewind.preview_error": {
+      "message": "تعذّر تحميل معاينة التراجع",
+      "context": "Inline error title inside the rewind modal when loading the file diff preview fails",
+      "tone": "diagnostic",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "rewind.preview_loading": {
+      "message": "جارٍ تحميل تغييرات الملفات…",
+      "context": "Status label shown above the progress bar while loading rewind diff preview",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "rewind.restore_both": {
-      "message": "استعادة الكود والمحادثة",
+      "message": "استعادة الكل",
       "context": "Primary rewind action that restores workspace files and conversation branch",
       "tone": "concise_action",
       "max_chars": 40,
@@ -5701,6 +5848,13 @@
       "context": "Rewind action that rewinds the chat branch without touching workspace files",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.submitting": {
+      "message": "جارٍ تطبيق التراجع…",
+      "context": "Progress status shown in the rewind action bar while executing a restore",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "rewind.title": {
@@ -6420,11 +6574,16 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_remove": {
-      "message": "إزالة البادئة المسموح بها",
+      "message": "إزالة البادئة المسموح بها {prefix}",
       "context": "Accessible label for removing one saved shell command-prefix allowlist entry",
       "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
+      "max_chars": 64,
+      "placeholders": {
+        "prefix": {
+          "type": "string",
+          "example": "git status"
+        }
+      }
     },
     "settings.agent.shell_allowlist_title": {
       "message": "بادئات أوامر الصدفة المسموح بها",
@@ -6721,7 +6880,7 @@
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
-      "message": "التشبع والسطوع",
+      "message": "التشبع / السطوع",
       "context": "Accessible label for 2D saturation-value color pad",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -6989,7 +7148,7 @@
       "placeholders": {}
     },
     "settings.appearance.prose_font": {
-      "message": "خط القراءة والواجهة",
+      "message": "خط الواجهة",
       "context": "Label for local UI/reading font selector",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -7022,14 +7181,14 @@
       }
     },
     "settings.appearance.show_tokens": {
-      "message": "عرض تفاصيل الرموز والتكلفة",
+      "message": "عرض تفاصيل الاستخدام",
       "context": "Toggle displaying model token counts and estimated cost below replies",
       "tone": "calm_editorial",
       "max_chars": 56,
       "placeholders": {}
     },
     "settings.appearance.surface_group_accents": {
-      "message": "الألوان المميزة والحدود",
+      "message": "الألوان المميزة",
       "context": "Group header for accent and border colors in theme customizer",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7078,7 +7237,7 @@
       "placeholders": {}
     },
     "settings.appearance.theme_section": {
-      "message": "المظهر والتخطيط",
+      "message": "المظهر",
       "context": "Appearance section header for theme and layout",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7106,14 +7265,14 @@
       "placeholders": {}
     },
     "settings.appearance.token_bg_elevated": {
-      "message": "مربع الكتابة والنوافذ المنبثقة",
+      "message": "الأسطح المرتفعة",
       "context": "Label for elevated composer and popup surface color token",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.appearance.token_bg_surface": {
-      "message": "الشريط الجانبي والبطاقات",
+      "message": "اللوحات",
       "context": "Label for sidebar and card surface color token",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -7169,7 +7328,7 @@
       "placeholders": {}
     },
     "settings.appearance.typography_section": {
-      "message": "الخطوط والطباعة",
+      "message": "الخطوط",
       "context": "Section heading for font family and size controls",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -7204,7 +7363,7 @@
       "placeholders": {}
     },
     "settings.assistant.tools_heading": {
-      "message": "الأدوات والوكيل",
+      "message": "أدوات الوكيل",
       "context": "Section heading in assistant editor for per-assistant tool settings",
       "tone": "calm_editorial",
       "max_chars": 36,
@@ -7948,6 +8107,20 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "settings.desktop.notify_approval": {
+      "message": "إشعار عندما تحتاج الأداة لموافقة",
+      "context": "OS desktop notification toggle for tool approval prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.desktop.notify_failure": {
+      "message": "إشعار عند فشل التشغيل بالخلفية",
+      "context": "OS desktop notification toggle for failed background runs",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "settings.desktop.notify_preview": {
       "message": "معاينة",
       "context": "Button next to notification sound toggle that plays a test chime",
@@ -8400,7 +8573,7 @@
       "placeholders": {}
     },
     "settings.ota.section_title": {
-      "message": "تحديثات التطبيق والبيانات",
+      "message": "تحديثات التطبيق",
       "context": "OTA updates section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -8476,7 +8649,7 @@
       }
     },
     "settings.prefs.behavior_heading": {
-      "message": "السلوك والتعليمات",
+      "message": "السلوك",
       "context": "Behavior and global instructions section heading",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -8595,7 +8768,7 @@
       "placeholders": {}
     },
     "settings.prefs.rendering_heading": {
-      "message": "العرض والكود",
+      "message": "العرض",
       "context": "Rendering preferences section heading",
       "tone": "calm_editorial",
       "max_chars": 28,
@@ -8987,7 +9160,7 @@
       "placeholders": {}
     },
     "settings.provider.background_private_locked": {
-      "message": "أوقف الطلبات الخاصة في الأمان والميزانية للسماح بالوضع الخلفي على الخادم.",
+      "message": "أوقف الطلبات الخاصة في الأمان للسماح بالوضع الخلفي على الخادم.",
       "context": "Notice shown when background long decode is disabled by Private requests",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9124,7 +9297,7 @@
       }
     },
     "settings.provider.protocol_heading": {
-      "message": "صيغة API والمصادقة",
+      "message": "الاتصال",
       "context": "Protocol settings card title",
       "tone": "calm_editorial",
       "max_chars": 34,
@@ -9203,7 +9376,7 @@
       "placeholders": {}
     },
     "settings.provider.store_server_private": {
-      "message": "متوقف ما دامت الطلبات الخاصة مفعّلة في الأمان والميزانية.",
+      "message": "متوقف ما دامت الطلبات الخاصة مفعّلة في الأمان.",
       "context": "Provider Advanced settings, under Allow server-side storage while Private requests is on in Safety & Budget (the switch is hidden then)",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -9409,14 +9582,14 @@
       "placeholders": {}
     },
     "settings.sleep.policy_deny": {
-      "message": "تخطي ومتابعة",
+      "message": "تخطي الأداة",
       "context": "Unattended policy option to deny external actions and continue",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.sleep.policy_pause": {
-      "message": "إيقاف وإشعار",
+      "message": "إيقاف مؤقت",
       "context": "Unattended policy option to pause and alert user",
       "tone": "concise_action",
       "max_chars": 24,
@@ -9437,7 +9610,7 @@
       "placeholders": {}
     },
     "settings.sleep.section_title": {
-      "message": "العمل بالخلفية ومنع السكون",
+      "message": "الاستمرار بالخلفية",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
       "tone": "calm_editorial",
       "max_chars": 44,
@@ -9659,7 +9832,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_title": {
-      "message": "التصدير والاستيراد",
+      "message": "نقل البيانات",
       "context": "Section heading for Export & Import in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -9769,7 +9942,7 @@
       }
     },
     "settings.storage.section_title": {
-      "message": "التخزين المحلي والنسخ الاحتياطي",
+      "message": "التخزين المحلي",
       "context": "Storage section heading",
       "tone": "calm_editorial",
       "max_chars": 52,
@@ -9847,42 +10020,42 @@
       "placeholders": {}
     },
     "settings.subtab.agent.mcp_runtime": {
-      "message": "MCP والتشغيل",
+      "message": "MCP",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for MCP servers, sleep survival, and unattended runtime policies",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.memory_schedules": {
-      "message": "الذاكرة والجدولة",
+      "message": "الذاكرة",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for saved memory, scheduled tasks, and skills",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.agent.workspace_tools": {
-      "message": "مساحة العمل والأدوات",
+      "message": "مساحة العمل",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.profile_language": {
-      "message": "الملف الشخصي واللغة",
+      "message": "الملف الشخصي",
       "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.appearance.typography_theme": {
-      "message": "الخطوط والمظهر",
+      "message": "المظهر",
       "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.subtab.updates.storage_backup": {
-      "message": "التخزين والنسخ الاحتياطي",
+      "message": "التخزين",
       "context": "Sub-tab label in Updates & Storage settings for export/import, local storage, diagnostics, and file manager",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10027,14 +10200,14 @@
       "placeholders": {}
     },
     "settings.sync.pull": {
-      "message": "سحب واستعادة",
+      "message": "استعادة اللقطة",
       "context": "Button label to download, decrypt, and restore the remote snapshot",
       "tone": "concise_action",
       "max_chars": 36,
       "placeholders": {}
     },
     "settings.sync.pull_confirm": {
-      "message": "تأكيد السحب واستبدال البيانات المحلية",
+      "message": "تأكيد استعادة اللقطة",
       "context": "Second-step confirmation label before pulling and replacing local data",
       "tone": "concise_action",
       "max_chars": 64,
@@ -10130,14 +10303,14 @@
       "placeholders": {}
     },
     "settings.tab.agent": {
-      "message": "الوكيل والأدوات والجدولة",
+      "message": "الوكيل",
       "context": "Settings navigation tab for workspace tools, MCP, and search",
       "tone": "concise_action",
       "max_chars": 40,
       "placeholders": {}
     },
     "settings.tab.appearance": {
-      "message": "المظهر واللغة",
+      "message": "المظهر",
       "context": "Settings tab label",
       "tone": "concise_action",
       "max_chars": 36,
@@ -10158,7 +10331,7 @@
       "placeholders": {}
     },
     "settings.tab.memory": {
-      "message": "الذاكرة والمهارات",
+      "message": "الذاكرة",
       "context": "Settings tab for cross-chat memory, skills, hooks, and schedules",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10172,7 +10345,7 @@
       "placeholders": {}
     },
     "settings.tab.providers": {
-      "message": "المزودون والمفاتيح",
+      "message": "المزودون",
       "context": "Settings tab 1 label for API keys and models",
       "tone": "concise_action",
       "max_chars": 28,
@@ -10186,14 +10359,14 @@
       "placeholders": {}
     },
     "settings.tab.trust": {
-      "message": "الأمان والميزانية",
+      "message": "الأمان",
       "context": "Settings tab label for permissions and spend limits",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "settings.tab.updates": {
-      "message": "التحديثات والتخزين",
+      "message": "النظام",
       "context": "Settings navigation tab combining OTA updates and local storage",
       "tone": "concise_action",
       "max_chars": 40,
@@ -10249,7 +10422,7 @@
       "placeholders": {}
     },
     "settings.trust.mask_titles": {
-      "message": "إخفاء عناوين المحادثات في النافذة والإشعارات",
+      "message": "إخفاء عناوين المحادثات خارج التطبيق",
       "context": "Toggle label in Settings > Safety & Budget > Privacy to mask chat titles in window bar and OS notifications",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11316,6 +11489,13 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "studio.files.hide_diff": {
+      "message": "إخفاء الفرق",
+      "context": "Button label to collapse inline diff viewer on an edited file checkpoint card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "studio.files.made": {
       "message": "من الذكاء الاصطناعي",
       "context": "Files tab filter and file label: files a reply or a tool made",
@@ -11347,6 +11527,13 @@
       "context": "Files tab filter and file label: files you sent in the chat",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "studio.files.show_diff": {
+      "message": "عرض الفرق",
+      "context": "Button label to expand inline diff viewer on an edited file checkpoint card",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "studio.files.show_in_chat": {
@@ -11607,14 +11794,14 @@
       "placeholders": {}
     },
     "subagent.action.interrupt_continue": {
-      "message": "مقاطعة ومتابعة",
+      "message": "مقاطعة",
       "context": "Button to interrupt a running subagent and continue with new guidance",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
     },
     "subagent.action.redirect": {
-      "message": "إرسال ومتابعة",
+      "message": "إعادة توجيه",
       "context": "Button to send guidance and resume a stopped subagent",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11665,7 +11852,7 @@
       "placeholders": {}
     },
     "subagent.composer.placeholder_stopped": {
-      "message": "أعد التوجيه وتابع...",
+      "message": "أعد توجيه المساعد...",
       "context": "Input placeholder when redirecting a stopped or finished subagent",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -11686,7 +11873,7 @@
       "placeholders": {}
     },
     "subagent.conflict.discard": {
-      "message": "تجاهل وتنظيف",
+      "message": "تجاهل التغييرات",
       "context": "Button to discard a conflicted worktree and clean up stale worktrees",
       "tone": "concise_action",
       "max_chars": 26,
@@ -11875,6 +12062,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "subagent.review.open": {
+      "message": "مراجعة الفرق",
+      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.review.title": {
+      "message": "مراجعة تغييرات شجرة العمل",
+      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "subagent.status.awaiting_approval": {
       "message": "بانتظار الموافقة",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -11908,6 +12109,13 @@
       "context": "Subagent lifecycle status: interrupted mid-run",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.review_pending": {
+      "message": "جاهز للمراجعة",
+      "context": "Subagent lifecycle status: clean worktree changes awaiting user approval",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "subagent.status.running": {

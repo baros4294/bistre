@@ -32,6 +32,7 @@ Widget _sidebarRowFrame(
   required List<Widget> actions,
   FocusNode? focusNode,
   Widget? restBadge,
+  Widget? statusMark,
   bool hideActions = false,
 }) => BistreActionRow(
   selected: isSelected,
@@ -65,6 +66,7 @@ Widget _sidebarRowFrame(
               onTap: onTap,
               builder: (_, _, _) => leading,
             ).exp,
+            ?statusMark,
             if (!hideActions)
               RestAccessibleActions(
                 visible: showActions,
@@ -96,8 +98,8 @@ class AssistantListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     String aLabel(L10nKey k) => l10n.t(k, {'name': assistant.name});
     final preview = assistant.roleSubtitle.isNotEmpty
         ? assistant.roleSubtitle
@@ -218,8 +220,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        title = widget.thread.title;
     final entries = widget.selectionMode
         ? const <ContextMenuEntry>[]
         : buildThreadContextMenuEntries(
@@ -248,26 +251,18 @@ class _ThreadListTileState extends State<ThreadListTile> {
             forceShowActions: widget.isConfirmingDelete || menuOpen,
             hideActions: widget.selectionMode,
             padding: BistreSpacing.steb(10, 8, 6, 8),
-            semanticsLabel: widget.thread.title,
+            semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
             onTap: widget.onTap,
+            statusMark: widget.runState != ThreadRunState.idle
+                ? _runStateMark(theme, l10n, widget.runState)
+                : null,
             leading: Row(
               children: [
                 if (widget.selectionMode)
                   buildSidebarSelectionCheckbox(theme, widget.isChecked)
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
-                  BistreSpacing.only(e: 8).pad(
-                    SizedBox(
-                      width: kRubricMarkWidth,
-                      height: 18,
-                      child: DecoratedBox(
-                        decoration: bistreBox(
-                          color: theme.accentWax,
-                          radius: BistreRadius.tiny,
-                        ),
-                      ),
-                    ),
-                  ),
+                  const RubricMark.bar(),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -287,8 +282,6 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       InkText.caption(sub, singleLine: true),
                   ],
                 ).exp,
-                if (widget.runState != ThreadRunState.idle)
-                  _runStateMark(theme, l10n, widget.runState),
               ],
             ),
             actions: [
@@ -333,7 +326,6 @@ Widget quietSidebarAction(
 }) => BistreInteractive(
   selected: selected,
   semanticsLabel: label,
-  excludeSemantics: true,
   onTap: onTap,
   builder: (_, hovered, _) => bistrePanel(
     selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),

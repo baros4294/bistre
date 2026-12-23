@@ -9,90 +9,66 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
-class SettingsHoverTile extends StatelessWidget {
-  const SettingsHoverTile({
-    super.key,
-    required this.label,
-    required this.onTap,
-    required this.builder,
-    this.borderRadius = BistreRadius.control,
-    this.selected,
-    this.semanticsValue,
-    this.repaintBoundary = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final Widget Function(BuildContext context, bool hovered) builder;
-  final BorderRadius borderRadius;
-  final bool? selected;
-  final String? semanticsValue;
-  final bool repaintBoundary;
-
-  @override
-  Widget build(BuildContext context) {
-    final tile = BistreInteractive(
-      semanticsLabel: label,
-      selected: selected,
-      semanticsValue: semanticsValue,
-      focusBorderRadius: borderRadius.topLeft.x,
-      onTap: onTap,
-      builder: (ctx, hovered, _) => builder(ctx, hovered),
-    );
-    return repaintBoundary ? RepaintBoundary(child: tile) : tile;
-  }
+Widget buildSettingsHoverTile({
+  Key? key,
+  required String label,
+  required VoidCallback onTap,
+  required Widget Function(BuildContext context, bool hovered) builder,
+  BorderRadius borderRadius = BistreRadius.control,
+  bool? selected,
+  bool? excludeSemantics,
+  String? semanticsValue,
+  bool repaintBoundary = false,
+}) {
+  final tile = BistreInteractive(
+    key: key,
+    semanticsLabel: label,
+    selected: selected,
+    excludeSemantics: excludeSemantics,
+    semanticsValue: semanticsValue,
+    focusBorderRadius: borderRadius.topLeft.x,
+    onTap: onTap,
+    builder: (ctx, hovered, _) => builder(ctx, hovered),
+  );
+  return repaintBoundary ? RepaintBoundary(child: tile) : tile;
 }
 
 /// Shared selectable option row with hover/press feedback, keyboard activation, and check mark.
-class SettingsOptionTile extends StatelessWidget {
-  const SettingsOptionTile({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.highlighted = false,
-    this.leading,
-    this.compact = false,
-    this.minHeight,
-  });
-
-  final String label;
-  final bool selected, highlighted, compact;
-  final Widget? leading;
-  final double? minHeight;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SettingsHoverTile(
-      label: label,
-      selected: selected,
-      onTap: onTap,
-      builder: (_, hovered) => bistrePanel(
-        selected || highlighted || hovered ? theme.hoverTint : null,
-        radius: BistreRadius.control,
-        child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
-          Row(
-            children: [
-              if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
-              InkText(
-                label,
-                role: compact
-                    ? InkTextRole.captionMeta
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                maxLines: compact ? 1 : null,
-                overflow: compact ? TextOverflow.ellipsis : null,
-              ).exp,
-              if (selected)
-                const BistreIcon.accent(BistreUiIcon.check, size: 13),
-            ],
-          ),
+Widget buildSettingsOptionTile(
+  BuildContext context, {
+  required String label,
+  required bool selected,
+  required VoidCallback onTap,
+  bool highlighted = false,
+  Widget? leading,
+  bool compact = false,
+  double? minHeight,
+}) {
+  final theme = BistreTheme.of(context);
+  return buildSettingsHoverTile(
+    label: label,
+    selected: selected,
+    onTap: onTap,
+    builder: (_, hovered) => bistrePanel(
+      selected || highlighted || hovered ? theme.hoverTint : null,
+      radius: BistreRadius.control,
+      child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
+        Row(
+          children: [
+            if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
+            InkText(
+              label,
+              role: compact ? InkTextRole.captionMeta : InkTextRole.bodyCompact,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+              maxLines: compact ? 1 : null,
+              overflow: compact ? TextOverflow.ellipsis : null,
+            ).exp,
+            if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
+          ],
         ),
-      ).constrain(minHeight: minHeight ?? minTapTarget),
-    );
-  }
+      ),
+    ).constrain(minHeight: minHeight ?? minTapTarget),
+  );
 }
 
 /// Renders a list of master-pane entities as a card section on phones or spaced tiles on desktop.
@@ -184,7 +160,7 @@ class SettingsEntityTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return SettingsHoverTile(
+    return buildSettingsHoverTile(
       label: label,
       selected: selected,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
@@ -202,7 +178,7 @@ class SettingsEntityTile extends StatelessWidget {
 }
 
 /// Settings master-detail shell that collapses nested rails cleanly at narrow effective
-/// widths / 200% text-scale zoom (`A-117`) and wraps both scroll panes in [ScrollEdgeFade].
+/// widths / 200% text-scale zoom and wraps both scroll panes in [ScrollEdgeFade].
 class SettingsMasterDetailPane extends StatefulWidget {
   const SettingsMasterDetailPane({
     super.key,

@@ -12,7 +12,7 @@ use crate::{BoxFuture, InProcessEngine};
 const WIPE_MARKER: &str = "erase-on-start";
 /// The single-writer lock this process holds while it erases (`daemon_launch`).
 const KEPT_LOCK: &str = "daemon.lock";
-/// Minimal staged remote-deletion queue preserved until drained (`A-026`).
+/// Minimal staged remote-deletion queue preserved until drained.
 const REMOTE_DELETION_QUEUE: &str = "pending_remote_deletions.json";
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
@@ -23,8 +23,8 @@ fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
 }
 
 /// Erases every file in the data folder when a request is pending (no silent entry cap), removes
-/// any Linux Secret Service keyring entry (`A-069`), and deletes the `erase-on-start` marker ONLY
-/// after verified completion (`A-026`). Returns whether an erase ran.
+/// any Linux Secret Service keyring entry, and deletes the `erase-on-start` marker ONLY
+/// after verified completion. Returns whether an erase ran.
 pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
     let marker = data_dir.join(WIPE_MARKER);
     match std::fs::symlink_metadata(&marker) {
@@ -32,7 +32,7 @@ pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(io_err("erase_marker")(err)),
     }
-    crate::forensic_cleanup::purge_in_memory_and_caches_on_wipe(data_dir);
+    crate::forensic_cleanup::purge_runtime_caches_on_wipe(data_dir);
     let entries = std::fs::read_dir(data_dir).map_err(io_err("erase_list"))?;
     let mut left = 0_usize;
     for entry in entries {
@@ -78,7 +78,7 @@ impl InProcessEngine {
         let dir = self.data_dir.clone();
         let marker = self.data_dir.join(WIPE_MARKER);
         Box::pin(crate::off_worker::blocking(move || {
-            crate::forensic_cleanup::purge_in_memory_and_caches_on_wipe(&dir);
+            crate::forensic_cleanup::purge_runtime_caches_on_wipe(&dir);
             bistre_protocol::atomic_write_bytes(&marker, b"").map_err(io_err("erase_request"))
         }))
     }

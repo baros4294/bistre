@@ -166,6 +166,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                   // Wraps rather than hiding the cost at large text.
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  tabularFigures: true,
                 ),
               ),
             ),
@@ -193,7 +194,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       minAboveBeforeFlip: 220,
       reduceMotionOverride: widget.reduceMotionOverride,
       padding: EdgeInsetsDirectional.zero,
-      borderRadius: 10,
+      borderRadius: BistreRadius.r10,
       verticalGap: 6,
       child: Listener(
         behavior: HitTestBehavior.translucent,
@@ -257,7 +258,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                       ],
                     ),
                   const FolioDivider(),
-                  UsageBreakdownRows(usage: u),
+                  buildUsageBreakdownRows(ctx, u),
                 ],
               );
             },
@@ -282,78 +283,70 @@ Widget _detailRow(
       color: accent ? theme.accentBrass : theme.inkPrimary,
       textAlign: TextAlign.end,
       singleLine: true,
+      tabularFigures: true,
     ).align(AlignmentDirectional.centerEnd).flexible,
   ],
 );
 
 /// The reply's usage in plain rows: sent, reused and saved cache, thinking, received, time to
 /// first response / word, total time, speed, and cost. Shared by the usage popover and Turn details.
-class UsageBreakdownRows extends StatelessWidget {
-  const UsageBreakdownRows({super.key, required this.usage});
-
-  final NodeUsageMeta usage;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    String ltr(String v) => isRtl ? l10n.isolateLtr(v) : v;
-    final u = usage;
-    final prefix = u.usageEstimated ? '~' : '';
-    final costValue = u.costKnown
-        ? formatMicrosUsd(u.costMicros, showSubCent: true, isolateLtr: isRtl)
-        : l10n.t(L10nKey.chatCostUnavailableTitle);
-    final showFirstVisible =
-        u.firstVisibleMs > 0 &&
-        (u.firstVisibleMs - u.firstTokenMs).abs() >= 100;
-    String dur(int ms) => l10n.formatDuration(ms, subSecondDecimals: true);
-    final rows = <(L10nKey, String, bool)>[
-      if (u.hasTokens) ...[
-        (L10nKey.chatUsageInputTokens, ltr('$prefix${u.inputTokens}'), false),
-        for (final (k, n) in <(L10nKey, int)>[
-          (L10nKey.chatUsageCachedTokens, u.cachedInputTokens),
-          (L10nKey.chatUsageCacheWriteTokens, u.cacheCreationInputTokens),
-          (L10nKey.chatUsageReasoningTokens, u.reasoningTokens),
-        ])
-          if (n > 0) (k, ltr('$n'), false),
-        (L10nKey.chatUsageOutputTokens, ltr('$prefix${u.outputTokens}'), false),
-      ],
-      if (u.firstTokenMs > 0)
-        (
-          showFirstVisible
-              ? L10nKey.usageFirstResponse
-              : L10nKey.chatUsageTtftLabel,
-          dur(u.firstTokenMs),
-          false,
-        ),
-      if (showFirstVisible)
-        (L10nKey.usageFirstWord, dur(u.firstVisibleMs), false),
-      if (u.elapsedMs > 0)
-        (L10nKey.chatUsageDurationLabel, dur(u.elapsedMs), false),
-      if (u.tokensPerSecond case final tps?)
-        (
-          L10nKey.chatUsageSpeedLabel,
-          '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, {'value': tps.toStringAsFixed(1)})}',
-          false,
-        ),
-      (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
-    ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 3,
-      children: [
-        for (final (key, val, accent) in rows)
-          _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
-        if (u.usageEstimated)
-          BistreSpacing.only(t: 1).pad(
-            InkText.caption(
-              l10n.t(L10nKey.usageEstimatedNote),
-              color: theme.inkMuted,
-            ),
+Widget buildUsageBreakdownRows(BuildContext context, NodeUsageMeta u) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final isRtl = Directionality.of(context) == TextDirection.rtl;
+  String ltr(String v) => isRtl ? l10n.isolateLtr(v) : v;
+  final prefix = u.usageEstimated ? '~' : '';
+  final costValue = u.costKnown
+      ? formatMicrosUsd(u.costMicros, showSubCent: true, isolateLtr: isRtl)
+      : l10n.t(L10nKey.chatCostUnavailableTitle);
+  final showFirstVisible =
+      u.firstVisibleMs > 0 && (u.firstVisibleMs - u.firstTokenMs).abs() >= 100;
+  String dur(int ms) => l10n.formatDuration(ms, subSecondDecimals: true);
+  final rows = <(L10nKey, String, bool)>[
+    if (u.hasTokens) ...[
+      (L10nKey.chatUsageInputTokens, ltr('$prefix${u.inputTokens}'), false),
+      for (final (k, n) in <(L10nKey, int)>[
+        (L10nKey.chatUsageCachedTokens, u.cachedInputTokens),
+        (L10nKey.chatUsageCacheWriteTokens, u.cacheCreationInputTokens),
+        (L10nKey.chatUsageReasoningTokens, u.reasoningTokens),
+      ])
+        if (n > 0) (k, ltr('$n'), false),
+      (L10nKey.chatUsageOutputTokens, ltr('$prefix${u.outputTokens}'), false),
+    ],
+    if (u.firstTokenMs > 0)
+      (
+        showFirstVisible
+            ? L10nKey.usageFirstResponse
+            : L10nKey.chatUsageTtftLabel,
+        dur(u.firstTokenMs),
+        false,
+      ),
+    if (showFirstVisible)
+      (L10nKey.usageFirstWord, dur(u.firstVisibleMs), false),
+    if (u.elapsedMs > 0)
+      (L10nKey.chatUsageDurationLabel, dur(u.elapsedMs), false),
+    if (u.tokensPerSecond case final tps?)
+      (
+        L10nKey.chatUsageSpeedLabel,
+        '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, {'value': tps.toStringAsFixed(1)})}',
+        false,
+      ),
+    (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
+  ];
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 3,
+    children: [
+      for (final (key, val, accent) in rows)
+        _detailRow(theme, label: l10n.t(key), value: val, accent: accent),
+      if (u.usageEstimated)
+        BistreSpacing.only(t: 1).pad(
+          InkText.caption(
+            l10n.t(L10nKey.usageEstimatedNote),
+            color: theme.inkMuted,
           ),
-      ],
-    );
-  }
+        ),
+    ],
+  );
 }

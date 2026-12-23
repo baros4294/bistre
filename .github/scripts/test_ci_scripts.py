@@ -250,7 +250,7 @@ class CiSummaryTests(unittest.TestCase):
             newline="\n",
         )
         and_fail_log = self.tmp / "android_fail.log"
-        and_fail_log.write_text("SecurityAndStorageTest > fails FAILED\n", encoding="utf-8", newline="\n")
+        and_fail_log.write_text("SecurityStorageTest > fails FAILED\n", encoding="utf-8", newline="\n")
         md_and_fail, _, _ = ci_summary.dispatch(
             [
                 "android",
@@ -957,6 +957,313 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     [{"filename": "Cargo.toml", "patch": '+version = "2.7.0"'}],
                 ).startswith("REJECT:")
             )
+            self.assertEqual(
+                run_validator(
+                    base_pr,
+                    base_commits,
+                    [{"filename": "Cargo.toml", "patch": '+serde = { version = "1.0" }'}],
+                ),
+                "ALLOW:verified Stitch PR (1 file(s))",
+            )
+
+    def _extract_stitch_automerge_validator(self) -> str:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = 'verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<\'PY\'\n'
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        raw_lines = wf[start:end].splitlines()
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in raw_lines)
+
+    def _run_stitch_automerge_validator(
+        self, validator_src: str, tmp: pathlib.Path, pr: dict, commits: list[dict], files: list[dict]
+    ) -> str:
+        pr_p = tmp / "pr.json"
+        commits_p = tmp / "commits.json"
+        files_p = tmp / "files.json"
+        pr_p.write_text(json.dumps(pr), encoding="utf-8", newline="\n")
+        commits_p.write_text(json.dumps(commits), encoding="utf-8", newline="\n")
+        files_p.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+        proc = subprocess.run(
+            [sys.executable, "-c", validator_src, str(pr_p), str(commits_p), str(files_p)],
+            env={**os.environ, "REPO": "baros4294/bistre"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def _make_release_files(
+        self,
+        old_ver: str = "2.7.0",
+        new_ver: str = "2.7.1",
+        pubspec_old: str | None = None,
+        pubspec_new: str | None = None,
+        changelog_heading: str | None = None,
+        extra_files: list[dict] | None = None,
+    ) -> list[dict]:
+        p_old = pubspec_old or f"{old_ver}+31"
+        p_new = pubspec_new or f"{new_ver}+32"
+        heading = f"## v{new_ver}" if changelog_heading is None else changelog_heading
+        files: list[dict] = [
+            {
+                "filename": "Cargo.toml",
+                "patch": f'@@ -14,3 +14,3 @@\n [workspace.package]\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "Cargo.lock",
+                "patch": f'@@ -1,2 +1,2 @@\n-version = "{old_ver}"\n+version = "{new_ver}"',
+            },
+            {
+                "filename": "apps/bistre_app/pubspec.yaml",
+                "patch": f"@@ -3,3 +3,3 @@\n publish_to: none\n-version: {p_old}\n+version: {p_new}",
+            },
+            {
+                "filename": "CHANGELOG.md",
+                "patch": f"@@ -4,2 +4,6 @@\n+{heading}\n+\n+### Fixed\n+- Automated release.\n",
+            },
+            {
+                "filename": "README.md",
+                "patch": f"@@ -1,2 +1,2 @@\n-version-v{old_ver}-blue\n+version-v{new_ver}-blue",
+            },
+            {
+                "filename": "packaging/windows/bistre.iss",
+                "patch": f'@@ -1,2 +1,2 @@\n-#define MyAppVersion "{old_ver}"\n+#define MyAppVersion "{new_ver}"',
+            },
+            {
+                "filename": "packaging/linux/dev.bistre.bistre_app.metainfo.xml",
+                "patch": f'@@ -10,1 +10,2 @@\n+    <release version="{new_ver}" date="2026-12-23" />',
+            },
+        ]
+        if extra_files:
+            files.extend(extra_files)
+        return files
+
+    def test_stitch_automerge_allows_metadata_only_release_prs(self) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            files = self._make_release_files(
+                extra_files=[{"filename": "docs/specs/10-silent-ota-and-distribution.md", "patch": "+note"}]
+            )
+            self.assertEqual(
+                self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files),
+                f"ALLOW:verified Stitch release PR (v2.7.1, {len(files)} file(s))",
+            )
+
+            # Prerelease -> stable and numeric prerelease bumps follow SemVer 2.0.0 §11.
+            for old_ver, new_ver in (("2.7.0-rc.1", "2.7.0"), ("2.7.0-rc.2", "2.7.0-rc.10")):
+                with self.subTest(old_ver=old_ver, new_ver=new_ver):
+                    pre_files = self._make_release_files(old_ver=old_ver, new_ver=new_ver)
+                    self.assertEqual(
+                        self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, pre_files),
+                        f"ALLOW:verified Stitch release PR (v{new_ver}, {len(pre_files)} file(s))",
+                    )
+
+    def test_stitch_automerge_rejects_mixed_scope_mismatched_downgraded_and_incomplete_release_prs(
+        self,
+    ) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        release_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(release): release v2.7.1",
+            "user": {"login": "google-labs-stitch[bot]"},
+            "base": {"ref": "main"},
+            "head": {"ref": "stitch/release-v2.7.1", "repo": {"full_name": "baros4294/bistre"}},
+            "labels": [],
+        }
+        commits = [{"author": {"login": "google-labs-stitch[bot]"}}]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            # Mixed-scope PRs touching files outside the strict release allowlist fail closed.
+            for disallowed in (
+                {"filename": "apps/bistre_app/lib/main.dart", "patch": "+// code"},
+                {"filename": "crates/bistre-core/src/lib.rs", "patch": "+// rust"},
+                {"filename": ".guard/policy.lock.json", "patch": "+{}"},
+                {"filename": ".github/workflows/ci.yml", "patch": "+# wf"},
+                {"filename": "justfile", "patch": "+# recipe"},
+                {"filename": "docs/diagram.png", "patch": "+binary"},
+                {"filename": "docs/../README.md", "patch": "+escape"},
+                {"filename": "docs/notes.md", "previous_filename": "crates/bistre-core/src/lib.rs", "patch": "+mv"},
+            ):
+                with self.subTest(disallowed=disallowed["filename"]):
+                    files = self._make_release_files(extra_files=[disallowed])
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=verdict)
+
+            # Mismatched, malformed, downgraded, no-op, or single-manifest bumps fail closed.
+            bad_version_cases = [
+                ("mismatch", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1", pubspec_new="2.7.2+32")),
+                ("downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.6.9")),
+                ("prerelease_downgrade", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0-rc.1")),
+                ("noop_same_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7.0")),
+                ("invalid_semver", self._make_release_files(old_ver="2.7.0", new_ver="2.7")),
+                ("leading_zero_pre", self._make_release_files(old_ver="2.7.0", new_ver="2.7.1-rc.01")),
+                (
+                    "missing_pubspec",
+                    [f for f in self._make_release_files() if f["filename"] != "apps/bistre_app/pubspec.yaml"],
+                ),
+            ]
+            for label, files in bad_version_cases:
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            # Missing CHANGELOG.md, wrong/missing heading, or omitted patches fail closed.
+            no_changelog = [f for f in self._make_release_files() if f["filename"] != "CHANGELOG.md"]
+            wrong_heading = self._make_release_files(changelog_heading="## v2.7.0")
+            no_heading = self._make_release_files(changelog_heading="### Unreleased")
+            for label, files in (
+                ("missing_changelog", no_changelog),
+                ("wrong_changelog_heading", wrong_heading),
+                ("missing_changelog_heading", no_heading),
+            ):
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            for uninspectable in ("Cargo.toml", "apps/bistre_app/pubspec.yaml", "CHANGELOG.md"):
+                with self.subTest(uninspectable=uninspectable):
+                    files = [
+                        {k: v for k, v in f.items() if k != "patch"} if f["filename"] == uninspectable else f
+                        for f in self._make_release_files()
+                    ]
+                    verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{uninspectable}: {verdict}")
+
+    def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
+        start = wf.index(marker) + len(marker)
+        end = wf.index("\n          PY\n", start)
+        return "\n".join(ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:end].splitlines())
+
+    def test_stitch_automerge_derives_mutants_paths_from_main_workflow(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("actions/checkout", wf)
+        self.assertNotIn('startswith("crates/bistre-storage/")', wf)
+        self.assertIn('Accept: application/vnd.github.raw+json', wf)
+        self.assertIn('repos/${REPO}/contents/.github/workflows/mutants.yml?ref=main', wf)
+
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        manifest_targets = [
+            line.strip()
+            for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual(len(manifest_targets), 26)
+        expected_required = set(manifest_targets) | {
+            "crates/bistre-crypto/src/pipe_identity.rs",
+            "crates/bistre-crypto/src/*_win32.rs",
+            ".github/mutants-targets.txt",
+            ".github/workflows/mutants.yml",
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            paths_json = tmp / "mutants-paths.json"
+            parse_proc = subprocess.run(
+                [sys.executable, "-c", parser_src, str(REPO_ROOT / ".github" / "workflows" / "mutants.yml"), str(paths_json)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Loaded", parse_proc.stdout)
+            parsed_paths = json.loads(paths_json.read_text(encoding="utf-8"))
+            self.assertEqual(set(parsed_paths), expected_required)
+
+            def run_matcher(files: list[dict], patterns_file: pathlib.Path = paths_json) -> str:
+                files_json = tmp / "files.json"
+                files_json.write_text(json.dumps(files), encoding="utf-8", newline="\n")
+                proc = subprocess.run(
+                    [sys.executable, "-c", matcher_src, str(patterns_file), str(files_json)],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return proc.stdout.strip()
+
+            for path in sorted(expected_required):
+                with self.subTest(required_path=path):
+                    self.assertEqual(run_matcher([{"filename": path}]), "true")
+
+            self.assertEqual(
+                run_matcher([{"filename": "crates/bistre-crypto/src/fs_confinement_win32.rs"}]),
+                "true",
+            )
+            self.assertEqual(
+                run_matcher([{"filename": "docs/renamed.rs", "previous_filename": manifest_targets[0]}]),
+                "true",
+            )
+            for non_manifest in (
+                "crates/bistre-storage/src/prompt_repo.rs",
+                "crates/bistre-core/src/platform/desktop_helpers.rs",
+                "crates/bistre-core/src/platform/process_util_tests.rs",
+            ):
+                with self.subTest(non_manifest=non_manifest):
+                    self.assertEqual(run_matcher([{"filename": non_manifest}]), "false")
+
+            glob_paths = tmp / "glob-paths.json"
+            glob_paths.write_text(json.dumps(["crates/bistre-storage/*.rs"]), encoding="utf-8", newline="\n")
+            self.assertEqual(run_matcher([{"filename": "crates/bistre-storage/src/lib.rs"}], glob_paths), "true")
+
+    def test_stitch_automerge_mutants_parser_and_matcher_fail_closed(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        parser_src = self._extract_stitch_automerge_python(
+            wf, 'python3 - "$mutants_wf_file" "$mutants_paths_file" <<\'PY\'\n'
+        )
+        matcher_src = self._extract_stitch_automerge_python(
+            wf, 'mutants_required="$(python3 - "$mutants_paths_file" "$files_file" <<\'PY\'\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            for label, payload in (
+                ("empty", ""),
+                ("no_paths", "name: Mutants\non:\n  pull_request:\n    branches: ['main']\n"),
+                ("unparseable", "<html>502 Bad Gateway</html>\n"),
+            ):
+                with self.subTest(payload=label):
+                    wf_file = tmp / f"{label}.yml"
+                    out_file = tmp / f"{label}.json"
+                    wf_file.write_text(payload, encoding="utf-8", newline="\n")
+                    proc = subprocess.run(
+                        [sys.executable, "-c", parser_src, str(wf_file), str(out_file)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertFalse(out_file.exists())
+
+            empty_patterns = tmp / "empty-patterns.json"
+            empty_patterns.write_text("[]\n", encoding="utf-8", newline="\n")
+            files_json = tmp / "files.json"
+            files_json.write_text(json.dumps([{"filename": "README.md"}]), encoding="utf-8", newline="\n")
+            match_proc = subprocess.run(
+                [sys.executable, "-c", matcher_src, str(empty_patterns), str(files_json)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(match_proc.returncode, 0)
 
     def test_automerge_workflows_use_job_level_concurrency_and_strict_actor_branch_filters(self) -> None:
         workflows_dir = REPO_ROOT / ".github" / "workflows"
@@ -1109,7 +1416,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             make_gql_pr(102, is_draft=True),
             make_gql_pr(103, head_repo="evil/bistre"),
             make_gql_pr(104, labels=["hold"]),
-            make_gql_pr(105, title="chore: release v2.8.0"),
+            make_gql_pr(105, title="chore: release v2.8.0", head_ref="stitch/release-v2.8.0"),  # metadata-only release candidate
             make_gql_pr(106, commit_author_login="outsider"),
             make_gql_pr(107, author_login="someone-else", author_type="User"),
             make_gql_pr(108, ci_status="IN_PROGRESS", ci_conclusion=None),
@@ -1145,6 +1452,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
                 gh_stub = bin_dir / "gh"
                 gh_stub.write_text(
                     "#!/usr/bin/env python3\n"
@@ -1156,16 +1467,39 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "if args[:2] == ['api', 'graphql']:\n"
                     "    sys.stdout.write(open(os.path.join(td, 'gql.json'), encoding='utf-8').read())\n"
                     "elif args[0] == 'api':\n"
-                    "    ep = args[1]\n"
+                    "    api_args = args[1:]\n"
+                    "    i = 0\n"
+                    "    ep = ''\n"
+                    "    while i < len(api_args):\n"
+                    "        if api_args[i] in ('-H', '--header', '--jq', '-f', '-F'):\n"
+                    "            i += 2\n"
+                    "            continue\n"
+                    "        if api_args[i].startswith('-'):\n"
+                    "            i += 1\n"
+                    "            continue\n"
+                    "        ep = api_args[i]\n"
+                    "        break\n"
+                    "    if '/contents/.github/workflows/mutants.yml?ref=main' in ep:\n"
+                    "        sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
+                    "    sha105 = f'{105:040x}'\n"
                     "    if f'/commits/{sha101}/pulls' in ep:\n"
                     "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha105}/pulls' in ep:\n"
+                    "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif ep.endswith('/pulls/101'):\n"
                     "        payload = {'number': 101, 'state': 'open', 'draft': False, 'title': 'fix: scoped change', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/101/commits' in ep:\n"
                     "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
                     "    elif '/pulls/101/files' in ep:\n"
                     "        payload = [[{'filename': 'docs/notes.md', 'patch': '+ok'}]]\n"
+                    "    elif ep.endswith('/pulls/105'):\n"
+                    "        payload = {'number': 105, 'state': 'open', 'draft': False, 'title': 'chore: release v2.8.0', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/105/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "    elif '/pulls/105/files' in ep:\n"
+                    "        payload = [[{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]]\n"
                     "    elif '/compare/main...' in ep:\n"
                     "        payload = {'behind_by': 0}\n"
                     "    elif ep == 'repos/baros4294/bistre/git/ref/heads/main':\n"
@@ -1207,13 +1541,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 calls = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
                 return proc, calls
 
-        # 1. schedule sweep: 1 GraphQL query across 55 PRs, REST /files only for green candidate #101, 1 CI dispatch
+        # 1. schedule sweep: 1 GraphQL query across 55 PRs, serialized to 1 merge (#101) per sweep, 1 CI dispatch
         sched_proc, sched_calls = run_stitch("schedule")
         self.assertEqual(sched_proc.returncode, 0, msg=sched_proc.stderr)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in sched_calls if "/files" in c), 1)
         self.assertTrue(any("/pulls/101/files" in c for c in sched_calls))
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 105")), 0)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("workflow run ci.yml")), 1)
         self.assertLess(len(sched_calls), 20)
 
@@ -1224,6 +1559,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in wf_calls if f"/commits/{101:040x}/pulls" in c), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 101")), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 3. workflow_run for metadata-only release PR #105: merges cleanly and dispatches CI once
+        rel_proc, rel_calls = run_stitch("workflow_run", tested_sha=f"{105:040x}")
+        self.assertEqual(rel_proc.returncode, 0, msg=rel_proc.stderr)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in rel_calls if f"/commits/{105:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 105")), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("workflow run ci.yml")), 1)
 
     def test_stitch_automerge_enforces_freshness_serializes_merges_and_coalesces_main_ci(self) -> None:
         if os.name == "nt":
@@ -1258,6 +1601,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     ),
                     encoding="utf-8",
                     newline="\n",
+                )
+
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
                 )
 
                 sleep_stub = bin_dir / "sleep"
@@ -1318,10 +1666,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "assert args and args[0] == 'api', args\n"
                     "method = 'GET'\n"
                     "idx = 1\n"
-                    "if args[idx] == '-X':\n"
-                    "    method = args[idx + 1]\n"
-                    "    idx += 2\n"
+                    "while idx < len(args):\n"
+                    "    if args[idx] == '-X':\n"
+                    "        method = args[idx + 1]\n"
+                    "        idx += 2\n"
+                    "    elif args[idx] in ('-H', '--header'):\n"
+                    "        idx += 2\n"
+                    "    else:\n"
+                    "        break\n"
                     "endpoint = args[idx]\n"
+                    "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                    "    sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "    sys.exit(0)\n"
                     "prs_by_num = {p['number']: p for p in state['prs']}\n"
                     "if re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
                     "    num = int(endpoint.rsplit('/', 1)[1])\n"
@@ -1566,7 +1922,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     f'elif [ "{mode}" = "transient" ]; then\n'
                     "  exit 0\n"
                     "else\n"
-                    '  echo "SecurityAndStorageTest > fails FAILED" >&2\n'
+                    '  echo "SecurityStorageTest > fails FAILED" >&2\n'
                     "  exit 1\n"
                     "fi\n",
                     encoding="utf-8",

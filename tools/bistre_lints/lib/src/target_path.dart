@@ -77,6 +77,14 @@ bool isBistreTestFile(RuleContext context) {
 bool isThemeFile(RuleContext context) =>
     normalizedRulePath(context).endsWith('/lib/design/theme/bistre_theme.dart');
 
+/// True for `apps/bistre_app/lib/design/theme/bistre_theme_metrics.dart`.
+bool isThemeMetricsPath(String normalizedPath) =>
+    normalizedPath.endsWith('/lib/design/theme/bistre_theme_metrics.dart');
+
+/// True for `apps/bistre_app/lib/design/theme/bistre_theme_metrics.dart`.
+bool isThemeMetricsFile(RuleContext context) =>
+    isThemeMetricsPath(normalizedRulePath(context));
+
 /// True for `apps/bistre_app/lib/platform/desktop_window_bounds.dart`.
 bool isWindowBoundsFile(RuleContext context) =>
     normalizedRulePath(context)

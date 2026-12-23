@@ -19,9 +19,9 @@ import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'spend_breakdown_section.dart';
 
-/// Safety & Budget Studio:
+/// Safety Studio:
 /// - Explicit Unlimited spending toggle (`walletDailyCeilingMicros == null`)
-/// - Validated USD daily spending limit (`A-047`) + quick chips
+/// - Validated USD daily spending limit + quick chips
 /// - Live today's Wallet Shield spend readout & progress bar
 /// - Privacy toggles (Private requests + Mask window title & notifications)
 /// - Tool access preset
@@ -176,7 +176,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustCeilingHeading),
               children: [
-                SettingsToggleRow(
+                settingsToggleRow(
                   anchorKey: 'trust.unlimited',
                   label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
                   value: isUnlimited,
@@ -259,7 +259,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               anchorKey: 'trust.prices',
               title: l10n.t(L10nKey.settingsPricesHeading),
               children: [
-                SettingsToggleRow(
+                settingsToggleRow(
                   anchorKey: 'trust.prices_auto_refresh',
                   label: l10n.t(L10nKey.settingsPricesAutoRefresh),
                   description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
@@ -304,7 +304,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                         (v) => s.copyWith(maskWindowTitleAndNotifications: v),
                       ),
                     ])
-                  SettingsToggleRow(
+                  settingsToggleRow(
                     anchorKey: anchorKey,
                     label: l10n.t(labelKey),
                     description: l10n.t(hintKey),
@@ -318,7 +318,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
             BistreSettingsSection(
               title: l10n.t(L10nKey.settingsTrustPresetHeading),
               children: [
-                SettingsDropdownRow(
+                settingsDropdownRow(
                   anchorKey: 'trust.preset',
                   dropdownKey: const ValueKey('safety_tool_access_dropdown'),
                   label: l10n.t(L10nKey.settingsTrustPresetRowLabel),

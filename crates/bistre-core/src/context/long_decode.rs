@@ -304,7 +304,7 @@ pub(crate) async fn run_gemini_continuation_hops<F, T, H, Fut>(
     clippy::too_many_arguments,
     reason = "Coordinates post-stream error classification, Tier-0 resume, and Gemini hops."
 )]
-pub(crate) async fn finish_stream_with_resumes_and_hops<F, T, H, Fut>(
+pub(crate) async fn finish_resumable_stream<F, T, H, Fut>(
     bg_ctx: &crate::engine::background_resume::BackgroundResumeCtx<'_>,
     gem_ctx: &GeminiHopCtx<'_>,
     can_bg_resume: bool,
@@ -353,7 +353,7 @@ where
         )
         .await;
     }
-    // R2-E6: finalize once after all background SSE resumes conclude so partial tool slots,
+    // finalize once after all background SSE resumes conclude so partial tool slots,
     // grounding, and media accumulated before disconnect are preserved across resumes.
     state.finalize(bg_ctx.dialect);
     if state.out.cancelled

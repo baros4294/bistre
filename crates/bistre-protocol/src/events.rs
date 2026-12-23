@@ -166,7 +166,7 @@ pub struct CursorEventRecord {
     pub created_at_ms: i64,
 }
 
-/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame (`A-082`).
+/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
 /// Legacy daemons that omit this field deserialize as `0`, causing immediate fail-fast mismatch handling.
 pub const IPC_PROTOCOL_VERSION: u32 = 2;
 
@@ -238,6 +238,8 @@ pub enum EngineEvent {
         thread_id: String,
         node_id: String,
         cancelled: bool,
+        #[serde(default)]
+        failed: bool,
     },
     RunStateChanged {
         run: AgentRunRecord,
@@ -457,5 +459,37 @@ impl EngineEvent {
             | Self::Unknown => {}
         }
         ev
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_finished_failed_serde_defaults_false() -> Result<(), serde_json::Error> {
+        let failed = EngineEvent::RunFinished {
+            thread_id: "t1".into(),
+            node_id: "n1".into(),
+            cancelled: false,
+            failed: true,
+        };
+        let encoded = serde_json::to_string(&failed)?;
+        let decoded: EngineEvent = serde_json::from_str(&encoded)?;
+        assert_eq!(decoded, failed);
+
+        let legacy: EngineEvent = serde_json::from_str(
+            r#"{"kind":"run_finished","thread_id":"t1","node_id":"n1","cancelled":false}"#,
+        )?;
+        assert_eq!(
+            legacy,
+            EngineEvent::RunFinished {
+                thread_id: "t1".into(),
+                node_id: "n1".into(),
+                cancelled: false,
+                failed: false,
+            }
+        );
+        Ok(())
     }
 }

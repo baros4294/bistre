@@ -61,8 +61,7 @@ class GfmTableCard extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final colCount = headers.length;
-    final maxCellWidth =
-        300.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    final maxCellWidth = 300.0 * textScaleOf(context).clamp(1.0, 2.0);
     final headerStyle = BistreTypography.labelStrong(
       theme.inkPrimary,
       config: theme.typography,
@@ -375,7 +374,6 @@ class InlineRichTextState extends State<InlineRichText> {
         baseline: TextBaseline.alphabetic,
         child: PressableArea(
           link: true,
-          excludeSemantics: true,
           borderRadius: BistreRadius.tiny,
           label: label,
           onPressed: () => _openLink(url),

@@ -5,19 +5,20 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_bare_tap_gesture.dart';
 import 'package:bistre_lints/src/forbid_complex_functions.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
+import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_folio_controller_extension.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_raw_colors.dart';
-import 'package:bistre_lints/src/forbid_raw_radii_and_breakpoints.dart';
+import 'package:bistre_lints/src/forbid_raw_radii_breakpoints.dart';
 import 'package:bistre_lints/src/forbid_record_matcher.dart';
-import 'package:bistre_lints/src/forbid_sync_io_in_features.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
+import 'package:bistre_lints/src/forbid_unconfigured_typography.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
-import 'package:bistre_lints/src/require_mounted_before_notifier_write.dart';
+import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
 import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:test/test.dart';
 
@@ -39,12 +40,20 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> complexFunctions = <AstNode>[];
   final List<AstNode> recordMatchers = <AstNode>[];
   final List<AstNode> perfSlopWidgets = <AstNode>[];
+  final List<AstNode> unconfiguredTypography = <AstNode>[];
   final List<AstNode> technicalInputs = <AstNode>[];
   final List<AstNode> staticFadeTransitions = <AstNode>[];
   final List<AstNode> rawOverlayEntries = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
+    if (ForbidUnconfiguredTypographyRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      unconfiguredTypography.add(node);
+    }
     final target = extractCallTarget(node, prefixes);
     if (target == null) return;
 
@@ -99,6 +108,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       rawRadiiAndBreakpoints.add(node);
     }
+    rawRadiiAndBreakpoints.addAll(
+      ForbidRawRadiiAndBreakpointsRule.findRawBorderRadiusArgs(args),
+    );
     if (ForbidUndisposedResourcesRule.isViolation(
       node,
       importPrefixes: prefixes,
@@ -410,7 +422,7 @@ Widget goodBackdrop() => Positioned.fill(
     expect(collector.bareTaps, hasLength(4));
   });
 
-  test('forbids BorderRadius/BorderRadiusDirectional .circular/.all raw literals and raw width breakpoints', () {
+  test('forbids BorderRadius/BorderRadiusDirectional .circular/.all raw literals, numeric borderRadius args, and raw width breakpoints', () {
     final collector = _analyze('''
 void f(Size size) {
   final a = BorderRadius.circular(8);
@@ -418,11 +430,41 @@ void f(Size size) {
   final c = BorderRadius.all(Radius.circular(10));
   final d = BorderRadiusDirectional.all(Radius.circular(6));
   final e = size.width < 600;
+  final f1 = FolioSurface(borderRadius: 10, child: SizedBox());
+  final f2 = FolioSurface(borderRadius: 14.0, child: SizedBox());
   final ok1 = BistreRadius.card;
   final ok2 = size.width < BistreBreakpoints.phoneMaxWidth;
+  final ok3 = FolioSurface(borderRadius: BistreRadius.r14, child: SizedBox());
 }
 ''');
-    expect(collector.rawRadiiAndBreakpoints, hasLength(5));
+    expect(collector.rawRadiiAndBreakpoints, hasLength(7));
+    expect(
+      ForbidRawRadiiAndBreakpointsRule.isTargetPath(
+        '/repo/apps/bistre_app/lib/design/controls/bistre_dropdown.dart',
+      ),
+      isTrue,
+    );
+    expect(
+      ForbidRawRadiiAndBreakpointsRule.isTargetPath(
+        '/repo/apps/bistre_app/lib/design/theme/bistre_theme_metrics.dart',
+      ),
+      isFalse,
+    );
+  });
+
+  test('forbids EdgeInsets.all, EdgeInsets.symmetric, EdgeInsets.only, and EdgeInsets.fromLTRB while allowing EdgeInsetsDirectional', () {
+    final collector = _analyze('''
+void f() {
+  final a = EdgeInsets.all(8);
+  final b = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
+  final c = EdgeInsets.only(top: 4);
+  final d = EdgeInsets.fromLTRB(1, 2, 3, 4);
+  final ok1 = EdgeInsetsDirectional.all(8);
+  final ok2 = EdgeInsetsDirectional.symmetric(horizontal: 12);
+  final ok3 = EdgeInsetsDirectional.only(top: 4, start: 8);
+}
+''');
+    expect(collector.nonDirectionalGeometry, hasLength(4));
   });
 
   test('forbids extension on FolioController', () {
@@ -669,6 +711,35 @@ Widget buildBidi(String url) {
 }
 ''');
     expect(collector.hardcodedStrings, hasLength(3));
+  });
+
+  test('forbids raw fontSize literals, unconfigured BistreTypography calls, and raw Text in features while allowing InkText and proportional sizing', () {
+    final collector = _analyze('''
+import 'package:flutter/widgets.dart' as w;
+
+Widget bad(dynamic theme, double scale) {
+  final s1 = TextStyle(fontSize: 12);
+  final s2 = theme.style.copyWith(fontSize: 11.5);
+  final s3 = draw(fontSize: 12.5 * scale);
+  final s4 = BistreTypography.captionMeta(theme.inkMuted);
+  final s5 = BistreTypography.titleMedium(theme.inkPrimary);
+  return Column(children: [Text('a', style: s1), w.Text('b', style: s2)]);
+}
+
+Widget good(dynamic theme, double baseSize) {
+  final s1 = BistreTypography.captionMeta(theme.inkMuted, config: theme.typography);
+  final s2 = s1.copyWith(fontSize: baseSize * 1.18);
+  final s3 = TextStyle(fontSize: (theme.typography.baseFontSizePx * 1.2).clamp(12.0, 24.0));
+  final fam = BistreTypography.fontProse;
+  return Column(children: [
+    InkText.caption(fam),
+    Text.rich(TextSpan(text: fam, style: s2)),
+    Text.rich(TextSpan(text: fam, style: s3)),
+  ]);
+}
+''');
+    // s1, s2, s3 (raw fontSize) + s4, s5 (missing config:) + Text, w.Text (raw Text) = 7
+    expect(collector.unconfiguredTypography, hasLength(7));
   });
 
   test('requires technical: true or textDirection on technical Settings inputs while allowing prose fields', () {

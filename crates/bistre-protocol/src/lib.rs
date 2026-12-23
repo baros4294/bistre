@@ -30,6 +30,8 @@ pub use dialect::{
     DEFAULT_TITLE_PROMPT, ProviderDialect, ResolvedEndpoint, is_loopback_url, resolve_base_url,
     resolve_endpoint,
 };
+pub mod export;
+pub use export::{ExportBranchScope, ThreadExportOptions};
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
@@ -78,7 +80,7 @@ pub use spend::{
 pub use subagent::{
     SkillStateEntry, SubagentControlAction, SubagentControlRequest, SubagentControlResult,
     SubagentInspectMode, SubagentTranscriptEntry, SubagentTranscriptIndexRow,
-    SubagentTranscriptSlice, WorktreeConflictResult,
+    SubagentTranscriptSlice, WorktreeConflictResult, WorktreePreviewResult,
 };
 pub use sync::*;
 pub use text_utils::{
@@ -105,7 +107,6 @@ impl MoneyMicros {
         Self(micros)
     }
 
-    /// Returns the raw integer micro-USD count.
     pub const fn as_micros(self) -> i64 {
         self.0
     }

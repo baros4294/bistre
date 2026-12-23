@@ -1,0 +1,503 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:bistre_app/platform/desktop_host_helpers.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+void main() {
+  testWidgets(
+    'playLinuxWavBytesImpl serializes streamed chunks and stopAudioPlayback cancels queued ones',
+    (tester) async {
+      mockHostChannel(tester, (_) => true);
+      final played = <int>[];
+      final firstGate = Completer<bool>();
+      debugLinuxPlayWavOverride = (bytes) {
+        played.add(bytes.first);
+        if (bytes.first == 1) return firstGate.future;
+        return Future<bool>.value(true);
+      };
+      addTearDown(() => debugLinuxPlayWavOverride = null);
+
+      expect(await playLinuxWavBytesImpl(const <int>[]), isFalse);
+      final ok1 = await playLinuxWavBytesImpl(const <int>[1, 2, 3]);
+      final ok2 = await playLinuxWavBytesImpl(const <int>[2, 3, 4]);
+      final ok3 = await playLinuxWavBytesImpl(const <int>[3, 4, 5]);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect((ok1, ok2, ok3), (true, true, true));
+      expect(played, [1]);
+
+      await BistreDesktopHost.stopAudioPlayback();
+      firstGate.complete(true);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(played, [1]);
+
+      final ok4 = await playLinuxWavBytesImpl(const <int>[4, 5, 6]);
+      final ok5 = await playLinuxWavBytesImpl(const <int>[5, 6, 7]);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect((ok4, ok5), (true, true));
+      expect(played, [1, 4, 5]);
+    },
+  );
+
+  testWidgets(
+    'live voice shows connecting pill and stops mic if session errors during mic startup',
+    (tester) async {
+      final startSessionGate = Completer<String>();
+      final startMicGate = Completer<bool>();
+      var stopMicCalls = 0;
+      mockHostChannel(tester, (call) {
+        if (call.method == 'startMicCapture') return startMicGate.future;
+        if (call.method == 'stopMicCapture') {
+          stopMicCalls++;
+          return true;
+        }
+        return true;
+      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('startLiveVoiceSession', (_) => startSessionGate.future);
+
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        final toggleFuture = ctrl.toggleLiveVoiceSession();
+        await tester.pump();
+        expect(ctrl.liveVoiceConnecting, isTrue);
+        expect(FloatingVoicePill.shows(ctrl), isTrue);
+        expect(find.byType(FloatingVoicePill), findsOneWidget);
+        expect(
+          find.text(shell.t(L10nKey.composerLiveVoiceConnecting)),
+          findsOneWidget,
+        );
+
+        startSessionGate.complete('lv-race-1');
+        await tester.pump();
+        gw.emit(
+          const LiveVoiceStateEvent(
+            sessionId: 'lv-race-1',
+            state: 'error',
+            detail: 'diag.provider.request_failed',
+          ),
+        );
+        await tester.pump();
+        final stopsBeforeMicResolves = stopMicCalls;
+
+        startMicGate.complete(true);
+        await tester.runAsync(() => toggleFuture);
+        await tester.pump();
+        expect(ctrl.liveVoiceActive, isFalse);
+        expect(ctrl.liveVoiceConnecting, isFalse);
+        expect(stopMicCalls, greaterThan(stopsBeforeMicResolves));
+      });
+    },
+  );
+
+  testWidgets(
+    'dictation and hands-free live voice fall back to mic capture and transcription',
+    (tester) async {
+      var micStarted = 0;
+      var micStopped = 0;
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return '__bistre_status:mic_unavailable';
+        }
+        if (call.method == 'startMicCapture') {
+          micStarted++;
+          return true;
+        }
+        if (call.method == 'stopMicCapture') {
+          micStopped++;
+          return true;
+        }
+        return true;
+      });
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) async => 'hello fallback');
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        final dictateFuture = ctrl.dictateVoiceOnce();
+        await tester.pump();
+        expect(micStarted, 1);
+
+        final pcmChunk = base64Encode(Uint8List(16000));
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'bistre/desktop_host',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onMicPcmChunk', pcmChunk),
+          ),
+          (_) {},
+        );
+        await ctrl.stopDictation();
+        final heard = await tester.runAsync(() => dictateFuture);
+        expect(heard, 'hello fallback');
+        expect(micStopped, 1);
+
+        ctrl.media.liveVoiceSessionId = 'hands_free';
+        ctrl.session.chatState.liveVoiceHandsFree = true;
+        final turnFuture = ctrl.runHandsFreeVoiceTurn();
+        await tester.pump();
+        expect(micStarted, 2);
+        await ctrl.stopLiveVoice();
+        await tester.runAsync(() => turnFuture);
+        expect(ctrl.liveVoiceActive, isFalse);
+        expect(micStopped, greaterThanOrEqualTo(2));
+      });
+    },
+  );
+
+  testWidgets(
+    'Live Voice transcript chunks update FloatingVoicePill without rebuilding PassageItem or composer controls',
+    (tester) async {
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? true : null,
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Voice stream');
+      final u1 = gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'First prompt',
+      );
+      final a1 = gw.seedNode(
+        threadId: thread.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'First reply',
+      );
+      final u2 = gw.seedNode(
+        threadId: thread.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'Second prompt',
+      );
+      gw.seedNode(
+        threadId: thread.id,
+        parentId: u2.id,
+        role: 'assistant',
+        content: 'Second reply',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.selectThread(thread.id);
+        await tester.pumpAndSettle();
+        expect(find.byType(PassageItem), findsNWidgets(4));
+        expect(find.byType(ComposerDesktopTrailingActions), findsOneWidget);
+
+        await ctrl.toggleLiveVoiceSession();
+        await tester.pump();
+        final sid = ctrl.liveVoiceSessionId!;
+        expect(find.byType(FloatingVoicePill), findsOneWidget);
+
+        var passageRebuilds = 0;
+        var composerRebuilds = 0;
+        final prevHook = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+          final w = e.widget;
+          if (w is PassageItem) passageRebuilds++;
+          if (w is ComposerDesktopTrailingActions || w is FolioComposer) {
+            composerRebuilds++;
+          }
+          prevHook?.call(e, builtOnce);
+        };
+        try {
+          for (final chunk in const ['Checking ', 'WAL ', 'checkpoints']) {
+            gw.emit(
+              LiveVoiceTranscriptEvent(
+                sessionId: sid,
+                role: 'assistant',
+                text: chunk,
+                isFinal: false,
+              ),
+            );
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 200));
+        } finally {
+          debugOnRebuildDirtyWidget = prevHook;
+        }
+
+        expect(passageRebuilds, 0);
+        expect(composerRebuilds, 0);
+        expect(find.textContaining('Checking WAL checkpoints'), findsOneWidget);
+
+        final revBeforeStop = ctrl.liveVoiceTranscriptNotifier.value;
+        await ctrl.stopLiveVoice();
+        await tester.pump();
+        expect(ctrl.liveVoiceTranscript, isEmpty);
+        expect(
+          ctrl.liveVoiceTranscriptNotifier.value,
+          greaterThan(revBeforeStop),
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'FloatingVoicePill Live Voice error renders Retry, Settings, End Live, and single HoverHint',
+    (tester) async {
+      var micStarts = false;
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? micStarts : true,
+      );
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.toggleLiveVoiceSession();
+        await tester.pump();
+
+        final pill = find.byType(FloatingVoicePill);
+        final retry = find.descendant(
+          of: pill,
+          matching: find.text(shell.t(L10nKey.commonRetry)),
+        );
+        final settings = find.descendant(
+          of: pill,
+          matching: iconButtonByLabel(shell.t(L10nKey.sidebarSettings)),
+        );
+        final endLive = find.descendant(
+          of: pill,
+          matching: iconButtonByLabel(shell.t(L10nKey.voicePillEndLive)),
+        );
+        expect(retry, findsOneWidget);
+        expect(settings, findsOneWidget);
+        expect(endLive, findsOneWidget);
+        expect(
+          find.descendant(
+            of: pill,
+            matching: iconButtonByLabel(shell.t(L10nKey.voicePillContinue)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: pill, matching: find.byType(HoverHint)),
+          findsNWidgets(3),
+        );
+        for (final btn in [settings, endLive]) {
+          expect(
+            find.descendant(of: btn, matching: find.byType(HoverHint)),
+            findsOneWidget,
+          );
+          expect(
+            find.ancestor(of: btn, matching: find.byType(HoverHint)),
+            findsNothing,
+          );
+        }
+
+        final callsBefore = shell.gateway
+            .callsTo('startLiveVoiceSession')
+            .length;
+        micStarts = true;
+        await tester.tap(retry);
+        await pumpFrames(tester, 4);
+        expect(
+          shell.gateway.callsTo('startLiveVoiceSession').length,
+          callsBefore + 1,
+        );
+        expect(ctrl.liveVoiceError, isNull);
+        expect(ctrl.liveVoiceActive, isTrue);
+
+        shell.gateway.emit(
+          LiveVoiceStateEvent(
+            sessionId: ctrl.liveVoiceSessionId!,
+            state: 'error',
+            detail: 'diag.provider.request_failed',
+          ),
+        );
+        await tester.pump();
+        await tester.tap(settings);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(ctrl.liveVoiceError, isNull);
+        expect(ctrl.settingsOpen, isTrue);
+        expect(ctrl.settingsTab, SettingsTab.providers);
+        expect(pill, findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'FloatingVoicePill Live Voice error stays single-row across phone, desktop, RTL, and 200% text',
+    (tester) async {
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? false : true,
+      );
+      await withShell(tester, layout: ShellLayout.phone, (shell) async {
+        final ctrl = shell.controller;
+        for (final (layout, locale, scale) in const [
+          (ShellLayout.phone, 'en', 1.0),
+          (ShellLayout.desktop, 'en', 1.0),
+          (ShellLayout.phone, 'en', 2.0),
+          (ShellLayout.phone, 'ar', 1.0),
+        ]) {
+          tester.view.physicalSize = layout.size;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          shell.l10n.setLocale(locale);
+          await ctrl.toggleLiveVoiceSession();
+          await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+          final pill = find.byType(FloatingVoicePill);
+          expect(pill, findsOneWidget);
+          expect(
+            tester.getRect(pill).height,
+            lessThanOrEqualTo(scale > 1.5 ? 72.0 : 54.0),
+          );
+          expect(
+            find.descendant(
+              of: pill,
+              matching: find.text(shell.t(L10nKey.commonRetry)),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: pill,
+              matching: iconButtonByLabel(shell.t(L10nKey.sidebarSettings)),
+            ),
+            findsOneWidget,
+          );
+          final endLive = find.descendant(
+            of: pill,
+            matching: iconButtonByLabel(shell.t(L10nKey.voicePillEndLive)),
+          );
+          expect(endLive, findsOneWidget);
+          await tester.tap(endLive);
+          await tester.pumpAndSettle(const Duration(milliseconds: 250));
+          expect(pill, findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      });
+    },
+  );
+
+  testWidgets(
+    'read aloud uses speech model or system voice, strips Markdown, checks Live Voice host',
+    (tester) async {
+      final spoken = <String>[];
+      mockHostChannel(tester, (call) {
+        if (call.method == 'speakTextAloud') {
+          spoken.add((call.arguments as Map)['text'] as String);
+          return false;
+        }
+        return call.method == 'stopAudioPlayback' ? true : null;
+      });
+      await withShell(tester, (shell) async {
+        final ctrl = shell.controller;
+        final p = ctrl.providers.first;
+        await ctrl.setActiveProviderAndModel(p.id, kTestTtsModel);
+        expect(
+          (ctrl.activeModelId, ctrl.readAloudModel),
+          (kTestTtsModel, null),
+        );
+        expect(
+          iconButtonByLabel(shell.t(L10nKey.composerLiveVoicePill)),
+          (Platform.isWindows || Platform.isLinux)
+              ? findsWidgets
+              : findsNothing,
+        );
+        await ctrl.speakAssistantMessage('n1', '**Bold** and `code` reply');
+        if (Platform.isWindows || Platform.isAndroid)
+          expect(spoken, ['Bold and code reply']);
+        expect(ctrl.toast.value?.key, L10nKey.toastReadAloudUnavailable);
+        ctrl.openSettings();
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final sys = shell.t(L10nKey.settingsDefaultModelsSystemVoice);
+        final drop = find.byKey(
+          const ValueKey<String>('default_models_speech_provider_dropdown'),
+        );
+        await scrollSettingsTo(tester, drop);
+        expect(
+          find.descendant(of: drop, matching: find.text(sys)),
+          findsOneWidget,
+        );
+        await ctrl.saveDefaultModels(
+          ctrl.defaultModels.copyWith(
+            speechProviderId: p.id,
+            speechModelId: 'speech-model',
+          ),
+        );
+        expect(
+          (ctrl.readAloudModel?.provider.id, ctrl.readAloudModel?.modelId),
+          (p.id, 'speech-model'),
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        await tester.tap(drop);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+        await tester.tap(find.descendant(of: menu, matching: find.text(sys)));
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(
+          (ctrl.readAloudModel, ctrl.defaultModels.speechModelId),
+          (null, ''),
+        );
+      });
+    },
+  );
+
+  testWidgets('live voice handles mic failure, transcript, and error key', (
+    t,
+  ) async {
+    var micStarts = false;
+    mockHostChannel(t, (c) => c.method == 'startMicCapture' ? micStarts : null);
+    await withShell(t, (s) async {
+      final c = s.controller;
+      await c.toggleLiveVoiceSession();
+      await t.pump();
+      expect(
+        (c.liveVoiceActive, c.liveVoiceError),
+        (false, 'diag.voice.mic_unavailable'),
+      );
+      expect(s.gateway.callsTo('stopLiveVoiceSession'), isNotEmpty);
+      await c.stopLiveVoice();
+      expect(c.liveVoiceError, isNull);
+      if (Platform.isWindows || Platform.isLinux) {
+        micStarts = true;
+        await c.toggleLiveVoiceSession();
+        await t.pump();
+        final sid = c.liveVoiceSessionId!;
+        s.gateway
+          ..emit(
+            LiveVoiceTranscriptEvent(
+              sessionId: sid,
+              role: 'user',
+              text: 'Hello there',
+              isFinal: true,
+            ),
+          )
+          ..emit(
+            LiveVoiceStateEvent(
+              sessionId: sid,
+              state: 'error',
+              detail: 'diag.provider.request_failed (live_ws_connect)',
+            ),
+          );
+        await t.pumpAndSettle();
+        expect(
+          (
+            c.liveVoiceTranscript,
+            c.liveVoiceTranscriptIsUser,
+            c.liveVoiceError,
+          ),
+          ('Hello there', true, 'diag.provider.request_failed'),
+        );
+        expect(
+          find.textContaining(s.l10n.tRawKey('diag.provider.request_failed')),
+          findsOneWidget,
+        );
+      }
+    });
+  });
+}

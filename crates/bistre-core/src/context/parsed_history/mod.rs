@@ -311,7 +311,7 @@ impl<'a> WireHistoryPrep<'a> {
             compaction_at: latest_compaction_ms(slice),
             foreign_idx: replay_ctx
                 .and_then(|ctx| latest_foreign_turn_index_with_metas(slice, &metas, ctx)),
-            ids: ToolIdPlan::new_with_metas_and_max_len(slice, &metas, max_tool_id_len),
+            ids: ToolIdPlan::with_metas_bounded(slice, &metas, max_tool_id_len),
             last_asst: latest_assistant_index(slice),
             retained_images: crate::compaction::plan_image_retention(
                 slice,
@@ -337,7 +337,7 @@ impl<'a> WireHistoryPrep<'a> {
 
 /// Applies cross-provider reasoning handoff and plain-text tool-call fallback for assistant text.
 #[must_use]
-pub(crate) fn assistant_text_with_handoff_and_plain_calls(
+pub(crate) fn assistant_text_with_calls(
     node_content: &str,
     meta: &ParsedTurnWireMeta,
     replay_ctx: Option<&ReplayContext>,

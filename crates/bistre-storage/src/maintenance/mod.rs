@@ -19,16 +19,27 @@ use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
 use backup::vacuum_into_atomic;
 
+pub use export::{ExportBranchScope, ThreadExportOptions};
+
 impl StorageHandle {
     /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
-    /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys (`A-070`).
+    /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys.
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
+        self.export_thread_with_options(thread_id, format, ThreadExportOptions::default())
+    }
+
+    /// Exports a conversation thread with explicit branch scope and thinking/tool filters.
+    pub fn export_thread_with_options(
+        &self,
+        thread_id: &str,
+        format: &str,
+        options: ThreadExportOptions,
+    ) -> BistreResult<String> {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         if format.eq_ignore_ascii_case("json") {
-            let nodes = self.list_nodes(thread_id)?;
-            return durability::format_exported_thread_json(thread, nodes, now_unix_ms());
+            return export::export_thread_json(self, thread, options, now_unix_ms());
         }
         if format.eq_ignore_ascii_case("html") {
             let locale = match self.load_settings() {
@@ -38,13 +49,13 @@ impl StorageHandle {
                     export::HtmlExportLocale::from_locale("en")
                 }
             };
-            return export::export_thread_html(self, &thread, &locale);
+            return export::export_thread_html(self, &thread, options, &locale);
         }
-        export::export_thread_markdown(self, &thread)
+        export::export_thread_markdown(self, &thread, options)
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
-    /// online Backup API through a quiesce-aware pooled reader (`R2-S4`).
+    /// online Backup API through a quiesce-aware pooled reader.
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
         vacuum_into_atomic(
             &*self.open_reader()?,
@@ -59,8 +70,8 @@ impl StorageHandle {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
-        self.post_boot.cancel_and_join();
-        let staged = restore::stage_and_validate_backup(src_path, &self.db_path)?;
+        self.post_boot.shutdown_worker();
+        let staged = restore::stage_backup(src_path, &self.db_path)?;
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         self.fts_repair.clear_deadline();
         let _quiesce = self.read_pool.quiesce();
@@ -76,6 +87,7 @@ impl StorageHandle {
         self.latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
         self.fts_stale.store(swapped.fts_stale, Ordering::Release);
+        self.write_commits.fetch_add(1, Ordering::Release);
         self.fts_repair
             .set_secure_delete_status(swapped.fts_secure_delete);
         if swapped.fts_stale {
@@ -104,7 +116,8 @@ impl StorageHandle {
     pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
         let read_pool = self.read_pool.clone();
         self.write(move |conn| {
-            durability::checkpoint_truncate_checked_with_pool(conn, 4, Some(&read_pool))
+            let _quiesce = read_pool.quiesce();
+            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
         })
     }
 }

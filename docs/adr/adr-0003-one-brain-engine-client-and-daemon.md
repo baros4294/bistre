@@ -1,4 +1,4 @@
-# ADR-0003: Unified `EngineClient` Trait, Resident Desktop Daemon
+# ADR-0003: Unified `EngineClient` Trait with Resident Desktop Daemon
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::Finding;
-use crate::guard::gates::code_gates::check_rust_unsafe_text;
+use crate::guard::gates::code_gates::{check_audit_id_comments, check_rust_unsafe_text};
 use crate::workspace_text_rules::{
     TextPatterns, check_credentials, check_external_mentions, check_models_and_brands_text,
     check_prose_text, contains_substr_ci, is_prose_file, is_word_byte,
@@ -131,6 +131,9 @@ pub(crate) fn scan_single_file_bytes(
     }
     if !generated && (SLOP_CODE_EXTS.contains(&ext.as_str()) || rel == "justfile") {
         check_code_hygiene_text(rel, &ext, text, patterns, findings);
+    }
+    if !generated && (SLOP_CODE_EXTS.contains(&ext.as_str()) || name == "CMakeLists.txt") {
+        check_audit_id_comments(rel, &ext, name, text, findings);
     }
     if !generated {
         check_models_and_brands_text(rel, &ext, text, findings);

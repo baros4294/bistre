@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-use bistre_crypto::fs_confinement::normalize_windows_verbatim;
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -90,8 +89,7 @@ pub(crate) fn append_lazy_rules_for_tool(
     if discovered.is_empty() {
         return;
     }
-    let root_tag =
-        std::fs::canonicalize(root).map_or_else(|_| root.to_path_buf(), normalize_windows_verbatim);
+    let root_tag = crate::platform::path_policy::canonicalize_or_normalize(root);
     let hash = blake3::hash(root_tag.to_string_lossy().as_bytes()).to_hex();
     let prefix = hash.as_str().get(..12).unwrap_or(hash.as_str());
     let keys: Vec<String> = discovered
@@ -124,7 +122,7 @@ fn extract_touched_paths<'a>(
 ) -> Option<(&'a Path, Vec<String>)> {
     let primary = roots.first()?;
     let resolve = |raw: &'a str| {
-        crate::agent_context::resolve_root_and_path(roots, raw).unwrap_or((primary, raw))
+        crate::agent_context::resolve_workspace_path(roots, raw).unwrap_or((primary, raw))
     };
     match tool_name {
         "read" | "edit" | "write" | "fs_write" | "fs_multi_edit" => {

@@ -12,6 +12,7 @@ import 'ink_primitive_painters.dart';
 import 'ink_text_style.dart';
 import 'quill_input_helpers.dart';
 
+export '../controls/bistre_interactive.dart' show joinSemanticsLabel;
 export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'ink_primitive_painters.dart'
     show
@@ -41,9 +42,9 @@ class BistreScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final pad = MediaQuery.paddingOf(context);
-    final insets = MediaQuery.viewInsetsOf(context);
+    final theme = BistreTheme.of(context),
+        pad = MediaQuery.paddingOf(context),
+        insets = MediaQuery.viewInsetsOf(context);
     return ColoredBox(
       color: theme.bgCanvas,
       child: pad
@@ -69,7 +70,7 @@ class FolioSurface extends StatelessWidget {
     required this.child,
     this.tone = FolioTone.surface,
     this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = 10,
+    this.borderRadius = BistreRadius.r10,
     this.customBorderRadius,
     this.bordered = true,
     this.boxShadow,
@@ -93,7 +94,7 @@ class FolioSurface extends StatelessWidget {
           FolioTone.surface => theme.bgSurface,
           FolioTone.elevated => theme.bgElevated,
         },
-        borderRadius: customBorderRadius ?? BorderRadius.circular(borderRadius),
+        borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
         border: bordered ? Border.all(color: theme.borderHairline) : null,
         boxShadow: boxShadow,
       ),
@@ -117,6 +118,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   });
 
   const InkText.caption(
@@ -131,6 +133,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.captionMeta;
 
   const InkText.label(
@@ -143,6 +146,7 @@ class InkText extends StatelessWidget {
     this.singleLine = false,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.labelStrong,
        fontWeight = null,
        textAlign = null;
@@ -159,6 +163,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = false,
+    this.tabularFigures = false,
   }) : role = InkTextRole.bodyCompact;
 
   const InkText.title(
@@ -169,6 +174,7 @@ class InkText extends StatelessWidget {
     this.textAlign,
     this.textDirection,
     this.isHeader = true,
+    this.tabularFigures = false,
   }) : role = InkTextRole.titleMedium,
        fontWeight = null,
        maxLines = null,
@@ -181,7 +187,7 @@ class InkText extends StatelessWidget {
   final FontWeight? fontWeight;
   final int? maxLines;
   final TextOverflow? overflow;
-  final bool singleLine, isHeader;
+  final bool singleLine, isHeader, tabularFigures;
   final bool? softWrap;
   final TextAlign? textAlign;
   final TextDirection? textDirection;
@@ -196,6 +202,7 @@ class InkText extends StatelessWidget {
         color: color,
         boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
         fontWeight: fontWeight,
+        tabularFigures: tabularFigures,
       ),
       maxLines: maxLines ?? (singleLine ? 1 : null),
       overflow: overflow ?? (singleLine ? TextOverflow.ellipsis : null),
@@ -203,7 +210,9 @@ class InkText extends StatelessWidget {
       textAlign: textAlign,
       textDirection:
           textDirection ??
-          (role == InkTextRole.codeBlock ? TextDirection.ltr : null),
+          (role == InkTextRole.codeBlock || role == InkTextRole.kbdKey
+              ? TextDirection.ltr
+              : null),
     );
     return isHeader ? Semantics(header: true, child: text) : text;
   }
@@ -254,9 +263,9 @@ class _EngravedButtonState extends State<EngravedButton> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final enabled = widget.onPressed != null;
-    final minH = widget.compact ? 34.0 : 38.0;
+    final theme = BistreTheme.of(context),
+        enabled = widget.onPressed != null,
+        minH = widget.compact ? 34.0 : 38.0;
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
@@ -325,7 +334,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               child: EaseDecoration(
                 decoration: bistreBox(
                   color: bg,
-                  radius: BorderRadius.circular(9),
+                  radius: BistreRadius.control,
                   borderColor: secondaryFocus ? theme.accentBrass : outline,
                   borderWidth: secondaryFocus ? 2 : 1,
                   boxShadow: !enabled || !widget.primary
@@ -340,7 +349,9 @@ class _EngravedButtonState extends State<EngravedButton> {
                 child:
                     BistreSpacing.xy(
                       widget.compact ? 12 : 14,
-                      widget.compact ? 6 : 8,
+                      widget.compact
+                          ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
+                          : 8.0,
                     ).pad(
                       Center(
                         widthFactor: 1,
@@ -383,10 +394,12 @@ class WaxSealBadge extends StatelessWidget {
     super.key,
     required this.label,
     this.status = WaxSealStatus.ok,
+    this.tabularFigures = false,
   });
 
   final String label;
   final WaxSealStatus status;
+  final bool tabularFigures;
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +415,7 @@ class WaxSealBadge extends StatelessWidget {
       label: label,
       child: bistrePanel(
         theme.bgSurface,
-        radius: BorderRadius.circular(999),
+        radius: BistreRadius.full,
         border: accent,
         child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
           Row(
@@ -413,7 +426,12 @@ class WaxSealBadge extends StatelessWidget {
                 size: const Size.square(10),
                 painter: SealGlyphPainter(color: accent, status: status),
               ),
-              InkText.caption(label, color: accent, singleLine: true).flexible,
+              InkText.caption(
+                label,
+                color: accent,
+                singleLine: true,
+                tabularFigures: tabularFigures,
+              ).flexible,
             ],
           ),
         ),
@@ -659,7 +677,7 @@ class _QuillInputState extends State<QuillInput>
     if (!widget.frameless) {
       surface = bistrePanel(
         theme.bgElevated,
-        radius: BorderRadius.circular(10),
+        radius: BistreRadius.card,
         border: hasError
             ? theme.statusErr
             : (_focused ? theme.accentBrass : theme.borderControl),
@@ -750,7 +768,7 @@ class InkChip extends StatelessWidget {
             decoration: bistreBox(
               color: selected ? theme.bgElevated : theme.bgSurface,
               borderColor: selected ? theme.accentBrass : theme.borderControl,
-              radius: BorderRadius.circular(6),
+              radius: BistreRadius.chip,
             ),
             child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
               Center(
@@ -793,26 +811,8 @@ class FolioOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OverlayPortal(
     controller: controller,
-    overlayChildBuilder: (ctx) => Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            !isPrimaryFocusImeComposing()) {
-          if (HoverHint.dismissActive()) return KeyEventResult.handled;
-          controller.hide();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: switch (controller) {
-        final FolioOverlayController c => FolioOverlayFade(
-          controller: c,
-          child: overlayBuilder(ctx),
-        ),
-        _ => overlayBuilder(ctx),
-      },
-    ),
+    overlayChildBuilder: (ctx) =>
+        buildFolioOverlayChild(ctx, controller, overlayBuilder),
     child: child,
   );
 }

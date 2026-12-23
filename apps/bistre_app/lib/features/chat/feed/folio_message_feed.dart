@@ -207,9 +207,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew = len > _lastStreamLen;
     _lastStreamLen = len;
     // Settings > Follow replies while they are written.
-    final follows = widget.controller.uiPrefs.followWhileStreaming;
     if (!grew ||
-        !follows ||
+        !widget.controller.uiPrefs.followWhileStreaming ||
         !_autoFollow ||
         _liveScrollScheduled ||
         _jumpingToLatest) {
@@ -227,7 +226,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final threadId = ctrl.activeThread?.id;
     final visibleNodes = ctrl.visibleBranchNodes;
     final visibleCount = visibleNodes.length;
-    final headId = visibleNodes.firstOrNull?.id;
     final tailId = visibleNodes.lastOrNull?.id;
     final streamLen = _liveSize();
 
@@ -249,13 +247,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         visibleCount > _lastNodeCount &&
         _lastNodeCount > 0 &&
         tailId == _lastTailId &&
-        headId != _lastHeadId;
+        visibleNodes.firstOrNull?.id != _lastHeadId;
     final grew =
         (visibleCount > _lastNodeCount && tailId != _lastTailId) ||
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
     _syncPosition(visibleNodes, streamLen);
     if (prepended) {
-      // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
+      // Preserve viewport anchor delta when history prepends above the reader.
       _autoFollow = false;
       if (_scrollController.hasClients) {
         final pos0 = _scrollController.position;
@@ -480,7 +478,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Jumps near the message by its share of `grouped.entries`, then scrolls it into view
-  /// once built (avoids overshooting when tool/thinking nodes fold into one card; `A-093`).
+  /// once built (avoids overshooting when tool/thinking nodes fold into one card).
   void _revealIndex(int entryIndex, int attempts) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
@@ -555,7 +553,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       thickness: 4,
                       child: SubagentActionsScope(
                         controller: ctrl,
-                        child: _buildFeedContent(context, theme, l10n, ctrl),
+                        child: _buildFeedContent(context, l10n, ctrl),
                       ),
                     ),
                   ),
@@ -652,7 +650,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   Widget _buildFeedContent(
     BuildContext context,
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
@@ -660,7 +657,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
@@ -668,6 +666,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     }
 
     final activeProv = ctrl.activeProvider;
+    final assistantName =
+        ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant);
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
@@ -688,25 +688,22 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index >= entries.length) {
-              // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
+                    assistantName: assistantName,
                     provider: activeProv,
                     modelId: ctrl.activeModelId,
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
                     hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
+                    toolActivities: uncommittedToolRows(
+                      ctrl.toolActivities,
+                      visibleNodes,
+                    ),
                     layoutMode: ctrl.layoutMode,
                     prefs: ctrl.uiPrefs,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -781,7 +778,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             VoidCallback? whenIdle(Future<void> Function() fn) =>
                 idle ? asyncTap(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             final nodeSources = isAst
                 ? ctrl.groundingFor(node.id)
@@ -807,16 +803,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         attachmentPath: ctrl.sentAttachmentPath,
                         userName: ctrl.settings.userDisplayName.trim(),
                         userAvatarPath: ctrl.profileAvatarPath,
-                        assistantName:
-                            ctrl.activeAssistant?.name ??
-                            l10n.t(L10nKey.shellRoleAssistant),
+                        assistantName: assistantName,
                         activeProvider: activeProv,
                         layoutMode: ctrl.layoutMode,
                         showTokenMetrics: ctrl.showTokenMetrics,
                         prefs: ctrl.uiPrefs,
                         isPinnedContextStart: isPinnedStart,
                         branchInfo: branchInfo,
-                        showBottomDivider: !isLast && isAst,
+                        showBottomDivider: index + 1 < itemCount && isAst,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.

@@ -21,7 +21,7 @@ use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
 use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_and_settle_daemon,
+    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_daemon_health,
     wait_until_daemon_ready, wait_until_writer_lock_free, writer_lock_is_free,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
@@ -46,7 +46,7 @@ pub struct IpcRawClient {
     events_tx: broadcast::Sender<EngineEvent>,
     sequenced_tx: broadcast::Sender<SequencedEngineEvent>,
     /// Pre-attached receiver created before `follow_events` spawns so early events are never
-    /// dropped before the UI attaches (`A-085`).
+    /// dropped before the UI attaches.
     initial_rx: Mutex<Option<broadcast::Receiver<EngineEvent>>>,
     initial_sequenced_rx: Mutex<Option<broadcast::Receiver<SequencedEngineEvent>>>,
     /// Fresh health snapshot captured during the single startup handshake so `init_runtime`
@@ -67,7 +67,7 @@ impl std::fmt::Debug for IpcRawClient {
 
 impl IpcRawClient {
     /// Connects to an existing `bistre-daemon` for `data_dir` or launches `daemon_exe` detached
-    /// under `StartupLock`, settling protocol/core version mismatches before connecting (`A-082`, `A-083`).
+    /// under `StartupLock`, settling protocol/core version mismatches before connecting.
     pub async fn open_desktop(
         data_dir: &Path,
         daemon_exe: Option<PathBuf>,
@@ -83,7 +83,7 @@ impl IpcRawClient {
         let endpoint = daemon_ipc_endpoint(&dir);
         let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-        let mut initial_health = probe_and_settle_daemon(&endpoint, &dir).await?;
+        let mut initial_health = probe_daemon_health(&endpoint, &dir).await?;
         let relaunch = if let Some(exe) = daemon_exe {
             if initial_health.is_none() {
                 initial_health = spawn_daemon_with_retry(
@@ -264,7 +264,7 @@ impl IpcRawClient {
     }
 
     /// Subscribes to live engine events forwarded from `bistre-daemon`, draining the pre-attached
-    /// startup receiver on the first call so no early events are lost (`A-085`).
+    /// startup receiver on the first call so no early events are lost.
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
         self.initial_rx
             .lock()
@@ -273,7 +273,7 @@ impl IpcRawClient {
     }
 
     /// Subscribes to sequenced engine events carrying daemon `(daemon_epoch, event_seq)` metadata,
-    /// draining the pre-attached startup receiver on the first call (`A-085`).
+    /// draining the pre-attached startup receiver on the first call.
     pub fn subscribe_sequenced_events(&self) -> broadcast::Receiver<SequencedEngineEvent> {
         self.initial_sequenced_rx
             .lock()
