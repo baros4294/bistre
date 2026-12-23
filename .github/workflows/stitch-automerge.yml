@@ -1,15 +1,15 @@
 name: Stitch auto-merge
 
-# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI, CodeQL,
-# Mutation Testing (Diff-Scoped)), periodic schedule fallback, and manual workflow_dispatch:
+# Zero-checkout Stitch Loop auto-merge driven by workflow_run (CI), periodic schedule fallback,
+# and manual workflow_dispatch:
 # Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
 # API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
 # v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—and requires
-# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA
-# before squash-merging, deleting its branch, and dispatching CI on main.
+# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA before
+# squash-merging, deleting its branch, and dispatching CI on main.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
-    workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested Stitch PR SHAs
+    workflows: ["CI"]
     types: [completed]
   schedule:
     - cron: "*/15 * * * *"
