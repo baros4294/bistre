@@ -9,7 +9,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
-Widget settingsHoverTile({
+Widget buildSettingsHoverTile({
   Key? key,
   required String label,
   required VoidCallback onTap,
@@ -43,7 +43,7 @@ Widget buildSettingsOptionTile(
   double? minHeight,
 }) {
   final theme = BistreTheme.of(context);
-  return settingsHoverTile(
+  return buildSettingsHoverTile(
     label: label,
     selected: selected,
     onTap: onTap,
@@ -158,7 +158,7 @@ class SettingsEntityTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return settingsHoverTile(
+    return buildSettingsHoverTile(
       label: label,
       selected: selected,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,

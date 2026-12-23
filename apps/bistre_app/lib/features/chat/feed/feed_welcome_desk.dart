@@ -27,8 +27,7 @@ Widget buildFolioWelcomeDesk(
   required ScrollController scrollController,
   required FolioController controller,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final isPhone = isPhoneWidth(context);
   final needsSetup = !controller.hasConfiguredProvider;
   return LayoutBuilder(

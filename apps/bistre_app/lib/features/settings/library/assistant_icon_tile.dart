@@ -61,7 +61,7 @@ class AssistantIconPickerRow extends StatelessWidget {
     required Widget child,
   }) => TapTargetExpander(
     minSize: minTapTarget,
-    child: settingsHoverTile(
+    child: buildSettingsHoverTile(
       label: label,
       selected: selected,
       onTap: onTap,

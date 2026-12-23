@@ -15,15 +15,7 @@ import '../../shell/controller/folio_controller.dart';
 Future<void> pushSettingsModal(
   BuildContext context,
   Widget Function(VoidCallback onClose) buildModal,
-) => Navigator.of(context).push<void>(
-  PageRouteBuilder<void>(
-    opaque: false,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
-    pageBuilder: (routeCtx, _, _) =>
-        buildModal(() => Navigator.of(routeCtx).pop()),
-  ),
-);
+) => pushBistreModal(context, buildModal);
 
 /// Opens the guided Android Accessibility setup modal for Phone use.
 Future<void> showAndroidPhoneUseSetupModal(
@@ -41,23 +33,11 @@ Future<void> showAndroidTermuxSetupModal(
   bool showReinstallHint = false,
 }) => pushSettingsModal(
   context,
-  (onClose) => _androidTermuxSetupModal(
-    controller,
+  (onClose) => _AndroidTermuxSetupModal(
+    controller: controller,
     showReinstallHint: showReinstallHint,
     onClose: onClose,
   ),
-);
-
-EngravedButton _modalAction(
-  BistreLocalizationController l10n,
-  L10nKey key,
-  Future<void> Function() action, {
-  bool primary = false,
-}) => EngravedButton(
-  label: l10n.t(key),
-  primary: primary,
-  compact: true,
-  onPressed: () => unawaited(action()),
 );
 
 /// Shared scrollable [BistreModalDialog] layout for settings modals.
@@ -119,17 +99,28 @@ Widget buildSettingsModalDialog(
   );
 }
 
+Widget _modalBtn(
+  BistreLocalizationController l10n,
+  L10nKey label,
+  Future<void> Function() action, {
+  bool primary = false,
+}) => EngravedButton(
+  label: l10n.t(label),
+  primary: primary,
+  compact: true,
+  onPressed: () => unawaited(action()),
+);
+
 Widget _androidPhoneUseSetupModal(
   FolioController controller,
   VoidCallback onClose,
 ) => ListenableBuilder(
   listenable: controller,
   builder: (context, _) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final a11y = controller.androidAccessibilityStatus;
-    final showRestrictedNote =
-        a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
+    final restricted = a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
     return buildSettingsModalDialog(
       context,
       controller: controller,
@@ -142,7 +133,7 @@ Widget _androidPhoneUseSetupModal(
           l10n.t(L10nKey.settingsAgentPhoneUseModalBody),
           color: theme.inkSecondary,
         ),
-        if (showRestrictedNote) ...[
+        if (restricted) ...[
           const SizedBox(height: BistreSpacing.s12),
           FolioSurface(
             child: InkText.caption(
@@ -153,13 +144,13 @@ Widget _androidPhoneUseSetupModal(
         ],
       ],
       actions: [
-        if (showRestrictedNote)
-          _modalAction(
+        if (restricted)
+          _modalBtn(
             l10n,
             L10nKey.settingsSleepAndroidOpenAppInfo,
             BistrePowerGuardHost.openAndroidAppSettings,
           ),
-        _modalAction(
+        _modalBtn(
           l10n,
           L10nKey.settingsAgentPhoneUseOpenSettings,
           BistrePowerGuardHost.openAccessibilitySettings,
@@ -170,102 +161,115 @@ Widget _androidPhoneUseSetupModal(
   },
 );
 
-Widget _androidTermuxSetupModal(
-  FolioController controller, {
-  required bool showReinstallHint,
-  required VoidCallback onClose,
-}) {
-  var reinstallHint = showReinstallHint;
-  return StatefulBuilder(
-    builder: (context, setModalState) => ListenableBuilder(
-      listenable: controller,
+class _AndroidTermuxSetupModal extends StatefulWidget {
+  const _AndroidTermuxSetupModal({
+    required this.controller,
+    required this.showReinstallHint,
+    required this.onClose,
+  });
+
+  final FolioController controller;
+  final bool showReinstallHint;
+  final VoidCallback onClose;
+
+  @override
+  State<_AndroidTermuxSetupModal> createState() =>
+      _AndroidTermuxSetupModalState();
+}
+
+class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
+  late bool _reinstallHint = widget.showReinstallHint;
+
+  Future<void> _requestPermission() async {
+    final res = await widget.controller.requestAndroidTermuxPermission();
+    if (mounted && res.status == 'settings_or_reinstall') {
+      setState(() => _reinstallHint = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    return ListenableBuilder(
+      listenable: widget.controller,
       builder: (context, _) {
-        final theme = BistreTheme.of(context);
-        final l10n = BistreLocalizations.of(context);
-        final status = controller.androidTermuxStatus;
-        final badgeLabel = l10n.t(
-          !status.installed
-              ? L10nKey.settingsAgentTermuxMissing
-              : !status.permissionGranted
-              ? L10nKey.settingsAgentTermuxPermission
-              : L10nKey.settingsAgentTermuxReady,
-        );
-        final needsPlayWarning = status.installed && !status.permissionDeclared;
+        final st = widget.controller.androidTermuxStatus;
+        final badgeKey = !st.installed
+            ? L10nKey.settingsAgentTermuxMissing
+            : !st.permissionGranted
+            ? L10nKey.settingsAgentTermuxPermission
+            : L10nKey.settingsAgentTermuxReady;
         final needsGrant =
-            status.installed &&
-            status.permissionDeclared &&
-            !status.permissionGranted;
-        final note = needsPlayWarning
+            st.installed && st.permissionDeclared && !st.permissionGranted;
+        final note = st.installed && !st.permissionDeclared
             ? (L10nKey.settingsAgentTermuxModalPlayNote, theme.statusWarn)
-            : (needsGrant || reinstallHint)
+            : (needsGrant || _reinstallHint)
             ? (
                 L10nKey.settingsAgentTermuxModalReinstallNote,
                 theme.inkSecondary,
               )
             : null;
-        Future<void> requestPermission() async {
-          final res = await controller.requestAndroidTermuxPermission();
-          if (context.mounted && res.status == 'settings_or_reinstall') {
-            setModalState(() => reinstallHint = true);
-          }
-        }
-
         return buildSettingsModalDialog(
           context,
-          controller: controller,
+          controller: widget.controller,
           title: l10n.t(L10nKey.settingsAgentTermuxModalTitle),
-          onClose: onClose,
+          onClose: widget.onClose,
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            WaxSealBadge(
-              label: badgeLabel,
-              status: status.installed && status.permissionGranted
-                  ? WaxSealStatus.ok
-                  : WaxSealStatus.neutral,
-            ).align(AlignmentDirectional.centerStart),
-            const SizedBox(height: BistreSpacing.s12),
-            InkText.compact(
-              l10n.t(L10nKey.settingsAgentTermuxDesc),
-              color: theme.inkSecondary,
-            ),
-            if (note case (final key, final color)) ...[
-              const SizedBox(height: BistreSpacing.s12),
-              FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
-            ],
-            const SizedBox(height: BistreSpacing.s12),
-            FolioSurface(
-              child: InkText(status.setupCommand, role: InkTextRole.codeBlock),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s12,
+              children: [
+                WaxSealBadge(
+                  label: l10n.t(badgeKey),
+                  status: st.installed && st.permissionGranted
+                      ? WaxSealStatus.ok
+                      : WaxSealStatus.neutral,
+                ).align(AlignmentDirectional.centerStart),
+                InkText.compact(
+                  l10n.t(L10nKey.settingsAgentTermuxDesc),
+                  color: theme.inkSecondary,
+                ),
+                if (note case (final key, final color))
+                  FolioSurface(
+                    child: InkText.caption(l10n.t(key), color: color),
+                  ),
+                FolioSurface(
+                  child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
+                ),
+              ],
             ),
           ],
           actions: [
-            _modalAction(
+            _modalBtn(
               l10n,
               L10nKey.settingsAgentTermuxCopyCmd,
-              () => controller.copyText(status.setupCommand),
+              () => widget.controller.copyText(st.setupCommand),
             ),
-            if (status.installed)
-              _modalAction(
+            if (st.installed)
+              _modalBtn(
                 l10n,
                 L10nKey.settingsAgentTermuxOpenApp,
                 BistrePowerGuardHost.openTermuxApp,
               ),
             if (needsGrant) ...[
-              _modalAction(
+              _modalBtn(
                 l10n,
                 L10nKey.settingsSleepAndroidOpenAppInfo,
                 BistrePowerGuardHost.openAndroidAppSettings,
               ),
-              _modalAction(
+              _modalBtn(
                 l10n,
                 L10nKey.settingsAgentTermuxGrant,
-                requestPermission,
+                _requestPermission,
                 primary: true,
               ),
             ],
           ],
         );
       },
-    ),
-  );
+    );
+  }
 }

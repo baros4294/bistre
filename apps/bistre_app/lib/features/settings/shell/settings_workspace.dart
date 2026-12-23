@@ -15,7 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'settings_error_banner.dart';
-import 'settings_helpers.dart' show settingsHoverTile;
+import 'settings_helpers.dart' show buildSettingsHoverTile;
 import 'settings_mobile.dart';
 import 'settings_rows.dart' show buildSettingsSearchField;
 import 'settings_search_registry.dart';
@@ -389,7 +389,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     String label,
     bool selected,
     VoidCallback onTap,
-  ) => settingsHoverTile(
+  ) => buildSettingsHoverTile(
     label: label,
     selected: selected,
     borderRadius: BistreRadius.card,

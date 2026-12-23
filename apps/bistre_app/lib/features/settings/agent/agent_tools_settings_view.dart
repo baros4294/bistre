@@ -241,21 +241,27 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           controller: subTabScroll,
           padding: settingsPagePadding(context, top: 22, bottom: 32),
           children: [
-            SettingsSubTabBar<AgentSubTab>(
-              keyPrefix: 'agent',
-              options: kAgentSubTabs,
-              selected: subTab,
-              onSelected: selectSubTab,
-              semanticsLabel: _l.t(L10nKey.settingsTabAgent),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s16,
+              children: [
+                buildSettingsSubTabBar<AgentSubTab>(
+                  context,
+                  keyPrefix: 'agent',
+                  options: kAgentSubTabs,
+                  selected: subTab,
+                  onSelected: selectSubTab,
+                  semanticsLabel: _l.t(L10nKey.settingsTabAgent),
+                ),
+                if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
+                if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
+                if (subTab == AgentSubTab.memory)
+                  MemorySkillsSettingsView(
+                    controller: widget.controller,
+                    embedded: true,
+                  ),
+              ],
             ),
-            const SizedBox(height: BistreSpacing.s16),
-            if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
-            if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
-            if (subTab == AgentSubTab.memory)
-              MemorySkillsSettingsView(
-                controller: widget.controller,
-                embedded: true,
-              ),
           ],
         ),
       ),
@@ -268,7 +274,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       BistreSettingsSection(
         title: tr(L10nKey.chatPersistentMode),
         children: [
-          SettingsToggleRow(
+          settingsToggleRow(
             anchorKey: 'agent.persistent_mode',
             label: tr(L10nKey.settingsAgentPersistentMode),
             description: tr(L10nKey.settingsAgentPersistentModeHint),
@@ -278,7 +284,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
@@ -342,7 +347,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      const SizedBox(height: 16),
       LayoutBuilder(
         builder: (context, constraints) {
           final dir = Directionality.of(context);
@@ -410,17 +414,13 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           );
         },
       ),
-      const SizedBox(height: 16),
       ShellPrefixAllowlistCard(controller: ctrl),
-      const SizedBox(height: 16),
-      if (ctrl.workspaceHooks case final hooks?) ...[
+      if (ctrl.workspaceHooks case final hooks?)
         buildWorkspaceHooksCard(
           _l,
           hooks: hooks,
           onAllow: () => unawaited(ctrl.approveWorkspaceHooks()),
         ),
-        const SizedBox(height: 16),
-      ],
       WebSearchSettingsCard(controller: ctrl),
     ];
   }
@@ -566,36 +566,44 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ),
       ),
-      const SizedBox(height: 16),
       BistreSettingsSection(
         title: tr(L10nKey.settingsSleepSectionTitle),
         subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
         children: [
-          SettingsToggleRow(
-            anchorKey: 'agent.keep_awake',
-            label: tr(L10nKey.settingsSleepKeepAwake),
-            value: s.keepAwakeWhileRunning,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (v) => patch(s.copyWith(keepAwakeWhileRunning: v)),
-          ),
-          if (ctrl.powerStatus.daemonConnected)
-            SettingsToggleRow(
-              label: tr(L10nKey.settingsSleepDaemonActive),
-              description: tr(L10nKey.settingsSleepDaemonActiveDesc),
-              value: s.daemonKeepAliveWhenActive,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(s.copyWith(daemonKeepAliveWhenActive: v)),
+          for (final (anc, lbl, dsc, val, fn) in [
+            (
+              'agent.keep_awake',
+              L10nKey.settingsSleepKeepAwake,
+              null,
+              s.keepAwakeWhileRunning,
+              (bool v) => s.copyWith(keepAwakeWhileRunning: v),
             ),
-          if (Platform.isWindows)
-            SettingsToggleRow(
-              anchorKey: 'agent.windows_battery',
-              label: tr(L10nKey.settingsSleepWindowsBattery),
-              description: tr(L10nKey.settingsSleepWindowsBatteryDesc),
-              value: s.windowsKeepAwakeOnBattery,
+            if (ctrl.powerStatus.daemonConnected)
+              (
+                null,
+                L10nKey.settingsSleepDaemonActive,
+                L10nKey.settingsSleepDaemonActiveDesc,
+                s.daemonKeepAliveWhenActive,
+                (bool v) => s.copyWith(daemonKeepAliveWhenActive: v),
+              ),
+            if (Platform.isWindows)
+              (
+                'agent.windows_battery',
+                L10nKey.settingsSleepWindowsBattery,
+                L10nKey.settingsSleepWindowsBatteryDesc,
+                s.windowsKeepAwakeOnBattery,
+                (bool v) => s.copyWith(windowsKeepAwakeOnBattery: v),
+              ),
+          ])
+            settingsToggleRow(
+              anchorKey: anc,
+              label: tr(lbl),
+              description: dsc == null ? null : tr(dsc),
+              value: val,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(s.copyWith(windowsKeepAwakeOnBattery: v)),
+              onChanged: (v) => patch(fn(v)),
             ),
-          SettingsDropdownRow<String>(
+          settingsDropdownRow<String>(
             anchorKey: 'agent.unattended_policy',
             dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
             label: tr(L10nKey.settingsSleepUnattendedPolicy),
@@ -609,7 +617,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
           if (!(Platform.isLinux &&
               (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
-            SettingsToggleRow(
+            settingsToggleRow(
               key: const ValueKey('agent_phone_use_row'),
               anchorKey: isAndroid ? 'agent.phone_use' : 'agent.computer_use',
               label: tr(
@@ -642,14 +650,12 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, _l),
         ],
       ),
-      if (isAndroid) ...[
-        const SizedBox(height: 16),
+      if (isAndroid)
         AndroidTermuxBridgeCard(
           controller: ctrl,
           onToggle: (v) => unawaited(_toggleTermuxBridge(v)),
           onRequestGrant: () => unawaited(_requestTermuxGrant()),
         ),
-      ],
     ];
   }
 }

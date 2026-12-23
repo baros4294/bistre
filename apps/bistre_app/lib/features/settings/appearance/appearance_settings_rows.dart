@@ -12,7 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
-import '../shell/settings_helpers.dart' show settingsHoverTile;
+import '../shell/settings_helpers.dart' show buildSettingsHoverTile;
 import '../shell/settings_rows.dart';
 
 class AccentSwatchPill extends StatelessWidget {
@@ -34,7 +34,7 @@ class AccentSwatchPill extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return TapTargetExpander(
       minSize: minTapTarget,
-      child: settingsHoverTile(
+      child: buildSettingsHoverTile(
         label: label,
         selected: selected,
         borderRadius: BistreRadius.full,
@@ -163,12 +163,12 @@ Widget buildAppearanceFontPickerList(
           fadeColor: theme.bgElevated,
           child: ListView.builder(
             itemCount: count,
-            itemBuilder: (ctx, i) {
+            itemBuilder: (_, i) {
               Widget tile(String label, bool sel, VoidCallback onTap) =>
                   TapTargetExpander(
                     minSize: minTapTarget,
                     child: buildSettingsOptionTile(
-                      ctx,
+                      context,
                       label: label,
                       selected: sel,
                       minHeight: 32,
