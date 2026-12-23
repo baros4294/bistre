@@ -173,7 +173,7 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     .to_owned())
 }
 
-async fn stage_and_diff_worktree(
+async fn capture_worktree_diff(
     git_exe: &Path,
     wt: &Path,
     base: &str,
@@ -218,7 +218,7 @@ pub(crate) async fn preview_worktree_diff(
     }
     let git_exe = resolve_git_exe()?;
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-    stage_and_diff_worktree(&git_exe, wt, base).await
+    capture_worktree_diff(&git_exe, wt, base).await
 }
 
 async fn run_git_apply_step(
@@ -253,7 +253,7 @@ async fn apply_or_check_worktree_diff(
         Path::new(&state.source_root),
     );
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-    let preview = stage_and_diff_worktree(&git_exe, wt, base).await?;
+    let preview = capture_worktree_diff(&git_exe, wt, base).await?;
     if preview.unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }

@@ -186,7 +186,7 @@ fn overlay_git_dirty_paths_skips_symlinks() -> TestResult {
 }
 
 #[tokio::test]
-async fn preview_and_check_worktree_leave_source_root_unmodified_until_apply() -> TestResult {
+async fn worktree_preview_check_preserve_source_root() -> TestResult {
     if resolve_trusted_system_exe("git").is_none() {
         return Ok(());
     }

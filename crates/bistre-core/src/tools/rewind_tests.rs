@@ -308,7 +308,7 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
 }
 
 #[tokio::test]
-async fn get_checkpoint_diff_returns_forward_diff_without_modifying_disk() -> TestResult {
+async fn checkpoint_diff_returns_forward_patch_readonly() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
