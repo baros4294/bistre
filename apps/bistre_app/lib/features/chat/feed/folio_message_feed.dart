@@ -20,7 +20,6 @@ import '../overlays/floating_voice_pill.dart';
 import '../overlays/message_nav_rail.dart';
 import '../timeline/committed_tool_steps.dart';
 import '../timeline/turn_timeline.dart';
-import '../timeline/unified_thinking_tool_drawer.dart';
 import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_message_cards.dart';
@@ -740,38 +739,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     _entryMatchesNodeId(entry, _revealNodeId!))
                 ? _revealKey
                 : null;
-            final asked = askUserQuestionOf(visibleNodes, nodeIndex);
-            final Widget? specialCard = asked != null
-                ? AskUserCard(
-                    question: asked,
-                    onAnswer:
-                        nodeIndex + 1 == visibleNodes.length &&
-                            !ctrl.isStreaming
-                        ? (option) => unawaited(ctrl.submitPassage(option))
-                        : null,
-                  )
-                : isToolStepNode(node) && turnGroup != null
-                ? UnifiedThinkingToolDrawer(
-                    steps: turnGroup.steps,
-                    totalDurationMs: turnGroup.totalDurationMs,
-                    hasSignature: turnGroup.hasSignature,
-                    renderMath: ctrl.uiPrefs.renderMathFormulas,
-                    foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onCopyCode: ctrl.copyCode,
-                    onQuoteThinking: widget.onReplyToPassage,
-                    onRewindCheckpoint: rewindCheckpoint,
-                    onOpenLink: ctrl.openLink,
-                    onOpenAttachment: ctrl.openSentAttachment,
-                    attachmentPathResolver: ctrl.sentAttachmentPath,
-                  )
-                : node.role == 'compaction_summary'
-                ? CompactionSummaryCard(node: node, ctrl: ctrl)
-                : node.role == 'user' && (node.usageMeta?.goalCheck ?? false)
-                ? const GoalCheckNote()
-                : node.role == 'user' && (node.usageMeta?.bgTaskWakeup ?? false)
-                ? BackgroundTaskWakeupNote(node: node)
-                : null;
+            final specialCard = buildSpecialFeedCard(
+              ctrl: ctrl,
+              visibleNodes: visibleNodes,
+              node: node,
+              nodeIndex: nodeIndex,
+              turnGroup: turnGroup,
+              onReplyToPassage: widget.onReplyToPassage,
+              onRewindCheckpoint: rewindCheckpoint,
+            );
             if (specialCard != null) {
               return ReadingColumn(key: revealKey, child: specialCard);
             }

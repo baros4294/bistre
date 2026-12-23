@@ -121,3 +121,40 @@ Widget buildAssistantToolsSection(
     ],
   );
 }
+
+/// Optional milli-scaled parameter slider row (e.g. temperature, top-p) for
+/// `AssistantsSettingsView`.
+Widget buildAssistantMilliSliderRow(
+  BistreLocalizationController l10n, {
+  String? anchorKey,
+  required L10nKey labelKey,
+  required int? milli,
+  required int defaultMilli,
+  required double min,
+  required double max,
+  required bool reduceMotionOverride,
+  required ValueChanged<int?> onChanged,
+}) {
+  final val = (milli ?? defaultMilli) / 1000.0;
+  final label = l10n.t(labelKey);
+  return SettingsToggleRow(
+    anchorKey: anchorKey,
+    label: label,
+    description: milli != null
+        ? val.toStringAsFixed(2)
+        : l10n.t(L10nKey.settingsAssistantsModelDefaultNotSent),
+    value: milli != null,
+    reduceMotionOverride: reduceMotionOverride,
+    onChanged: (on) => onChanged(on ? defaultMilli : null),
+    bottom: milli != null
+        ? BistreSlider(
+            value: val,
+            min: min,
+            max: max,
+            step: 0.05,
+            semanticsLabel: label,
+            onChanged: (v) => onChanged((v * 1000).round()),
+          )
+        : null,
+  );
+}
