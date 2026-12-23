@@ -226,6 +226,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         ? '${specs[i].$2}'
                         : (specs[i].$2! / specs[i].$4).toStringAsFixed(2),
                     color: theme.accentBrass,
+                    tabularFigures: true,
                   ),
                 ],
               ),

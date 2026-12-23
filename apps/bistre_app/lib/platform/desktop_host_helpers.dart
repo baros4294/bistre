@@ -37,20 +37,16 @@ Future<bool> playWavBytesImpl(
   MethodChannel channel,
   List<int> wavBytes, {
   bool waitForCompletion = false,
-}) async {
-  if (wavBytes.isEmpty) return false;
-  if (Platform.isLinux) {
-    return playLinuxWavBytesImpl(
-      wavBytes,
-      waitForCompletion: waitForCompletion,
-    );
-  }
-  if (!(Platform.isWindows || Platform.isAndroid)) return false;
-  return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
-    'bytes': Uint8List.fromList(wavBytes),
-    'waitForCompletion': waitForCompletion,
-  });
-}
+}) => wavBytes.isEmpty
+    ? Future<bool>.value(false)
+    : Platform.isLinux
+    ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
+    : (Platform.isWindows || Platform.isAndroid)
+    ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
+        'bytes': Uint8List.fromList(wavBytes),
+        'waitForCompletion': waitForCompletion,
+      })
+    : Future<bool>.value(false);
 
 Future<bool> playLinuxWavBytesImpl(
   List<int> wavBytes, {
@@ -93,11 +89,8 @@ String linuxAutostartEntryImpl(String executable) {
     RegExp(r'["`$\\]'),
     (m) => m[0] == '\\' ? r'\\\\' : '\\${m[0]}',
   );
-  return '[Desktop Entry]\n'
-      'Type=Application\n'
-      'Name=Bistre\n'
-      'Exec="$quoted"\n'
-      'X-GNOME-Autostart-enabled=true\n';
+  return '[Desktop Entry]\nType=Application\nName=Bistre\n'
+      'Exec="$quoted"\nX-GNOME-Autostart-enabled=true\n';
 }
 
 Future<bool> speakTextAloudImpl(
@@ -157,15 +150,11 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
     'outputText': msg,
   };
   try {
-    final res = Platform.isAndroid
-        ? await phoneUseChannel.invokeMethod<Map<Object?, Object?>>(
-            'phoneUse',
-            action,
-          )
-        : await desktopChannel.invokeMethod<Map<Object?, Object?>>(
-            'computerUse',
-            action,
-          );
+    final res = await (Platform.isAndroid ? phoneUseChannel : desktopChannel)
+        .invokeMethod<Map<Object?, Object?>>(
+          Platform.isAndroid ? 'phoneUse' : 'computerUse',
+          action,
+        );
     if (res == null) return fail(tr(L10nKey.hostActionNoResult));
     return <String, Object?>{
       'ok': res['ok'] as bool? ?? false,

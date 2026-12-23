@@ -143,13 +143,7 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
               radius: BistreRadius.chip,
               border: theme.borderHairline,
               child: BistreSpacing.xy(6, 2).pad(
-                Text(
-                  k,
-                  style: BistreTypography.codeBlock(
-                    theme.inkMuted,
-                    config: theme.typography,
-                  ).copyWith(fontSize: 11, height: 14 / 11),
-                ),
+                InkText(k, role: InkTextRole.kbdKey, color: theme.inkMuted),
               ),
             ),
         ],

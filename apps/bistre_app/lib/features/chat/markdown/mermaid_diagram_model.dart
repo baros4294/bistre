@@ -23,34 +23,25 @@ typedef MermaidLayoutMetrics = ({
 /// Builds a direction-aware `TextPainter` with generous leading for Arabic/Vietnamese glyphs.
 TextPainter buildMermaidTextPainter(
   String text,
-  double fontSize,
-  String? fontFamily, [
-  Color? color,
-]) => TextPainter(
-  text: TextSpan(
-    text: text,
-    style: TextStyle(
-      fontFamily: fontFamily,
-      fontSize: fontSize,
-      height: 1.35,
-      fontWeight: FontWeight.w500,
-      color: color,
-    ),
-  ),
+  TextStyle style, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) => TextPainter(
+  text: TextSpan(text: text, style: style),
   textAlign: TextAlign.center,
   maxLines: 3,
   ellipsis: '…',
   textDirection: contentDirection(text) ?? TextDirection.ltr,
+  textScaler: textScaler,
 );
 
 /// Measures rendered text height for a Mermaid node or edge label and disposes immediately.
 double measureMermaidTextHeight(
   String text,
   double width,
-  double fontSize,
-  String? fontFamily,
-) {
-  final tp = buildMermaidTextPainter(text, fontSize, fontFamily);
+  TextStyle style, {
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final tp = buildMermaidTextPainter(text, style, textScaler: textScaler);
   debugMermaidTextPainters++;
   try {
     tp.layout(maxWidth: width);
@@ -152,16 +143,16 @@ ParsedMermaidDiagram parseMermaidDiagram(String raw) {
       parseSteps: work.steps,
     );
   }
-  final header = lines.first.toLowerCase();
-  final isSeq = header.startsWith('sequencediagram');
-  final isState = header.startsWith('statediagram');
-  final isEr = header.startsWith('erdiagram');
-  final horizontal = header.contains(' lr') || header.contains(' rl') || isEr;
-  final kind = isSeq
-      ? 'sequence'
-      : (isState ? 'state' : (isEr ? 'er' : 'flowchart'));
-  final nodeMap = <String, MermaidDiagramNode>{};
-  final edges = <MermaidDiagramEdge>[];
+  final header = lines.first.toLowerCase(),
+      isSeq = header.startsWith('sequencediagram'),
+      isState = header.startsWith('statediagram'),
+      isEr = header.startsWith('erdiagram'),
+      horizontal = header.contains(' lr') || header.contains(' rl') || isEr,
+      kind = isSeq
+          ? 'sequence'
+          : (isState ? 'state' : (isEr ? 'er' : 'flowchart'));
+  final nodeMap = <String, MermaidDiagramNode>{},
+      edges = <MermaidDiagramEdge>[];
 
   for (var idx = 1; idx < lines.length; idx++) {
     final line = lines[idx];
@@ -192,8 +183,7 @@ List<String> _scanMermaidLines(String raw, _MermaidWorkCounter work) {
     final nl = raw.indexOf('\n', pos);
     final end = nl < 0 ? len : nl;
     work.steps += (end - pos) + 1;
-    var start = pos;
-    var trimEnd = end;
+    var start = pos, trimEnd = end;
     while (start < trimEnd && _isAsciiSpace(raw.codeUnitAt(start))) {
       start++;
     }
@@ -214,12 +204,7 @@ String _registerMermaidNode(
   _MermaidWorkCounter work,
 ) {
   final cleaned = rawToken.trim();
-  final len = cleaned.length;
-  var idEnd = 0;
-  while (idEnd < len && _isMermaidIdChar(cleaned.codeUnitAt(idEnd))) {
-    idEnd++;
-    work.steps++;
-  }
+  final idEnd = _scanMermaidIdEnd(cleaned, 0, work);
   if (idEnd == 0) {
     nodeMap.putIfAbsent(
       cleaned,
@@ -227,8 +212,8 @@ String _registerMermaidNode(
     );
     return cleaned;
   }
-  final id = cleaned.substring(0, idEnd);
-  final label = _extractNodeLabel(cleaned, id, idEnd, work);
+  final id = cleaned.substring(0, idEnd),
+      label = _extractNodeLabel(cleaned, id, idEnd, work);
   nodeMap.putIfAbsent(id, () => MermaidDiagramNode(id: id, label: label));
   return id;
 }
@@ -285,22 +270,19 @@ void _parseSequenceLine(
   String line,
   _MermaidWorkCounter work,
 ) {
-  final int kwEnd;
-  if (line.startsWith('participant')) {
-    kwEnd = 11;
-  } else if (line.startsWith('actor')) {
-    kwEnd = 5;
-  } else {
+  final kwEnd = line.startsWith('participant')
+      ? 11
+      : (line.startsWith('actor') ? 5 : 0);
+  if (kwEnd == 0 ||
+      kwEnd >= line.length ||
+      !_isAsciiSpace(line.codeUnitAt(kwEnd))) {
     return null;
   }
-  if (kwEnd >= line.length || !_isAsciiSpace(line.codeUnitAt(kwEnd))) {
-    return null;
-  }
-  final idStart = _skipMermaidSpaces(line, kwEnd, work);
-  final idEnd = _scanMermaidIdEnd(line, idStart, work);
+  final idStart = _skipMermaidSpaces(line, kwEnd, work),
+      idEnd = _scanMermaidIdEnd(line, idStart, work);
   if (idEnd == idStart) return null;
-  final id = line.substring(idStart, idEnd);
-  final afterId = _skipMermaidSpaces(line, idEnd, work);
+  final id = line.substring(idStart, idEnd),
+      afterId = _skipMermaidSpaces(line, idEnd, work);
   if (afterId >= line.length) return (id, id);
   if (afterId + 2 < line.length &&
       line.startsWith('as', afterId) &&
@@ -415,12 +397,12 @@ _GraphOp? _scanGraphOperator(String line, _MermaidWorkCounter work) {
   int i,
   _MermaidWorkCounter work,
 ) {
-  if (line.startsWith('-.->', i)) {
-    return ((start: i, end: i + 4, label: '', dashed: true), i + 4);
-  }
-  if (line.startsWith('-->', i)) {
-    return ((start: i, end: i + 3, label: '', dashed: false), i + 3);
-  }
+  final first = line.startsWith('-.->', i)
+      ? ((start: i, end: i + 4, label: '', dashed: true), i + 4)
+      : line.startsWith('-->', i)
+      ? ((start: i, end: i + 3, label: '', dashed: false), i + 3)
+      : null;
+  if (first != null) return first;
   final len = line.length;
   if (i + 2 < len &&
       line.codeUnitAt(i + 1) == 0x2D &&
@@ -439,21 +421,19 @@ _GraphOp? _scanGraphOperator(String line, _MermaidWorkCounter work) {
   return (null, i + 1);
 }
 
-int _skipMermaidSpaces(String s, int i, _MermaidWorkCounter work) {
-  while (i < s.length && _isAsciiSpace(s.codeUnitAt(i))) {
+int _scanWhile(String s, int i, _MermaidWorkCounter w, bool Function(int) p) {
+  while (i < s.length && p(s.codeUnitAt(i))) {
     i++;
-    work.steps++;
+    w.steps++;
   }
   return i;
 }
 
-int _scanMermaidIdEnd(String s, int i, _MermaidWorkCounter work) {
-  while (i < s.length && _isMermaidIdChar(s.codeUnitAt(i))) {
-    i++;
-    work.steps++;
-  }
-  return i;
-}
+int _skipMermaidSpaces(String s, int i, _MermaidWorkCounter work) =>
+    _scanWhile(s, i, work, _isAsciiSpace);
+
+int _scanMermaidIdEnd(String s, int i, _MermaidWorkCounter work) =>
+    _scanWhile(s, i, work, _isMermaidIdChar);
 
 bool _isAsciiSpace(int cu) => cu == 0x20 || cu == 0x09 || cu == 0x0D;
 
