@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart' show bidiIsolateLtr;
 import 'content_direction.dart';
 
 /// Per-message inline find highlight state passed into `MarkdownFolioView`.
@@ -261,20 +262,71 @@ void appendHighlightedTextSpans(
       [TextSpan(text: text, style: style)],
 );
 
+/// Maximum character length for rendering a single-line inline code span as an unbroken pill.
+const int kInlineCodePillMaxChars = 24;
+
 TextStyle inlineCodeTextStyle(BistreThemeData theme, TextStyle currentStyle) =>
     BistreTypography.codeBlock(
       theme.accentBrass,
       config: theme.typography,
     ).copyWith(
       backgroundColor: theme.bgSurface.withValues(
-        alpha: theme.isDark ? 0.65 : 0.90,
+        alpha: theme.isDark ? 0.45 : 0.65,
       ),
       fontSize: (theme.typography.baseFontSizePx - 1.5).clamp(11.0, 22.0),
+      height: 1.18,
       fontStyle: FontStyle.normal,
       fontWeight: currentStyle.fontWeight,
       decoration: currentStyle.decoration,
       decorationColor: currentStyle.decorationColor,
     );
+
+/// Builds a baseline-aligned rounded pill `WidgetSpan` for short single-line inline code,
+/// or a highlighted `TextSpan` for long/multi-line code so it wraps cleanly.
+InlineSpan buildInlineCodeSpan(
+  String code,
+  TextStyle currentStyle,
+  BistreThemeData theme,
+  SearchHighlightCursor? cursor,
+  bool isRtl,
+) {
+  final isolated = isRtl ? bidiIsolateLtr(code) : code;
+  final style = inlineCodeTextStyle(theme, currentStyle);
+  final isPill =
+      code.isNotEmpty &&
+      code.length <= kInlineCodePillMaxChars &&
+      !code.contains('\n') &&
+      !code.contains('\r');
+  final runStyle = isPill
+      ? style.copyWith(
+          backgroundColor: theme.bgSurface.withValues(alpha: 0),
+          height: 1.24,
+        )
+      : style;
+  final content =
+      buildHighlightedSingleSpan(isolated, runStyle, theme, cursor) ??
+      TextSpan(text: isolated, style: runStyle);
+  if (!isPill) return content;
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.65 : 0.90),
+        borderRadius: BistreRadius.tiny,
+      ),
+      child: BistreSpacing.xy(5, 1).pad(
+        Text.rich(
+          content,
+          textDirection: isRtl ? TextDirection.ltr : null,
+          textScaler: TextScaler.noScaling,
+          maxLines: 1,
+          softWrap: false,
+        ),
+      ),
+    ),
+  );
+}
 
 TextSpan? buildHighlightedSingleSpan(
   String text,
