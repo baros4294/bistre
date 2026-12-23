@@ -51,10 +51,7 @@ impl S3Backend {
             || clean_bucket.contains("..")
             || clean_bucket.chars().any(char::is_control)
         {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "sync_s3_bucket_invalid",
-            ));
+            return Err(crate::tool_spill::err_invalid("sync_s3_bucket_invalid"));
         }
         let clean_access = access_key.trim();
         if clean_access.is_empty() || secret_key.trim().is_empty() {

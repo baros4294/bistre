@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'selection_quote_cases.dart';
 
 List<String?> _mockClipboard(WidgetTester tester) {
   final box = <String?>[null];
@@ -686,4 +687,6 @@ void main() {
       expect(checkIconsIn(unselFrame), findsNothing);
     },
   );
+
+  registerSelectionQuoteCases();
 }

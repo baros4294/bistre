@@ -40,9 +40,9 @@ class BistreScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final pad = MediaQuery.paddingOf(context);
-    final insets = MediaQuery.viewInsetsOf(context);
+    final theme = BistreTheme.of(context),
+        pad = MediaQuery.paddingOf(context),
+        insets = MediaQuery.viewInsetsOf(context);
     return ColoredBox(
       color: theme.bgCanvas,
       child: pad
@@ -261,9 +261,9 @@ class _EngravedButtonState extends State<EngravedButton> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final enabled = widget.onPressed != null;
-    final minH = widget.compact ? 34.0 : 38.0;
+    final theme = BistreTheme.of(context),
+        enabled = widget.onPressed != null,
+        minH = widget.compact ? 34.0 : 38.0;
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(

@@ -4,7 +4,7 @@
 //! (`history_open`), so nothing a summary left out is lost (Spec 04, ADR-0005).
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ToolRiskTier, TrustPreset,
+    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, TrustPreset,
 };
 use bistre_storage::{ScopedHistoryQuery, StorageHandle};
 use serde_json::{Value, json};
@@ -53,14 +53,7 @@ fn search_schema() -> Value {
     json!({
         "name": SEARCH,
         "description": format!("Search the earlier messages of this chat that a summary condensed; their full text is still saved. Defaults strictly to this chat; set cross_thread=true to explicitly recall non-private chats in the same workspace. Returns up to {MAX_MATCHES} matches with message ids for {OPEN}."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": { "type": "string", "description": "Words to find." },
-                "cross_thread": { "type": "boolean", "description": "Optional explicit opt-in to search other non-private chats in the same workspace (default false)." }
-            },
-            "required": ["query"]
-        }
+        "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to find."},"cross_thread":{"type":"boolean","description":"Optional explicit opt-in to search other non-private chats in the same workspace (default false)."}},"required":["query"]}"#)
     })
 }
 
@@ -68,14 +61,7 @@ fn open_schema() -> Value {
     json!({
         "name": OPEN,
         "description": format!("Open one saved message of this chat in full by its id (from {SEARCH}). Long messages come in parts of {MAX_OPEN_CHARS} characters; pass the offset the last part names to read on."),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "id": { "type": "string" },
-                "offset": { "type": "integer", "minimum": 0 }
-            },
-            "required": ["id"]
-        }
+        "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"id":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["id"]}"#)
     })
 }
 
@@ -91,23 +77,14 @@ pub(crate) fn dispatch(
         SEARCH => search(storage, thread_id, &branch, pin.as_deref(), args)?,
         OPEN => open(&branch, pin.as_deref(), args)?,
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "unknown_tool",
-            ));
+            return Err(crate::tool_spill::err_invalid("unknown_tool"));
         }
     };
-    Ok(ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
+    Ok(ToolExecutionOutput::readonly(
+        tool_name,
         summary,
         output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    })
+    ))
 }
 
 /// The branch ending at the chat's active head (a run's tool results extend it), filtered for
@@ -302,10 +279,7 @@ fn search(
         .map(str::to_owned)
         .collect();
     if words.is_empty() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "empty_query",
-        ));
+        return Err(crate::tool_spill::err_invalid("empty_query"));
     }
     let workspace_root = if allow_cross_thread {
         crate::projects::workspace_roots_for(storage, Some(thread_id))?
@@ -388,10 +362,7 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
     };
     let total = node.content.chars().count();
     if offset > total || (offset == total && offset > 0) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "offset_past_end",
-        ));
+        return Err(crate::tool_spill::err_invalid("offset_past_end"));
     }
     let mut part: String = node
         .content

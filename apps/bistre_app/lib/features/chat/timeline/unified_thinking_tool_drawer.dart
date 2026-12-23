@@ -608,15 +608,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
+        spacing: 6,
         children: [
-          for (var k = 0; k < rows.length; k++) ...[
-            if (k > 0) const SizedBox(height: 6),
-            rows[k],
-          ],
-          if (rows.length > 4 && !_hasPendingApproval) ...[
-            const SizedBox(height: 6),
+          ...rows,
+          if (rows.length > 4 && !_hasPendingApproval)
             _collapseBtn(l10n).align(AlignmentDirectional.centerEnd),
-          ],
         ],
       ),
     );

@@ -220,22 +220,20 @@ class BistreMotion {
       copiedFeedback = Duration(milliseconds: 1400);
   static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
 
+  static SpringDescription _spring(double s, [double r = 1]) =>
+      SpringDescription.withDampingRatio(mass: 1, stiffness: s, ratio: r);
+
   /// Shared spring physics specs (single source of truth across all design primitives).
-  static final SpringDescription pressScaleSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 680, ratio: 0.78);
-  static final SpringDescription hoverLiftSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 560);
-  static final SpringDescription sliderThumbSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 520);
-  static final SpringDescription disclosureSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 420);
+  static final SpringDescription pressScaleSpring = _spring(680, 0.78),
+      hoverLiftSpring = _spring(560),
+      sliderThumbSpring = _spring(520),
+      disclosureSpring = _spring(420),
+      toastPopSpring = _spring(580);
   static const SpringDescription drawerSettleSpring = SpringDescription(
     mass: 1.0,
     stiffness: 380.0,
     damping: 39.0,
   );
-  static final SpringDescription toastPopSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 580);
 
   static const Tolerance springTolerance = Tolerance(
     distance: 0.002,

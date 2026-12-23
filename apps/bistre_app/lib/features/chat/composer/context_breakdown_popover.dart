@@ -144,15 +144,15 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   }
 
   Widget _buildMain() {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final b = widget.breakdown;
-    final limit = b.limitTokens ?? widget.limitTokens;
-    final used = b.totalSent;
-    final sent = b.categories.where((c) => c.sent && c.tokens > 0).toList();
-    final notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
-    final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
-    final free = limit == null ? 0 : math.max(0, limit - used - reserve);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        b = widget.breakdown,
+        limit = b.limitTokens ?? widget.limitTokens,
+        used = b.totalSent;
+    final sent = b.categories.where((c) => c.sent && c.tokens > 0).toList(),
+        notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
+    final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit),
+        free = limit == null ? 0 : math.max(0, limit - used - reserve);
     final hasDrill = b.mcp.isNotEmpty;
     final bar = [
       for (final c in sent) (c.tokens, _colorFor(theme, c.kind)),
@@ -332,8 +332,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     );
     double w(String s, TextStyle st) =>
         measureSingleLineWidth(s, st, textDirection: dir, textScaler: scaler);
-    var tokW = 56.0;
-    var pctW = 42.0;
+    var tokW = 56.0, pctW = 42.0;
     for (final r in rows) {
       tokW = math.max(tokW, w(r.t, metaSt));
       pctW = math.max(pctW, w(r.p, metaSt));
@@ -383,14 +382,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         forceStacked: lo.stack,
         label: Row(
           children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: r.d,
-                borderRadius: BistreRadius.tiny,
-                border: r.brd ? Border.all(color: theme.borderControl) : null,
-              ),
+            bistrePanel(
+              r.d,
+              radius: BistreRadius.tiny,
+              border: r.brd ? theme.borderControl : null,
+              child: const SizedBox.square(dimension: 8),
             ),
             const SizedBox(width: 8),
             InkText.compact(r.l).exp,

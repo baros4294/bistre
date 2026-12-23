@@ -117,12 +117,11 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
           widget.onReadClipboardAttachments ??
           BistreDesktopHost.clipboardAttachments;
       final media = await readFiles();
-      var attached = false;
+      final before = ctrl.attachments.length;
       for (final path in media.files) {
-        final before = ctrl.attachments.length;
         ctrl.attachLocalFile(path);
-        if (ctrl.attachments.length > before) attached = true;
       }
+      var attached = ctrl.attachments.length > before;
       if (!attached && media.png != null && media.png!.isNotEmpty) {
         attached = await ctrl.attachInsertedImage(
           mimeType: 'image/png',

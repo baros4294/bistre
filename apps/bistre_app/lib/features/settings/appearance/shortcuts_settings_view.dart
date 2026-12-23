@@ -57,20 +57,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   ) {
     if (combo.isEmpty) return 0;
     final keys = combo.split('+');
-    var total = 0.0;
-    for (var i = 0; i < keys.length; i++) {
-      if (i > 0) total += 4;
-      // 16 px horizontal padding + 2 px border.
-      total +=
-          measureSingleLineWidth(
-            keys[i],
-            style,
-            textDirection: dir,
-            textScaler: scaler,
-          ) +
-          18;
-    }
-    return total;
+    // 16 px horizontal padding + 2 px border per keycap, 4 px gap between keycaps.
+    return (keys.length - 1) * 4.0 +
+        keys.fold(
+          0.0,
+          (sum, k) =>
+              sum +
+              18 +
+              measureSingleLineWidth(
+                k,
+                style,
+                textDirection: dir,
+                textScaler: scaler,
+              ),
+        );
   }
 
   @override
@@ -200,23 +200,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     required Widget leading,
     required Widget trailing,
     bool flexTrailing = false,
-  }) {
-    if (stacked) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: [leading, trailing],
-      );
-    }
-    return Row(
-      children: [
-        leading.exp,
-        const SizedBox(width: 12),
-        if (flexTrailing) trailing.flexible else trailing,
-      ],
-    );
-  }
+  }) => stacked
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [leading, trailing],
+        )
+      : Row(
+          children: [
+            leading.exp,
+            const SizedBox(width: 12),
+            if (flexTrailing) trailing.flexible else trailing,
+          ],
+        );
 
   @override
   Widget build(BuildContext context) {

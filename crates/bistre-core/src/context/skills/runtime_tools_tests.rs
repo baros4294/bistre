@@ -1,5 +1,6 @@
 use super::*;
 use crate::tools::classify_tool_risk;
+use bistre_protocol::ToolRiskTier;
 use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -28,6 +29,7 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
     let ws = tmp.path().join("ws");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("skills.sqlite"))?;
     write_skill_fixture(
         &data_dir.join("skills").join("code-review"),
         "Code Review",
@@ -42,6 +44,7 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
     )?;
 
     let app_out = dispatch_skill_resource(
+        &storage,
         &data_dir,
         std::slice::from_ref(&ws),
         &json!({"slug": "app:code-review", "rel_path": "refs/checklist.md"}),
@@ -50,6 +53,7 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
     assert_eq!(app_out.output_text, "app-resource-ok");
 
     let ws_out = dispatch_skill_resource(
+        &storage,
         &data_dir,
         std::slice::from_ref(&ws),
         &json!({"slug": "ws0:rust-lint", "rel_path": "notes.txt"}),
@@ -60,11 +64,37 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
 }
 
 #[test]
+fn skill_resource_reads_app_skill_with_non_canonical_data_dir() -> TestResult {
+    let tmp = tempdir()?;
+    let real_data = tmp.path().join("data");
+    std::fs::create_dir_all(tmp.path().join("alias"))?;
+    let non_canon_data = tmp.path().join("alias").join("..").join("data");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("noncanon.sqlite"))?;
+    write_skill_fixture(
+        &real_data.join("skills").join("code-review"),
+        "Code Review",
+        "refs/checklist.md",
+        "non-canon-ok",
+    )?;
+
+    let out = dispatch_skill_resource(
+        &storage,
+        &non_canon_data,
+        &[],
+        &json!({"slug": "app:code-review", "rel_path": "refs/checklist.md"}),
+    )?;
+    assert!(out.ok);
+    assert_eq!(out.output_text, "non-canon-ok");
+    Ok(())
+}
+
+#[test]
 fn skill_resource_rejects_traversal_absolute_and_windows_slugs() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
     let outside = tmp.path().join("outside");
     let ws = tmp.path().join("ws");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("reject.sqlite"))?;
     std::fs::create_dir_all(data_dir.join("skills").join("unlisted-dir"))?;
     std::fs::create_dir_all(outside.join(".aws"))?;
     std::fs::create_dir_all(ws.join(".agents").join("skills"))?;
@@ -91,6 +121,7 @@ fn skill_resource_rejects_traversal_absolute_and_windows_slugs() -> TestResult {
     ];
     for (slug, rel_path) in cases {
         let Err(err) = dispatch_skill_resource(
+            &storage,
             &data_dir,
             std::slice::from_ref(&ws),
             &json!({"slug": slug, "rel_path": rel_path}),
@@ -113,6 +144,7 @@ fn skill_resource_rejects_symlinked_skill_directories() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
     let ws = tmp.path().join("ws");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("symlink.sqlite"))?;
     let external = tmp.path().join("external-skill");
     write_skill_fixture(&external, "linked-skill", "secret.txt", "CANARY_SYMLINK")?;
 
@@ -125,6 +157,7 @@ fn skill_resource_rejects_symlinked_skill_directories() -> TestResult {
     )?;
 
     let Err(app_err) = dispatch_skill_resource(
+        &storage,
         &data_dir,
         std::slice::from_ref(&ws),
         &json!({"slug": "app:linked-skill", "rel_path": "secret.txt"}),
@@ -137,6 +170,7 @@ fn skill_resource_rejects_symlinked_skill_directories() -> TestResult {
     ));
 
     let Err(ws_err) = dispatch_skill_resource(
+        &storage,
         &data_dir,
         std::slice::from_ref(&ws),
         &json!({"slug": "ws0:linked-skill", "rel_path": "secret.txt"}),

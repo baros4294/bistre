@@ -27,14 +27,16 @@ class MessageNavRail extends StatefulWidget {
     required this.onJumpLatest,
     required this.onJumpToIndex,
     this.onHoverChanged,
+    this.onFocusChanged,
+    this.revealOnFocus = false,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineNode> nodes;
-  final bool visible, reduceMotionOverride;
+  final bool visible, revealOnFocus, reduceMotionOverride;
   final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
-  final ValueChanged<bool>? onHoverChanged;
+  final ValueChanged<bool>? onHoverChanged, onFocusChanged;
 
   @override
   State<MessageNavRail> createState() => _MessageNavRailState();
@@ -47,10 +49,16 @@ class _MessageNavRailState extends State<MessageNavRail> {
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
   final ScrollController _mapScroll = ScrollController();
-  bool _promptsOnly = false;
+  bool _promptsOnly = false, _hasFocus = false;
   int _selectedRow = 0;
 
   void _hideMap() => _mapOverlay.hide();
+
+  void _handleFocusChange(bool focused) {
+    if (_hasFocus == focused) return;
+    setState(() => _hasFocus = focused);
+    widget.onFocusChanged?.call(focused);
+  }
 
   @override
   void dispose() {
@@ -106,7 +114,10 @@ class _MessageNavRailState extends State<MessageNavRail> {
     if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final showRail = widget.visible || _mapOverlay.isShowing;
+    final showRail =
+        widget.visible ||
+        (widget.revealOnFocus && _hasFocus) ||
+        _mapOverlay.isShowing;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     Widget btn(
@@ -128,7 +139,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
-        excluding: !showRail,
+        excluding: !showRail && !widget.revealOnFocus,
         child: AnimatedSlide(
           offset: showRail ? Offset.zero : Offset(isRtl ? -1.4 : 1.4, 0),
           duration: BistreMotion.overlayDuration(
@@ -139,54 +150,59 @@ class _MessageNavRailState extends State<MessageNavRail> {
           child: FolioOverlay(
             controller: _mapOverlay,
             overlayBuilder: _buildMapPopover,
-            child: MouseRegion(
-              onEnter: (_) => widget.onHoverChanged?.call(true),
-              onExit: (_) => widget.onHoverChanged?.call(false),
-              child: CompositedTransformTarget(
-                key: _railKey,
-                link: _mapLink,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: BistreSpacing.xy(3, 4),
-                  borderRadius: 12,
-                  boxShadow: theme.cardShadow,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        btn(
-                          BistreUiIcon.chevronUp,
-                          L10nKey.chatNavTop,
-                          widget.onJumpTop,
-                        ),
-                        btn(
-                          BistreUiIcon.chevronStart,
-                          L10nKey.chatNavPrev,
-                          widget.onJumpPrev,
-                          size: 12,
-                        ),
-                        ValueListenableBuilder<bool>(
-                          valueListenable: _mapOverlay.openListenable,
-                          builder: (_, open, _) => btn(
-                            BistreUiIcon.branchTree,
-                            L10nKey.chatNavMap,
-                            _toggleMap,
-                            active: open,
-                            expanded: open,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: _handleFocusChange,
+              child: MouseRegion(
+                onEnter: (_) => widget.onHoverChanged?.call(true),
+                onExit: (_) => widget.onHoverChanged?.call(false),
+                child: CompositedTransformTarget(
+                  key: _railKey,
+                  link: _mapLink,
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    padding: BistreSpacing.xy(3, 4),
+                    borderRadius: 12,
+                    boxShadow: theme.cardShadow,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          btn(
+                            BistreUiIcon.chevronUp,
+                            L10nKey.chatNavTop,
+                            widget.onJumpTop,
                           ),
-                        ),
-                        btn(
-                          BistreUiIcon.chevronEnd,
-                          L10nKey.chatNavNext,
-                          widget.onJumpNext,
-                          size: 12,
-                        ),
-                        btn(
-                          BistreUiIcon.chevronDown,
-                          L10nKey.chatJumpToLatest,
-                          widget.onJumpLatest,
-                        ),
-                      ],
+                          btn(
+                            BistreUiIcon.chevronStart,
+                            L10nKey.chatNavPrev,
+                            widget.onJumpPrev,
+                            size: 12,
+                          ),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: _mapOverlay.openListenable,
+                            builder: (_, open, _) => btn(
+                              BistreUiIcon.branchTree,
+                              L10nKey.chatNavMap,
+                              _toggleMap,
+                              active: open,
+                              expanded: open,
+                            ),
+                          ),
+                          btn(
+                            BistreUiIcon.chevronEnd,
+                            L10nKey.chatNavNext,
+                            widget.onJumpNext,
+                            size: 12,
+                          ),
+                          btn(
+                            BistreUiIcon.chevronDown,
+                            L10nKey.chatJumpToLatest,
+                            widget.onJumpLatest,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -270,7 +286,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
-    final t = l10n.t;
+    final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -327,10 +343,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             QuillInput(
                               controller: _filterCtrl,
                               focusNode: _filterFocus,
-                              placeholder: t(L10nKey.chatNavFilterPlaceholder),
-                              semanticsLabel: t(
-                                L10nKey.chatNavFilterPlaceholder,
-                              ),
+                              placeholder: filterHint,
+                              semanticsLabel: filterHint,
                               maxLines: 1,
                               compact: true,
                               submitOnEnter: false,

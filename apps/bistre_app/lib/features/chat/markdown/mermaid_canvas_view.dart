@@ -65,16 +65,13 @@ class MermaidCanvasView extends StatefulWidget {
     final maxW = diagram.kind == 'sequence'
         ? 112.0
         : (diagram.horizontal ? 118.0 : 138.0);
-    var maxNodeH = 0.0;
-    for (final node in diagram.nodes.take(64)) {
-      maxNodeH = math.max(maxNodeH, measureH(node.label, maxW) + 16.0);
-    }
-    var maxEdgeH = 0.0;
-    for (final edge in diagram.edges.take(64)) {
-      if (edge.label.isNotEmpty) {
-        maxEdgeH = math.max(maxEdgeH, measureH(edge.label, 140.0));
-      }
-    }
+    final maxNodeH = diagram.nodes
+        .take(64)
+        .fold(0.0, (m, n) => math.max(m, measureH(n.label, maxW) + 16.0));
+    final maxEdgeH = diagram.edges
+        .take(64)
+        .where((e) => e.label.isNotEmpty)
+        .fold(0.0, (m, e) => math.max(m, measureH(e.label, 140.0)));
     final seqH = math.max(38.0, maxNodeH.ceilToDouble());
     final graphH = math.max(48.0, maxNodeH.ceilToDouble());
     final edgeH = math.max(20.0, maxEdgeH.ceilToDouble());
@@ -239,22 +236,18 @@ class _MermaidPainter extends CustomPainter {
     canvas.restore();
   }
 
-  (Paint, Paint) _boxPaints() => (
-    Paint()..color = theme.bgSurface,
-    Paint()
-      ..color = theme.accentBrass
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4,
-  );
+  static Paint _stroke(Color color, double width) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width;
+
+  (Paint, Paint) _boxPaints() =>
+      (Paint()..color = theme.bgSurface, _stroke(theme.accentBrass, 1.4));
 
   void _paintSequence(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
-    final linePaint = Paint()
-      ..color = theme.borderControl
-      ..strokeWidth = 1.2;
-    final arrowPaint = Paint()
-      ..color = theme.accentWax
-      ..strokeWidth = 1.6;
+    final linePaint = _stroke(theme.borderControl, 1.2);
+    final arrowPaint = _stroke(theme.accentWax, 1.6);
     final boxH = layout.seqBoxHeight;
     final boxCy = 8.0 + boxH / 2;
     final lifelineTop = 8.0 + boxH;
@@ -305,10 +298,7 @@ class _MermaidPainter extends CustomPainter {
 
   void _paintGraph(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
-    final edgePaint = Paint()
-      ..color = theme.inkMuted
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+    final edgePaint = _stroke(theme.inkMuted, 1.4);
     final nodeH = layout.graphNodeHeight;
     final rowStep = nodeH + math.max(48.0, layout.edgeLabelHeight + 28.0);
     final rects = <String, Rect>{};
