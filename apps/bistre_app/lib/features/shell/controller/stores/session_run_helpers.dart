@@ -31,7 +31,7 @@ String approvalSummary(String toolName, String argumentsJson) {
   return toolName;
 }
 
-/// Merges active runs (`onlyActive: true`) with the bounded recent runs page (`A-012`).
+/// Merges active runs (`onlyActive: true`) with the bounded recent runs page.
 List<EngineAgentRun> mergeActiveAndRecentAgentRuns(
   List<EngineAgentRun> activeRuns,
   List<EngineAgentRun> recentRuns,
@@ -44,7 +44,7 @@ List<EngineAgentRun> mergeActiveAndRecentAgentRuns(
     ..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
 }
 
-/// Synchronizes run-id-keyed live state and parent-child lineage from agent runs (`A-012`).
+/// Synchronizes run-id-keyed live state and parent-child lineage from agent runs.
 void syncLiveRunMapsFromAgentRuns(
   List<EngineAgentRun> runs,
   Map<String, LiveRunRecord> liveRunsByRunId,
@@ -66,7 +66,6 @@ void syncLiveRunMapsFromAgentRuns(
   }
 }
 
-/// Returns true when [runId] belongs to a child subagent run.
 bool isSubagentRunId(
   String runId,
   Map<String, String> parentRunIdByRunId,

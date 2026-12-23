@@ -254,7 +254,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         (streamLen > _lastStreamLen && ctrl.uiPrefs.followWhileStreaming);
     _syncPosition(visibleNodes, streamLen);
     if (prepended) {
-      // Preserve viewport anchor delta when history prepends above the reader (`A-093`).
+      // Preserve viewport anchor delta when history prepends above the reader.
       _autoFollow = false;
       if (_scrollController.hasClients) {
         final pos0 = _scrollController.position;
@@ -479,7 +479,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Jumps near the message by its share of `grouped.entries`, then scrolls it into view
-  /// once built (avoids overshooting when tool/thinking nodes fold into one card; `A-093`).
+  /// once built (avoids overshooting when tool/thinking nodes fold into one card).
   void _revealIndex(int entryIndex, int attempts) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
@@ -690,11 +690,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemCount: itemCount,
           itemBuilder: (context, index) {
             if (index >= entries.length) {
-              // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
@@ -707,7 +702,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                     committedSteps: grouped.trailingLiveSteps,
                     committedDurationMs: grouped.trailingDurationMs,
                     hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
+                    toolActivities: uncommittedToolRows(
+                      ctrl.toolActivities,
+                      visibleNodes,
+                    ),
                     layoutMode: ctrl.layoutMode,
                     prefs: ctrl.uiPrefs,
                     reduceMotionOverride: ctrl.reduceMotionOverride,

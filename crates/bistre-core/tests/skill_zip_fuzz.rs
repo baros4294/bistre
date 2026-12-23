@@ -1,4 +1,4 @@
-//! Seeded deterministic ZIP archive hardening tests for skill imports (`D2-08`, `A-132`).
+//! Seeded deterministic ZIP archive hardening tests for skill imports (`D2-08`).
 
 use std::io::Write as _;
 

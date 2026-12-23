@@ -66,7 +66,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                   child: PressableArea(
                     label: widget.semanticsLabel,
                     expanded: open,
-                    borderRadius: const BorderRadius.all(Radius.circular(999)),
+                    borderRadius: BistreRadius.full,
                     onPressed: _popover.toggle,
                     child: SizedBox.square(
                       dimension: 28,
@@ -307,21 +307,18 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
   Widget _buildGradientTrack(
     BistreThemeData theme, {
     required double radius,
-    required double innerRadius,
+    double innerInset = 0,
     required bool focused,
     required Size size,
     required CustomPainter bg,
     required CustomPainter fg,
-  }) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(
-        color: focused ? theme.accentBrass : theme.borderControl,
-        width: focused ? 2 : 1,
-      ),
-    ),
+  }) => bistrePanel(
+    null,
+    radius: BistreRadius.circular(radius),
+    border: focused ? theme.accentBrass : theme.borderControl,
+    borderWidth: focused ? 2 : 1,
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(innerRadius),
+      borderRadius: BistreRadius.concentric(radius, innerInset),
       child: SizedBox(
         width: size.width,
         height: size.height,
@@ -433,8 +430,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                       ),
                   child: _buildGradientTrack(
                     theme,
-                    radius: 8,
-                    innerRadius: 7,
+                    radius: BistreRadius.r8,
+                    innerInset: 1,
                     focused: _svFocused,
                     size: padSize,
                     bg: SvGradientPainter(hue: _hsv.hue, textDirection: dir),
@@ -519,8 +516,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                     height: 36,
                     child: _buildGradientTrack(
                       theme,
-                      radius: 999,
-                      innerRadius: 999,
+                      radius: BistreRadius.pill,
                       focused: _hueFocused,
                       size: barSize,
                       bg: HueSpectrumPainter(textDirection: dir),
@@ -545,12 +541,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           children: [
             SizedBox.square(
               dimension: 26,
-              child: DecoratedBox(
-                decoration: bistreBox(
-                  color: currentColor,
-                  borderColor: theme.borderControl,
-                  radius: BorderRadius.circular(6),
-                ),
+              child: bistrePanel(
+                currentColor,
+                border: theme.borderControl,
+                radius: BistreRadius.chip,
               ),
             ),
             SizedBox(

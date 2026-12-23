@@ -1,5 +1,5 @@
 //! Unit & async tests for `agent/cron.rs`, `cron/schedule.rs`, and `cron/worktree.rs`
-//! (`3B D4-6`, `D4-7`, `A-137`).
+//! (`3B D4-6`, `D4-7`).
 
 use bistre_protocol::{
     BistreError, CronJobRecord, DiagnosticKey, RunStatus, ThreadMode, UnattendedPolicy,
@@ -280,7 +280,7 @@ async fn positive_cron_worktree_pruning_never_touches_manual_or_active_worktrees
 async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_of_started()
 -> TestResult {
     let dir = tempdir()?;
-    // 1. Fail-closed worktree creation when no workspace root is configured (`A-137`).
+    // 1. Fail-closed worktree creation when no workspace root is configured.
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
     let storage = engine.storage();

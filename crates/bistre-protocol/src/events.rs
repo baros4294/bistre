@@ -166,7 +166,7 @@ pub struct CursorEventRecord {
     pub created_at_ms: i64,
 }
 
-/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame (`A-082`).
+/// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
 /// Legacy daemons that omit this field deserialize as `0`, causing immediate fail-fast mismatch handling.
 pub const IPC_PROTOCOL_VERSION: u32 = 2;
 

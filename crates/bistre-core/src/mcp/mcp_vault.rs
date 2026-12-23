@@ -1,5 +1,5 @@
-//! Secret vault storage for per-server MCP stdio environment variables and OAuth 2.1 tokens
-//! (`A-001`): keeps every secret value out of plaintext SQLite `kv_meta`, storing only sorted
+//! Secret vault storage for per-server MCP stdio environment variables and OAuth 2.1 tokens:
+//! keeps every secret value out of plaintext SQLite `kv_meta`, storing only sorted
 //! key names on `McpServerConfig` and hashing resolved env maps with BLAKE3 for session
 //! fingerprinting.
 
@@ -82,8 +82,8 @@ impl OAuthTokenSet {
     }
 }
 
-/// Persists `tokens` sealed inside `LocalSecretVault` under `mcp_oauth:{server_id}` (`A-001`),
-/// clearing any stale static `mcp_bearer:{server_id}` so OAuth 2.1 tokens take precedence (`R2-E8`).
+/// Persists `tokens` sealed inside `LocalSecretVault` under `mcp_oauth:{server_id}`,
+/// clearing any stale static `mcp_bearer:{server_id}` so OAuth 2.1 tokens take precedence.
 pub fn save_oauth_tokens(
     vault: &LocalSecretVault,
     server_id: &str,
@@ -151,7 +151,7 @@ pub(crate) fn set_server_env_secret(
 }
 
 /// Resolves the effective Stage-2 stdio environment map for `server` from legacy inline `env`
-/// entries overlaid with vault-sealed entries listed in `server.env_secret_keys` (`A-001`).
+/// entries overlaid with vault-sealed entries listed in `server.env_secret_keys`.
 /// Blocked keys (`LD_*`, `DYLD_*`, `NODE_OPTIONS`, `PYTHONPATH`, `BISTRE_*`, etc.) are always
 /// dropped fail-closed.
 #[must_use]
@@ -199,7 +199,7 @@ pub(crate) fn resolve_stdio_env(
 
 /// Migrates any inline `server.env` entries into `LocalSecretVault`, updates sorted deduped
 /// `server.env_secret_keys`, clears plaintext `server.env` before SQLite persistence, and deletes
-/// orphaned env keys removed from previously stored servers (`A-001`).
+/// orphaned env keys removed from previously stored servers.
 pub(crate) fn seal_mcp_server_envs(
     servers: &mut [McpServerConfig],
     previous: &[McpServerConfig],
@@ -259,7 +259,7 @@ pub(crate) fn seal_mcp_server_envs(
 
 /// Computes a deterministic domain-separated BLAKE3 hex digest of sorted `(key, value)` env
 /// entries so `stdio_session_fingerprint` detects secret rotations without storing plaintext
-/// secrets in memory (`A-001`).
+/// secrets in memory.
 #[must_use]
 pub(crate) fn env_digest_hex(env: &BTreeMap<String, String>) -> String {
     let mut hasher = blake3::Hasher::new();

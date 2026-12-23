@@ -1,5 +1,5 @@
 //! Portable provider configuration `ai-provider:v1:` share-code encoding/decoding with redacted
-//! `Debug` and zeroizing credential storage (`A-029`, `A-144`, `A-146`).
+//! `Debug` and zeroizing credential storage.
 
 use std::fmt;
 
@@ -39,9 +39,9 @@ mod opt_zeroizing_serde {
     }
 }
 
-/// Portable provider configuration payload for `ai-provider:v1:` import/export (`A-144`, `A-146`).
+/// Portable provider configuration payload for `ai-provider:v1:` import/export.
 ///
-/// SECURITY NOTE (`A-146`): When exported with `include_api_key = Some(...)`, the resulting
+/// SECURITY NOTE: When exported with `include_api_key = Some(...)`, the resulting
 /// `ai-provider:v1:...` string carries raw provider credentials encoded in base64url (NOT
 /// encrypted). Callers and UI flows MUST warn users before copying or sharing credential-bearing
 /// share codes, and diagnostic/exchange logs automatically scrub `ai-provider:v1:...` tokens.
@@ -84,7 +84,7 @@ impl fmt::Debug for ProviderSharePayload {
 
 /// Encodes a provider profile and its advanced settings as an `ai-provider:v1:` share code.
 /// Pass `include_api_key = None` (default) to exclude credentials. When `Some`, the share code
-/// contains raw API credentials and must be treated as a secret (`A-146`).
+/// contains raw API credentials and must be treated as a secret.
 pub(crate) fn export_provider_share_code(
     profile: &bistre_protocol::ProviderProfile,
     adv: &ProviderAdvancedPrefs,
@@ -119,7 +119,7 @@ pub(crate) fn export_provider_share_code(
 }
 
 /// Decodes and validates an `ai-provider:v1:` share code (fail closed on bad prefix, oversized
-/// payload, non-HTTPS non-loopback base URL [`A-029`], or empty name).
+/// payload, non-HTTPS non-loopback base URL, or empty name).
 pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderSharePayload> {
     use base64::Engine as _;
     let clean = raw.trim();

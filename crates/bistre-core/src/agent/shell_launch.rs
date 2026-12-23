@@ -1,5 +1,5 @@
 //! Host `PATH` executable resolution outside untrusted workspaces, direct-argv launcher, and
-//! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`, `A-027`, `A-055`).
+//! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
 use std::path::{Path, PathBuf};
 
@@ -111,7 +111,7 @@ pub fn resolve_exe_in_path_dirs(
 }
 
 /// Resolves `exe_raw` from the process `PATH`, excluding `workspace_root` and current working
-/// directory (`3D-P0-2`, `A-027`).
+/// directory (`3D-P0-2`).
 #[must_use]
 pub fn resolve_exe_outside_workspace(
     exe_raw: &str,
@@ -160,7 +160,7 @@ pub fn requires_shell_interpreter(raw_cmd: &str, workspace_root: Option<&Path>) 
     resolve_direct_shell_invocation(raw_cmd, workspace_root).is_none()
 }
 
-/// Unified hardened command builder for workspace `shell` calls (`A-027`, `3D-P0-2`):
+/// Unified hardened command builder for workspace `shell` calls (`3D-P0-2`):
 /// executes allowlisted commands directly via `no_window_command(resolved_exe).args(&argv)`
 /// without invoking `sh -c` or `cmd /C`; falls back to `shell_command` only for Tier-2/3 scripts.
 /// Returns `(Command, Option<ShellKind>)` where `None` indicates direct binary execution.
@@ -180,7 +180,7 @@ pub fn build_shell_or_direct_command(
     (shell_command(shell, raw_cmd, workspace_root), Some(shell))
 }
 
-/// Evaluates whether a tool call may execute without interactive user approval (`A-055`, `D1-05`).
+/// Evaluates whether a tool call may execute without interactive user approval (`D1-05`).
 ///
 /// Invariants:
 /// - `computer_use` NEVER auto-approves.

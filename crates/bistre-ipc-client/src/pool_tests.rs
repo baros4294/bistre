@@ -1,4 +1,4 @@
-//! Unit tests for [`IpcMuxPool`] (`R2-E4`, `R2-F4`).
+//! Unit tests for [`IpcMuxPool`].
 
 use super::*;
 
