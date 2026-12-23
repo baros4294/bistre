@@ -26,7 +26,7 @@ pub enum ConnectionRole {
 }
 
 /// Threshold above which post-migration/bootstrap verification falls back from full
-/// `PRAGMA integrity_check` to `PRAGMA quick_check` (`256 MiB`, `A-172`).
+/// `PRAGMA integrity_check` to `PRAGMA quick_check` (`256 MiB`).
 pub const FULL_INTEGRITY_CHECK_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Builds a fail-closed typed error when an on-disk database has a newer `user_version`.
@@ -82,7 +82,7 @@ pub(crate) fn open_configured_writer(
     Ok(conn)
 }
 
-/// Opens a writer connection without `SQLITE_OPEN_URI` so raw paths containing `?`/`#` work (`A-173`).
+/// Opens a writer connection without `SQLITE_OPEN_URI` so raw paths containing `?`/`#` work.
 pub(crate) fn open_writer_connection(
     db_path: &Path,
     create_if_missing: bool,
@@ -94,7 +94,7 @@ pub(crate) fn open_writer_connection(
     Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)
 }
 
-/// Opens a read-only connection without `SQLITE_OPEN_URI` (`A-173`) and configures read-only PRAGMAs.
+/// Opens a read-only connection without `SQLITE_OPEN_URI` and configures read-only PRAGMAs.
 pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
@@ -158,7 +158,7 @@ pub fn map_sqlite_err(err: SqlErr) -> BistreError {
     }
 }
 
-/// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8 (`A-171`).
+/// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8.
 #[must_use]
 pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut os = OsString::from(path.as_os_str());
@@ -166,7 +166,7 @@ pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// Enforces `0o600` permissions on the SQLite DB file and its `-wal`/`-shm` sidecars (`A-049`).
+/// Enforces `0o600` permissions on the SQLite DB file and its `-wal`/`-shm` sidecars.
 pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
     for suffix in ["", "-wal", "-shm"] {
         if let Err(err) = restrict_file_permissions(&append_os_suffix(db_path, suffix))
@@ -177,7 +177,7 @@ pub(crate) fn harden_sqlite_sidecars(db_path: &Path) {
     }
 }
 
-/// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE` (`A-121`)
+/// Attempts to reopen the writer connection without `SQLITE_OPEN_CREATE`
 /// after a transient `SQLITE_IOERR`, preventing silent creation of an unmigrated DB.
 pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
     match open_configured_writer(db_path, false) {
@@ -191,7 +191,7 @@ pub(crate) fn reopen_writer(conn: &mut Connection, db_path: &Path) {
 
 /// Completes a forensic deletion by verifying `wal_checkpoint(TRUNCATE)` (`busy == 0`)
 /// and pruning retained `.pre-v*.bak` snapshots when `has_pre_migration_backups` indicates
-/// any exist on disk so steady-state deletes skip `read_dir` walks (`EVO-01`, `D4-05`, `A-121`).
+/// any exist on disk so steady-state deletes skip `read_dir` walks (`D4-05`).
 pub(crate) fn finalize_forensic_delete(
     conn: &Connection,
     db_path: &Path,
@@ -293,7 +293,7 @@ pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<b
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a
-/// [`ReadPool`] is provided, falls back to draining idle readers before retrying (`EVO-01`).
+/// [`ReadPool`] is provided, falls back to draining idle readers before retrying.
 pub(crate) fn checkpoint_truncate_checked_with_pool(
     conn: &Connection,
     max_retries: u32,
@@ -329,7 +329,7 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
     ))
 }
 
-/// Verifies foreign-key integrity and database structural/index integrity (`D3-02`, `A-172`).
+/// Verifies foreign-key integrity and database structural/index integrity (`D3-02`).
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {

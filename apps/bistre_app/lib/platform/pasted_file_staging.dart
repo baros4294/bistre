@@ -20,7 +20,7 @@ const int kMaxGitHeadBytes = 16 * 1024;
 /// Maximum size accepted for a single pasted attachment staged on disk (`50 MiB`, matches core).
 const int kMaxStagedPasteBytes = 50 * 1024 * 1024;
 
-/// Thrown when a bounded streaming read or staged write exceeds its byte ceiling (`A-042`).
+/// Thrown when a bounded streaming read or staged write exceeds its byte ceiling.
 class FileSizeLimitException extends FileSystemException {
   const FileSizeLimitException(String path, this.maxBytes)
     : super(
@@ -31,7 +31,7 @@ class FileSizeLimitException extends FileSystemException {
   final int maxBytes;
 }
 
-/// Streams [file] into memory up to [maxBytes] bytes, aborting immediately on overflow (`A-042`).
+/// Streams [file] into memory up to [maxBytes] bytes, aborting immediately on overflow.
 Future<Uint8List> readFileBytesCapped(File file, int maxBytes) async {
   RangeError.checkNotNegative(maxBytes, 'maxBytes');
   final builder = BytesBuilder(copy: false);
@@ -44,7 +44,7 @@ Future<Uint8List> readFileBytesCapped(File file, int maxBytes) async {
   return builder.takeBytes();
 }
 
-/// Streams [file] up to [maxBytes] raw bytes and decodes with [encoding] (`A-042`).
+/// Streams [file] up to [maxBytes] raw bytes and decodes with [encoding].
 Future<String> readFileStringCapped(
   File file,
   int maxBytes, {
@@ -93,7 +93,7 @@ final Map<String, String> _kExtMimeTypes = <String, String>{
   return (mimeType: mimeType, isImage: mimeType.startsWith('image/'));
 }
 
-/// Manages private, owner-only temp staging for pasted composer attachments (`A-042`).
+/// Manages private, owner-only temp staging for pasted composer attachments.
 ///
 /// Pasted files are written with CSPRNG hex filenames inside `<dataDir>/tmp_paste` (or a
 /// randomized owner-only directory in `Directory.systemTemp` when no persistent data dir is
@@ -196,7 +196,6 @@ class PastedFileStaging {
   /// Active staging directory path once created, or `null` before first stage / after wipe.
   String? get stageDirPath => _stageDirPath;
 
-  /// Returns `true` when [path] is currently tracked as a staged paste file.
   bool isStagedPath(String path) => _trackedPaths.contains(path);
 
   /// Releases the pending-attach guard once [path] has been added to composer attachments.

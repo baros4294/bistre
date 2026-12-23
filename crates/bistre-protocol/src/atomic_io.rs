@@ -112,7 +112,7 @@ pub fn open_private_new_file(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Creates `dir` (and missing parents) and enforces owner-only permissions (`0o700` on Unix,
-/// protected `OICI` DACL on Windows) (`A-049`).
+/// protected `OICI` DACL on Windows).
 pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -127,14 +127,14 @@ pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Enforces owner-only `0o600` file permissions on Unix (`A-049`).
+/// Enforces owner-only `0o600` file permissions on Unix.
 #[cfg(unix)]
 pub fn restrict_file_permissions(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
-/// Enforces an owner-only protected DACL (rejecting symlinks/reparse points) on Windows (`A-049`).
+/// Enforces an owner-only protected DACL (rejecting symlinks/reparse points) on Windows.
 #[cfg(windows)]
 pub fn restrict_file_permissions(path: &Path) -> std::io::Result<()> {
     crate::win32_acl::restrict_path_owner_only(path)

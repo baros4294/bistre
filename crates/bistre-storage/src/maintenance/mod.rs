@@ -41,7 +41,7 @@ impl StorageHandle {
     }
 
     /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
-    /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys (`A-070`).
+    /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys.
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
         self.export_thread_with_options(thread_id, format, ThreadExportOptions::default())
     }
@@ -79,7 +79,7 @@ impl StorageHandle {
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
-    /// online Backup API through a quiesce-aware pooled reader (`R2-S4`).
+    /// online Backup API through a quiesce-aware pooled reader.
     pub fn backup_database(&self, dest_path: &Path) -> BistreResult<()> {
         vacuum_into_atomic(
             &*self.open_reader()?,

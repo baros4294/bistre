@@ -235,12 +235,10 @@ impl LocalSecretVault {
         }
     }
 
-    /// Returns the current [`VaultState`].
     pub fn state(&self) -> VaultState {
         self.lock_state().state()
     }
 
-    /// Returns the current [`VaultState`] and optional diagnostic detail code.
     pub fn state_detail(&self) -> (VaultState, Option<String>) {
         let guard = self.lock_state();
         (guard.state(), guard.detail())

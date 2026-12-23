@@ -8,7 +8,7 @@ use crate::{
     BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, ThreadSummary,
 };
 
-/// Volatile/provider-opaque metadata keys stripped during portable export/import (`A-070`, `A-127`).
+/// Volatile/provider-opaque metadata keys stripped during portable export/import.
 const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
     "server_state",
     "reasoning_blocks",
@@ -54,7 +54,7 @@ fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Valu
 
 /// Strips volatile/provider-opaque keys (signatures, server response IDs, encrypted blobs) from
 /// `provider_meta_json` while preserving portable thinking text, attachments, usage, and safe
-/// `continuation_segments` fields (`A-070`, `A-127`).
+/// `continuation_segments` fields.
 #[must_use]
 pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
     let text = raw?;
@@ -76,7 +76,7 @@ pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
     }
 }
 
-/// Formats a single thread and its nodes as the unified v2 portable JSON chat archive (`A-127`)
+/// Formats a single thread and its nodes as the unified v2 portable JSON chat archive
 /// so `export_thread(..., "json")` round-trips cleanly through `import_threads_json`.
 pub fn format_exported_thread_json(
     thread: ThreadSummary,

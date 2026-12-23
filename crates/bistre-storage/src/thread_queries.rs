@@ -3,10 +3,10 @@
 //! Covers:
 //! - Lazy workspace checkpoints (`list_checkpoints_metadata`, `get_checkpoint_blob`)
 //! - Batched unread-done summary (`list_unread_done_summary`)
-//! - `A-076` lightweight projections (`list_thread_summary`, `list_pinned_nodes`,
+//! - lightweight projections (`list_thread_summary`, `list_pinned_nodes`,
 //!   `list_tree_outline`, `list_nodes_window_around`)
-//! - `A-125` single-snapshot live storage reference collection (`collect_live_storage_refs`)
-//! - `A-123` precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
+//! - single-snapshot live storage reference collection (`collect_live_storage_refs`)
+//! - precomputed fork plan outside `BEGIN IMMEDIATE` (`prepare_fork_plan`)
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,7 +25,7 @@ const MAX_PINNED_NODES: usize = 512;
 const MAX_CHECKPOINT_LIST: u32 = 500;
 const MAX_WINDOW_SIDE: u32 = 250;
 
-/// Snapshot of every live storage reference across SQLite tables for safe garbage collection (`A-125`).
+/// Snapshot of every live storage reference across SQLite tables for safe garbage collection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveStorageRefSnapshot {
     pub attachment_rel_paths: HashSet<String>,
@@ -69,7 +69,7 @@ impl StorageHandle {
         })
     }
 
-    /// Returns aggregated counts, token totals, and settled spend for one thread (`A-076`).
+    /// Returns aggregated counts, token totals, and settled spend for one thread.
     pub fn list_thread_summary(&self, thread_id: &str) -> BistreResult<ThreadNodeSummary> {
         let conn = self.open_reader()?;
         let (total_nodes, user_turns, assistant_turns, history_rev): (i64, i64, i64, i64) =
@@ -99,7 +99,7 @@ impl StorageHandle {
         })
     }
 
-    /// Fetches only the pinned nodes of `thread_id` (chronological order) without loading the thread (`A-076`).
+    /// Fetches only the pinned nodes of `thread_id` (chronological order) without loading the thread.
     pub fn list_pinned_nodes(&self, thread_id: &str) -> BistreResult<Vec<NodeRecord>> {
         let conn = self.open_reader()?;
         let pinned_ids = load_pinned_ids(&conn, thread_id)?;
@@ -123,7 +123,7 @@ impl StorageHandle {
         Ok(ordered.into_iter().map(|(_, n)| n).collect())
     }
 
-    /// Lists lightweight tree outline entries (omitting full content and metadata) (`A-076`).
+    /// Lists lightweight tree outline entries (omitting full content and metadata).
     pub fn list_tree_outline(&self, thread_id: &str) -> BistreResult<Vec<TreeOutlineNode>> {
         crate::query_all(
             &*self.open_reader()?,
@@ -141,7 +141,7 @@ impl StorageHandle {
         )
     }
 
-    /// Loads a chronological window centered on `anchor_node_id` (`before` older + anchor + `after` newer) (`A-076`).
+    /// Loads a chronological window centered on `anchor_node_id` (`before` older + anchor + `after` newer).
     pub fn list_nodes_window_around(
         &self,
         thread_id: &str,
@@ -168,7 +168,7 @@ impl StorageHandle {
     }
 
     /// Reads every live storage reference across `attachments`, `nodes`, `steering_queue`, and
-    /// `background_tasks` inside a single consistent SQLite read snapshot (`A-125`).
+    /// `background_tasks` inside a single consistent SQLite read snapshot.
     pub fn collect_live_storage_refs(&self) -> BistreResult<LiveStorageRefSnapshot> {
         crate::node_lookup::with_deferred_snapshot(self, "live_refs", collect_live_refs_in_snapshot)
     }

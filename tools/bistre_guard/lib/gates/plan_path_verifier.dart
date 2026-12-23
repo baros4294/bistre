@@ -10,7 +10,7 @@ const Set<String> _mcpProtocolMethodTokens = <String>{
   'prompts/get',
 };
 
-/// Verifies backticked repo paths and `just <recipe>` commands inside Markdown plans/ADRs (`A-062`).
+/// Verifies backticked repo paths and `just <recipe>` commands inside Markdown plans/ADRs.
 List<String> verifyPlanDocuments(
   Directory repoRoot,
   List<File> planFiles, {

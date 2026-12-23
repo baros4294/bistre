@@ -92,7 +92,7 @@ static REDACTION_RULES: LazyLock<Vec<RedactionRule>> = LazyLock::new(|| {
 });
 
 /// Strips credentials, bearer tokens, `ai-provider:v1:` share codes, home paths, and control
-/// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`, `A-146`]).
+/// characters from a log snippet (aligned with `crash_recorder.dart` [`D4-04`]).
 pub fn redact_secrets(raw: &str) -> String {
     let mut out = raw.to_owned();
     for rule in REDACTION_RULES.iter() {
@@ -201,12 +201,11 @@ pub(crate) fn snapshot_text() -> String {
     LOG.format_text()
 }
 
-/// Clears the in-memory core log ring buffer.
 pub(crate) fn clear() {
     LOG.clear();
 }
 
-/// Formats a panic payload and source location through [`redact_secrets`] (`A-159`).
+/// Formats a panic payload and source location through [`redact_secrets`].
 #[must_use]
 pub fn format_redacted_panic_text(location: Option<(&str, u32)>, payload: &str) -> String {
     let loc = match location {
@@ -228,7 +227,7 @@ fn format_redacted_panic(info: &PanicHookInfo<'_>) -> String {
 }
 
 /// Installs a process-wide panic hook that scrubs credentials, emails, and home paths before
-/// recording to the in-memory diagnostic ring and stderr (`A-159`).
+/// recording to the in-memory diagnostic ring and stderr.
 pub fn install_redacted_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let scrubbed = format_redacted_panic(info);
