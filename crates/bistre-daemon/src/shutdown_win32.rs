@@ -11,8 +11,13 @@ enum ConsoleSignalKind {
 
 #[cfg(windows)]
 fn register_signal<T>(name: &'static str, res: std::io::Result<T>) -> Option<T> {
-    res.inspect_err(|e| tracing::warn!(error = %e, "register Windows {name} failed"))
-        .ok()
+    match res {
+        Ok(sig) => Some(sig),
+        Err(e) => {
+            tracing::warn!(error = %e, "register Windows {name} failed");
+            None
+        }
+    }
 }
 
 /// Waits for any Windows console shutdown signal (`CTRL_C`, `CTRL_CLOSE`, `CTRL_LOGOFF`,
