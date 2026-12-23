@@ -137,7 +137,7 @@ jobs:
         with:
           shared-key: rust-ast-lint-v2-ubuntu-24.04
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Setup Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -406,7 +406,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Resolve Dart workspace dependencies
         shell: bash
         run: |
@@ -426,7 +426,7 @@ jobs:
         with:
           shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Install cargo-nextest and cargo-deny
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -762,7 +762,7 @@ jobs:
           cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           echo "::endgroup::"
       - name: Save Arabic fallback font cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.arabic-font-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
@@ -912,7 +912,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: false
-          pub-cache: ${{ runner.os == 'Linux' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -941,7 +941,7 @@ jobs:
         with:
           shared-key: flutter-desktop-v5-${{ matrix.os }}
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Build release daemon & FFI library and smoke-test daemon
         shell: bash
@@ -1124,10 +1124,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-          cache: gradle
-          cache-dependency-path: |
-            apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties
-            apps/bistre_app/android/gradle/verification-metadata.xml
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-gradle-
       - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
         run: |
@@ -1140,7 +1146,7 @@ jobs:
         with:
           shared-key: android-arm64-v3
           cache-workspace-crates: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
       - name: Setup Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -1251,7 +1257,7 @@ jobs:
             exit "$rc"
           fi
       - name: Save pinned Android SDK and NDK cache on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ndk-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1342,6 +1348,16 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Save Gradle cache on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
       - name: Publish Android arm64 summary
         if: always()
         shell: bash
@@ -1529,11 +1545,11 @@ jobs:
   prune-caches:
     name: Cache Hygiene
     needs: [ci-gate]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write # prune superseded GitHub Actions caches after main push succeeds
+      actions: write # prune superseded GitHub Actions caches after main CI finishes
     steps:
       - name: Prune superseded and legacy CI caches (target <= 2.2 GiB)
         shell: bash
