@@ -66,9 +66,7 @@ class TurnRewindOverlay extends StatefulWidget {
 }
 
 class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
-  static const _sep = Column(
-    children: [SizedBox(height: 12), FolioDivider(), SizedBox(height: 12)],
-  );
+  static final _sep = BistreSpacing.symV(12).pad(const FolioDivider());
 
   String? _selectedTurnId;
   EngineRewindPreview? _preview;
@@ -80,14 +78,10 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
 
   bool get _isCheckpointMode => widget.checkpointId?.isNotEmpty ?? false;
 
-  Object _currentKey(FolioController c) => (
-    c.allThreadNodes,
-    c.allThreadNodes.length,
-    c.visibleBranchNodes,
-    c.visibleBranchNodes.length,
-    c.checkpoints,
-    c.checkpoints.length,
-  );
+  Object _currentKey(FolioController c) {
+    final a = c.allThreadNodes, v = c.visibleBranchNodes, p = c.checkpoints;
+    return (a, a.length, v, v.length, p, p.length);
+  }
 
   List<RewindTurnEntry> _ensureTurnCache() {
     if (_isCheckpointMode) return const [];
@@ -227,19 +221,13 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     onPressed: fn,
   );
 
-  String _statusAnnouncement(
-    BistreLocalizationController l,
-    bool blocked,
-    int fileCount,
-  ) {
-    final preview = _loading
+  String _statusText(BistreLocalizationController l, bool blocked, int n) {
+    final p = _loading
         ? l.t(L10nKey.asyncPanelLoading)
-        : fileCount == 0
+        : n == 0
         ? l.t(L10nKey.rewindNoFileChanges)
-        : l.t(L10nKey.rewindFilesCount, {'count': '$fileCount'});
-    return blocked
-        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), preview])
-        : preview;
+        : l.t(L10nKey.rewindFilesCount, {'count': '$n'});
+    return blocked ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), p]) : p;
   }
 
   @override
@@ -269,7 +257,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           BistreLiveStatus.announcer(
-            announcement: _statusAnnouncement(l, blocked, files.length),
+            announcement: _statusText(l, blocked, files.length),
           ),
           if (blocked)
             _padB(
@@ -379,19 +367,15 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     BistreLocalizationController l,
     EngineRewindFilePreview file,
   ) {
-    final (key, color) = switch (file.action) {
-      EngineRewindFileAction.restore => (
-        L10nKey.rewindActionRestore,
-        t.accentBrass,
-      ),
-      EngineRewindFileAction.delete => (
-        L10nKey.rewindActionDelete,
-        t.statusErr,
-      ),
-      EngineRewindFileAction.recreate => (
-        L10nKey.rewindActionRecreate,
-        t.statusOk,
-      ),
+    final key = switch (file.action) {
+      EngineRewindFileAction.restore => L10nKey.rewindActionRestore,
+      EngineRewindFileAction.delete => L10nKey.rewindActionDelete,
+      EngineRewindFileAction.recreate => L10nKey.rewindActionRecreate,
+    };
+    final color = switch (file.action) {
+      EngineRewindFileAction.restore => t.accentBrass,
+      EngineRewindFileAction.delete => t.statusErr,
+      EngineRewindFileAction.recreate => t.statusOk,
     };
     final ow = _overwriteConflicts.contains(file.filePath);
     return _padB(
@@ -451,23 +435,33 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     bool blocked,
     List<EngineRewindFilePreview> files,
   ) {
-    final canAct =
+    final ok =
         !blocked &&
         !_loading &&
         !_submitting &&
         (_isCheckpointMode || _selectedTurnId != null);
-    Widget act(
-      String key,
-      L10nKey lbl,
-      EngineRewindMode m, [
-      bool prim = false,
-      bool on = true,
-    ]) => _btn(
-      l.t(lbl),
-      canAct && on ? () => unawaited(_confirm(m)) : null,
-      key: key,
-      prim: prim,
-    );
+    Widget act(EngineRewindMode m, {bool p = false, bool on = true}) {
+      final k = switch (m) {
+        EngineRewindMode.conversationOnly => 'rewind_action_conversation_only',
+        EngineRewindMode.codeOnly =>
+          _isCheckpointMode
+              ? 'rewind_confirm_code_only'
+              : 'rewind_action_code_only',
+        EngineRewindMode.codeAndConversation => 'rewind_action_both',
+      };
+      final lbl = switch (m) {
+        EngineRewindMode.conversationOnly => L10nKey.rewindRestoreConversation,
+        EngineRewindMode.codeOnly => L10nKey.rewindRestoreCode,
+        EngineRewindMode.codeAndConversation => L10nKey.rewindRestoreBoth,
+      };
+      return _btn(
+        l.t(lbl),
+        ok && on ? () => unawaited(_confirm(m)) : null,
+        key: k,
+        prim: p,
+      );
+    }
+
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -475,32 +469,12 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       children: _isCheckpointMode
           ? [
               _btn(l.t(L10nKey.settingsClose), widget.onClose),
-              act(
-                'rewind_confirm_code_only',
-                L10nKey.rewindRestoreCode,
-                EngineRewindMode.codeOnly,
-                true,
-              ),
+              act(EngineRewindMode.codeOnly, p: true),
             ]
           : [
-              act(
-                'rewind_action_conversation_only',
-                L10nKey.rewindRestoreConversation,
-                EngineRewindMode.conversationOnly,
-              ),
-              act(
-                'rewind_action_code_only',
-                L10nKey.rewindRestoreCode,
-                EngineRewindMode.codeOnly,
-                false,
-                files.isNotEmpty,
-              ),
-              act(
-                'rewind_action_both',
-                L10nKey.rewindRestoreBoth,
-                EngineRewindMode.codeAndConversation,
-                true,
-              ),
+              act(EngineRewindMode.conversationOnly),
+              act(EngineRewindMode.codeOnly, on: files.isNotEmpty),
+              act(EngineRewindMode.codeAndConversation, p: true),
             ],
     );
   }

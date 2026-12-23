@@ -137,14 +137,14 @@ Map<String, int> _foldTurnCounts(
         active.add(legacy[idx++].filePath);
       }
       counts[id] = active.length;
-    } else if (targetMs == null) {
-      counts[id] = active.length;
     } else {
-      counts[id] = {
-        ...active,
-        for (final cp in legacy)
-          if (cp.createdAtMs >= targetMs) cp.filePath,
-      }.length;
+      counts[id] = targetMs == null
+          ? active.length
+          : {
+              ...active,
+              for (final cp in legacy)
+                if (cp.createdAtMs >= targetMs) cp.filePath,
+            }.length;
     }
   }
   return counts;

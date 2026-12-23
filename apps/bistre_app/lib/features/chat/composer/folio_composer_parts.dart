@@ -201,12 +201,12 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 InkText.caption(
-                  widget.attempt == null
-                      ? l10n.t(L10nKey.chatBackoffNotice, {'duration': dur})
-                      : l10n.t(L10nKey.chatBackoffNoticeAttempt, {
-                          'duration': dur,
-                          'attempt': widget.attempt,
-                        }),
+                  l10n.t(
+                    widget.attempt == null
+                        ? L10nKey.chatBackoffNotice
+                        : L10nKey.chatBackoffNoticeAttempt,
+                    {'duration': dur, 'attempt': ?widget.attempt},
+                  ),
                   color: theme.inkSecondary,
                 ),
                 if (detail.isNotEmpty)
@@ -297,40 +297,36 @@ List<ComposerTriggerItem> buildComposerTriggerItems({
         description: l10n.t(desc),
         icon: icon,
       );
+  final vis = ctrl.visibleBranchNodes, idle = !ctrl.isStreaming;
+  final slashSpecs = [
+    ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
+    ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
+    ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
+    ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
+    ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
+    if (idle && vis.any((n) => n.role == 'user'))
+      ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
+    ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
+    ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
+    if (vis.isNotEmpty) ...[
+      ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
+      if (idle) ...[
+        if (vis.last.role == 'assistant') ...[
+          ('/continue', L10nKey.composerSlashContinueDesc, BistreUiIcon.reply),
+          ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
+        ],
+        (
+          '/summarize',
+          L10nKey.composerSlashSummarizeDesc,
+          BistreUiIcon.newChat,
+        ),
+        ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
+      ],
+    ],
+  ];
   final items = <ComposerTriggerItem>[
     if (prefix == '/') ...[
-      for (final (tok, desc, icon) in [
-        ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-        ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
-        ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
-        ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
-        ('/clear', L10nKey.composerSlashClearDesc, BistreUiIcon.newChat),
-        if (!ctrl.isStreaming &&
-            ctrl.visibleBranchNodes.any((n) => n.role == 'user'))
-          ('/rewind', L10nKey.composerSlashRewindDesc, BistreUiIcon.rewind),
-        ('/goal', L10nKey.composerSlashGoalDesc, BistreUiIcon.check),
-        ('/draft', L10nKey.composerSlashDraftDesc, BistreUiIcon.edit),
-        if (ctrl.visibleBranchNodes.isNotEmpty) ...[
-          ('/btw', L10nKey.composerSlashBtwDesc, BistreUiIcon.chat),
-          if (!ctrl.isStreaming) ...[
-            if (ctrl.visibleBranchNodes.last.role == 'assistant') ...[
-              (
-                '/continue',
-                L10nKey.composerSlashContinueDesc,
-                BistreUiIcon.reply,
-              ),
-              ('/guide', L10nKey.composerSlashGuideDesc, BistreUiIcon.refresh),
-            ],
-            (
-              '/summarize',
-              L10nKey.composerSlashSummarizeDesc,
-              BistreUiIcon.newChat,
-            ),
-            ('/fork', L10nKey.chatActionBranchNewChat, BistreUiIcon.branchTree),
-          ],
-        ],
-      ])
-        entry(tok, desc, icon),
+      for (final (tok, desc, icon) in slashSpecs) entry(tok, desc, icon),
       for (final s in ctrl.discoveredSkills)
         if (ctrl.catalog.isSkillEnabled(s.name))
           ComposerTriggerItem(

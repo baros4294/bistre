@@ -83,27 +83,28 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
 
   void _syncControllersFromValue() {
     final v = widget.value, sp = v.audio.speedMilli;
+    String? s(int? n) => n?.toString();
     final pairs = switch (_kind) {
       MediaControlKind.image => [
         (_Field.ratio, v.image.aspectRatio),
         (_Field.size, v.image.resolution),
-        (_Field.count, v.image.count?.toString()),
-        (_Field.seed, v.image.seed?.toString()),
+        (_Field.count, s(v.image.count)),
+        (_Field.seed, s(v.image.seed)),
         (_Field.neg, v.image.negativePrompt),
       ],
       MediaControlKind.video => [
         (_Field.ratio, v.video.aspectRatio),
         (_Field.size, v.video.resolution),
-        (_Field.dur, v.video.durationS?.toString()),
-        (_Field.fps, v.video.fps?.toString()),
-        (_Field.seed, v.video.seed?.toString()),
+        (_Field.dur, s(v.video.durationS)),
+        (_Field.fps, s(v.video.fps)),
+        (_Field.seed, s(v.video.seed)),
         (_Field.neg, v.video.negativePrompt),
       ],
       MediaControlKind.audio => [
         (_Field.voice, v.audio.voice),
         (_Field.speed, sp == null ? null : '${sp / 1000.0}'),
         (_Field.instr, v.audio.instructions),
-        (_Field.dur, v.audio.durationS?.toString()),
+        (_Field.dur, s(v.audio.durationS)),
       ],
     };
     for (final (f, val) in pairs) {
@@ -264,23 +265,21 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           (c) => emit(img.copyWith(background: c, clearBackground: c == null)),
         ),
         if (img.background == 'transparent')
-          BistreSpacing.only(b: BistreSpacing.s8).pad(
+          BistreSpacing.only(b: 8).pad(
             InkText.caption(
               l.t(L10nKey.chatMediaTransparentPngNote),
               color: theme.accentBrass,
             ),
           ),
-        _clampedIntGroup(
+        _intGroup(
           L10nKey.chatMediaCount,
           const [1, 2, 3, 4],
           img.count,
           (c) => '$c',
-          _Field.count,
-          L10nKey.chatMediaCount,
-          10,
+          (_Field.count, L10nKey.chatMediaCount, 10),
           (n) => emit(img.copyWith(count: n, clearCount: n == null)),
         ),
-        _triBoolGroup(
+        _triBool(
           L10nKey.chatMediaWatermark,
           img.watermark,
           (v) => emit(img.copyWith(watermark: v, clearWatermark: v == null)),
@@ -315,40 +314,36 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
         (c) => emit(vid.copyWith(aspectRatio: c, clearAspectRatio: c == null)),
         (c) => emit(vid.copyWith(resolution: c, clearResolution: c == null)),
       ),
-      _clampedIntGroup(
+      _intGroup(
         L10nKey.chatMediaLength,
         _or(widget.info.durationsS, _kDefaultVideoDurations),
         vid.durationS,
         (c) => l.t(L10nKey.chatMediaSeconds, {'seconds': '$c'}),
-        _Field.dur,
-        L10nKey.chatMediaCustomLengthPlaceholder,
-        120,
+        (_Field.dur, L10nKey.chatMediaCustomLengthPlaceholder, 120),
         (n) => emit(vid.copyWith(durationS: n, clearDurationS: n == null)),
       ),
-      _triBoolGroup(
+      _triBool(
         L10nKey.chatMediaGenerateAudio,
         vid.generateAudio,
         (v) =>
             emit(vid.copyWith(generateAudio: v, clearGenerateAudio: v == null)),
       ),
       _moreDisclosure([
-        _triBoolGroup(
+        _triBool(
           L10nKey.chatMediaCameraFixed,
           vid.cameraFixed,
           (v) =>
               emit(vid.copyWith(cameraFixed: v, clearCameraFixed: v == null)),
         ),
-        _clampedIntGroup(
+        _intGroup(
           L10nKey.chatMediaFps,
           const [24, 30],
           vid.fps,
           (c) => l.t(L10nKey.chatMediaFpsUnit, {'fps': '$c'}),
-          _Field.fps,
-          L10nKey.chatMediaFps,
-          120,
+          (_Field.fps, L10nKey.chatMediaFps, 120),
           (n) => emit(vid.copyWith(fps: n, clearFps: n == null)),
         ),
-        _triBoolGroup(
+        _triBool(
           L10nKey.chatMediaWatermark,
           vid.watermark,
           (v) => emit(vid.copyWith(watermark: v, clearWatermark: v == null)),
@@ -428,14 +423,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
   ]);
 
-  Widget _clampedIntGroup(
+  Widget _intGroup(
     L10nKey title,
     List<int> choices,
     int? chosen,
     String Function(int) label,
-    _Field field,
-    L10nKey placeholder,
-    int max,
+    (_Field, L10nKey, int) spec,
     ValueChanged<int?> onSelect,
   ) => _chipGroup<int>(
     title,
@@ -444,23 +437,20 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     label,
     onSelect,
     customRow: _customApplyRow(
-      field,
-      placeholder,
-      (s) => onSelect(_parsePositiveClamped(s, max)),
+      spec.$1,
+      spec.$2,
+      (s) => onSelect(_parsePositiveClamped(s, spec.$3)),
     ),
   );
 
-  Widget _triBoolGroup(
-    L10nKey title,
-    bool? chosen,
-    ValueChanged<bool?> onSelect,
-  ) => _chipGroup<bool>(
-    title,
-    const [true, false],
-    chosen,
-    (b) => _l.t(b ? L10nKey.chatMediaOptionOn : L10nKey.chatMediaOptionOff),
-    onSelect,
-  );
+  Widget _triBool(L10nKey title, bool? chosen, ValueChanged<bool?> onSelect) =>
+      _chipGroup<bool>(
+        title,
+        const [true, false],
+        chosen,
+        (b) => _l.t(b ? L10nKey.chatMediaOptionOn : L10nKey.chatMediaOptionOff),
+        onSelect,
+      );
 
   Widget _chipGroup<T>(
     L10nKey title,

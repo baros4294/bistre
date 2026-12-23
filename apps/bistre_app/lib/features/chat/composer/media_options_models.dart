@@ -282,19 +282,12 @@ class MediaOptions {
   });
 
   factory MediaOptions.fromJson(Map<String, Object?> json) {
-    Map<String, Object?>? m(String k) => json[k] is Map<String, Object?>
+    Map<String, Object?> m(String k) => json[k] is Map<String, Object?>
         ? json[k]! as Map<String, Object?>
-        : null;
-    final imgM = m('image'), vidM = m('video'), audM = m('audio');
-    var img = imgM == null
-        ? const ImageMediaOptions()
-        : ImageMediaOptions.fromJson(imgM);
-    var vid = vidM == null
-        ? const VideoMediaOptions()
-        : VideoMediaOptions.fromJson(vidM);
-    final aud = audM == null
-        ? const AudioMediaOptions()
-        : AudioMediaOptions.fromJson(audM);
+        : const {};
+    var img = ImageMediaOptions.fromJson(m('image'));
+    var vid = VideoMediaOptions.fromJson(m('video'));
+    final aud = AudioMediaOptions.fromJson(m('audio'));
     // Migrate legacy flat keys when scoped keys are absent.
     final r = _optStr(json['aspect_ratio']), res = _optStr(json['resolution']);
     final dur = _optInt(json['duration_s']);
