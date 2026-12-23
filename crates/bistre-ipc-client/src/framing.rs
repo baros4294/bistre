@@ -68,6 +68,21 @@ where
 {
     let payload = serde_json::to_vec(value)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
+    write_raw_ipc_frame(writer, &payload).await
+}
+
+/// Writes pre-encoded IPC payload bytes as a single inline frame (`<= 4 MiB`) or bounded
+/// `<= 4 MiB` chunks (up to `64 MiB` total).
+pub async fn write_raw_ipc_frame<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    payload: &[u8],
+) -> BistreResult<()> {
+    if payload.is_empty() {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "ipc_invalid_frame_len",
+        ));
+    }
     if payload.len() > MAX_IPC_FRAME_BYTES {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
@@ -77,7 +92,7 @@ where
     if payload.len() <= MAX_INLINE_IPC_FRAME_BYTES {
         let len = u32::try_from(payload.len())
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
-        return write_raw_chunk(writer, len, &payload).await;
+        return write_raw_chunk(writer, len, payload).await;
     }
     let mut chunks = payload.chunks(MAX_INLINE_IPC_FRAME_BYTES).peekable();
     while let Some(chunk) = chunks.next() {
@@ -278,6 +293,56 @@ mod tests {
         let second: Option<String> = reader.read_next(&mut rx).await?;
         assert_eq!(second.as_deref(), Some("small"));
         writer.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn write_raw_ipc_frame_matches_write_ipc_frame_for_inline_and_chunked_payloads()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let inline_val = serde_json::json!({ "method": "health", "request_id": 7 });
+        let inline_bytes = serde_json::to_vec(&inline_val)?;
+        let mut expected_inline = Vec::new();
+        let mut actual_inline = Vec::new();
+        write_ipc_frame(&mut expected_inline, &inline_val).await?;
+        write_raw_ipc_frame(&mut actual_inline, &inline_bytes).await?;
+        assert_eq!(actual_inline, expected_inline);
+
+        let chunked_val = "z".repeat(MAX_INLINE_IPC_FRAME_BYTES + 64 * 1024);
+        let chunked_bytes = serde_json::to_vec(&chunked_val)?;
+        let mut expected_chunked = Vec::new();
+        let mut actual_chunked = Vec::new();
+        write_ipc_frame(&mut expected_chunked, &chunked_val).await?;
+        write_raw_ipc_frame(&mut actual_chunked, &chunked_bytes).await?;
+        assert_eq!(actual_chunked, expected_chunked);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn write_raw_ipc_frame_rejects_empty_and_oversized_payloads()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut wire = Vec::new();
+        let empty_err = write_raw_ipc_frame(&mut wire, &[])
+            .await
+            .err()
+            .ok_or("empty payload must fail")?;
+        assert_eq!(empty_err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(
+            empty_err.detail_code.as_deref(),
+            Some("ipc_invalid_frame_len")
+        );
+        assert_eq!(wire.len(), 0);
+
+        let oversized = vec![b'a'; MAX_IPC_FRAME_BYTES + 1];
+        let oversized_err = write_raw_ipc_frame(&mut wire, &oversized)
+            .await
+            .err()
+            .ok_or("oversized payload must fail")?;
+        assert_eq!(oversized_err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(
+            oversized_err.detail_code.as_deref(),
+            Some("ipc_frame_too_large")
+        );
+        assert_eq!(wire.len(), 0);
         Ok(())
     }
 }

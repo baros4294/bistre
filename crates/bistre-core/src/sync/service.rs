@@ -141,10 +141,7 @@ fn build_backend(
 ) -> BistreResult<Box<dyn SyncBackend>> {
     let secret = read_vault_string(vault, VAULT_SYNC_SECRET_KEY)?;
     match cfg.backend {
-        SyncBackendKind::Disabled => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "sync_backend_disabled",
-        )),
+        SyncBackendKind::Disabled => Err(crate::tool_spill::err_invalid("sync_backend_disabled")),
         SyncBackendKind::WebDav => {
             let backend = WebDavBackend::new(
                 &cfg.endpoint,
