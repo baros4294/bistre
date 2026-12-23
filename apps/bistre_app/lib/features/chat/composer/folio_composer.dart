@@ -251,10 +251,10 @@ class _FolioComposerState extends State<FolioComposer> {
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
   ) => buildComposerTriggerItems(
-    prefix: _triggerPrefix,
-    query: _triggerQuery,
-    l10n: l10n,
-    ctrl: widget.controller,
+    _triggerPrefix,
+    _triggerQuery,
+    l10n,
+    widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -379,17 +379,13 @@ class _FolioComposerState extends State<FolioComposer> {
             ctrl.voiceControlsState,
           ]),
           builder: (_, _) => buildComposerSendActions(
-            BistreTheme.of(context),
-            BistreLocalizations.of(context),
-            streaming: ctrl.isStreaming,
+            context,
+            ctrl,
             hasText:
                 _textController.text.trim().isNotEmpty ||
                 ctrl.attachments.isNotEmpty,
-            dictating: ctrl.dictatingActive,
-            canDictate: BistreDesktopHost.canDictate,
             onSend: () => unawaited(_submit(fromSendButton: true)),
             onSteerNow: () => unawaited(_steerNow()),
-            onStop: () => unawaited(ctrl.cancelStreaming()),
             onDictate: () => unawaited(_dictate()),
           ),
         ),
@@ -403,8 +399,8 @@ class _FolioComposerState extends State<FolioComposer> {
     Widget Function(bool) gaugeFor,
   ) {
     final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller, info = ctrl.activeModelInfo;
+        ctrl = widget.controller,
+        info = ctrl.activeModelInfo;
     return DisclosureReveal(
       open: _trayOpen,
       child: bistrePanel(
@@ -424,17 +420,12 @@ class _FolioComposerState extends State<FolioComposer> {
                     if (BistreDesktopHost.canCaptureMic)
                       ValueListenableBuilder<int>(
                         valueListenable: ctrl.voiceControlsState,
-                        builder: (context, _, _) => BistreIconButton(
-                          icon: BistreUiIcon.audioLines,
-                          size: 15,
-                          dimension: 32,
-                          active: ctrl.liveVoiceActive,
-                          color: ctrl.liveVoiceActive
-                              ? theme.accentWax
-                              : theme.inkSecondary,
-                          semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-                          onPressed: () =>
-                              unawaited(ctrl.toggleLiveVoiceSession()),
+                        builder: (_, _, _) => composerVoiceIconButton(
+                          context,
+                          BistreUiIcon.audioLines,
+                          ctrl.liveVoiceActive,
+                          L10nKey.composerLiveVoicePill,
+                          () => unawaited(ctrl.toggleLiveVoiceSession()),
                         ),
                       ),
                     BistreSpacing.sym(2).pad(
@@ -585,11 +576,11 @@ class _FolioComposerState extends State<FolioComposer> {
           PasteTextIntent: CallbackAction<PasteTextIntent>(
             onInvoke: (_) => unawaited(
               pasteIntoComposer(
-                ctrl: ctrl,
-                l10n: l10n,
-                textController: _textController,
-                isMounted: () => mounted,
-                onTextChanged: _handleTextChanged,
+                ctrl,
+                l10n,
+                _textController,
+                () => mounted,
+                _handleTextChanged,
               ),
             ),
           ),
@@ -688,33 +679,32 @@ class _FolioComposerState extends State<FolioComposer> {
       textController: _textController,
       focusNode: widget.focusNode,
       onTextInserted: _handleTextChanged,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: readingWidth),
-        child: BistreSpacing.steb(24, compactH ? 4 : 8, 24, compactH ? 8 : 16)
-            .pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final banner in <Widget>[
-                    if (ctrl.backoffRetryAt != null)
-                      ComposerBackoffNotice(
-                        retryAt: ctrl.backoffRetryAt!,
-                        attempt: ctrl.backoffAttempt,
-                        reasonDetail: ctrl.retryReasonDetail,
-                        onRetryNow: () => unawaited(ctrl.retryNow()),
-                      ),
-                    if (ComposerAsides.shows(ctrl))
-                      ComposerAsides(controller: ctrl),
-                    if (ComposerNotice.shows(ctrl))
-                      ComposerNotice(controller: ctrl),
-                  ])
-                    BistreSpacing.only(b: 8).pad(banner),
-                  sheet,
-                ],
-              ),
+      child: BistreSpacing.steb(24, compactH ? 4 : 8, 24, compactH ? 8 : 16)
+          .pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final banner in <Widget>[
+                  if (ctrl.backoffRetryAt != null)
+                    ComposerBackoffNotice(
+                      retryAt: ctrl.backoffRetryAt!,
+                      attempt: ctrl.backoffAttempt,
+                      reasonDetail: ctrl.retryReasonDetail,
+                      onRetryNow: () => unawaited(ctrl.retryNow()),
+                    ),
+                  if (ComposerAsides.shows(ctrl))
+                    ComposerAsides(controller: ctrl),
+                  if (ComposerNotice.shows(ctrl))
+                    ComposerNotice(controller: ctrl),
+                ])
+                  BistreSpacing.only(b: 8).pad(banner),
+                sheet,
+              ],
             ),
-      ).centered,
+          )
+          .constrain(maxWidth: readingWidth)
+          .centered,
     );
   }
 }

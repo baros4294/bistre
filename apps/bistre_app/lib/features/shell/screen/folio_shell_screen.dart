@@ -155,10 +155,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   }
 
   void _syncMaskedWindowTitle() {
-    if (!mounted) return;
-    final l10n = context
-        .getInheritedWidgetOfExactType<BistreLocalizations>()
-        ?.notifier;
+    final l10n = mounted
+        ? context.getInheritedWidgetOfExactType<BistreLocalizations>()?.notifier
+        : null;
     if (l10n != null) {
       widget.controller.syncPrivacyWindowTitle(
         appTitle: l10n.t(L10nKey.appTitle),
@@ -179,38 +178,32 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       unawaited(SystemNavigator.pop());
       return;
     }
-    if (AnchoredPopoverRegistry.dismissTop()) {
-      _lastRootBackAt = null;
-      return;
-    }
-    if (ctrl.settingsOpen) {
-      _lastRootBackAt = null;
-      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
-      return;
-    }
-    if (ctrl.dismissActiveModal()) {
-      _lastRootBackAt = null;
-      return;
-    }
-    void closeSearch() {
-      _searchController.clear();
-      ctrl.toggleSearchPanel();
+    bool dismissStep() {
+      if (AnchoredPopoverRegistry.dismissTop()) return true;
+      if (ctrl.settingsOpen) {
+        if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
+        return true;
+      }
+      if (ctrl.dismissActiveModal()) return true;
+      for (final (open, dismiss) in [
+        (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
+        (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
+        (ctrl.inspectorOpen, ctrl.toggleInspector),
+        (ctrl.searchPanelOpen, _toggleSearch),
+        if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
+          (true, _mobileSidebarCtrl.close),
+      ]) {
+        if (open) {
+          dismiss();
+          return true;
+        }
+      }
+      return false;
     }
 
-    final dismissals = <(bool, VoidCallback)>[
-      (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
-      (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
-      (ctrl.inspectorOpen, ctrl.toggleInspector),
-      (ctrl.searchPanelOpen, closeSearch),
-      if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
-        (true, _mobileSidebarCtrl.close),
-    ];
-    for (final (open, dismiss) in dismissals) {
-      if (open) {
-        dismiss();
-        _lastRootBackAt = null;
-        return;
-      }
+    if (dismissStep()) {
+      _lastRootBackAt = null;
+      return;
     }
     final now = DateTime.now();
     if (_lastRootBackAt != null &&
@@ -607,8 +600,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     required bool isWide,
     required bool canDockInspector,
   }) {
-    final active = ctrl.activeThread;
-    final activeProv = ctrl.activeProvider;
+    final active = ctrl.activeThread, activeProv = ctrl.activeProvider;
     final modelSubtitle = ctrl.hasConfiguredProvider && activeProv != null
         ? l10n.t(L10nKey.shellModelOnProvider, {
             'model': l10n.isolate(ctrl.activeProviderModelDisplay),
@@ -655,9 +647,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         children: [
           LayoutBuilder(
             builder: (context, c) {
-              final scale = textScaleOf(context);
-              final stack =
-                  scale >= kHeaderStackTextScale && c.maxWidth / scale < 600;
+              final scale = textScaleOf(context),
+                  stack =
+                      scale >= kHeaderStackTextScale &&
+                      c.maxWidth / scale < 600;
               final leadingRow = SidebarDockSlideFollower(
                 leadingFactor: 1.0,
                 child: Row(

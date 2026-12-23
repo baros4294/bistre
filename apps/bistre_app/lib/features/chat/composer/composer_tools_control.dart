@@ -167,14 +167,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
               options: [
-                BistreSegmentedOption<String>(
-                  value: 'act',
-                  label: tr(L10nKey.modeAct),
-                ),
-                BistreSegmentedOption<String>(
-                  value: 'plan',
-                  label: tr(L10nKey.modePlan),
-                ),
+                for (final (v, k) in const [
+                  ('act', L10nKey.modeAct),
+                  ('plan', L10nKey.modePlan),
+                ])
+                  BistreSegmentedOption<String>(value: v, label: tr(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -263,15 +260,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               icon: BistreUiIcon.globe,
               label: tr(L10nKey.chatToolsWebSearch),
               muted: toolsOff,
-              detail: toolsOff && webSearch.isNotEmpty
+              detail: webSearch.isEmpty
+                  ? null
+                  : toolsOff
                   ? tr(L10nKey.chatToolsPausedByTrustOff)
-                  : webSearch.isNotEmpty
-                  ? (webSearch == 'auto' || webSearch == 'duckduckgo'
-                        ? tr(L10nKey.settingsAgentWebFree)
-                        : webSearch.startsWith('searxng:')
-                        ? webSearch.substring('searxng:'.length)
-                        : webSearch)
-                  : null,
+                  : webSearch == 'auto' || webSearch == 'duckduckgo'
+                  ? tr(L10nKey.settingsAgentWebFree)
+                  : webSearch.replaceFirst('searxng:', ''),
               active: !toolsOff && webSearch.isNotEmpty,
             ),
             BistreSwitch(

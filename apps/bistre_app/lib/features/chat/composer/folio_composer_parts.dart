@@ -246,13 +246,13 @@ void runComposerSlashCommand({
 }
 
 /// Types the clipboard's text at the cursor, unless it became attachments.
-Future<void> pasteIntoComposer({
-  required FolioController ctrl,
-  required BistreLocalizationController l10n,
-  required TextEditingController textController,
-  required bool Function() isMounted,
-  required ValueChanged<String> onTextChanged,
-}) async {
+Future<void> pasteIntoComposer(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  TextEditingController textController,
+  bool Function() isMounted,
+  ValueChanged<String> onTextChanged,
+) async {
   final targetThreadId = ctrl.activeThread?.id, targetEpoch = ctrl.draftEpoch;
   final text = await ctrl.takeComposerPaste(
     textFileName: l10n.t(L10nKey.composerPastedTextName),
@@ -291,12 +291,12 @@ const _mentionSpecs = [
 ];
 
 /// The slash and mention suggestions the composer offers for the text typed so far.
-List<ComposerTriggerItem> buildComposerTriggerItems({
-  required String prefix,
-  required String query,
-  required BistreLocalizationController l10n,
-  required FolioController ctrl,
-}) {
+List<ComposerTriggerItem> buildComposerTriggerItems(
+  String prefix,
+  String query,
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+) {
   final q = query.toLowerCase();
   ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
       ComposerTriggerItem(

@@ -61,10 +61,10 @@ class _StepMeta {
         : const <String, Object?>{};
     String s(Map<String, Object?> m, String k, [String d = '']) =>
         m[k] is String ? m[k]! as String : d;
-    String? opt(Map<String, Object?> m, String k) {
-      final v = s(m, k);
-      return v.isEmpty ? null : v;
-    }
+    String? opt(Map<String, Object?> m, String k) => switch (s(m, k)) {
+      '' => null,
+      final v => v,
+    };
 
     return _StepMeta(
       calls,
@@ -253,15 +253,12 @@ String _summaryOf(_Call call, {String? diffText}) {
     if (v is! String || v.trim().isEmpty) continue;
     final base =
         '${call.name} ${clipText(v.trim().replaceAll('\n', ' '), 120)}';
-    if (key == 'path') {
-      final range = call.name == 'read'
-          ? readLineRangeLabel(args)
-          : const {'edit', 'fs_multi_edit', 'fs_write'}.contains(call.name)
-          ? diffLineRangeLabel(diffText)
-          : null;
-      if (range != null) return '$base $range';
-    }
-    return base;
+    final range = switch (key == 'path' ? call.name : '') {
+      'read' => readLineRangeLabel(args),
+      'edit' || 'fs_multi_edit' || 'fs_write' => diffLineRangeLabel(diffText),
+      _ => null,
+    };
+    return range != null ? '$base $range' : base;
   }
   return call.name;
 }
