@@ -373,13 +373,13 @@ policy-verify *flags: _ensure-ast
 policy-verify *flags: _ensure-ast
   @& target/release/bistre-lint-ast.exe --guard --policy-verify {{flags}}
 
-# Interactively update .guard/policy.lock.json (requires human TTY; zero env-var bypass)
+# Update .guard/policy.lock.json (interactive by default; pass --yes / --non-interactive for non-TTY)
 [group('policy')]
 [unix]
-policy-rehash: _ensure-ast
-  @target/release/bistre-lint-ast --policy-rehash
+policy-rehash *flags: _ensure-ast
+  @target/release/bistre-lint-ast --policy-rehash {{flags}}
 
 [group('policy')]
 [windows]
-policy-rehash: _ensure-ast
-  @& target/release/bistre-lint-ast.exe --policy-rehash
+policy-rehash *flags: _ensure-ast
+  @& target/release/bistre-lint-ast.exe --policy-rehash {{flags}}

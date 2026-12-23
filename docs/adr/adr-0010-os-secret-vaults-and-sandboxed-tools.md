@@ -1,9 +1,9 @@
-# ADR-0010: OS Secret Vaults, Capability-Scoped File Edits & Kernel-Bound Shell Cleanup
+# ADR-0010: OS Secret Vaults, Capability-Scoped File Edits, Kernel-Bound Shell Cleanup
 
 - Status: Accepted
 - Deciders: Bistre Principal Architecture
 
-## Context & Live-Verified Evidence
+## Context
 - Android `androidx.security:security-crypto` (`EncryptedSharedPreferences`) is officially deprecated in 1.1.0 (`developer.android.com`).
 - Headless Linux and non-GNOME Wayland environments frequently lack D-Bus activation for `org.freedesktop.secrets` (`linux-credentials/oo7#603`).
 - Naive path string joins suffer symlink-swap TOCTOU vulnerabilities, Windows Defender transiently locks newly written temp files (`ERROR_SHARING_VIOLATION`), and killing a shell parent leaves orphaned grandchild processes running.
