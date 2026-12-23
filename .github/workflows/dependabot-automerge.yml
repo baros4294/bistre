@@ -1,10 +1,11 @@
 name: Dependabot auto-merge
 
 # Zero-checkout, two-stage Dependabot auto-merge driven exclusively by workflow_run:
-# 1. `validate-metadata` runs on workflow_run (CI, CodeQL) for dependabot[bot] PRs, parses
-#    Dependabot PR metadata, commit trailers, and structured PR tables via the GitHub API
-#    (refusing major bumps, 0.x minor bumps, unparseable versions, forks, and drafts
-#    fail-closed), and records `bistre/dependabot-metadata` on the exact PR head SHA.
+# 1. `validate-metadata` runs on workflow_run (CI, CodeQL) for successful dependabot[bot]
+#    pull_request runs on `dependabot/` branches, parses Dependabot PR metadata, commit trailers,
+#    and structured PR tables via the GitHub API (refusing major bumps, 0.x minor bumps,
+#    unparseable versions, forks, and drafts fail-closed), and records `bistre/dependabot-metadata`
+#    on the exact PR head SHA.
 # 2. `merge` (after `validate-metadata`) verifies base.ref == main, same-repo head,
 #    `bistre/dependabot-metadata` commit status, and green CI + CodeQL runs on that exact SHA
 #    before rebasing and dispatching CI on main.
@@ -15,9 +16,11 @@ on:
 
 permissions: {}
 
+# Per-run workflow-level concurrency satisfies the ci-security top-level concurrency
+# invariant without queueing skipped workflow_run triggers; actual serialization is
+# enforced by the job-level `concurrency: dependabot-automerge` blocks after each job's `if:`.
 concurrency:
-  group: >-
-    ${{ github.event.workflow_run.actor.login == 'dependabot[bot]' && 'dependabot-automerge' || format('dependabot-automerge-skip-{0}', github.run_id) }}
+  group: dependabot-automerge-run-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -25,9 +28,14 @@ jobs:
     name: validate-metadata
     if: >-
       github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]'
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    concurrency:
+      group: dependabot-automerge
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -293,7 +301,11 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]'
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    concurrency:
+      group: dependabot-automerge
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
