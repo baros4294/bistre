@@ -358,7 +358,9 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final vc = extractPromptVariables(p.body).length;
     final sub = p.body.replaceAll(RegExp(r'\s+'), ' ').trim();
     final tc = p.isHidden ? muted : theme.inkPrimary;
-    final badge = l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc});
+    final badge = vc > 0
+        ? l10n.t(L10nKey.composerPromptsVarsBadge, {'count': vc})
+        : null;
     final bar = BorderSide(color: theme.accentBrass, width: 3);
     return LabelControlLayout(
       key: _rowKeys.putIfAbsent(index, GlobalKey.new),
@@ -368,7 +370,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       label: BistreInteractive(
         onTap: () => _selectPrompt(p),
         selected: highlighted,
-        semanticsLabel: p.title,
+        semanticsLabel: joinSemanticsLabel(p.title, badge, sub),
         builder: (_, hovered, _) => ClipRRect(
           borderRadius: BistreRadius.control,
           child: DecoratedBox(
@@ -387,7 +389,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
                     spacing: 6,
                     children: [
                       InkText.label(p.title, color: tc, singleLine: true).exp,
-                      if (vc > 0)
+                      if (badge != null)
                         InkText.caption(badge, color: theme.accentBrass),
                     ],
                   ),

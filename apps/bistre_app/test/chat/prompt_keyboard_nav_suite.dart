@@ -19,8 +19,9 @@ EditableText _editableWidget(WidgetTester t, String key) =>
 bool _isRowSelected(WidgetTester t, String title) =>
     t
         .widget<BistreInteractive>(
-          find.byWidgetPredicate(
-            (w) => w is BistreInteractive && w.semanticsLabel == title,
+          find.ancestor(
+            of: find.text(title),
+            matching: find.byType(BistreInteractive),
           ),
         )
         .selected ==
