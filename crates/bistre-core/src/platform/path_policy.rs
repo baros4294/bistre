@@ -417,3 +417,7 @@ pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> Bis
         BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
     })
 }
+
+#[cfg(test)]
+#[path = "path_policy_tests.rs"]
+mod tests;
