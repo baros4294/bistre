@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use bistre_protocol::{
     AppHealthSnapshot, BistreError, BistreResult, DaemonRpcRequest, DiagnosticKey, EngineEvent,
-    IPC_PROTOCOL_VERSION, RpcMutabilityKind, RpcWaitKind, classify_rpc_method, ensure_private_dir,
+    IPC_PROTOCOL_VERSION, RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent,
+    classify_rpc_method, ensure_private_dir,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -43,9 +44,11 @@ pub struct IpcRawClient {
     pool: IpcMuxPool,
     next_request_id: AtomicU64,
     events_tx: broadcast::Sender<EngineEvent>,
+    sequenced_tx: broadcast::Sender<SequencedEngineEvent>,
     /// Pre-attached receiver created before `follow_events` spawns so early events are never
     /// dropped before the UI attaches (`A-085`).
     initial_rx: Mutex<Option<broadcast::Receiver<EngineEvent>>>,
+    initial_sequenced_rx: Mutex<Option<broadcast::Receiver<SequencedEngineEvent>>>,
     /// Fresh health snapshot captured during the single startup handshake so `init_runtime`
     /// avoids a redundant mux `health` roundtrip.
     initial_health: Mutex<Option<(AppHealthSnapshot, Instant)>>,
@@ -106,6 +109,7 @@ impl IpcRawClient {
         };
 
         let (events_tx, initial_rx) = broadcast::channel(EVENT_BUFFER);
+        let (sequenced_tx, initial_sequenced_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let reconnect_wake = Arc::new(tokio::sync::Notify::new());
         let stream = subscribe_events(&endpoint, None).await?;
@@ -118,7 +122,9 @@ impl IpcRawClient {
             pool: IpcMuxPool::new(endpoint.clone()),
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
+            sequenced_tx: sequenced_tx.clone(),
             initial_rx: Mutex::new(Some(initial_rx)),
+            initial_sequenced_rx: Mutex::new(Some(initial_sequenced_rx)),
             initial_health: Mutex::new(Some((health_snap, Instant::now()))),
             shutdown_tx,
             reconnect_wake: Arc::clone(&reconnect_wake),
@@ -130,6 +136,7 @@ impl IpcRawClient {
                 endpoint,
                 data_dir: Some(dir),
                 tx: events_tx,
+                sequenced_tx: Some(sequenced_tx),
                 relaunch,
                 coordinator,
                 on_failover: None,
@@ -263,6 +270,15 @@ impl IpcRawClient {
             .lock()
             .take()
             .unwrap_or_else(|| self.events_tx.subscribe())
+    }
+
+    /// Subscribes to sequenced engine events carrying daemon `(daemon_epoch, event_seq)` metadata,
+    /// draining the pre-attached startup receiver on the first call (`A-085`).
+    pub fn subscribe_sequenced_events(&self) -> broadcast::Receiver<SequencedEngineEvent> {
+        self.initial_sequenced_rx
+            .lock()
+            .take()
+            .unwrap_or_else(|| self.sequenced_tx.subscribe())
     }
 
     /// Resets the relaunch circuit-breaker budget and wakes the event-stream supervisor

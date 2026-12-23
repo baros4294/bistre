@@ -12598,6 +12598,13 @@
       "max_chars": 22,
       "placeholders": {}
     },
+    "tool.approve_with_note": {
+      "message": "Duyệt kèm ghi chú",
+      "context": "Approve single tool invocation and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 26,
+      "placeholders": {}
+    },
     "tool.comment": {
       "message": "Ghi chú",
       "context": "Toggle inline feedback input on a pending tool approval card",
@@ -12610,6 +12617,13 @@
       "context": "Reject this tool call; the identical call is refused again without asking for the rest of this run",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.deny_with_note": {
+      "message": "Từ chối kèm ghi chú",
+      "context": "Reject this tool call and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "tool.diff_added": {
@@ -12646,6 +12660,13 @@
       "context": "Button that shows a code diff as one combined column",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.feedback_hint": {
+      "message": "Nhấn Enter để xuống dòng. Chọn một hành động để gửi ghi chú.",
+      "context": "Helper caption below the inline steering feedback input on a pending tool approval card",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "tool.feedback_label": {
@@ -12775,6 +12796,13 @@
       "context": "Reject this tool call and stop the whole agent run",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.stop_with_note": {
+      "message": "Dừng kèm ghi chú",
+      "context": "Reject this tool call, stop the run, and deliver the typed steering note",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "tray.open": {
