@@ -11,8 +11,6 @@ use bistre_protocol::SystemPowerEvent;
 
 use crate::state::{current_in_process_client, current_in_process_direct};
 
-/// Default bounded timeout (`ms`) for Android FGS `onTimeout` WAL flush and run cancellation.
-pub const DEFAULT_ANDROID_HOOK_TIMEOUT_MS: u64 = 1_500;
 /// Hard upper bound (`ms`) for synchronous Android JNI lifecycle hooks so Binder/FGS cannot stall.
 pub const MAX_ANDROID_HOOK_TIMEOUT_MS: u64 = 5_000;
 /// Maximum active runs inspected during a single notification-stop cancellation pass.
