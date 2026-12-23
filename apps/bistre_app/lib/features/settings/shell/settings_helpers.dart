@@ -61,6 +61,12 @@ class SettingsTextFields {
   TextEditingController ctrl(Enum field) => ctrls[field.index];
   FocusNode node(Enum field) => focus[field.index];
 
+  void clear() {
+    for (final c in ctrls) {
+      c.clear();
+    }
+  }
+
   void dispose() => disposeNotifiers(<ChangeNotifier>[...ctrls, ...focus]);
 }
 
