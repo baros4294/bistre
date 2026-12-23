@@ -62,12 +62,6 @@ Future<void> reloadBranchAfterMutation(
   ctrl.threadStore.branchGeneration++;
 }
 
-/// Shared non-fatal async guard extension on [FolioControllerBase].
-extension FolioControllerNonFatalExt on FolioControllerBase {
-  Future<void> nonFatalVoid(String where, Future<void> Function() action) =>
-      runNonFatal<void>(where, action, null);
-}
-
 /// Refreshes engine health and storage stats concurrently unless disposed.
 Future<void> refreshStorageHealth(FolioControllerBase ctrl) async {
   final (health, stats) = await (
@@ -97,21 +91,22 @@ Future<void> copyRedactedDiagnostic(
   return ctrl.copyText(CrashRecorder.redactSecrets(lines.join('\n')));
 }
 
-Map<String, Object?>? decodeKvJsonMap(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return null;
-  final decoded = jsonDecode(raw);
-  return decoded is Map<String, Object?> ? decoded : null;
-}
+Object? decodeKvJson(String? raw) =>
+    raw != null && raw.trim().isNotEmpty ? jsonDecode(raw) : null;
 
-List<String>? decodeKvStringList(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return null;
-  final decoded = jsonDecode(raw);
-  if (decoded is! List<Object?>) return null;
-  return [
-    for (final s in decoded.whereType<String>())
+Map<String, Object?>? decodeKvJsonMap(String? raw) =>
+    switch (decodeKvJson(raw)) {
+      final Map<String, Object?> m => m,
+      _ => null,
+    };
+
+List<String>? decodeKvStringList(String? raw) => switch (decodeKvJson(raw)) {
+  final List<Object?> xs => [
+    for (final s in xs.whereType<String>())
       if (s.trim().isNotEmpty) s.trim(),
-  ];
-}
+  ],
+  _ => null,
+};
 
 void failControllerWithToast(
   FolioControllerBase ctrl,

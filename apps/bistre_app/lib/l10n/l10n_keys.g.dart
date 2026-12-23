@@ -78,6 +78,7 @@ enum L10nKey {
   chatActionMore('chat.action.more'),
   chatActionRegenerate('chat.action.regenerate'),
   chatActionRegenerateConfirm('chat.action.regenerate_confirm'),
+  chatActionRegenerateWithModel('chat.action.regenerate_with_model'),
   chatActionReply('chat.action.reply'),
   chatActionRetryNow('chat.action.retry_now'),
   chatActionSaveResend('chat.action.save_resend'),

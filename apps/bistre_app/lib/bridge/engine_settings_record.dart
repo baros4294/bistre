@@ -4,21 +4,32 @@ import 'package:flutter/foundation.dart' show listEquals;
 
 import 'api.dart' as frb;
 
-Future<Object?> frbRpcRaw(
-  String method, [
-  List<Object?> params = const [],
-]) async => jsonDecode(
-  await frb.rpcCall(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
+Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async =>
+    jsonDecode(
+      await frb.rpcCall(
+        method: m,
+        paramsJson: p.isEmpty ? 'null' : jsonEncode(p),
+      ),
+    );
+
+Future<bool> frbRpcBool(String m, [List<Object?> p = const []]) async =>
+    (await frbRpcJson(m, p))! as bool;
+Future<int> frbRpcInt(String m, [List<Object?> p = const []]) async =>
+    ((await frbRpcJson(m, p))! as num).toInt();
+Future<String> frbRpcStr(String m, [List<Object?> p = const []]) async =>
+    (await frbRpcJson(m, p))! as String;
 
 Future<T> frbRpcObj<T>(
-  String method,
+  String m,
   T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
+  List<Object?> p = const [],
+]) async => parse((await frbRpcJson(m, p))! as Map<String, Object?>);
+
+Future<List<T>> frbRpcList<T>(
+  String m,
+  T Function(Map<String, Object?>) parse, [
+  List<Object?> p = const [],
+]) async => jsonMapList(await frbRpcJson(m, p), parse);
 
 int jsonInt(Map<String, Object?> m, String k, [int fallback = 0]) =>
     (m[k] as num?)?.toInt() ?? fallback;

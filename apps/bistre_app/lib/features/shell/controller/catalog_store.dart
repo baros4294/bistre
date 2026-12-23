@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../bridge/bistre_engine.dart';
@@ -74,14 +72,8 @@ class CatalogStore extends ChangeNotifier {
     String? raw,
     void Function(Object error) onError,
   ) {
-    if (raw == null) return;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?>) {
-        defaultModels = DefaultModelsConfig.fromJson(decoded);
-      }
-    } on FormatException catch (e) {
-      onError(e);
+    if (tryDecodeJsonMap(raw, onError) case final m?) {
+      defaultModels = DefaultModelsConfig.fromJson(m);
     }
   }
 
@@ -114,27 +106,22 @@ class CatalogStore extends ChangeNotifier {
     required EngineProvider? selectedProvider,
     required EngineSettings settings,
   }) {
-    final overrideModel = activeThread?.modelIdOverride?.trim() ?? '';
-    if (overrideModel.isNotEmpty) return overrideModel;
-    final asstModel = activeAssistant?.defaultModelId.trim() ?? '';
-    if (asstModel.isNotEmpty) return asstModel;
-    final globalModel = defaultModels.globalModelId.trim();
-    final globalPid = defaultModels.globalProviderId.trim();
-    if (globalModel.isNotEmpty &&
-        (globalPid.isEmpty ||
-            selectedProvider == null ||
-            globalPid == selectedProvider.id)) {
-      return globalModel;
+    String? matching(String? rawModel, [String rawPid = '']) {
+      final m = rawModel?.trim() ?? '', pid = rawPid.trim();
+      return m.isNotEmpty &&
+              (pid.isEmpty ||
+                  selectedProvider == null ||
+                  pid == selectedProvider.id)
+          ? m
+          : null;
     }
-    final settingsModel = settings.activeModelId.trim();
-    final settingsPid = settings.activeProviderId.trim();
-    if (settingsModel.isNotEmpty &&
-        (settingsPid.isEmpty ||
-            selectedProvider == null ||
-            settingsPid == selectedProvider.id)) {
-      return settingsModel;
-    }
-    return selectedProvider?.defaultModel ?? '';
+
+    return matching(activeThread?.modelIdOverride) ??
+        matching(activeAssistant?.defaultModelId) ??
+        matching(defaultModels.globalModelId, defaultModels.globalProviderId) ??
+        matching(settings.activeModelId, settings.activeProviderId) ??
+        selectedProvider?.defaultModel ??
+        '';
   }
 
   void notifyComposer() {

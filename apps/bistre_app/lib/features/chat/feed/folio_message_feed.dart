@@ -783,29 +783,32 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       return col(const GoalCheckNote());
     if (node.role == 'user' && (node.usageMeta?.bgTaskWakeup ?? false))
       return col(BackgroundTaskWakeupNote(node: node));
-    final idle = !ctrl.isStreaming,
+    final id = node.id,
+        text = node.content,
+        idle = !ctrl.isStreaming,
         isAst = node.role == 'assistant',
-        hasBody = node.content.trim().isNotEmpty,
+        astIdle = isAst && idle,
+        hasBody = text.trim().isNotEmpty,
         branchInfo = ctrl.branchInfoFor(node),
-        isPinnedStart = ctrl.pinnedContextNodeId == node.id;
-    VoidCallback asyncTap(Future<void> Function() fn) =>
-        () => unawaited(fn());
-    VoidCallback? whenIdle(Future<void> Function() fn) =>
-        idle ? asyncTap(fn) : null;
+        isPinnedStart = ctrl.pinnedContextNodeId == id,
+        saveTitle = l10n.t(L10nKey.chatCodeSave);
+    VoidCallback? when(bool c, Future<void> Function() fn) =>
+        c ? () => unawaited(fn()) : null;
+    VoidCallback? whenIdle(Future<void> Function() fn) => when(idle, fn);
     return col(
       KeyedSubtree(
-        key: ValueKey(node.id),
+        key: ValueKey(id),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (isPinnedStart)
               buildPinnedContextBanner(
                 context,
-                asyncTap(() => ctrl.toggleContextStartPin(node.id)),
+                () => unawaited(ctrl.toggleContextStartPin(id)),
               ),
             SearchHighlightListener(
               listenable: ctrl.search,
-              resolveSpec: () => ctrl.search.highlightForNode(node.id),
+              resolveSpec: () => ctrl.search.highlightForNode(id),
               child: PassageItem(
                 node: node,
                 onOpenAttachment: ctrl.openSentAttachment,
@@ -823,66 +826,66 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 // No hover on touch: the newest turns show their actions.
                 showActionsAtRest: isTouchPlatform && index + 2 >= itemCount,
-                onCopy: asyncTap(() => ctrl.copyText(node.content)),
-                onCopyPlain: hasBody
-                    ? asyncTap(
-                        () => ctrl.copyText(markdownToPlainText(node.content)),
-                      )
-                    : null,
-                onBranchNewChat: whenIdle(
-                  () => ctrl.branchIntoNewChat(node.id),
+                onCopy: () => unawaited(ctrl.copyText(text)),
+                onCopyPlain: when(
+                  hasBody,
+                  () => ctrl.copyText(markdownToPlainText(text)),
                 ),
-                onSaveAsSkill: isAst && hasBody
-                    ? asyncTap(() => ctrl.saveReplyAsSkill(node))
-                    : null,
+                onBranchNewChat: whenIdle(() => ctrl.branchIntoNewChat(id)),
+                onSaveAsSkill: when(
+                  isAst && hasBody,
+                  () => ctrl.saveReplyAsSkill(node),
+                ),
                 onCopyCode: ctrl.copyCode,
-                onSaveCode: (c, l) => ctrl.saveCodeBlock(
-                  c,
-                  l,
-                  saveTitle: l10n.t(L10nKey.chatCodeSave),
-                ),
-                onReply: () => widget.onReplyToPassage(node.content),
+                onSaveCode: (c, l) =>
+                    ctrl.saveCodeBlock(c, l, saveTitle: saveTitle),
+                onReply: () => widget.onReplyToPassage(text),
                 onQuoteThinking: widget.onReplyToPassage,
                 onToggleContextPin: whenIdle(
-                  () => ctrl.toggleContextStartPin(node.id),
+                  () => ctrl.toggleContextStartPin(id),
                 ),
-                isPinnedReply: ctrl.isNodePinned(node.id),
-                onTogglePinReply: asyncTap(() => ctrl.togglePinNode(node.id)),
+                isPinnedReply: ctrl.isNodePinned(id),
+                onTogglePinReply: () => unawaited(ctrl.togglePinNode(id)),
                 onInspectTurnDetails: () => ctrl.openTurnDetails(node),
-                onTranslate: hasBody
-                    ? whenIdle(() => ctrl.translateMessage(node))
-                    : null,
-                sources: isAst
-                    ? ctrl.groundingFor(node.id)
-                    : const <EngineGroundingSource>[],
+                onTranslate: when(
+                  hasBody && idle,
+                  () => ctrl.translateMessage(node),
+                ),
+                sources: isAst ? ctrl.groundingFor(id) : const [],
                 onOpenLink: ctrl.openLink,
                 turnGroup: turnGroup,
                 onRewindCheckpoint: rewindCp,
                 speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
-                onSpeak: isAst
-                    ? asyncTap(
-                        () => ctrl.speakAssistantMessage(node.id, node.content),
-                      )
-                    : null,
-                onEditResend: node.role == 'user' && idle
-                    ? (e) => ctrl.editUserMessageAndResend(node.id, e)
-                    : null,
-                onEditReply: isAst && idle
-                    ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
-                    : null,
-                isExcluded: ctrl.isExcluded(node.id),
-                onToggleExcluded: whenIdle(
-                  () => ctrl.toggleNodeExcluded(node.id),
+                onSpeak: when(
+                  isAst,
+                  () => ctrl.speakAssistantMessage(id, text),
                 ),
+                onEditResend: node.role == 'user' && idle
+                    ? (e) => ctrl.editUserMessageAndResend(id, e)
+                    : null,
+                onEditReply: astIdle
+                    ? (e) => ctrl.editReplyAsNewVersion(id, e)
+                    : null,
+                isExcluded: ctrl.isExcluded(id),
+                onToggleExcluded: whenIdle(() => ctrl.toggleNodeExcluded(id)),
+                controller: ctrl,
                 onRegenerate: whenIdle(
                   () => isAst
                       ? ctrl.regenerateFromAssistantNode(node)
                       : ctrl.regenerateFromUserNode(node),
                 ),
-                onContinue: isAst && node.isIncomplete
-                    ? whenIdle(() => ctrl.continueTurn(node))
+                onRegenerateWithModel: astIdle
+                    ? (p, m) => ctrl.regenerateFromAssistantNode(
+                        node,
+                        providerId: p,
+                        modelId: m,
+                      )
                     : null,
-                onDelete: whenIdle(() => ctrl.deleteMessageNode(node.id)),
+                onContinue: when(
+                  astIdle && node.isIncomplete,
+                  () => ctrl.continueTurn(node),
+                ),
+                onDelete: whenIdle(() => ctrl.deleteMessageNode(id)),
                 onBranchDelta: branchInfo == null
                     ? null
                     : (d) =>
