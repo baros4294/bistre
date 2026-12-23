@@ -283,7 +283,7 @@ impl InProcessEngine {
                 .storage
                 .get_agent_run(run_id)?
                 .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
-            let turn = self.prepare_thread_turn(thread_id)?;
+            let turn = self.prepare_thread_turn(thread_id, (None, None))?;
             let parent_node_id = match durable_run.root_node_id.clone() {
                 Some(id) => id,
                 None => self
