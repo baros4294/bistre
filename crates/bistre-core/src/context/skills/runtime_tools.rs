@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
-use bistre_crypto::fs_confinement::{
-    ConfinedOpen, file_link_count, normalize_windows_verbatim, open_confined,
-};
+use bistre_crypto::fs_confinement::{ConfinedOpen, file_link_count, open_confined};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SkillStateEntry};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
+
+use crate::platform::path_policy::canonicalize_norm;
 
 use crate::tools::ToolExecutionOutput;
 use crate::tools::secret_paths::is_forbidden_secret_path;
@@ -149,7 +149,7 @@ pub(crate) fn dispatch_skill_resource_with_home(
         workspace_roots,
         home_dir,
     };
-    let states = ctx.states(thread_id)?;
+    let states = ctx.list_states(thread_id)?;
     let (skills_base, skill_dir_name) = resolve_allowed_skill_for_slug(&ctx, &states, slug)?
         .ok_or_else(|| crate::err_not_found("skill_not_found"))?;
     let confined_rel = skill_dir_name.join(rel_path);
@@ -252,7 +252,7 @@ pub(crate) fn dispatch_skill_load_with_home(
         workspace_roots,
         home_dir,
     };
-    let states = ctx.states(thread_id)?;
+    let states = ctx.list_states(thread_id)?;
     if raw_target.contains(':') {
         if let Some((skills_base, skill_dir_name)) =
             resolve_allowed_skill_for_slug(&ctx, &states, raw_target)?
@@ -278,7 +278,7 @@ struct SkillRuntimeCtx<'a> {
 }
 
 impl SkillRuntimeCtx<'_> {
-    fn states(&self, thread_id: &str) -> BistreResult<Vec<SkillStateEntry>> {
+    fn list_states(&self, thread_id: &str) -> BistreResult<Vec<SkillStateEntry>> {
         super::list_skills_state_with_home(
             self.storage,
             self.data_dir,
@@ -286,13 +286,6 @@ impl SkillRuntimeCtx<'_> {
             Some(thread_id),
             self.home_dir,
         )
-    }
-}
-
-fn canonicalize_norm(path: &Path) -> Option<PathBuf> {
-    match std::fs::canonicalize(path) {
-        Ok(canon) => Some(normalize_windows_verbatim(canon)),
-        Err(_) => None,
     }
 }
 
@@ -356,11 +349,8 @@ fn load_allowed_skill_by_path(
         .iter()
         .filter_map(|state| {
             let (base, dir_name) = resolve_skill_for_slug(ctx, &state.slug)?;
-            let skill_file = base.join(dir_name).join("SKILL.md");
-            Some((
-                canonicalize_norm(&skill_file)?,
-                is_skill_model_invocable(state),
-            ))
+            let canon = canonicalize_norm(&base.join(dir_name).join("SKILL.md"))?;
+            Some((canon, is_skill_model_invocable(state)))
         })
         .collect();
     let candidate = Path::new(raw_target);
