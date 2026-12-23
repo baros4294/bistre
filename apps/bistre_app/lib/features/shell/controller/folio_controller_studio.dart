@@ -97,7 +97,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     notify(StoreMask.threadCtx);
   }
 
-  /// Attaches a file to the target thread's composer, capping images at 4 (`A-095`).
+  /// Attaches a file to the target thread's composer, capping images at 4.
   void addAttachment(ComposerAttachment item, {String? threadId}) {
     final tid = threadId ?? threadStore.activeThread?.id;
     media.addAttachmentFor(tid, item, maxAttachments: 12, maxImages: 4);

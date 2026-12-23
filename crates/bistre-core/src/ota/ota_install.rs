@@ -1,6 +1,6 @@
 //! Installs a verified staged update (Spec 10 section 3).
 //!
-//! Security & handover invariants (`3B-P0-4`, `A-031`, `A-104`):
+//! Security & handover invariants (`3B-P0-4`):
 //! - Delegates all pre-install signature, expiry, seal, and FD-pinned SHA-256 verification to
 //!   [`super::ota_verify::verify_staged_artifact`].
 //! - On Linux `AppImage`: writes `rollback.json`, keeps `$APPIMAGE.bak`, and launches a detached

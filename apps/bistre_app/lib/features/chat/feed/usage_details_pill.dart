@@ -194,7 +194,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       minAboveBeforeFlip: 220,
       reduceMotionOverride: widget.reduceMotionOverride,
       padding: EdgeInsetsDirectional.zero,
-      borderRadius: 10,
+      borderRadius: BistreRadius.r10,
       verticalGap: 6,
       child: Listener(
         behavior: HitTestBehavior.translucent,

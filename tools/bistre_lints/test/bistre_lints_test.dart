@@ -108,6 +108,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       rawRadiiAndBreakpoints.add(node);
     }
+    rawRadiiAndBreakpoints.addAll(
+      ForbidRawRadiiAndBreakpointsRule.findRawBorderRadiusArgs(args),
+    );
     if (ForbidUndisposedResourcesRule.isViolation(
       node,
       importPrefixes: prefixes,
@@ -419,7 +422,7 @@ Widget goodBackdrop() => Positioned.fill(
     expect(collector.bareTaps, hasLength(4));
   });
 
-  test('forbids BorderRadius/BorderRadiusDirectional .circular/.all raw literals and raw width breakpoints', () {
+  test('forbids BorderRadius/BorderRadiusDirectional .circular/.all raw literals, numeric borderRadius args, and raw width breakpoints', () {
     final collector = _analyze('''
 void f(Size size) {
   final a = BorderRadius.circular(8);
@@ -427,11 +430,41 @@ void f(Size size) {
   final c = BorderRadius.all(Radius.circular(10));
   final d = BorderRadiusDirectional.all(Radius.circular(6));
   final e = size.width < 600;
+  final f1 = FolioSurface(borderRadius: 10, child: SizedBox());
+  final f2 = FolioSurface(borderRadius: 14.0, child: SizedBox());
   final ok1 = BistreRadius.card;
   final ok2 = size.width < BistreBreakpoints.phoneMaxWidth;
+  final ok3 = FolioSurface(borderRadius: BistreRadius.r14, child: SizedBox());
 }
 ''');
-    expect(collector.rawRadiiAndBreakpoints, hasLength(5));
+    expect(collector.rawRadiiAndBreakpoints, hasLength(7));
+    expect(
+      ForbidRawRadiiAndBreakpointsRule.isTargetPath(
+        '/repo/apps/bistre_app/lib/design/controls/bistre_dropdown.dart',
+      ),
+      isTrue,
+    );
+    expect(
+      ForbidRawRadiiAndBreakpointsRule.isTargetPath(
+        '/repo/apps/bistre_app/lib/design/theme/bistre_theme_metrics.dart',
+      ),
+      isFalse,
+    );
+  });
+
+  test('forbids EdgeInsets.all, EdgeInsets.symmetric, EdgeInsets.only, and EdgeInsets.fromLTRB while allowing EdgeInsetsDirectional', () {
+    final collector = _analyze('''
+void f() {
+  final a = EdgeInsets.all(8);
+  final b = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
+  final c = EdgeInsets.only(top: 4);
+  final d = EdgeInsets.fromLTRB(1, 2, 3, 4);
+  final ok1 = EdgeInsetsDirectional.all(8);
+  final ok2 = EdgeInsetsDirectional.symmetric(horizontal: 12);
+  final ok3 = EdgeInsetsDirectional.only(top: 4, start: 8);
+}
+''');
+    expect(collector.nonDirectionalGeometry, hasLength(4));
   });
 
   test('forbids extension on FolioController', () {

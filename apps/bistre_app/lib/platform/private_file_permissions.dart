@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
-/// Enforces owner-only filesystem permissions (`A-049`):
+/// Enforces owner-only filesystem permissions:
 /// - POSIX (Linux, Android, macOS): `0o700` for directories, `0o600` for files via `libc::chmod`.
 /// - Windows: protected DACL granting `FILE_ALL_ACCESS` only to the current user SID + `SYSTEM`
 ///   via `advapi32.dll` (`SetNamedSecurityInfoW`).
