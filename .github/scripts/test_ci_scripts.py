@@ -1126,9 +1126,26 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         stitch_wf = (workflows_dir / "stitch-automerge.yml").read_text(encoding="utf-8")
         dep_wf = (workflows_dir / "dependabot-automerge.yml").read_text(encoding="utf-8")
 
-        for name, wf in (("stitch-automerge.yml", stitch_wf), ("dependabot-automerge.yml", dep_wf)):
-            self.assertNotIn("\nconcurrency:\n", wf, f"{name} must not define root-level concurrency")
-            self.assertIn("\n    concurrency:\n", wf, f"{name} must define job-level concurrency")
+        for name, wf, group in (
+            ("stitch-automerge.yml", stitch_wf, "stitch-automerge"),
+            ("dependabot-automerge.yml", dep_wf, "dependabot-automerge"),
+        ):
+            top_block, _ = wf.split("\njobs:\n", 1)
+            self.assertIn(
+                f"\nconcurrency:\n  group: {group}-run-${{{{ github.run_id }}}}\n  cancel-in-progress: false\n",
+                top_block,
+                f"{name} must scope root-level concurrency per run_id so skipped runs never queue",
+            )
+            self.assertNotIn(
+                f"\n  group: {group}\n",
+                top_block,
+                f"{name} must not share the serialized merge concurrency group at workflow root",
+            )
+            self.assertIn(
+                f"\n    concurrency:\n      group: {group}\n      cancel-in-progress: false\n",
+                wf,
+                f"{name} must serialize active jobs via job-level concurrency",
+            )
             self.assertNotIn("Policy Gate (Lane 2)", wf, f"{name} must not trigger on or branch on Policy Gate (Lane 2)")
             self.assertIn("permissions: {}", wf)
 

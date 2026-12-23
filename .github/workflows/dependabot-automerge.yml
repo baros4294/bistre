@@ -16,6 +16,13 @@ on:
 
 permissions: {}
 
+# Per-run workflow-level concurrency satisfies the ci-security top-level concurrency
+# invariant without queueing skipped workflow_run triggers; actual serialization is
+# enforced by the job-level `concurrency: dependabot-automerge` blocks after each job's `if:`.
+concurrency:
+  group: dependabot-automerge-run-${{ github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   validate-metadata:
     name: validate-metadata

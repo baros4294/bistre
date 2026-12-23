@@ -22,6 +22,13 @@ on:
 
 permissions: {}
 
+# Per-run workflow-level concurrency satisfies the ci-security top-level concurrency
+# invariant without queueing skipped workflow_run triggers; actual merge serialization
+# is enforced by the job-level `concurrency: stitch-automerge` block after `jobs.merge.if`.
+concurrency:
+  group: stitch-automerge-run-${{ github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   merge:
     name: merge
