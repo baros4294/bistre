@@ -47,6 +47,7 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
         &storage,
         &data_dir,
         std::slice::from_ref(&ws),
+        "t1",
         &json!({"slug": "app:code-review", "rel_path": "refs/checklist.md"}),
     )?;
     assert!(app_out.ok);
@@ -56,6 +57,7 @@ fn skill_resource_reads_valid_app_and_workspace_skills() -> TestResult {
         &storage,
         &data_dir,
         std::slice::from_ref(&ws),
+        "t1",
         &json!({"slug": "ws0:rust-lint", "rel_path": "notes.txt"}),
     )?;
     assert!(ws_out.ok);
@@ -81,6 +83,7 @@ fn skill_resource_reads_app_skill_with_non_canonical_data_dir() -> TestResult {
         &storage,
         &non_canon_data,
         &[],
+        "t1",
         &json!({"slug": "app:code-review", "rel_path": "refs/checklist.md"}),
     )?;
     assert!(out.ok);
@@ -124,6 +127,7 @@ fn skill_resource_rejects_traversal_absolute_and_windows_slugs() -> TestResult {
             &storage,
             &data_dir,
             std::slice::from_ref(&ws),
+            "t1",
             &json!({"slug": slug, "rel_path": rel_path}),
         ) else {
             return Err(format!("malicious or unlisted slug was accepted: {slug}").into());
@@ -160,6 +164,7 @@ fn skill_resource_rejects_symlinked_skill_directories() -> TestResult {
         &storage,
         &data_dir,
         std::slice::from_ref(&ws),
+        "t1",
         &json!({"slug": "app:linked-skill", "rel_path": "secret.txt"}),
     ) else {
         return Err("symlinked app skill directory was accepted".into());
@@ -173,6 +178,7 @@ fn skill_resource_rejects_symlinked_skill_directories() -> TestResult {
         &storage,
         &data_dir,
         std::slice::from_ref(&ws),
+        "t1",
         &json!({"slug": "ws0:linked-skill", "rel_path": "secret.txt"}),
     ) else {
         return Err("symlinked workspace skill directory was accepted".into());
@@ -215,4 +221,188 @@ fn classify_tool_risk_checks_skill_resource_slug_and_rel_path() {
             "expected Tier3Blocked for {args}"
         );
     }
+}
+
+fn assert_path_denied(res: BistreResult<ToolExecutionOutput>, label: &str) -> TestResult {
+    let Err(err) = res else {
+        return Err(format!("expected ToolPathDenied for {label}").into());
+    };
+    assert_eq!(
+        err.key,
+        DiagnosticKey::ToolPathDenied,
+        "unexpected error for {label}"
+    );
+    Ok(())
+}
+
+fn set_enabled(
+    storage: &StorageHandle,
+    data_dir: &Path,
+    roots: &[PathBuf],
+    slug: &str,
+    enabled: bool,
+    thread_id: Option<&str>,
+) -> TestResult {
+    let req = super::super::SkillToggleRequest {
+        slug,
+        enabled,
+        thread_id,
+    };
+    super::super::set_skill_enabled_with_home(storage, data_dir, roots, &req, None)?;
+    Ok(())
+}
+
+#[test]
+fn skill_load_and_resource_enforce_global_and_thread_toggles() -> TestResult {
+    let tmp = tempdir()?;
+    let data_dir = tmp.path().join("data");
+    let ws = tmp.path().join("ws");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("toggles.sqlite"))?;
+    let skill_dir = ws.join(".agents").join("skills").join("guarded-skill");
+    write_skill_fixture(&skill_dir, "guarded-skill", "notes.txt", "SECRET_RES")?;
+    let roots = std::slice::from_ref(&ws);
+    let slug_args = json!({"slug": "ws0:guarded-skill"});
+    let path_args = json!({"path": ".agents/skills/guarded-skill/SKILL.md"});
+    let res_args = json!({"slug": "ws0:guarded-skill", "rel_path": "notes.txt"});
+
+    // Global disable blocks slug load, path load, and resource access.
+    set_enabled(&storage, &data_dir, roots, "ws0:guarded-skill", false, None)?;
+    assert_path_denied(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t1", &slug_args, None),
+        "global disabled slug",
+    )?;
+    assert_path_denied(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t1", &path_args, None),
+        "global disabled path",
+    )?;
+    assert_path_denied(
+        dispatch_skill_resource_with_home(&storage, &data_dir, roots, "t1", &res_args, None),
+        "global disabled resource",
+    )?;
+
+    // Per-thread re-enable override allows t1 while keeping t2 blocked.
+    set_enabled(
+        &storage,
+        &data_dir,
+        roots,
+        "ws0:guarded-skill",
+        true,
+        Some("t1"),
+    )?;
+    assert!(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t1", &slug_args, None)?
+            .output_text
+            .contains("Instructions.")
+    );
+    assert!(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t1", &path_args, None)?
+            .output_text
+            .contains("Instructions.")
+    );
+    assert_eq!(
+        dispatch_skill_resource_with_home(&storage, &data_dir, roots, "t1", &res_args, None)?
+            .output_text,
+        "SECRET_RES"
+    );
+    assert_path_denied(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t2", &slug_args, None),
+        "other thread still globally disabled",
+    )?;
+
+    // Per-thread disable blocks t2 even when globally enabled.
+    set_enabled(&storage, &data_dir, roots, "ws0:guarded-skill", true, None)?;
+    set_enabled(
+        &storage,
+        &data_dir,
+        roots,
+        "ws0:guarded-skill",
+        false,
+        Some("t2"),
+    )?;
+    assert_path_denied(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t2", &slug_args, None),
+        "thread disabled slug",
+    )?;
+    assert_path_denied(
+        dispatch_skill_load_with_home(&storage, &data_dir, roots, "t2", &path_args, None),
+        "thread disabled path",
+    )?;
+    assert_path_denied(
+        dispatch_skill_resource_with_home(&storage, &data_dir, roots, "t2", &res_args, None),
+        "thread disabled resource",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn skill_load_and_resource_deny_manual_only_and_unindexed_skills() -> TestResult {
+    let tmp = tempdir()?;
+    let data_dir = tmp.path().join("data");
+    let ws = tmp.path().join("ws");
+    let storage = StorageHandle::open_test_ephemeral(tmp.path().join("manual.sqlite"))?;
+    let manual_dir = ws.join(".agents").join("skills").join("manual-only");
+    std::fs::create_dir_all(&manual_dir)?;
+    write_test_file(
+        &manual_dir.join("SKILL.md"),
+        "---\nname: manual-only\ndescription: manual only\ndisable-model-invocation: true\n---\nMANUAL_CANARY\n",
+    )?;
+    write_test_file(&manual_dir.join("notes.txt"), "MANUAL_RES_CANARY")?;
+    let unindexed_dir = ws.join("unindexed-skill");
+    std::fs::create_dir_all(&unindexed_dir)?;
+    write_test_file(
+        &unindexed_dir.join("SKILL.md"),
+        "---\nname: unindexed\ndescription: hidden\n---\nUNINDEXED_CANARY\n",
+    )?;
+    let roots = std::slice::from_ref(&ws);
+
+    // Explicit per-thread enable still cannot override disable-model-invocation.
+    set_enabled(
+        &storage,
+        &data_dir,
+        roots,
+        "ws0:manual-only",
+        true,
+        Some("t1"),
+    )?;
+
+    let search = dispatch_skill_search(
+        &storage,
+        &data_dir,
+        roots,
+        "t1",
+        &json!({"query": "manual-only"}),
+    )?;
+    assert_eq!(search.output_text, "[]");
+    for (args, label) in [
+        (json!({"slug": "ws0:manual-only"}), "manual-only slug"),
+        (
+            json!({"path": ".agents/skills/manual-only/SKILL.md"}),
+            "manual-only path",
+        ),
+        (
+            json!({"path": "unindexed-skill/SKILL.md"}),
+            "unindexed SKILL.md path",
+        ),
+    ] {
+        assert_path_denied(
+            dispatch_skill_load_with_home(&storage, &data_dir, roots, "t1", &args, None),
+            label,
+        )?;
+    }
+    assert_path_denied(
+        dispatch_skill_resource_with_home(
+            &storage,
+            &data_dir,
+            roots,
+            "t1",
+            &json!({"slug": "ws0:manual-only", "rel_path": "notes.txt"}),
+            None,
+        ),
+        "manual-only resource",
+    )?;
+
+    // Manual user invocation via crate::skills::load_skill_body continues to work.
+    let manual_body = crate::skills::load_skill_body(&ws, &manual_dir.join("SKILL.md"))?;
+    assert!(manual_body.contains("MANUAL_CANARY"));
+    Ok(())
 }
