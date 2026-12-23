@@ -16,8 +16,8 @@ use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::fts_repair::FtsRepairContext;
 use crate::maintenance::post_boot::{
     IntegrityShared, KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
-    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootSignal,
-    is_wal_absent_or_empty, run_post_boot_pass,
+    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootContext,
+    PostBootSignal, is_wal_absent_or_empty, run_post_boot_pass,
 };
 use crate::read_pool::ReadPool;
 use crate::{StartupIntegrityMode, StorageHandle};
@@ -488,17 +488,20 @@ fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestRe
         fts_secure_delete: Arc::new(AtomicU8::new(0)),
         repair_deadline: Arc::new(Mutex::new(None)),
     };
+    let ctx = PostBootContext {
+        db_path,
+        read_pool,
+        writer_tx,
+        fts_repair,
+    };
     run_post_boot_pass(
         &signal,
-        &db_path,
-        &read_pool,
+        &ctx,
         PostBootChecks {
             deferred_integrity: true,
             fts_check: false,
         },
-        &writer_tx,
         &shared,
-        &fts_repair,
     );
     assert!(
         !shared.verified.load(Ordering::Acquire),

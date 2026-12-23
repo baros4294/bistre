@@ -251,13 +251,15 @@ impl StorageHandle {
         let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
         let post_boot = post_boot::PostBootState::spawn(
-            db_path.clone(),
-            read_pool.clone(),
+            post_boot::PostBootContext {
+                db_path: db_path.clone(),
+                read_pool: read_pool.clone(),
+                writer_tx: writer_tx.clone(),
+                fts_repair: fts_repair.clone(),
+            },
             &startup,
-            writer_tx.clone(),
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
-            fts_repair.clone(),
         );
 
         let fts_stale = Arc::clone(&fts_repair.fts_stale);
