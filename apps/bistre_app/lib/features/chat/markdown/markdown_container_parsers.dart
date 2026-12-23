@@ -1,5 +1,4 @@
 import 'markdown_block_parser.dart';
-import 'markdown_inline_parser.dart';
 import 'markdown_streaming_fast_paths.dart';
 
 export 'markdown_table_html_parsers.dart';
@@ -29,37 +28,32 @@ List<int> computeNextNonBlankLines(
 }
 
 /// Recursively parses nested blockquote, list-item, or `<details>` bodies using the bounded cache.
-List<MdBlock> parseNestedMdBlocks(
-  String innerSource, {
-  required int depth,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
-  MdBlockWorkCounter? work,
-}) {
-  if (depth > kMaxMarkdownBlockDepth) {
+List<MdBlock> parseNestedMdBlocks(String innerSource, MdBlockEnv env) {
+  final nextDepth = env.depth + 1;
+  if (nextDepth > kMaxMarkdownBlockDepth) {
     final trimmed = innerSource.trim();
     return trimmed.isEmpty
         ? const <MdBlock>[]
         : <MdBlock>[MdParagraph(text: trimmed)];
   }
-  if (refs.isEmpty) {
-    final cached = caches.getChildBlocks(innerSource, depth);
+  if (env.refs.isEmpty) {
+    final cached = env.caches.getChildBlocks(innerSource, nextDepth);
     if (cached != null) return _extractBlocks(cached);
     final parsed = parseMarkdownSpanBlocks(
       innerSource,
-      depth: depth,
-      caches: caches,
-      work: work,
+      depth: nextDepth,
+      caches: env.caches,
+      work: env.work,
     ).spans;
-    caches.putChildBlocks(innerSource, depth, parsed);
+    env.caches.putChildBlocks(innerSource, nextDepth, parsed);
     return _extractBlocks(parsed);
   }
   final parsed = parseMarkdownSpanBlocks(
     innerSource,
-    depth: depth,
-    inheritedRefs: refs,
-    caches: caches,
-    work: work,
+    depth: nextDepth,
+    inheritedRefs: env.refs,
+    caches: env.caches,
+    work: env.work,
   ).spans;
   return _extractBlocks(parsed);
 }
@@ -71,16 +65,12 @@ List<MdBlock> _extractBlocks(List<MdSpanBlock> spans) => <MdBlock>[
 
 /// Parses a `>` blockquote block (with GFM callouts and lazy continuation) into a span block.
 (MdSpanBlock, int) parseBlockquoteSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex, {
-  required int depth,
-  required int baseOffset,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
   required bool Function(int idx) startsOtherBlock,
-  MdBlockWorkCounter? work,
 }) {
+  final (:lines, :depth, :work, source: _, baseOffset: _, caches: _, refs: _) =
+      env;
   final quoteLines = <String>[];
   var i = startIndex;
   while (i < lines.length) {
@@ -99,30 +89,20 @@ List<MdBlock> _extractBlocks(List<MdSpanBlock> spans) => <MdBlock>[
     }
   }
   final callout = _stripCalloutHeader(quoteLines);
-  final start = lines[startIndex].startOffset;
-  final end = lines[i - 1].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (callout, depth);
-  final content = caches.internContent(MdSpanKind.blockquote, raw, meta, () {
-    final inner = parseNestedMdBlocks(
-      quoteLines.join('\n'),
-      depth: depth + 1,
-      refs: refs,
-      caches: caches,
-      work: work,
-    );
-    return MdBlockContent(
-      kind: MdSpanKind.blockquote,
-      raw: raw,
-      meta: meta,
-      block: inner.isNotEmpty || callout != null
+  return internMdSpan(
+    env,
+    startIndex,
+    i - 1,
+    i,
+    kind: MdSpanKind.blockquote,
+    meta: (callout, depth),
+    buildBlock: (_) {
+      final inner = parseNestedMdBlocks(quoteLines.join('\n'), env);
+      return inner.isNotEmpty || callout != null
           ? MdQuote(blocks: inner, calloutKind: callout)
-          : null,
-      inlineFlags: MdInlineFlags.plain,
-      closed: true,
-    );
-  });
-  return (caches.internSpanBlock(start, end, content), i);
+          : null;
+    },
+  );
 }
 
 bool _isQuoteLazyLine(
@@ -152,56 +132,34 @@ MdCalloutKind? _stripCalloutHeader(List<String> quoteLines) {
 
 /// Parses consecutive list items with matching `(ordered, markerChar)` and tight/loose tracking.
 (MdSpanBlock, int) parseListSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex,
   MdListMarkerInfo firstMatch, {
   required List<int> nextNonBlank,
-  required int depth,
-  required int baseOffset,
-  required Map<String, MdLinkDef> refs,
-  required MdParserCaches caches,
   required bool Function(int idx) startsOtherBlock,
-  MdBlockWorkCounter? work,
 }) {
-  final ordered = firstMatch.ordered;
-  final markerChar = firstMatch.markerChar;
-  final startNum = ordered ? firstMatch.orderNumber : 1;
-  final baseIndent = firstMatch.leadingCols;
+  final scan = (
+    env: env,
+    nextNonBlank: nextNonBlank,
+    ordered: firstMatch.ordered,
+    markerChar: firstMatch.markerChar,
+    baseIndent: firstMatch.leadingCols,
+    startsOtherBlock: startsOtherBlock,
+  );
+  final startNum = scan.ordered ? firstMatch.orderNumber : 1;
   final items = <MdListItem>[];
   var tight = true;
   var i = startIndex;
   var lastConsumed = startIndex;
 
-  while (i < lines.length) {
-    final cur = _matchingSiblingMarker(
-      lines[i],
-      ordered,
-      markerChar,
-      baseIndent,
-    );
+  while (i < env.lines.length) {
+    final cur = _matchingSiblingMarker(env.lines[i], scan);
     if (cur == null) break;
-    final parsed = _collectListItem(
-      lines,
-      i,
-      cur,
-      nextNonBlank: nextNonBlank,
-      ordered: ordered,
-      markerChar: markerChar,
-      baseIndent: baseIndent,
-      startsOtherBlock: startsOtherBlock,
-      work: work,
-    );
+    final parsed = _collectListItem(scan, i, cur);
     if (parsed.loose) tight = false;
     lastConsumed = parsed.lastConsumed;
     i = parsed.nextIndex;
-    final itemBlocks = parseNestedMdBlocks(
-      parsed.bodyLines.join('\n'),
-      depth: depth + 1,
-      refs: refs,
-      caches: caches,
-      work: work,
-    );
+    final itemBlocks = parseNestedMdBlocks(parsed.bodyLines.join('\n'), env);
     items.add(
       MdListItem(
         marker: cur.displayMarker,
@@ -212,43 +170,38 @@ MdCalloutKind? _stripCalloutHeader(List<String> quoteLines) {
       ),
     );
   }
-  final start = lines[startIndex].startOffset;
-  final end = lines[lastConsumed].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (ordered, markerChar, startNum, tight, depth);
-  final content = caches.internContent(
-    MdSpanKind.list,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.list,
-      raw: raw,
-      meta: meta,
-      block: MdList(
-        ordered: ordered,
-        start: startNum,
-        tight: tight,
-        items: items,
-      ),
-      inlineFlags: MdInlineFlags.plain,
-      closed: true,
+  return internMdSpan(
+    env,
+    startIndex,
+    lastConsumed,
+    lastConsumed + 1,
+    kind: MdSpanKind.list,
+    meta: (scan.ordered, scan.markerChar, startNum, tight, env.depth),
+    buildBlock: (_) => MdList(
+      ordered: scan.ordered,
+      start: startNum,
+      tight: tight,
+      items: items,
     ),
   );
-  return (caches.internSpanBlock(start, end, content), lastConsumed + 1);
 }
 
-MdListMarkerInfo? _matchingSiblingMarker(
-  MdScannedLine line,
+typedef _ListScan = ({
+  MdBlockEnv env,
+  List<int> nextNonBlank,
   bool ordered,
   String markerChar,
   int baseIndent,
-) {
+  bool Function(int idx) startsOtherBlock,
+});
+
+MdListMarkerInfo? _matchingSiblingMarker(MdScannedLine line, _ListScan scan) {
   if (isThematicBreakScanned(line)) return null;
   final cur = matchListLineScanned(line);
   if (cur == null ||
-      cur.ordered != ordered ||
-      cur.markerChar != markerChar ||
-      cur.leadingCols != baseIndent) {
+      cur.ordered != scan.ordered ||
+      cur.markerChar != scan.markerChar ||
+      cur.leadingCols != scan.baseIndent) {
     return null;
   }
   return cur;
@@ -275,18 +228,12 @@ final class _ListItemCursor {
   int lastConsumed,
   int nextIndex,
 })
-_collectListItem(
-  List<MdScannedLine> lines,
-  int itemStart,
-  MdListMarkerInfo cur, {
-  required List<int> nextNonBlank,
-  required bool ordered,
-  required String markerChar,
-  required int baseIndent,
-  required bool Function(int idx) startsOtherBlock,
-  MdBlockWorkCounter? work,
-}) {
-  final (firstRest, checked) = _extractTaskPrefix(cur.rest, ordered: ordered);
+_collectListItem(_ListScan scan, int itemStart, MdListMarkerInfo cur) {
+  final lines = scan.env.lines;
+  final (firstRest, checked) = _extractTaskPrefix(
+    cur.rest,
+    ordered: scan.ordered,
+  );
   final state = _ListItemCursor(
     <String>[firstRest],
     cur.contentCol,
@@ -294,34 +241,17 @@ _collectListItem(
     itemStart + 1,
   );
   while (state.index < lines.length) {
-    work?.steps++;
+    scan.env.work?.steps++;
     final rawLine = lines[state.index];
     if (state.inFenceCu != 0) {
       _consumeListFenceLine(state, rawLine);
       continue;
     }
     if (rawLine.isBlank) {
-      if (!_consumeListBlank(
-        lines,
-        nextNonBlank,
-        state,
-        ordered: ordered,
-        markerChar: markerChar,
-        baseIndent: baseIndent,
-        work: work,
-      )) {
-        break;
-      }
+      if (!_consumeListBlank(scan, state)) break;
       continue;
     }
-    if (!_consumeListContentLine(
-      state,
-      rawLine,
-      baseIndent,
-      startsOtherBlock,
-    )) {
-      break;
-    }
+    if (!_consumeListContentLine(scan, state, rawLine)) break;
   }
   return (
     bodyLines: state.itemLines,
@@ -345,21 +275,13 @@ void _consumeListFenceLine(_ListItemCursor state, MdScannedLine rawLine) {
   state.index++;
 }
 
-bool _consumeListBlank(
-  List<MdScannedLine> lines,
-  List<int> nextNonBlank,
-  _ListItemCursor state, {
-  required bool ordered,
-  required String markerChar,
-  required int baseIndent,
-  MdBlockWorkCounter? work,
-}) {
+bool _consumeListBlank(_ListScan scan, _ListItemCursor state) {
+  final lines = scan.env.lines;
   final peek = state.index + 1 < lines.length
-      ? nextNonBlank[state.index + 1]
+      ? scan.nextNonBlank[state.index + 1]
       : lines.length;
   if (peek >= lines.length) return false;
-  if (_matchingSiblingMarker(lines[peek], ordered, markerChar, baseIndent) !=
-      null) {
+  if (_matchingSiblingMarker(lines[peek], scan) != null) {
     state.loose = true;
     state.index = peek;
     return false;
@@ -370,7 +292,7 @@ bool _consumeListBlank(
     for (var b = state.index; b < peek; b++) {
       state.itemLines.add('');
     }
-    work?.steps += peek - state.index;
+    scan.env.work?.steps += peek - state.index;
     state.lastConsumed = peek - 1;
     state.index = peek;
     return true;
@@ -379,11 +301,11 @@ bool _consumeListBlank(
 }
 
 bool _consumeListContentLine(
+  _ListScan scan,
   _ListItemCursor state,
   MdScannedLine rawLine,
-  int baseIndent,
-  bool Function(int idx) startsOtherBlock,
 ) {
+  final baseIndent = scan.baseIndent;
   final nextMarker = isThematicBreakScanned(rawLine)
       ? null
       : matchListLineScanned(rawLine);
@@ -402,7 +324,7 @@ bool _consumeListContentLine(
     state.itemLines.add(dedented);
   } else if (nextMarker != null && nextMarker.leadingCols > baseIndent) {
     state.itemLines.add(dedentColumns(rawLine.text, baseIndent + 2));
-  } else if (!state.sawBlankInside && !startsOtherBlock(state.index)) {
+  } else if (!state.sawBlankInside && !scan.startsOtherBlock(state.index)) {
     state.itemLines.add(rawLine.text.trim());
   } else {
     return false;

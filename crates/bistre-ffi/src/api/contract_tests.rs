@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::{get_checkpoint_blob, init_runtime, rpc_call, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK as CONTRACT_LOCK;
 
+#[path = "lifecycle_tests.rs"]
+mod lifecycle_tests;
 #[path = "projection_tests.rs"]
 mod projection_tests;
 

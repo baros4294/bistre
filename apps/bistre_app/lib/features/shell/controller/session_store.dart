@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../platform/android_host_contract.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
@@ -200,6 +201,9 @@ class SessionStore extends ChangeNotifier {
   String? activeThreadId;
 
   String? pendingCrashReport;
+  String? pendingSharedText;
+  AndroidPendingPickerResult? lastRecoveredPickerResult;
+  int lastAndroidVoiceFlags = 0;
   ThreadDiagnosticState? globalDiagnostic;
   ThreadDiagnosticState? settingsDiagnostic;
   final Map<String, ThreadDiagnosticState> diagnosticsByThread =

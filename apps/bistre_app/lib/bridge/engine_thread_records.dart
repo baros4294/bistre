@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'api.dart' as frb;
 import 'engine_settings_record.dart';
 import 'engine_usage.dart';
 
@@ -342,24 +339,6 @@ class EnginePowerGuardStatus {
       );
 }
 
-/// Shared JSON-RPC call helper for FRB gateway mixins.
-Future<Object?> frbRpcRaw(
-  String method, [
-  List<Object?> params = const [],
-]) async => jsonDecode(
-  await frb.rpcCall(
-    method: method,
-    paramsJson: params.isEmpty ? 'null' : jsonEncode(params),
-  ),
-);
-
-/// Shared typed-object JSON-RPC call helper for FRB gateway mixins.
-Future<T> frbRpcObj<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => parse((await frbRpcRaw(method, params))! as Map<String, Object?>);
-
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {
   Future<List<EngineSearchHit>> searchNodes(
@@ -391,9 +370,6 @@ mixin FrbSearchRpcMixin {
           },
       ],
     );
-    return [
-      for (final e in raw! as List<Object?>)
-        EngineSearchHit.fromJson(e! as Map<String, Object?>),
-    ];
+    return jsonMapList(raw, EngineSearchHit.fromJson);
   }
 }
