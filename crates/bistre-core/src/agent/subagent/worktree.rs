@@ -19,7 +19,7 @@ use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bou
 /// Directory under `<data_dir>` holding subagent worktrees (disjoint from `cron-worktrees/`).
 pub(crate) const SUBAGENT_WORKTREES_DIR: &str = "subagent-worktrees";
 /// Timeout for one git operation inside worktree lifecycle.
-pub(crate) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// Persistent state for one isolated subagent worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

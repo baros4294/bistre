@@ -39,7 +39,7 @@ use crate::{credentials::is_key_failover_status, events::emit};
 /// Upper bound for TCP connect, TLS handshake, and `WebSocket` HTTP upgrade.
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks (`A-091`).
-const LIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
+const LIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(3);
 /// Bounded reader-to-driver `WebSocket` frame queue capacity.
 const WS_INBOUND_QUEUE_CAP: usize = 64;
 /// Incremental streaming flush size: 200 ms of 24 kHz 16-bit mono PCM (even-aligned).

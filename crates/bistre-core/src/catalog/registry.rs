@@ -36,7 +36,7 @@ pub(crate) const REGISTRY_TTL: Duration = Duration::from_hours(24);
 /// Version of the on-disk price cache; a different version is ignored and rebuilt.
 pub(crate) const PRICE_CACHE_FORMAT: u32 = 10;
 /// Cooldown after a sync that yielded no rates.
-pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
+pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 /// Maximum wait for one model's rate.
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;

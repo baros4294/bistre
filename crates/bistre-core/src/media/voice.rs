@@ -38,9 +38,9 @@ const MAX_TTS_AUDIO_BYTES: usize = 24 * 1024 * 1024;
 pub(crate) const MAX_WS_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const LIVE_VOICE_CHANNEL_CAP: usize = 64;
 /// Per-attempt HTTP request timeout for TTS synthesis (`A-091`).
-const TTS_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const TTS_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
 /// Body-read timeout for a TTS audio stream (`A-091`).
-const TTS_BODY_READ_TIMEOUT: Duration = Duration::from_secs(60);
+const TTS_BODY_READ_TIMEOUT: Duration = Duration::from_mins(1);
 /// Conservative speaking rate (characters/second) for pre-flight audio-token TTS reservations.
 const TTS_CHARS_PER_SECOND: u64 = 12;
 
