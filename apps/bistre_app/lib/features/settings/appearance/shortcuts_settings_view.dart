@@ -14,7 +14,7 @@ import '../../quick_ask/quick_ask_app.dart' show buildQuickEntryNoticeText;
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_helpers.dart'
-    show SettingsHoverTile, settingsScrollPage;
+    show buildSettingsHoverTile, settingsScrollPage;
 
 /// Settings > Shortcuts: click a row and press a new shortcut. A press that would take a key
 /// away from typing or editing, or that another action already uses, is refused with the
@@ -396,7 +396,7 @@ Widget _shortcutRow(
   required VoidCallback onTap,
   bool stacked = false,
   String emptyLabel = '',
-}) => SettingsHoverTile(
+}) => buildSettingsHoverTile(
   key: key,
   label: label,
   borderRadius: BorderRadius.zero,

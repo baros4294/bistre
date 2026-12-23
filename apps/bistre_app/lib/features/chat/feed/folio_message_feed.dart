@@ -660,19 +660,18 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (visibleNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
-        child: FolioWelcomeDesk(
+        child: buildFolioWelcomeDesk(
+          context,
           scrollController: _scrollController,
           controller: ctrl,
         ),
       );
     }
 
-    final activeProv = ctrl.activeProvider;
-    final grouped = _resolveGroupedFeed(ctrl);
+    final activeProv = ctrl.activeProvider, grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
-    void rewindCheckpoint(String cpId) =>
-        ctrl.openRewindMenu(checkpointId: cpId);
+    void rewindCheckpoint(String id) => ctrl.openRewindMenu(checkpointId: id);
     return CustomScrollView(
       controller: _scrollController,
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
@@ -696,7 +695,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
               return ReadingColumn(
                 child: RepaintBoundary(
-                  child: StreamingPassageCard(
+                  child: buildStreamingPassageCard(
+                    context,
                     controller: ctrl,
                     assistantName:
                         ctrl.activeAssistant?.name ??
