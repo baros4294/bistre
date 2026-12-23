@@ -92,6 +92,16 @@ impl MuxConnection {
                 .read_next::<_, DaemonRpcResponse>(&mut reader)
                 .await
             {
+                if resp
+                    .error
+                    .as_ref()
+                    .is_some_and(|e| e.key == DiagnosticKey::Unknown)
+                {
+                    tracing::debug!(
+                        request_id = resp.request_id,
+                        "received forward-version unknown diagnostic key on multiplexed IPC stream"
+                    );
+                }
                 let waiter = reader_pending.lock().remove(&resp.request_id);
                 if let Some(tx) = waiter
                     && tx.send(Ok(resp)).is_err()

@@ -15,27 +15,9 @@ use cap_std::fs::Dir;
 
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];
 
-const FORBIDDEN_SECRET_FILES: &[&str] = &[
-    ".env",
-    ".envrc",
-    ".gitmodules",
-    "vault.bin",
-    "id_rsa",
-    "id_ed25519",
-    "id_ecdsa",
-    "id_dsa",
-    ".npmrc",
-    ".netrc",
-    ".pypirc",
-    "kubeconfig",
-    "minisign.key",
-    "key.properties",
-    "secrets.yaml",
-    "secrets.yml",
-    "secrets.json",
-    "credentials.json",
-    ".htpasswd",
-];
+const FORBIDDEN_SECRET_FILES: &str = ".env .envrc .gitmodules vault.bin id_rsa id_ed25519 \
+    id_ecdsa id_dsa .npmrc .netrc .pypirc kubeconfig minisign.key key.properties secrets.yaml \
+    secrets.yml secrets.json credentials.json .htpasswd";
 
 const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
     &["pem", "key", "p12", "pfx", "jks", "keystore", "kdbx"];
@@ -157,7 +139,9 @@ pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value)
 fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {
     if is_suspicious_short_name(win_clean_lower)
         || FORBIDDEN_SECRET_DIRS.contains(&win_clean_lower)
-        || FORBIDDEN_SECRET_FILES.contains(&win_clean_lower)
+        || FORBIDDEN_SECRET_FILES
+            .split_ascii_whitespace()
+            .any(|f| f == win_clean_lower)
         || win_clean_lower.starts_with(".env.")
         || win_clean_lower.starts_with(".envrc.")
         || win_clean_lower.starts_with("bistre_vault")
@@ -180,46 +164,61 @@ fn has_forbidden_secret_segment(raw: &str) -> bool {
     })
 }
 
+/// Yields candidate path values from a shell token: the token itself, any value after `=`, and
+/// each non-empty suffix following leading ASCII alphabetic letters of a single-dash short-flag
+/// token (stripping surrounding quotes).
+pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
+    fn strip(s: &str) -> &str {
+        s.trim().trim_matches(['\'', '"']).trim()
+    }
+    let trimmed = token.trim();
+    let eq_val = trimmed.split_once('=').map(|(_, v)| strip(v));
+    let short_rest = trimmed
+        .strip_prefix('-')
+        .filter(|r| !r.is_empty() && !r.starts_with('-'))
+        .unwrap_or("");
+    let mut offset = 0_usize;
+    let short_tails = std::iter::from_fn(move || {
+        let b = *short_rest.as_bytes().get(offset)?;
+        if !b.is_ascii_alphabetic() {
+            offset = short_rest.len();
+            return None;
+        }
+        offset += 1;
+        short_rest.get(offset..).map(strip)
+    });
+    [Some(strip(trimmed)), eq_val]
+        .into_iter()
+        .flatten()
+        .chain(short_tails)
+        .filter(|s| !s.is_empty())
+}
+
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
 pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
-    const BLOCKED_SUBSTRS: &[&str] = &[
-        "bistre_vault",
-        "bistre.sqlite",
-        "vault.bin",
-        "id_rsa",
-        "id_ed25519",
-        "cryptunprotectdata",
-    ];
+    const BLOCKED: &str =
+        "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
-    BLOCKED_SUBSTRS.iter().any(|needle| lower.contains(needle))
+    BLOCKED
+        .split_ascii_whitespace()
+        .any(|needle| lower.contains(needle))
         || cmd
             .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
             .any(|raw_tok| {
                 let tok = raw_tok.trim_matches(['\'', '"', ',', '(', ')', '{', '}', '<', '>']);
-                let eq_val = tok
-                    .split_once('=')
-                    .map(|(_, v)| v.trim_matches(['\'', '"']));
-                let f_val = tok
-                    .strip_prefix("-f")
-                    .map(|r| r.trim_matches(['\'', '"']))
-                    .filter(|r| !r.is_empty());
-                [Some(tok), eq_val, f_val]
-                    .into_iter()
-                    .flatten()
-                    .any(has_forbidden_secret_segment)
+                token_path_candidates(tok).any(has_forbidden_secret_segment)
             })
 }
 
 /// Maps a low-level confinement `io::Error` into a typed `BistreError`.
 pub(crate) fn map_confined_io_err(err: &io::Error, not_found_detail: &'static str) -> BistreError {
+    use io::ErrorKind::{InvalidData, InvalidInput, PermissionDenied};
     match err.kind() {
-        io::ErrorKind::PermissionDenied => {
-            crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked")
-        }
-        io::ErrorKind::InvalidData => err_invalid("file_too_large"),
-        io::ErrorKind::InvalidInput => err_invalid("not_a_file"),
+        PermissionDenied => crate::tool_spill::err_tier("tier3_symlink_or_hardlink_blocked"),
+        InvalidData => err_invalid("file_too_large"),
+        InvalidInput => err_invalid("not_a_file"),
         _ => err_not_found(not_found_detail),
     }
 }
@@ -305,15 +304,11 @@ pub(crate) fn verify_no_reparse_ancestors(
                     }
                     Ok(false) => {}
                     Err(err) if err.kind() == io::ErrorKind::NotFound => break,
-                    Err(_) => {
-                        return Err(err_internal("write_target_check"));
-                    }
+                    Err(_) => return Err(err_internal("write_target_check")),
                 }
             }
             Component::CurDir => {}
-            _ => {
-                return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
-            }
+            _ => return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked")),
         }
     }
     Ok(canon_root)

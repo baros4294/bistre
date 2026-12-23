@@ -3,7 +3,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::task::Poll;
 
 use bistre_protocol::{
@@ -26,17 +26,52 @@ use crate::tool_spill::err_invalid;
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
 const MAX_INFLIGHT_PER_CONN: usize = 16;
 
+/// Monotonic daemon startup epoch counter (seeded with Unix ms and strictly incremented on ties).
+static NEXT_DAEMON_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+fn next_daemon_epoch() -> u64 {
+    let now_ms = u64::try_from(crate::turn_context::utc_now_unix_ms().max(1)).unwrap_or(1);
+    let prev = NEXT_DAEMON_EPOCH.update(Ordering::AcqRel, Ordering::Acquire, |prev| {
+        now_ms.max(prev.saturating_add(1))
+    });
+    now_ms.max(prev.saturating_add(1))
+}
+
 /// How many apps hold an event subscription plus recent unary RPC activity (`A-147`).
 /// An app is attached while its stream is open; unary RPCs always refresh `last_activity_ms`
 /// and wake state-transition waiters via `notify_waiters()` when no app is attached.
-#[derive(Debug, Default)]
+/// Also carries the daemon instance's monotonic `daemon_epoch`.
+#[derive(Debug)]
 pub struct AttachedApps {
+    daemon_epoch: u64,
     count: AtomicUsize,
     last_activity_ms: AtomicI64,
     changed: Notify,
 }
 
+impl Default for AttachedApps {
+    fn default() -> Self {
+        Self::with_epoch(next_daemon_epoch())
+    }
+}
+
 impl AttachedApps {
+    /// Creates an [`AttachedApps`] tracker bound to an explicit monotonic daemon epoch.
+    #[must_use]
+    pub fn with_epoch(daemon_epoch: u64) -> Self {
+        Self {
+            daemon_epoch: daemon_epoch.max(1),
+            count: AtomicUsize::new(0),
+            last_activity_ms: AtomicI64::new(0),
+            changed: Notify::new(),
+        }
+    }
+
+    /// Returns this daemon instance's monotonic startup epoch identifier.
+    #[must_use]
+    pub const fn daemon_epoch(&self) -> u64 {
+        self.daemon_epoch
+    }
     /// Whether any app is attached.
     pub fn any(&self) -> bool {
         self.count.load(Ordering::SeqCst) > 0
@@ -129,12 +164,7 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
         return;
     }
     if request.method == IPC_MUX_OPEN {
-        let ack = DaemonRpcResponse {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id,
-            payload: serde_json::Value::Bool(true),
-            error: None,
-        };
+        let ack = ok_response(request_id, serde_json::Value::Bool(true));
         if write_ipc_frame(&mut stream, &ack).await.is_ok() {
             serve_multiplexed_unary(engine, stream, apps, shutdown_trigger, shutdown_rx).await;
         }
@@ -167,12 +197,7 @@ fn spawn_unary_future<'a>(
                 None => dispatch_engine_rpc(engine, &request.method, request.params).await,
             };
         let response = match dispatched {
-            Ok(payload) => DaemonRpcResponse {
-                protocol_version: IPC_PROTOCOL_VERSION,
-                request_id,
-                payload,
-                error: None,
-            },
+            Ok(payload) => ok_response(request_id, payload),
             Err(err) => error_response(request_id, err),
         };
         (request_id, response)
@@ -194,17 +219,12 @@ async fn poll_next_completed(inflight: &mut Vec<InflightRpc<'_>>) -> (u64, Daemo
     .await
 }
 
-async fn wait_shutdown_signal(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
-    match shutdown_rx.as_mut() {
-        Some(rx) => {
-            if *rx.borrow() {
-                return;
-            }
-            if rx.changed().await.is_err() {
-                tracing::debug!("shutdown watch channel closed");
-            }
-        }
-        None => std::future::pending::<()>().await,
+pub(super) async fn wait_shutdown_signal(shutdown_rx: &mut Option<watch::Receiver<bool>>) {
+    let Some(rx) = shutdown_rx.as_mut() else {
+        return std::future::pending::<()>().await;
+    };
+    if !*rx.borrow() && rx.changed().await.is_err() {
+        tracing::debug!("shutdown watch channel closed");
     }
 }
 
@@ -312,12 +332,7 @@ async fn handle_shutdown_rpc<S>(
     {
         tracing::debug!(%err, "daemon shutdown receiver already dropped");
     }
-    let resp = DaemonRpcResponse {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        request_id,
-        payload: serde_json::json!({ "shutting_down": true }),
-        error: None,
-    };
+    let resp = ok_response(request_id, serde_json::json!({ "shutting_down": true }));
     if let Err(err) = write_ipc_frame(stream, &resp).await {
         tracing::debug!(
             key = err.key.as_key(),
@@ -370,6 +385,15 @@ where
         }
     }
     true
+}
+
+fn ok_response(request_id: u64, payload: serde_json::Value) -> DaemonRpcResponse {
+    DaemonRpcResponse {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id,
+        payload,
+        error: None,
+    }
 }
 
 fn error_response(request_id: u64, err: BistreError) -> DaemonRpcResponse {
