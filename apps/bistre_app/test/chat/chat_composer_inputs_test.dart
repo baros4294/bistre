@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/app/shell_notifiers.dart';
@@ -52,13 +53,28 @@ Future<void> _waitAttachments(
   FolioController ctrl,
   int count,
 ) async {
-  final deadline = Stopwatch()..start();
-  while (ctrl.attachments.length < count &&
-      deadline.elapsed < const Duration(seconds: 5)) {
-    await t.runAsync(() => Future<void>.delayed(Duration.zero));
-    await t.pump();
+  final ready = Completer<void>();
+  void onChanged() {
+    if (ctrl.attachments.length >= count && !ready.isCompleted) {
+      ready.complete();
+    }
   }
-  expect(ctrl.attachments.length, greaterThanOrEqualTo(count));
+
+  ctrl.addListener(onChanged);
+  try {
+    onChanged();
+    final deadline = Stopwatch()..start();
+    while (!ready.isCompleted &&
+        deadline.elapsed < const Duration(seconds: 5)) {
+      await t.runAsync(
+        () => Future.any<void>([ready.future, Future<void>(() {})]),
+      );
+      await t.pump();
+    }
+    expect(ctrl.attachments.length, greaterThanOrEqualTo(count));
+  } finally {
+    ctrl.removeListener(onChanged);
+  }
   await t.pump();
 }
 

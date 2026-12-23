@@ -12,23 +12,27 @@ import 'folio_controller_models.dart';
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
 /// composer attachments, and media preview/playback state.
 class MediaVoiceStore extends ChangeNotifier {
-  /// Leaf notifier for voice/dictation/read-aloud state so live transcripts never rebuild the shell.
-  final ValueNotifier<int> voiceState = ValueNotifier<int>(0);
+  /// Leaf notifiers for read-aloud TTS, voice controls, and Live Voice captions.
+  final speakingNodeIdNotifier = ValueNotifier<String?>(null);
+  final voiceControlsState = ValueNotifier<int>(0);
+  final liveVoiceTranscriptNotifier = ValueNotifier<int>(0);
 
-  String? speakingNodeId, liveVoiceSessionId;
+  String? liveVoiceSessionId, liveVoiceError;
   bool dictatingActive = false, liveVoiceConnecting = false;
-  String liveVoiceState = 'idle';
-  String? liveVoiceError;
-  String liveVoiceTranscript = '';
+  String liveVoiceState = 'idle', liveVoiceTranscript = '';
   bool liveVoiceTranscriptIsUser = false;
+
+  String? get speakingNodeId => speakingNodeIdNotifier.value;
+  set speakingNodeId(String? value) {
+    if (!_disposed) speakingNodeIdNotifier.value = value;
+  }
 
   static const String _kFallbackThreadKey = '__none__';
 
   final Map<String, List<ComposerAttachment>> attachmentsByThread =
       <String, List<ComposerAttachment>>{};
   int attachmentSeq = 0;
-  ComposerAttachment? playingAttachment;
-  ComposerAttachment? previewingAttachment;
+  ComposerAttachment? playingAttachment, previewingAttachment;
   EngineNode? inspectingTurnNode;
 
   static String _keyOf(String? threadId) =>
@@ -69,9 +73,8 @@ class MediaVoiceStore extends ChangeNotifier {
     }
   }
 
-  void clearAttachmentsFor(String? threadId) {
-    attachmentsByThread.remove(_keyOf(threadId));
-  }
+  void clearAttachmentsFor(String? threadId) =>
+      attachmentsByThread.remove(_keyOf(threadId));
 
   bool updateAttachmentSizeFor(String? threadId, String id, int size) {
     final key = _keyOf(threadId);
@@ -102,7 +105,9 @@ class MediaVoiceStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    voiceState.dispose();
+    speakingNodeIdNotifier.dispose();
+    voiceControlsState.dispose();
+    liveVoiceTranscriptNotifier.dispose();
     super.dispose();
   }
 }

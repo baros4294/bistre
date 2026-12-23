@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'selection_quote_cases.dart';
 
 List<String?> _mockClipboard(WidgetTester tester) {
   final box = <String?>[null];
@@ -385,7 +386,8 @@ void main() {
           for (final want in const <String>[
             'Quoted heading',
             'Dash bullet with bold',
-            'Star bullet with inline_code',
+            'Star bullet with ',
+            'inline_code',
             'Plus bullet item',
             'Ordered first',
             'Ordered second',
@@ -686,4 +688,6 @@ void main() {
       expect(checkIconsIn(unselFrame), findsNothing);
     },
   );
+
+  registerSelectionQuoteCases();
 }

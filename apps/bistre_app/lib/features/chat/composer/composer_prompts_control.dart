@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -19,8 +21,6 @@ import '../../../platform/pasted_file_staging.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'prompt_library_ops.dart';
 import 'prompt_template_variables.dart';
-
-const int _kMaxPromptImportBytes = 2 * 1024 * 1024;
 
 /// Composer prompt library button opening an anchored quick-picker popover.
 class ComposerPromptsControl extends StatefulWidget {
@@ -58,8 +58,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Future<void> _exportJson() async {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final outcome = await BistreFileTransferHost.saveFileWith(
       title: l10n.t(L10nKey.composerPromptsExport),
       defaultName: 'bistre-prompts.json',
@@ -78,8 +77,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
   }
 
   Future<void> _importJson() async {
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     final chosen = await BistreDesktopHost.pickLocalFile(
       title: l10n.t(L10nKey.composerPromptsImport),
       filterLabel: l10n.t(L10nKey.composerPromptsJsonFilter),
@@ -88,12 +86,17 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     if (chosen == null || chosen.isEmpty) return;
     try {
       await ctrl.importPromptTemplatesJson(
-        await readFileStringCapped(File(chosen), _kMaxPromptImportBytes),
+        await readFileStringCapped(File(chosen), 2 * 1024 * 1024),
       );
     } catch (e) {
       ctrl.noteNonFatal('prompt_import_file', e);
       ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
     }
+  }
+
+  void _openEditor({EnginePromptTemplate? editing, String initialBody = ''}) {
+    _popover.hide();
+    widget.onOpenEditor(editing: editing, initialBody: initialBody);
   }
 
   Widget _compactBtn(String key, String label, VoidCallback? onPressed) =>
@@ -181,10 +184,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
             _compactBtn(
               'composer_prompts_new_btn',
               l10n.t(L10nKey.composerPromptsNew),
-              () {
-                _popover.hide();
-                widget.onOpenEditor();
-              },
+              _openEditor,
             ),
           ],
         ),
@@ -194,16 +194,32 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
           const SizedBox(height: BistreSpacing.s8),
         ],
         const FolioDivider(),
-        _buildPromptList(
-          context,
-          l10n,
-          ctrl,
-          filtered,
-          allUser.isEmpty,
-        ).flexible,
+        _buildPromptList(context, l10n, filtered, allUser.isEmpty).flexible,
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s8),
-        _buildFooter(l10n, draft),
+        Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _compactBtn(
+              'composer_prompts_save_draft_btn',
+              l10n.t(L10nKey.composerPromptsSaveDraft),
+              draft.isEmpty ? null : () => _openEditor(initialBody: draft),
+            ),
+            _compactBtn(
+              'composer_prompts_import_btn',
+              l10n.t(L10nKey.composerPromptsImport),
+              () => unawaited(_importJson()),
+            ),
+            _compactBtn(
+              'composer_prompts_export_btn',
+              l10n.t(L10nKey.composerPromptsExport),
+              () => unawaited(_exportJson()),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -213,64 +229,37 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<String> tags,
     String? activeTag,
     bool hasHidden,
-  ) => Wrap(
-    spacing: BistreSpacing.s4,
-    runSpacing: BistreSpacing.s4,
-    children: [
-      InkChip(
-        label: l10n.t(L10nKey.composerPromptsAllTags),
-        selected: activeTag == null,
-        onSelected: () => setState(() => _selectedTag = null),
-      ),
-      for (final tag in tags)
-        InkChip(
-          label: tag,
-          selected: activeTag == tag,
-          onSelected: () =>
-              setState(() => _selectedTag = activeTag == tag ? null : tag),
+  ) {
+    Widget chip(String l, bool sel, VoidCallback onSel) =>
+        InkChip(label: l, selected: sel, onSelected: onSel);
+    return Wrap(
+      spacing: BistreSpacing.s4,
+      runSpacing: BistreSpacing.s4,
+      children: [
+        chip(
+          l10n.t(L10nKey.composerPromptsAllTags),
+          activeTag == null,
+          () => setState(() => _selectedTag = null),
         ),
-      if (hasHidden)
-        InkChip(
-          label: l10n.t(L10nKey.composerPromptsShowHidden),
-          selected: _showHidden,
-          onSelected: () => setState(() => _showHidden = !_showHidden),
-        ),
-    ],
-  );
-
-  Widget _buildFooter(BistreLocalizationController l10n, String draft) => Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      _compactBtn(
-        'composer_prompts_save_draft_btn',
-        l10n.t(L10nKey.composerPromptsSaveDraft),
-        draft.isEmpty
-            ? null
-            : () {
-                _popover.hide();
-                widget.onOpenEditor(initialBody: draft);
-              },
-      ),
-      _compactBtn(
-        'composer_prompts_import_btn',
-        l10n.t(L10nKey.composerPromptsImport),
-        () => unawaited(_importJson()),
-      ),
-      _compactBtn(
-        'composer_prompts_export_btn',
-        l10n.t(L10nKey.composerPromptsExport),
-        () => unawaited(_exportJson()),
-      ),
-    ],
-  );
+        for (final tag in tags)
+          chip(
+            tag,
+            activeTag == tag,
+            () => setState(() => _selectedTag = activeTag == tag ? null : tag),
+          ),
+        if (hasHidden)
+          chip(
+            l10n.t(L10nKey.composerPromptsShowHidden),
+            _showHidden,
+            () => setState(() => _showHidden = !_showHidden),
+          ),
+      ],
+    );
+  }
 
   Widget _buildPromptList(
     BuildContext context,
     BistreLocalizationController l10n,
-    FolioController ctrl,
     List<EnginePromptTemplate> filtered,
     bool libraryEmpty,
   ) {
@@ -281,128 +270,125 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
       return BistreSpacing.symV(BistreSpacing.s24)
           .pad(InkText.caption(l10n.t(emptyKey)).centered);
     }
-    return ScrollEdgeFade(
+    return ScrollEdgeFade.singleChild(
       fadeColor: BistreTheme.of(context).bgElevated,
-      child: SingleChildScrollView(
-        padding: BistreSpacing.symV(4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final prompt in filtered)
-              _buildRow(context, l10n, ctrl, prompt),
-          ],
-        ),
+      padding: BistreSpacing.symV(4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final prompt in filtered) _buildRow(context, l10n, prompt),
+        ],
       ),
     );
   }
 
-  Widget _rowAction(
-    BistreLocalizationController l10n,
-    BistreUiIcon icon,
-    L10nKey labelKey,
-    VoidCallback onTap,
-  ) => BistreIconButton(
-    icon: icon,
-    size: 12,
-    dimension: 26,
-    semanticsLabel: l10n.t(labelKey),
-    onPressed: onTap,
-  );
-
   Widget _buildRow(
     BuildContext context,
     BistreLocalizationController l10n,
-    FolioController ctrl,
     EnginePromptTemplate prompt,
   ) {
     final theme = BistreTheme.of(context);
     final varCount = extractPromptVariables(prompt.body).length;
     final subtitle = prompt.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-    return Row(
-      children: [
-        BistreInteractive(
-          onTap: () {
-            _popover.hide();
-            widget.onSelectPrompt(prompt);
-          },
-          semanticsLabel: prompt.title,
-          builder: (_, hovered, _) => bistrePanel(
-            hovered ? theme.hoverTint : null,
-            radius: BistreRadius.control,
-            child: BistreSpacing.sym(8, 6).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      InkText.label(
-                        prompt.title,
-                        color: prompt.isHidden
-                            ? theme.inkMuted
-                            : theme.inkPrimary,
-                        singleLine: true,
-                      ).exp,
-                      if (varCount > 0)
-                        InkText.caption(
-                          l10n.t(L10nKey.composerPromptsVarsBadge, {
-                            'count': varCount,
-                          }),
-                          color: theme.accentBrass,
-                        ),
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty)
-                    InkText.caption(
-                      subtitle,
-                      color: theme.inkMuted,
+    return LabelControlLayout(
+      gap: 4,
+      stackGap: 4,
+      minLabelWidth: 100,
+      label: BistreInteractive(
+        onTap: () {
+          _popover.hide();
+          widget.onSelectPrompt(prompt);
+        },
+        semanticsLabel: prompt.title,
+        builder: (_, hovered, _) => bistrePanel(
+          hovered ? theme.hoverTint : null,
+          radius: BistreRadius.control,
+          child: BistreSpacing.sym(8, 6).pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  spacing: 6,
+                  children: [
+                    InkText.label(
+                      prompt.title,
+                      color: prompt.isHidden
+                          ? theme.inkMuted
+                          : theme.inkPrimary,
                       singleLine: true,
-                    ),
-                ],
-              ),
+                    ).exp,
+                    if (varCount > 0)
+                      InkText.caption(
+                        l10n.t(L10nKey.composerPromptsVarsBadge, {
+                          'count': varCount,
+                        }),
+                        color: theme.accentBrass,
+                      ),
+                  ],
+                ),
+                if (subtitle.isNotEmpty)
+                  InkText.caption(
+                    subtitle,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                  ),
+              ],
             ),
           ),
-        ).exp,
-        ..._rowActions(l10n, ctrl, prompt),
-      ],
+        ),
+      ),
+      control: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: _rowActions(l10n, prompt),
+      ),
     );
   }
 
   List<Widget> _rowActions(
     BistreLocalizationController l10n,
-    FolioController ctrl,
-    EnginePromptTemplate prompt,
-  ) => [
-    _rowAction(
-      l10n,
-      BistreUiIcon.copy,
-      L10nKey.composerPromptsDuplicate,
-      () => unawaited(ctrl.duplicatePromptTemplate(prompt)),
-    ),
-    if (!prompt.isBuiltin)
-      _rowAction(l10n, BistreUiIcon.edit, L10nKey.composerPromptsEdit, () {
-        _popover.hide();
-        widget.onOpenEditor(editing: prompt);
-      }),
-    if (prompt.isBuiltin)
-      _rowAction(
-        l10n,
-        prompt.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
-        prompt.isHidden
-            ? L10nKey.composerPromptsUnhide
-            : L10nKey.composerPromptsHide,
-        () => unawaited(
-          ctrl.setPromptTemplateHidden(prompt.id, isHidden: !prompt.isHidden),
-        ),
-      )
-    else
-      _rowAction(
-        l10n,
-        BistreUiIcon.trash,
-        L10nKey.threadDelete,
-        () => unawaited(ctrl.deletePromptTemplate(prompt.id)),
+    EnginePromptTemplate p,
+  ) {
+    final c = widget.controller;
+    Widget act(BistreUiIcon icon, L10nKey k, VoidCallback onTap) =>
+        BistreIconButton(
+          icon: icon,
+          size: 12,
+          dimension: 26,
+          semanticsLabel: l10n.t(k),
+          onPressed: onTap,
+        );
+    return [
+      act(
+        BistreUiIcon.copy,
+        L10nKey.composerPromptsDuplicate,
+        () => unawaited(c.duplicatePromptTemplate(p)),
       ),
-  ];
+      if (p.isBuiltin)
+        act(
+          p.isHidden ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+          p.isHidden
+              ? L10nKey.composerPromptsUnhide
+              : L10nKey.composerPromptsHide,
+          () =>
+              unawaited(c.setPromptTemplateHidden(p.id, isHidden: !p.isHidden)),
+        )
+      else ...[
+        act(
+          BistreUiIcon.edit,
+          L10nKey.composerPromptsEdit,
+          () => _openEditor(editing: p),
+        ),
+        BistreTwoPressConfirmButton.icon(
+          key: ValueKey('prompt_delete_${p.id}'),
+          iconSize: 12,
+          dimension: 26,
+          semanticsLabel: l10n.t(L10nKey.threadDelete),
+          confirmLabel: l10n.t(L10nKey.composerPromptsDeleteConfirm),
+          onConfirmed: () => unawaited(c.deletePromptTemplate(p.id)),
+        ),
+      ],
+    ];
+  }
 }
