@@ -535,5 +535,5 @@ pub(crate) async fn execute_durable_stream_loop(
         last_wal_backpressure_warn: Mutex::new(None),
         run_finalized_in_commit: false,
     };
-    run.execute().await
+    Box::pin(run.execute()).await
 }
