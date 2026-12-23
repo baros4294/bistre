@@ -589,7 +589,7 @@ fn replay_live_events_after_sqlite_fallback_emits_resync_only_when_stripped_even
     let storage = StorageHandle::open(dir.path().join("replay_fallback.sqlite"))?;
 
     // Empty SQLite fallback (`skipped_max == 0`): must NOT emit `events_resync_required`.
-    assert!(storage.replay_live_events_after(0, 10)?.is_empty());
+    assert_eq!(storage.replay_live_events_after(0, 10)?, []);
 
     // Unstripped audit event only (`skipped_max == 0`): replayed verbatim with no resync.
     let audit_event = EngineEvent::RunStarted {
