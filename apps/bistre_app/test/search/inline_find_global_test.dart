@@ -144,18 +144,18 @@ void main() {
           await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
           await t.sendKeyEvent(LogicalKeyboardKey.keyF);
           await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.searchPanelOpen, isTrue);
           expect(c.globalSearchOpen, isFalse);
           expect(find.byType(InlineFindBar), findsOneWidget);
 
           await t.enterText(_inlineFindEditable(s), 'Porto');
           await t.pump(const Duration(milliseconds: 250));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(find.byType(PassageItem), findsWidgets);
 
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.searchPanelOpen, isFalse);
           expect(c.searchQuery, isEmpty);
 
@@ -164,12 +164,12 @@ void main() {
           await t.sendKeyEvent(LogicalKeyboardKey.keyF);
           await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
           await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.globalSearchOpen, isTrue);
           expect(find.byType(GlobalSearchModal), findsOneWidget);
 
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.globalSearchOpen, isFalse);
         });
       },
@@ -204,10 +204,10 @@ void main() {
         await withShell(t, gw: gw, (s) async {
           final c = s.controller;
           c.toggleSearchPanel();
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           await t.enterText(_inlineFindEditable(s), 'alpha');
           await t.pump(const Duration(milliseconds: 250));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
 
           expect(c.searchMatches.length, 3);
           expect(c.activeSearchMatchIndex, 0);
@@ -231,21 +231,21 @@ void main() {
           );
 
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.activeSearchMatchIndex, 1);
 
           await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindNext)));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.activeSearchMatchIndex, 2);
 
           await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.activeSearchMatchIndex, 1);
 
           await t.tap(find.bySemanticsLabel(s.t(L10nKey.chatFindPrev)));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.activeSearchMatchIndex, 0);
         });
       },
@@ -282,14 +282,14 @@ void main() {
             isFalse,
           );
           c.toggleSearchPanel();
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           await t.enterText(_inlineFindEditable(s), 'ancient_needle');
           await t.pump(const Duration(milliseconds: 250));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
 
           expect(c.searchMatches.length, 2);
           await c.stepInlineFind(1);
-          await pumpFrames(t, 6);
+          await pumpFrames(t, 2);
           expect(
             c.visibleBranchNodes.any((n) => n.id == oldestMatchId),
             isTrue,
@@ -307,10 +307,10 @@ void main() {
           expect(c.activeThread?.id, 't-beta');
 
           c.openGlobalSearch();
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           await t.enterText(globalSearchEditable(s), 'deploy');
           await t.pump(const Duration(milliseconds: 200));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
 
           expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));
           expect(find.text('Release Checklist'), findsWidgets);
@@ -339,7 +339,7 @@ void main() {
 
           await t.sendKeyEvent(LogicalKeyboardKey.enter);
           await t.pump(const Duration(milliseconds: 250));
-          await pumpFrames(t, 6);
+          await pumpFrames(t, 2);
 
           expect(c.globalSearchOpen, isFalse);
           expect(c.activeThread?.id, 't-alpha');
@@ -367,12 +367,12 @@ void main() {
         await withShell(t, gw: gw, (s) async {
           final c = s.controller;
           c.openGlobalSearch();
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
 
           final baselineCalls = gw.callsTo('searchNodes').length;
           await t.enterText(globalSearchEditable(s), 'd');
           await t.pump(const Duration(milliseconds: 200));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
 
           expect(find.text(s.t(L10nKey.searchMinCharsPrompt)), findsOneWidget);
           expect(gw.callsTo('searchNodes').length, baselineCalls);
@@ -396,7 +396,7 @@ void main() {
           // 1-character CJK query dispatches immediately and renders results.
           await t.enterText(globalSearchEditable(s), '設');
           await t.pump(const Duration(milliseconds: 200));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(gw.callsTo('searchNodes').length, greaterThan(baselineCalls));
           expect(find.byType(GlobalSearchHitCard), findsOneWidget);
 
@@ -404,21 +404,21 @@ void main() {
           final afterCjkCalls = gw.callsTo('searchNodes').length;
           await t.enterText(globalSearchEditable(s), 'de');
           await t.pump(const Duration(milliseconds: 200));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(gw.callsTo('searchNodes').length, greaterThan(afterCjkCalls));
           expect(find.byType(GlobalSearchHitCard), findsNWidgets(3));
 
           // Close global search and verify inline thread find still dispatches 1-char non-CJK.
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(c.globalSearchOpen, isFalse);
 
           final beforeInlineCalls = gw.callsTo('searchNodes').length;
           c.toggleSearchPanel();
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           await t.enterText(_inlineFindEditable(s), 'd');
           await t.pump(const Duration(milliseconds: 250));
-          await pumpFrames(t, 4);
+          await pumpFrames(t, 2);
           expect(
             gw.callsTo('searchNodes').length,
             greaterThan(beforeInlineCalls),

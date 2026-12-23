@@ -60,15 +60,13 @@ pub(crate) fn retain_turn_attachments(
     if retained_images.contains(node_id) {
         return (atts, Vec::new());
     }
-    let mut kept = Vec::with_capacity(atts.len());
-    let mut notes = Vec::new();
-    for att in atts {
-        if att.mime_type.starts_with("image/") {
-            notes.push(format!("[Earlier image omitted: {}]", att.name));
-        } else {
-            kept.push(att);
-        }
-    }
+    let (omitted, kept): (Vec<_>, Vec<_>) = atts
+        .into_iter()
+        .partition(|a| a.mime_type.starts_with("image/"));
+    let notes = omitted
+        .into_iter()
+        .map(|a| format!("[Earlier image omitted: {}]", a.name))
+        .collect();
     (kept, notes)
 }
 
@@ -529,7 +527,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::User | NodeRole::CompactionSummary => {
-                if crate::goal::is_goal_reminder(node)
+                if crate::turn_context::is_ephemeral_trailing_context(node)
                     && let Some(prev) = out.last_mut()
                     && prev.get("role").and_then(Value::as_str) == Some("user")
                 {
@@ -748,16 +746,13 @@ fn build_compat_assistant_message(
     let active_calls: Vec<Value> = if has_tools {
         meta.tool_calls
             .iter()
-            .filter_map(|c| prep.ids.call(idx, &c.call_id).map(|w| (c, w)))
-            .map(|(c, wire_id)| {
-                json!({
+            .filter_map(|c| {
+                let wire_id = prep.ids.call(idx, &c.call_id)?;
+                Some(json!({
                     "id": wire_id,
                     "type": "function",
-                    "function": {
-                        "name": c.name,
-                        "arguments": c.arguments_json,
-                    }
-                })
+                    "function": { "name": c.name, "arguments": c.arguments_json }
+                }))
             })
             .collect()
     } else {

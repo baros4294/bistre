@@ -257,7 +257,7 @@ class _CommandPaletteState extends State<CommandPalette>
           ).pad(InkText.caption(entry.section, isHeader: true)),
         buildPaletteTile(
           theme: theme,
-          semanticsLabel: entry.label,
+          semanticsLabel: joinSemanticsLabel(entry.label, entry.shortcut),
           isSelected: isSelected,
           onHoverEnter: () {
             if (selectedIndex != index) setState(() => selectedIndex = index);

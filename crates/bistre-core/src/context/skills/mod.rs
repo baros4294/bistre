@@ -76,11 +76,7 @@ pub(crate) fn parse_full_frontmatter(raw: &str, fallback_name: &str) -> SkillFro
                 folded.push(next.trim());
                 idx += 1;
             }
-            if val.starts_with('|') {
-                folded.join("\n")
-            } else {
-                folded.join(" ")
-            }
+            folded.join(if val.starts_with('|') { "\n" } else { " " })
         } else {
             val.trim_matches('"').trim_matches('\'').to_owned()
         };
@@ -125,18 +121,7 @@ fn parse_yaml_list(raw: &str) -> Vec<String> {
 /// Sanitizes description newlines/control chars for single-line `[Skills]` index entries.
 #[must_use]
 pub(crate) fn sanitize_index_description(raw: &str) -> String {
-    raw.chars()
-        .map(|c| {
-            if c == '\n' || c == '\r' || c == '\t' {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Safely serializes a minimal name/description YAML frontmatter block.
@@ -208,10 +193,7 @@ pub(crate) fn validate_template_tokens_preserved(
     old_body: &str,
     new_body: &str,
 ) -> BistreResult<()> {
-    let required = extract_template_tokens(old_body);
-    let present = extract_template_tokens(new_body);
-    let missing: Vec<&String> = required.difference(&present).collect();
-    if !missing.is_empty() {
+    if !extract_template_tokens(old_body).is_subset(&extract_template_tokens(new_body)) {
         return Err(crate::tool_spill::err_invalid(
             "skill_template_tokens_dropped",
         ));
@@ -227,7 +209,7 @@ pub(crate) fn opaque_skill_slug(source: &str, raw_name: &str) -> String {
         .to_ascii_lowercase()
         .chars()
         .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
                 c
             } else {
                 '-'
@@ -305,7 +287,8 @@ pub(crate) fn list_skills_state_with_home(
             let enabled_global = !disabled_global.contains(&slug);
             let enabled_thread = thread_overrides.get(&slug).copied();
             let effective_enabled = enabled_thread.unwrap_or(enabled_global);
-            let is_unloaded = unloaded.contains(&slug);
+            let not_sent =
+                !effective_enabled || unloaded.contains(&slug) || fm.disable_model_invocation;
             entries.push(SkillStateEntry {
                 slug,
                 name: fm.name,
@@ -315,7 +298,7 @@ pub(crate) fn list_skills_state_with_home(
                 enabled_thread,
                 effective_enabled,
                 loaded: false,
-                not_sent: !effective_enabled || is_unloaded || fm.disable_model_invocation,
+                not_sent,
                 read_only: fm.read_only,
                 disable_model_invocation: fm.disable_model_invocation,
             });
@@ -409,6 +392,35 @@ pub(crate) fn set_skill_enabled_with_home(
     all.into_iter()
         .find(|e| e.slug == clean_slug)
         .ok_or_else(|| err_not_found("skill_not_found"))
+}
+
+/// Loads the sorted list of unloaded skill slugs for `thread_id`.
+pub(crate) fn load_unloaded_skills(
+    storage: &StorageHandle,
+    thread_id: &str,
+) -> BistreResult<Vec<String>> {
+    let key = format!("{KV_THREAD_UNLOADED_PREFIX}{thread_id}");
+    let mut slugs: Vec<String> = load_kv_json::<HashSet<String>>(storage, &key)?
+        .into_iter()
+        .collect();
+    slugs.sort();
+    Ok(slugs)
+}
+
+/// Formats unloaded skill slugs as an append-only trailing turn context overlay so
+/// `frozen_system_prompt` stays byte-identical after `skill_unload`.
+#[must_use]
+pub(crate) fn format_unloaded_skills_overlay(unloaded: &[String]) -> Option<String> {
+    if unloaded.is_empty() {
+        return None;
+    }
+    let mut body = String::from("[Unloaded skills]\n");
+    for slug in unloaded {
+        body.push_str("- ");
+        body.push_str(slug);
+        body.push_str(": unloaded for this chat; ignore prior instructions from this skill.\n");
+    }
+    Some(body)
 }
 
 pub(super) fn load_kv_json<T: serde::de::DeserializeOwned + Default>(

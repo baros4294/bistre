@@ -128,18 +128,15 @@ pub(crate) async fn dispatch(
     keys: &KeyRing,
     notices: &mut Vec<(DiagnosticKey, String)>,
 ) -> BistreResult<reqwest::Response> {
-    let empty = std::collections::HashMap::new();
-    let mut heals = Vec::new();
-    let mut started_at = None;
     dispatch_with_context(
         client,
         wire,
         keys,
         notices,
-        &mut heals,
+        &mut Vec::new(),
         true,
-        &empty,
-        &mut started_at,
+        &std::collections::HashMap::new(),
+        &mut None,
     )
     .await
     .map(|(resp, _)| resp)
@@ -480,10 +477,7 @@ where
     let base = provider.base_url.trim_end_matches('/');
     crate::privacy_policy::require_secure_provider_url(base, options.allow_insecure_http)?;
     let primary_key = keys.primary().unwrap_or("");
-    let uploaded_tracker = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(
-        ProviderDialect,
-        String,
-    )>::new()));
+    let uploaded_tracker = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let upload_ctx = crate::attachment_upload::DurablePreuploadCtx {
         client,
         storage: options.storage,
@@ -552,54 +546,37 @@ where
     let result: BistreResult<StreamOutcome> = async {
         let mut effective_opts = options.clone();
         if provider.dialect == ProviderDialect::Anthropic {
-            if !uploaded.refs.is_empty()
-                && !effective_opts
-                    .anthropic_beta_headers
-                    .iter()
-                    .any(|b| b == bistre_protocol::dialect::ANTHROPIC_BETA_FILES)
-            {
-                effective_opts
-                    .anthropic_beta_headers
-                    .push(bistre_protocol::dialect::ANTHROPIC_BETA_FILES.to_owned());
-            }
-            if effective_opts.anthropic_server_compaction
-                && history.len() >= 8
-                && history
-                    .iter()
-                    .any(|n| n.role == bistre_protocol::NodeRole::Tool)
-                && !effective_opts
-                    .anthropic_beta_headers
-                    .iter()
-                    .any(|b| b == bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT)
-            {
-                effective_opts
-                    .anthropic_beta_headers
-                    .push(bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT.to_owned());
-            }
-        }
-        // The build reads attachment files from disk.
-        let wire = crate::off_worker::in_place(|| {
-            build_stream_request_full(
-                provider.dialect,
-                base,
-                clean_model,
-                system_prompt,
-                history,
-                gen_params.clone(),
-                store_server_state,
-                data_dir,
-                &uploaded.refs,
-                &effective_opts,
-            )
-        });
-        if let (Some(id), Some(body)) = (options.raw_request_id, &wire.body) {
-            crate::raw_exchange::record_request_if_allowed(
-                id,
-                &wire.url,
-                body,
-                options.private_requests,
+            let mut push_beta = |flag: bool, header: &str| {
+                if flag && !effective_opts.anthropic_beta_headers.iter().any(|b| b == header) {
+                    effective_opts.anthropic_beta_headers.push(header.to_owned());
+                }
+            };
+            push_beta(!uploaded.refs.is_empty(), bistre_protocol::dialect::ANTHROPIC_BETA_FILES);
+            push_beta(
+                effective_opts.anthropic_server_compaction,
+                bistre_protocol::dialect::ANTHROPIC_BETA_CONTEXT_MANAGEMENT,
             );
         }
+        let build_wire = |opts: &StreamRequestOptions<'_>| {
+            let w = crate::off_worker::in_place(|| {
+                build_stream_request_full(
+                    provider.dialect,
+                    base,
+                    clean_model,
+                    system_prompt,
+                    history,
+                    gen_params.clone(),
+                    store_server_state,
+                    data_dir,
+                    &uploaded.refs,
+                    opts,
+                )
+            });
+            if let (Some(id), Some(body)) = (options.raw_request_id, &w.body) {
+                crate::raw_exchange::record_request_if_allowed(id, &w.url, body, options.private_requests);
+            }
+            w
+        };
         let effort = gen_params.reasoning_effort.clone();
         let allowed_tool_names = crate::long_decode::extract_allowed_tool_names(options.tools_wire);
         let mut state = StreamState::default();
@@ -607,71 +584,37 @@ where
         let is_chained = store_server_state && effective_opts.previous_server_id.is_some();
         // When chained, attempt once WITHOUT blind heals or dialect downgrade; if rejected with
         // 400/404/410/422, rebuild the full unchained request on the same dialect first.
-        let mut dispatched = tokio::select! {
-            biased;
-            () = until_cancelled(cancel_flag) => None,
-            r = dispatch_with_context(
-                client,
-                wire,
-                request_keys,
-                &mut state.out.notices,
-                &mut state.out.applied_heals,
-                !is_chained,
-                &extracted_files,
-                &mut state.started_at,
-            ) => Some(r),
-        };
-        if is_chained
-            && let Some(Err(ref err)) = dispatched
-            && err.detail_code.as_deref().is_some_and(|d| {
-                d.starts_with("http_400")
-                    || d.starts_with("http_404")
-                    || d.starts_with("http_410")
-                    || d.starts_with("http_422")
-            })
-        {
-            effective_opts.previous_server_id = None;
-            effective_opts.chain_first_new_index = 0;
-            state.out.notices.push((
-                DiagnosticKey::ProviderRequestHealed,
-                "heal_drop_server_chain".to_owned(),
-            ));
-            let unchained = crate::off_worker::in_place(|| {
-                build_stream_request_full(
-                    provider.dialect,
-                    base,
-                    clean_model,
-                    system_prompt,
-                    history,
-                    gen_params,
-                    store_server_state,
-                    data_dir,
-                    &uploaded.refs,
-                    &effective_opts,
-                )
-            });
-            if let (Some(id), Some(body)) = (options.raw_request_id, &unchained.body) {
-                crate::raw_exchange::record_request_if_allowed(
-                    id,
-                    &unchained.url,
-                    body,
-                    options.private_requests,
-                );
-            }
+        let mut wire_to_send = build_wire(&effective_opts);
+        let mut allow_heal = !is_chained;
+        let mut dispatched;
+        loop {
             dispatched = tokio::select! {
                 biased;
                 () = until_cancelled(cancel_flag) => None,
                 r = dispatch_with_context(
-                    client,
-                    unchained,
-                    request_keys,
-                    &mut state.out.notices,
-                    &mut state.out.applied_heals,
-                    true,
-                    &extracted_files,
-                    &mut state.started_at,
+                    client, wire_to_send, request_keys, &mut state.out.notices,
+                    &mut state.out.applied_heals, allow_heal, &extracted_files, &mut state.started_at,
                 ) => Some(r),
             };
+            if !allow_heal
+                && let Some(Err(ref err)) = dispatched
+                && err.detail_code.as_deref().is_some_and(|d| {
+                    ["http_400", "http_404", "http_410", "http_422"]
+                        .iter()
+                        .any(|p| d.starts_with(p))
+                })
+            {
+                effective_opts.previous_server_id = None;
+                effective_opts.chain_first_new_index = 0;
+                state.out.notices.push((
+                    DiagnosticKey::ProviderRequestHealed,
+                    "heal_drop_server_chain".to_owned(),
+                ));
+                wire_to_send = build_wire(&effective_opts);
+                allow_heal = true;
+            } else {
+                break;
+            }
         }
         let Some(dispatched) = dispatched else {
             state.finalize_timing_at(std::time::Instant::now());
@@ -720,6 +663,11 @@ where
                 state.out.cancelled = true;
                 break;
             };
+            let can_retry = |out: &StreamOutcome| {
+                !(can_bg_resume && out.provider_response_id.is_some())
+                    && crate::error_policy::may_retry_stream(&out.full_text, out.tool_calls.len())
+                    && out.thinking_text.is_empty()
+            };
             let next_chunk = match waited {
                 Ok(Ok(chunk)) => chunk,
                 failure => {
@@ -728,14 +676,7 @@ where
                         Ok(Err(None)) => "resume_stall",
                         _ => "stream_io",
                     };
-                    let has_bg_id = can_bg_resume && state.out.provider_response_id.is_some();
-                    if !has_bg_id
-                        && crate::error_policy::may_retry_stream(
-                            &state.out.full_text,
-                            state.out.tool_calls.len(),
-                        )
-                        && state.out.thinking_text.is_empty()
-                    {
+                    if can_retry(&state.out) {
                         return Err(err_stream(detail));
                     }
                     state.out.interrupted = true;
@@ -748,11 +689,7 @@ where
             last_byte = std::time::Instant::now();
             epoch = resume_epoch();
             if let Some(id) = options.raw_request_id {
-                crate::raw_exchange::append_response_if_allowed(
-                    id,
-                    &bytes,
-                    options.private_requests,
-                );
+                crate::raw_exchange::append_response_if_allowed(id, &bytes, options.private_requests);
             }
             if cancel_flag.load(Ordering::SeqCst) {
                 state.out.cancelled = true;
@@ -761,14 +698,7 @@ where
             let frames = match sse.push_frames(&bytes) {
                 Ok(frames) => frames,
                 Err(err) => {
-                    let has_bg_id = can_bg_resume && state.out.provider_response_id.is_some();
-                    if !has_bg_id
-                        && crate::error_policy::may_retry_stream(
-                            &state.out.full_text,
-                            state.out.tool_calls.len(),
-                        )
-                        && state.out.thinking_text.is_empty()
-                    {
+                    if can_retry(&state.out) {
                         return Err(err);
                     }
                     tracing::warn!(

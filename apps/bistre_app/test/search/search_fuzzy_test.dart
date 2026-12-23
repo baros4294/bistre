@@ -259,10 +259,10 @@ void main() {
       );
       final ids = gw.nodesOf(chat.id).map((n) => n.id).toList();
       final shell = await _pumpShell(tester, gateway: gw);
-      await pumpFrames(tester, 4);
+      await pumpFrames(tester, 2);
       expect(find.textContaining('marker-2'), findsNothing);
       await shell.controller.revealNode(chat.id, ids[2]);
-      await pumpFrames(tester, 8);
+      await pumpFrames(tester, 2);
       final target = find.textContaining('marker-2');
       expect(target, findsOneWidget);
       final view = tester.getRect(find.byType(CustomScrollView).last);

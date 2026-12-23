@@ -242,6 +242,8 @@ pub(crate) fn append_agent_prompt_context_with_home(
     }
 }
 
+pub(crate) use crate::agent::prefix::{saved_memory_delta_section, snapshot_saved_memory_entries};
+
 /// JSON schema for the `skill_load` built-in tool.
 pub(crate) fn skill_load_schema() -> Value {
     serde_json::from_str(r#"{"name":"skill_load","description":"Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.","parameters":{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}}"#).unwrap_or(Value::Null)
@@ -294,7 +296,7 @@ fn format_memory_entries(
     )
 }
 
-fn resolve_thread_project(
+pub(crate) fn resolve_thread_project(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> BistreResult<Option<String>> {
@@ -303,7 +305,6 @@ fn resolve_thread_project(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty()))
 }
-
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
 pub(crate) fn run_agent_memory(
     storage: &StorageHandle,
