@@ -207,9 +207,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final grew = len > _lastStreamLen;
     _lastStreamLen = len;
     // Settings > Follow replies while they are written.
-    final follows = widget.controller.uiPrefs.followWhileStreaming;
     if (!grew ||
-        !follows ||
+        !widget.controller.uiPrefs.followWhileStreaming ||
         !_autoFollow ||
         _liveScrollScheduled ||
         _jumpingToLatest) {
@@ -555,7 +554,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                       thickness: 4,
                       child: SubagentActionsScope(
                         controller: ctrl,
-                        child: _buildFeedContent(context, theme, l10n, ctrl),
+                        child: _buildFeedContent(context, l10n, ctrl),
                       ),
                     ),
                   ),
@@ -652,7 +651,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   Widget _buildFeedContent(
     BuildContext context,
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
@@ -783,7 +781,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             VoidCallback? whenIdle(Future<void> Function() fn) =>
                 idle ? asyncTap(fn) : null;
             final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
             final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
             final nodeSources = isAst
                 ? ctrl.groundingFor(node.id)
@@ -816,7 +813,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         prefs: ctrl.uiPrefs,
                         isPinnedContextStart: isPinnedStart,
                         branchInfo: branchInfo,
-                        showBottomDivider: !isLast && isAst,
+                        showBottomDivider: index + 1 < itemCount && isAst,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         showActionsAtRest:
                             // No hover on touch: the newest turns show their actions.

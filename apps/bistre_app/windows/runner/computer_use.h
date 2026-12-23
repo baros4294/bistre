@@ -6,6 +6,20 @@
 
 #include <string>
 
+// Result of capturing the primary display as a scaled PNG base64 string.
+struct ScreenCaptureResult {
+  bool ok = false;
+  int sw = 0;
+  int sh = 0;
+  int dw = 0;
+  int dh = 0;
+  std::string image_base64;
+  std::string error;
+};
+
+// Captures the primary display via GDI StretchBlt + WIC PNG encoder.
+ScreenCaptureResult CapturePrimaryScreenPngBase64();
+
 // `hbmp` as base64 PNG, or empty when encoding fails; the bitmap stays the caller's.
 std::string EncodeHBitmapPngBase64(HBITMAP hbmp);
 
