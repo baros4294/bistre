@@ -122,7 +122,7 @@ impl ReadPool {
     }
 
     /// Blocks new checkouts and waits until zero readers are checked out while keeping idle
-    /// readers warm (`EVO-01`). Idle connections are only drained via [`Self::drain_idle`] if
+    /// readers warm. Idle connections are only drained via [`Self::drain_idle`] if
     /// `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
     pub(crate) fn quiesce(&self) -> ReadPoolQuiesceGuard {
         let mut state = lock_state(&self.inner);
@@ -222,7 +222,7 @@ impl Drop for PooledReader {
             }
         };
         // Close the SQLite Connection BEFORE decrementing `checked_out` and waking `quiesce()`
-        // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader (`R2-S4`).
+        // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader.
         if let Some(closing) = drop_before_notify {
             drop(closing);
             let mut state = lock_state(&self.inner);

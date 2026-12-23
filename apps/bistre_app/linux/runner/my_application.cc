@@ -356,7 +356,7 @@ static void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context, gi
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Detach the `bistre/desktop_host` method-call handler and native callbacks before
-// teardown so no stale callback fires against a disposed window or channel (A-162).
+// teardown so no stale callback fires against a disposed window or channel.
 static void clear_host_channel(MyApplication* self) {
   if (self == nullptr) return;
   if (self->active_dialog != nullptr) {
@@ -611,7 +611,7 @@ MyApplication* my_application_new() {
 #else
   const GApplicationFlags flags = G_APPLICATION_FLAGS_NONE;
 #endif
-  // Scope single-instance D-Bus ID per BISTRE_DATA_DIR when overridden (A-159).
+  // Scope single-instance D-Bus ID per BISTRE_DATA_DIR when overridden.
   g_autofree gchar* scoped_app_id = nullptr;
   const gchar* data_dir = g_getenv("BISTRE_DATA_DIR");
   if (data_dir != nullptr) {

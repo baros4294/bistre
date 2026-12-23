@@ -102,7 +102,7 @@ impl ReadLedger {
     }
 }
 
-/// Full `blake3` digest of a confined, bounded workspace file (`D2-05`, `A-054`).
+/// Full `blake3` digest of a confined, bounded workspace file (`D2-05`).
 pub(crate) fn file_digest(workspace_root: &Path, rel_path: &str) -> BistreResult<String> {
     let bytes =
         read_workspace_file_confined(workspace_root, rel_path, MAX_READ_FILE_BYTES, "read_io")?;
