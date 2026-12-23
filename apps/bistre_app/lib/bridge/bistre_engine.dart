@@ -10,6 +10,7 @@ import 'bistre_engine_gateway.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw;
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
@@ -879,8 +880,7 @@ class FrbBistreEngineGateway
     [id],
   );
   @override
-  Stream<BistreEvent> subscribeEvents() =>
-      frb.subscribeEvents().map(BistreEvent.fromFrame);
+  Stream<BistreEvent> subscribeEvents() => openCancelableFrbEventStream();
   @override
   Future<void> reconnectEventStream() => frb.reconnectEventStream();
   @override
