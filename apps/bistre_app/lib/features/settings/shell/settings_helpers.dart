@@ -13,7 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 export 'settings_master_detail.dart'
-    show SettingsEntityTile, SettingsHoverTile, SettingsMasterDetailPane;
+    show SettingsEntityTile, SettingsMasterDetailPane, settingsHoverTile;
 
 const int _kMaxShareCodeBytes = 16 * 1024;
 int _uniqueIdCounter = 0;

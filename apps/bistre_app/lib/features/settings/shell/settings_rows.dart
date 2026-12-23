@@ -9,7 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 export 'settings_master_detail.dart'
-    show SettingsOptionTile, buildSettingsEntityList;
+    show buildSettingsEntityList, buildSettingsOptionTile;
 
 /// Back button + title header shared by Settings sub-pages.
 class SettingsSubpageHeader extends StatelessWidget {
@@ -182,9 +182,9 @@ class SettingsLabeledInput extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
       children: [
         InkText.caption(label, color: theme.inkMuted),
-        const SizedBox(height: 4),
         QuillInput(
           key: inputKey,
           controller: controller,
@@ -275,11 +275,8 @@ class SettingsInputActionBar extends StatelessWidget {
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
-            children: [
-              field.exp,
-              const SizedBox(width: BistreSpacing.s8),
-              btn,
-            ],
+            spacing: BistreSpacing.s8,
+            children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
     return Column(
@@ -400,55 +397,37 @@ class SettingsInputRow extends StatelessWidget {
           ? input
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                input,
-                const SizedBox(height: BistreSpacing.s8),
-                bottomExtra!,
-              ],
+              spacing: BistreSpacing.s8,
+              children: [input, bottomExtra!],
             ),
     );
   }
 }
 
 /// Compact single-line search [QuillInput] with an inline clear button when non-empty.
-class SettingsSearchField extends StatelessWidget {
-  const SettingsSearchField({
-    super.key,
-    this.fieldKey,
-    required this.controller,
-    required this.focusNode,
-    required this.placeholder,
-    required this.onChanged,
-    this.onSubmitted,
-  });
-
-  final Key? fieldKey;
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final String placeholder;
-  final VoidCallback onChanged;
-  final VoidCallback? onSubmitted;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    return QuillInput(
-      key: fieldKey,
-      controller: controller,
-      focusNode: focusNode,
-      placeholder: placeholder,
-      semanticsLabel: placeholder,
-      maxLines: 1,
-      compact: true,
-      submitOnEnter: false,
-      onChanged: (_) => onChanged(),
-      onSubmitted: onSubmitted ?? () {},
-      trailing: controller.text.isEmpty
-          ? null
-          : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
-              controller.clear();
-              onChanged();
-            }, size: 12),
-    );
-  }
-}
+Widget buildSettingsSearchField(
+  BistreLocalizationController l10n, {
+  Key? fieldKey,
+  required TextEditingController controller,
+  required FocusNode focusNode,
+  required String placeholder,
+  required VoidCallback onChanged,
+  VoidCallback? onSubmitted,
+}) => QuillInput(
+  key: fieldKey,
+  controller: controller,
+  focusNode: focusNode,
+  placeholder: placeholder,
+  semanticsLabel: placeholder,
+  maxLines: 1,
+  compact: true,
+  submitOnEnter: false,
+  onChanged: (_) => onChanged(),
+  onSubmitted: onSubmitted ?? () {},
+  trailing: controller.text.isEmpty
+      ? null
+      : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
+          controller.clear();
+          onChanged();
+        }, size: 12),
+);

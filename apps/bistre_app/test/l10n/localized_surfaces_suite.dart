@@ -223,7 +223,13 @@ void main() {
           final l10n = await pumpThemed(
             t,
             SingleChildScrollView(
-              child: WorkspaceHooksCard(hooks: status, onAllow: () {}),
+              child: Builder(
+                builder: (ctx) => buildWorkspaceHooksCard(
+                  BistreLocalizations.of(ctx),
+                  hooks: status,
+                  onAllow: () {},
+                ),
+              ),
             ),
             size: const Size(640, 760),
           );

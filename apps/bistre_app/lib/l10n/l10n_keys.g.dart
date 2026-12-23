@@ -1639,6 +1639,7 @@ enum L10nKey {
   subagentEventUser('subagent.event.user'),
   subagentHeldByOrchestrator('subagent.held_by.orchestrator'),
   subagentHeldByUser('subagent.held_by.user'),
+  subagentOtherChatsTitle('subagent.other_chats.title'),
   subagentProfileExplore('subagent.profile.explore'),
   subagentProfileVerifier('subagent.profile.verifier'),
   subagentProfileWorker('subagent.profile.worker'),
@@ -1654,7 +1655,10 @@ enum L10nKey {
   subagentStopReasonWorktreeDiscarded(
     'subagent.stop_reason.worktree_discarded',
   ),
+  subagentStripHeader('subagent.strip.header'),
+  subagentStudioBadgeLabel('subagent.studio.badge_label'),
   subagentTitle('subagent.title'),
+  subagentWakeupFinished('subagent.wakeup.finished'),
   threadCancel('thread.cancel'),
   threadConfirmDelete('thread.confirm_delete'),
   threadDelete('thread.delete'),

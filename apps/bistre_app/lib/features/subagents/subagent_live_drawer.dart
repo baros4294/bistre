@@ -12,7 +12,8 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_live_drawer_parts.dart';
-import 'subagent_models.dart';
+import 'subagent_overlay_coordinator.dart'
+    show effectiveSubRunId, subagentControlMessageKey, subagentDiagKey;
 
 /// Interactive Live Subagent Drawer (`4A-3`):
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
@@ -59,7 +60,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   L10nKey? _statusNoteKey;
   String? _controlErrorKey;
 
-  String get _subRunId => resolveSubRunId(widget.run);
+  String get _subRunId => effectiveSubRunId(widget.run);
 
   EngineAgentRun get _liveRun =>
       widget.controller.agentRuns
@@ -221,20 +222,18 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       );
       if (!mounted) return;
       final msg = res.message.trim();
-      if (res.ok) {
-        if (message != null) _inputCtrl.clear();
-        setState(() {
+      if (res.ok && message != null) _inputCtrl.clear();
+      setState(() {
+        if (res.ok) {
           _statusNoteKey = msg.isNotEmpty
               ? subagentControlMessageKey(msg)
               : null;
-        });
-      } else {
-        setState(() {
+        } else {
           _controlErrorKey = msg.isNotEmpty
               ? (L10nKey.byKey[msg]?.key ?? subagentControlMessageKey(msg).key)
               : L10nKey.asyncPanelLoadFailed.key;
-        });
-      }
+        }
+      });
       await widget.controller.refreshAgentRuns();
       await _loadIndex(quiet: true, force: true);
     } catch (e) {
@@ -285,7 +284,9 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SubagentDrawerHeader(
+              buildSubagentDrawerHeader(
+                theme,
+                l10n,
                 run: run,
                 sendingControl: _sendingControl,
                 onControl: _sendControl,
@@ -376,18 +377,16 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (thinking.isNotEmpty)
-          BistreSpacing.steb(
-            14,
-            14,
-            14,
-            0,
+          BistreSpacing.only(
+            s: 14,
+            t: 14,
+            e: 14,
           ).pad(InkText.caption(thinking, color: theme.inkMuted)),
         if (text.isNotEmpty)
-          BistreSpacing.steb(
-            14,
-            8,
-            14,
-            0,
+          BistreSpacing.only(
+            s: 14,
+            t: 8,
+            e: 14,
           ).pad(InkText.compact(text, color: theme.inkPrimary)),
         panel.exp,
       ],

@@ -68,7 +68,8 @@ Widget buildAppearancePreferencesExtraSliver(
     slivers: [
       for (final (titleKey, rows) in sections) ...[
         const SliverToBoxAdapter(child: SizedBox(height: BistreSpacing.s24)),
-        SliverSettingsSection(
+        buildSliverSettingsSection(
+          context,
           title: l10n.t(titleKey),
           itemCount: rows.length,
           itemBuilder: (ctx, i) => rows[i](ctx),

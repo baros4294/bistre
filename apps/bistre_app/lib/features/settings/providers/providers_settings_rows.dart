@@ -189,6 +189,7 @@ class ProviderIconRow extends StatelessWidget {
           ? picker
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
               children: [
                 Wrap(
                   spacing: 6,
@@ -207,7 +208,6 @@ class ProviderIconRow extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: BistreSpacing.s8),
                 picker,
               ],
             ),

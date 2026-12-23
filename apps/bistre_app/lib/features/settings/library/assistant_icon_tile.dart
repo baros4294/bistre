@@ -38,9 +38,9 @@ class AssistantIconPickerRow extends StatelessWidget {
       label: l10n.t(L10nKey.settingsAssistantsIconLabel),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: BistreSpacing.s8,
         children: [
           AssistantIcon(iconSlug: iconSlug, size: 18, color: theme.accentBrass),
-          const SizedBox(width: BistreSpacing.s8),
           BistreIconButton(
             icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
             expanded: open,
@@ -61,7 +61,7 @@ class AssistantIconPickerRow extends StatelessWidget {
     required Widget child,
   }) => TapTargetExpander(
     minSize: minTapTarget,
-    child: SettingsHoverTile(
+    child: settingsHoverTile(
       label: label,
       selected: selected,
       onTap: onTap,
