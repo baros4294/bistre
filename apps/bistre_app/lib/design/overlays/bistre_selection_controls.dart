@@ -30,14 +30,12 @@ class BistreSelectionControls extends TextSelectionControls
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: SizedBox(
-        width: _handleHitSize,
-        height: _handleHitSize,
-        child: (const EdgeInsetsDirectional.only(top: 4))
+      child: SizedBox.square(
+        dimension: _handleHitSize,
+        child: const EdgeInsetsDirectional.only(top: 4)
             .pad(
-              SizedBox(
-                width: _handleDotSize,
-                height: _handleDotSize,
+              SizedBox.square(
+                dimension: _handleDotSize,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: theme.accentWax,
@@ -69,41 +67,34 @@ class BistreSelectionControls extends TextSelectionControls
 /// Flutter shows Paste only for clipboard text, so a copied picture had no Paste on touch.
 Widget buildBistreEditableContextMenu(
   BuildContext context,
-  EditableTextState editableTextState,
+  EditableTextState state,
 ) {
-  final fieldContext = editableTextState.context;
-  final pasteHandler = Actions.maybeFind<PasteTextIntent>(fieldContext);
-  if (pasteHandler == null) {
-    return _bistreContextMenu(
-      context,
-      editableTextState.contextMenuButtonItems,
-      editableTextState.contextMenuAnchors,
-    );
+  final fieldContext = state.context;
+  final raw = state.contextMenuButtonItems;
+  if (Actions.maybeFind<PasteTextIntent>(fieldContext) == null) {
+    return _bistreContextMenu(context, raw, state.contextMenuAnchors);
   }
-  void paste() {
-    editableTextState.hideToolbar();
-    Actions.invoke(
-      fieldContext,
-      const PasteTextIntent(SelectionChangedCause.toolbar),
-    );
-  }
-
-  final items = <ContextMenuButtonItem>[
-    for (final item in editableTextState.contextMenuButtonItems)
-      if (item.type != ContextMenuButtonType.paste) item,
+  final items = [
+    for (final i in raw)
+      if (i.type != ContextMenuButtonType.paste) i,
   ];
-  final selectAll = items.indexWhere(
+  final idx = items.indexWhere(
     (i) => i.type == ContextMenuButtonType.selectAll,
   );
   items.insert(
-    selectAll < 0 ? items.length : selectAll,
-    ContextMenuButtonItem(type: ContextMenuButtonType.paste, onPressed: paste),
+    idx < 0 ? items.length : idx,
+    ContextMenuButtonItem(
+      type: ContextMenuButtonType.paste,
+      onPressed: () {
+        state.hideToolbar();
+        Actions.invoke(
+          fieldContext,
+          const PasteTextIntent(SelectionChangedCause.toolbar),
+        );
+      },
+    ),
   );
-  return _bistreContextMenu(
-    context,
-    items,
-    editableTextState.contextMenuAnchors,
-  );
+  return _bistreContextMenu(context, items, state.contextMenuAnchors);
 }
 
 /// The same menu for selected message text (`SelectableRegion`): Copy and Select all.
@@ -116,6 +107,67 @@ Widget buildBistreSelectableContextMenu(
   selectableRegionState.contextMenuAnchors,
 );
 
+/// Message selection menu with Copy, Select all, and a localized Quote action when
+/// [selectedText] returns non-empty text.
+SelectableRegionContextMenuBuilder buildBistreSelectableContextMenuWithQuote({
+  required ValueGetter<String?> selectedText,
+  required ValueChanged<String> onQuote,
+}) => (context, state) {
+  final text = selectedText()?.trim();
+  return _bistreContextMenu(context, [
+    ...state.contextMenuButtonItems,
+    if (text != null && text.isNotEmpty)
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.custom,
+        label: BistreLocalizations.of(context).t(L10nKey.shellSelectionQuote),
+        onPressed: () {
+          state.hideToolbar();
+          state.clearSelection();
+          onQuote(text);
+        },
+      ),
+  ], state.contextMenuAnchors);
+};
+
+/// Wraps [child] in a [SelectableRegion] with [BistreSelectionControls] and optional
+/// selection quoting when [onQuoteSelection] is provided.
+class BistreSelectableRegion extends StatefulWidget {
+  const BistreSelectableRegion({
+    super.key,
+    this.onQuoteSelection,
+    required this.child,
+  });
+
+  final ValueChanged<String>? onQuoteSelection;
+  final Widget child;
+
+  @override
+  State<BistreSelectableRegion> createState() => _BistreSelectableRegionState();
+}
+
+class _BistreSelectableRegionState extends State<BistreSelectableRegion> {
+  final _controls = BistreSelectionControls();
+  String? _selectedText;
+
+  @override
+  Widget build(BuildContext context) {
+    final onQuote = widget.onQuoteSelection;
+    return SelectableRegion(
+      selectionControls: _controls,
+      onSelectionChanged: onQuote == null
+          ? null
+          : (c) => _selectedText = c?.plainText,
+      contextMenuBuilder: onQuote == null
+          ? buildBistreSelectableContextMenu
+          : buildBistreSelectableContextMenuWithQuote(
+              selectedText: () => _selectedText,
+              onQuote: onQuote,
+            ),
+      child: widget.child,
+    );
+  }
+}
+
 Widget _bistreContextMenu(
   BuildContext context,
   List<ContextMenuButtonItem> items,
@@ -124,55 +176,52 @@ Widget _bistreContextMenu(
   final l10n = BistreLocalizations.of(context);
   if (items.isEmpty) return const SizedBox.shrink();
 
-  String? labelFor(ContextMenuButtonType type) => switch (type) {
+  String? labelFor(ContextMenuButtonItem item) => switch (item.type) {
     ContextMenuButtonType.cut => l10n.t(L10nKey.shellSelectionCut),
     ContextMenuButtonType.copy => l10n.t(L10nKey.shellSelectionCopy),
     ContextMenuButtonType.paste => l10n.t(L10nKey.shellSelectionPaste),
     ContextMenuButtonType.selectAll => l10n.t(L10nKey.shellSelectionSelectAll),
+    ContextMenuButtonType.custom => item.label,
     _ => null,
   };
 
-  final visible = <(String, VoidCallback)>[];
-  for (final item in items) {
-    final label = labelFor(item.type);
-    final onPressed = item.onPressed;
-    if (label != null && onPressed != null) {
-      visible.add((label, onPressed));
-    }
-  }
+  final visible = <(String, VoidCallback)>[
+    for (final item in items)
+      if (labelFor(item) case final label?
+          when label.isNotEmpty && item.onPressed != null)
+        (label, item.onPressed!),
+  ];
   if (visible.isEmpty) return const SizedBox.shrink();
 
-  final mediaPadding = MediaQuery.paddingOf(context);
-  final size = MediaQuery.sizeOf(context);
-  final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
-  final bottomInset = math.max(mediaPadding.bottom, insetBottom);
-  final maxW = math.max(120.0, size.width - 16.0);
-  final maxH = math.max(
-    64.0,
-    (size.height - mediaPadding.top - bottomInset - 16.0) * 0.6,
-  );
-
+  final pad = MediaQuery.paddingOf(context), size = MediaQuery.sizeOf(context);
+  final bottom = math.max(pad.bottom, MediaQuery.viewInsetsOf(context).bottom);
   return CustomSingleChildLayout(
-    delegate: _ToolbarLayoutDelegate(
-      primaryAnchor: anchors.primaryAnchor,
-      secondaryAnchor: anchors.secondaryAnchor,
-      topInset: mediaPadding.top,
-      bottomInset: bottomInset,
-    ),
-    child: FolioSurface(
-      tone: FolioTone.elevated,
-      padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
-      child: ScrollEdgeFade.singleChild(
-        child: Wrap(
-          spacing: BistreSpacing.s4,
-          runSpacing: BistreSpacing.s4,
-          children: [
-            for (final (label, onPressed) in visible)
-              EngravedButton(label: label, compact: true, onPressed: onPressed),
-          ],
+    delegate: _ToolbarLayoutDelegate(anchors, pad.top, bottom),
+    child:
+        FolioSurface(
+          tone: FolioTone.elevated,
+          padding: BistreSpacing.xy(BistreSpacing.s8, BistreSpacing.s4),
+          child: ScrollEdgeFade.singleChild(
+            child: Wrap(
+              spacing: BistreSpacing.s4,
+              runSpacing: BistreSpacing.s4,
+              children: [
+                for (final (label, onPressed) in visible)
+                  EngravedButton(
+                    label: label,
+                    compact: true,
+                    onPressed: onPressed,
+                  ),
+              ],
+            ),
+          ),
+        ).constrain(
+          maxWidth: math.max(120.0, size.width - 16.0),
+          maxHeight: math.max(
+            64.0,
+            (size.height - pad.top - bottom - 16.0) * 0.6,
+          ),
         ),
-      ),
-    ).constrain(maxWidth: maxW, maxHeight: maxH),
   );
 }
 
@@ -187,50 +236,29 @@ Offset computeBistreSelectionToolbarOffset({
   double topInset = 0,
   double bottomInset = 0,
 }) {
-  const edgeMargin = 8.0;
-  const aboveGap = 16.0;
-  // Clears the 32 px handle hit box so touch drags are never intercepted by the menu.
-  const belowHandleClearance = 36.0;
-
-  final maxDx = (viewportSize.width - toolbarSize.width - edgeMargin).clamp(
-    edgeMargin,
-    double.infinity,
+  // 36 px below clears the 32 px handle hit box so touch drags are never intercepted.
+  const edge = 8.0, aboveGap = 16.0, belowGap = 36.0;
+  final maxDx = math.max(edge, viewportSize.width - toolbarSize.width - edge);
+  final minDy = topInset + edge;
+  final maxDy = math.max(
+    minDy,
+    viewportSize.height - bottomInset - toolbarSize.height - edge,
   );
-  final minDy = topInset + edgeMargin;
-  final maxDy =
-      (viewportSize.height - bottomInset - toolbarSize.height - edgeMargin)
-          .clamp(minDy, double.infinity);
-
   final aboveDy = primaryAnchor.dy - toolbarSize.height - aboveGap;
-  final double dy, anchorX;
-  if (aboveDy >= minDy && aboveDy <= maxDy) {
-    dy = aboveDy;
-    anchorX = primaryAnchor.dx;
-  } else {
-    final bottomAnchor = secondaryAnchor ?? primaryAnchor;
-    final belowDy = bottomAnchor.dy + belowHandleClearance;
-    if (belowDy <= maxDy) {
-      dy = belowDy.clamp(minDy, maxDy);
-      anchorX = bottomAnchor.dx;
-    } else {
-      dy = minDy;
-      anchorX = primaryAnchor.dx;
-    }
-  }
-  final dx = (anchorX - toolbarSize.width / 2).clamp(edgeMargin, maxDx);
-  return Offset(dx, dy);
+  final bottom = secondaryAnchor ?? primaryAnchor;
+  final belowDy = bottom.dy + belowGap;
+  final (dy, anchorX) = aboveDy >= minDy && aboveDy <= maxDy
+      ? (aboveDy, primaryAnchor.dx)
+      : belowDy <= maxDy
+      ? (belowDy.clamp(minDy, maxDy), bottom.dx)
+      : (minDy, primaryAnchor.dx);
+  return Offset((anchorX - toolbarSize.width / 2).clamp(edge, maxDx), dy);
 }
 
 class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
-  const _ToolbarLayoutDelegate({
-    required this.primaryAnchor,
-    required this.secondaryAnchor,
-    required this.topInset,
-    required this.bottomInset,
-  });
+  const _ToolbarLayoutDelegate(this.anchors, this.topInset, this.bottomInset);
 
-  final Offset primaryAnchor;
-  final Offset? secondaryAnchor;
+  final TextSelectionToolbarAnchors anchors;
   final double topInset, bottomInset;
 
   @override
@@ -243,18 +271,17 @@ class _ToolbarLayoutDelegate extends SingleChildLayoutDelegate {
       computeBistreSelectionToolbarOffset(
         viewportSize: size,
         toolbarSize: childSize,
-        primaryAnchor: primaryAnchor,
-        secondaryAnchor: secondaryAnchor,
+        primaryAnchor: anchors.primaryAnchor,
+        secondaryAnchor: anchors.secondaryAnchor,
         topInset: topInset,
         bottomInset: bottomInset,
       );
 
   @override
-  bool shouldRelayout(_ToolbarLayoutDelegate oldDelegate) =>
-      oldDelegate.primaryAnchor != primaryAnchor ||
-      oldDelegate.secondaryAnchor != secondaryAnchor ||
-      oldDelegate.topInset != topInset ||
-      oldDelegate.bottomInset != bottomInset;
+  bool shouldRelayout(_ToolbarLayoutDelegate old) =>
+      old.anchors != anchors ||
+      old.topInset != topInset ||
+      old.bottomInset != bottomInset;
 }
 
 /// Pauses `EditableText`'s 2 Hz cursor blink after [idleDelay] of inactivity so a
@@ -272,24 +299,16 @@ final class IdleCursorController {
 
   bool get visible => _visible;
 
+  void _setVisible(bool next) {
+    if (_visible == next) return;
+    _visible = next;
+    onChanged();
+  }
+
   void wake({required bool focused}) {
     _timer?.cancel();
-    if (!focused) {
-      if (_visible) {
-        _visible = false;
-        onChanged();
-      }
-      return;
-    }
-    if (!_visible) {
-      _visible = true;
-      onChanged();
-    }
-    _timer = Timer(idleDelay, () {
-      if (!_visible) return;
-      _visible = false;
-      onChanged();
-    });
+    _setVisible(focused);
+    if (focused) _timer = Timer(idleDelay, () => _setVisible(false));
   }
 
   void dispose() {
