@@ -28,14 +28,14 @@ use bistre_storage::{AgentRunUpdate, AtomicToolPreDispatch, ToolIntentState};
 use eval_support::driver::{KernelContinuationConfig, KernelRunReport};
 use eval_support::{
     ContinuationFixture, EvalResult, PrefetchFixture, RecoveryFixture, RunFixture, build_turns,
-    create_eval_run, load_fixture, make_driver, parse_dialect, setup_storage_and_thread,
+    create_eval_run, load_fixture, make_driver, parse_dialect, setup_eval_thread,
 };
 use tokio::sync::broadcast;
 
 async fn run_multi_step_once(
     fx: &RunFixture,
 ) -> EvalResult<(KernelRunReport, Vec<bistre_protocol::NodeRecord>, String)> {
-    let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread(&fx.user_prompt)?;
+    let (_dir, storage, thread_id, root_node_id) = setup_eval_thread(&fx.user_prompt)?;
     let run = create_eval_run(
         &storage,
         &thread_id,
@@ -78,8 +78,8 @@ async fn run_multi_step_once(
 }
 
 #[tokio::test]
-async fn eval_multi_step_tool_loop_deterministic_and_idempotent() -> EvalResult {
-    let fx: RunFixture = load_fixture("v1_multi_step_tool_loop.json")?;
+async fn eval_tool_loop_deterministic() -> EvalResult {
+    let fx: RunFixture = load_fixture("v1_multistep_tool_loop.json")?;
     assert_eq!(fx.schema_version, 1);
 
     let (report_a, nodes_a, run_id_a) = run_multi_step_once(&fx).await?;
@@ -119,11 +119,11 @@ async fn eval_multi_step_tool_loop_deterministic_and_idempotent() -> EvalResult 
 }
 
 #[tokio::test]
-async fn eval_subagent_delegation_uses_kernel_and_journals_intents() -> EvalResult {
+async fn eval_subagent_delegation_kernel() -> EvalResult {
     let fx: RunFixture = load_fixture("v1_subagent_delegation.json")?;
     assert_eq!(fx.schema_version, 1);
 
-    let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread(&fx.user_prompt)?;
+    let (_dir, storage, thread_id, root_node_id) = setup_eval_thread(&fx.user_prompt)?;
     let parent_run = create_eval_run(&storage, &thread_id, None, Some(root_node_id.clone()), 8)?;
     let sub_run = create_eval_run(
         &storage,
@@ -175,12 +175,12 @@ async fn eval_subagent_delegation_uses_kernel_and_journals_intents() -> EvalResu
 }
 
 #[tokio::test]
-async fn eval_continuation_tiers_single_pass_and_first_class() -> EvalResult {
+async fn eval_continuation_tiers_single_pass() -> EvalResult {
     let fx: ContinuationFixture = load_fixture("v1_continuation_tiers.json")?;
     assert_eq!(fx.schema_version, 1);
 
     for case in &fx.cases {
-        let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread(&case.name)?;
+        let (_dir, storage, thread_id, root_node_id) = setup_eval_thread(&case.name)?;
         let run = create_eval_run(&storage, &thread_id, None, Some(root_node_id.clone()), 4)?;
         let mut hop1 = StreamOutcome::default();
         hop1.full_text.clone_from(&case.hop1_text);
@@ -295,11 +295,11 @@ fn eval_continuation_dispatch_first_class_variants() -> EvalResult {
 }
 
 #[test]
-fn eval_prefetch_durability_and_illegal_transition_rejected() -> EvalResult {
+fn eval_prefetch_durability_transitions() -> EvalResult {
     let fx: PrefetchFixture = load_fixture("v1_prefetch_durability.json")?;
     assert_eq!(fx.schema_version, 1);
 
-    let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread("prefetch test")?;
+    let (_dir, storage, thread_id, root_node_id) = setup_eval_thread("prefetch test")?;
     let run = create_eval_run(&storage, &thread_id, None, Some(root_node_id), 4)?;
 
     for (idx, call) in fx.prefetch_calls.iter().enumerate() {
@@ -360,11 +360,11 @@ fn eval_prefetch_durability_and_illegal_transition_rejected() -> EvalResult {
 }
 
 #[tokio::test]
-async fn eval_crash_boot_and_power_recovery_unified() -> EvalResult {
-    let fx: RecoveryFixture = load_fixture("v1_crash_and_power_recovery.json")?;
+async fn eval_crash_power_recovery_unified() -> EvalResult {
+    let fx: RecoveryFixture = load_fixture("v1_crash_power_recovery.json")?;
     assert_eq!(fx.schema_version, 1);
 
-    let (_dir, storage, thread_id, root_node_id) = setup_storage_and_thread("boot crash test")?;
+    let (_dir, storage, thread_id, root_node_id) = setup_eval_thread("boot crash test")?;
     let boot_run = create_eval_run(&storage, &thread_id, None, Some(root_node_id), 4)?;
     storage.commit_tool_pre_dispatch(AtomicToolPreDispatch {
         run_id: boot_run.id.clone(),

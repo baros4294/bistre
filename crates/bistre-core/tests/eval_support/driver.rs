@@ -15,7 +15,7 @@ use bistre_core::run_machine::continuation::{
     ContinuationDispatch, materialize_continuation_dispatch, plan_hop_continuation,
 };
 use bistre_core::run_machine::transitions::{
-    apply_run_metadata_update, transition_agent_run_and_emit,
+    apply_run_metadata_update, transition_agent_run_emitting,
 };
 use bistre_core::run_machine::{
     AgentRunMachine, ContinuationInputs, ContinuationTier, MAX_AUTO_CONTINUATIONS,
@@ -125,7 +125,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                     step_index,
                     total_cost,
                 } => {
-                    let _updated = transition_agent_run_and_emit(
+                    let _updated = transition_agent_run_emitting(
                         &self.storage,
                         &self.events_tx,
                         Some(st.machine.config.thread_id.clone()),
@@ -154,7 +154,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
         if st.machine.phase.is_terminal() {
             return Ok(());
         }
-        let _updated = transition_agent_run_and_emit(
+        let _updated = transition_agent_run_emitting(
             &self.storage,
             &self.events_tx,
             Some(st.machine.config.thread_id.clone()),

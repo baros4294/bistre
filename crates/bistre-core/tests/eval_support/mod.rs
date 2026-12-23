@@ -260,7 +260,7 @@ pub(crate) fn build_turns(turns: &[ScriptedLlmTurn]) -> Vec<BistreResult<StreamO
         .collect()
 }
 
-pub(crate) fn setup_storage_and_thread(
+pub(crate) fn setup_eval_thread(
     prompt: &str,
 ) -> EvalResult<(tempfile::TempDir, Arc<StorageHandle>, String, String)> {
     let dir = tempfile::tempdir()?;

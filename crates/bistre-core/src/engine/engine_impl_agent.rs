@@ -317,7 +317,7 @@ impl InProcessEngine {
                 while tasks.try_join_next().is_some() {}
                 tasks.spawn(async move {
                     if let Err(tx_err) =
-                        crate::run_machine::transitions::transition_agent_run_and_emit(
+                        crate::run_machine::transitions::transition_agent_run_emitting(
                             &storage,
                             &events_tx,
                             Some(tid),
@@ -347,7 +347,7 @@ impl InProcessEngine {
         thread_id: &str,
         err: &crate::BistreError,
     ) {
-        if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_and_emit(
+        if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
             &self.storage,
             &self.events_tx,
             Some(thread_id.to_owned()),

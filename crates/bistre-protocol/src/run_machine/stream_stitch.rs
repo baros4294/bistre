@@ -256,7 +256,7 @@ impl HopLeadingEdgeBuffer {
         }
         self.buf.push_str(delta);
         if self.can_resolve_now() {
-            self.resolve_and_drain()
+            self.drain_resolved()
         } else {
             String::new()
         }
@@ -267,7 +267,7 @@ impl HopLeadingEdgeBuffer {
         if !self.active || self.resolved {
             return String::new();
         }
-        self.resolve_and_drain()
+        self.drain_resolved()
     }
 
     fn can_resolve_now(&self) -> bool {
@@ -283,7 +283,7 @@ impl HopLeadingEdgeBuffer {
         rem_chars >= MIN_STITCH_OVERLAP_CHARS && !self.prefix_tail.contains(rem)
     }
 
-    fn resolve_and_drain(&mut self) -> String {
+    fn drain_resolved(&mut self) -> String {
         self.resolved = true;
         let skip =
             compute_stitch_trim_bytes_with_fence(self.open_fence, &self.prefix_tail, &self.buf);

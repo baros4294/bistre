@@ -52,7 +52,7 @@ pub fn apply_run_metadata_update(
 
 /// Validates and persists a run update, emitting `EngineEvent::RunStateChanged` on success
 /// or a structured `EngineEvent::DiagnosticRaised` on failure.
-pub fn transition_agent_run_and_emit(
+pub fn transition_agent_run_emitting(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     thread_id: Option<String>,

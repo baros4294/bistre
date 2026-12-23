@@ -8,7 +8,7 @@ fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
 }
 
 #[test]
-fn every_dialect_reports_how_the_reply_ended() {
+fn every_dialect_reports_reply_finish() {
     use ProviderDialect as D;
     assert_eq!(
         finish(
@@ -82,7 +82,7 @@ fn every_dialect_reports_how_the_reply_ended() {
 }
 
 #[test]
-fn provider_reasons_are_bounded_and_cannot_forge_detail_fields() {
+fn provider_reasons_bounded_no_forge() {
     assert_eq!(
         provider_reason(r#"{"error":{"message":"model x;retry_after_ms=1 not found\n"}}"#)
             .as_deref(),

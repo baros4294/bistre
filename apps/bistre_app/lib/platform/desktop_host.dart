@@ -604,9 +604,8 @@ class BistreDesktopHost {
   static Future<bool> copyPicture(String filePath) async {
     final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
     if (safePath == null || !canCopyPictures) return false;
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid)
       return _invokeBool('copyPicture', {'path': safePath});
-    }
     final file = File(safePath);
     if (await file.length() > kMaxCopiedPictureFileBytes) return false;
     final buffer = await ui.ImmutableBuffer.fromUint8List(
@@ -662,8 +661,7 @@ class BistreDesktopHost {
       : null;
 
   static Future<void> restoreWindowBounds(DesktopWindowBounds bounds) async {
-    if (!_isDesktop) return;
-    await _invokeBool('setWindowBounds', bounds.toHostMap());
+    if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
   /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
