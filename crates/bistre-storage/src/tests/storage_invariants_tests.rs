@@ -424,7 +424,7 @@ fn v19_migration_rebuilds_tool_execution_intents_missing_on_delete_cascade() -> 
 }
 
 #[test]
-fn non_draft_revision_tracks_writes_only() -> TestResult {
+fn non_draft_revision_skips_draft_writes() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("non_draft_rev.sqlite");
     let storage = StorageHandle::open(&db_path)?;

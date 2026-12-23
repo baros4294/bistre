@@ -29,7 +29,7 @@ typedef SubagentRowActions = ({
 
 SubagentRowActions _runActions(BuildContext ctx, EngineAgentRun run) => (
   onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, run),
-  onReviewConflict: run.isConflictPreserved
+  onReviewConflict: run.hasPendingWorktreeReview
       ? () => unawaited(SubagentOverlayCoordinator.openConflictSheet(ctx, run))
       : null,
 );
@@ -134,6 +134,7 @@ List<Widget> buildSubagentInspectButtons(
   BistreLocalizationController l10n,
   VoidCallback onInspect, {
   VoidCallback? onReviewConflict,
+  L10nKey reviewLabelKey = L10nKey.subagentConflictOpen,
   bool conflictFirst = true,
 }) {
   EngravedButton btn(L10nKey k, VoidCallback fn, [bool pri = false]) =>
@@ -146,7 +147,7 @@ List<Widget> buildSubagentInspectButtons(
   final inspect = btn(L10nKey.subagentActionInspect, onInspect);
   final conflict = onReviewConflict == null
       ? null
-      : btn(L10nKey.subagentConflictOpen, onReviewConflict, true);
+      : btn(reviewLabelKey, onReviewConflict, true);
   return conflictFirst ? [?conflict, inspect] : [inspect, ?conflict];
 }
 
@@ -163,6 +164,9 @@ List<Widget> buildSubagentRunButtons(
     a.onInspect,
     conflictFirst: conflictFirst,
     onReviewConflict: a.onReviewConflict,
+    reviewLabelKey: run.isReviewPending
+        ? L10nKey.subagentReviewOpen
+        : L10nKey.subagentConflictOpen,
   );
 }
 
@@ -329,23 +333,16 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
     final ctrl = widget.controller, id = effectiveSubRunId(run);
-    var diff = run.partialTextBuffer;
+    var unifiedDiff = '';
+    var filesChanged = const <String>[];
+    var worktreePath = run.worktreePath;
     try {
-      final slice = await ctrl.gateway.listSubagentTranscript(
-        subRunId: id,
-        mode: 'slice',
-        maxChars: 4000,
-      );
-      diff =
-          slice.entries.reversed
-              .where(
-                (e) => e.content.contains('--- ') && e.content.contains('+++ '),
-              )
-              .firstOrNull
-              ?.content ??
-          diff;
+      final preview = await ctrl.gateway.previewSubagentWorktree(id);
+      unifiedDiff = preview.unifiedDiff;
+      filesChanged = preview.filesChanged;
+      worktreePath = preview.worktreePath ?? worktreePath;
     } catch (e) {
-      ctrl.noteNonFatal('subagent_conflict_diff', e);
+      ctrl.noteNonFatal('subagent_worktree_preview', e);
     }
     if (!mounted) return;
     final prompt = BistreLocalizations.of(context)
@@ -355,10 +352,13 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
         run: run,
         details: SubagentConflictDetails(
           subRunId: id,
-          unifiedDiff: diff,
-          filesChanged: parseChangedFilesFromDiff(diff),
+          unifiedDiff: unifiedDiff,
+          filesChanged: filesChanged.isNotEmpty
+              ? filesChanged
+              : parseChangedFilesFromDiff(unifiedDiff),
           testStatus: run.stopReason ?? run.status,
-          worktreePath: run.worktreePath,
+          worktreePath: worktreePath,
+          isReviewPending: run.isReviewPending,
         ),
         resolvePrompt: prompt,
       ),
@@ -371,7 +371,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
       controller: widget.controller,
       run: run,
       onClose: _closeDrawer,
-      onOpenConflict: run.isConflictPreserved
+      onOpenConflict: run.hasPendingWorktreeReview
           ? () => unawaited(openConflictSheet(run))
           : null,
     ),

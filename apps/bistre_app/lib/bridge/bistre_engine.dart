@@ -11,7 +11,7 @@ import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
-import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw;
+import 'engine_settings_record.dart' show frbRpcObj, frbRpcRaw, jsonMapList;
 import 'engine_spend_records.dart';
 import 'engine_sync_records.dart';
 import 'frb_generated.dart';
@@ -59,7 +59,6 @@ class FrbBistreEngineGateway
       (await frbRpcRaw(m, p)) as String?;
   Future<List<String>> _strList(String m, [List<Object?> p = const []]) async =>
       ((await frbRpcRaw(m, p))! as List<Object?>).cast<String>();
-
   Future<T> _obj<T>(String m, T Function(_J) f, [List<Object?> p = const []]) =>
       frbRpcObj(m, f, p);
   Future<T?> _optObj<T>(
@@ -74,7 +73,7 @@ class FrbBistreEngineGateway
     String m,
     T Function(_J) f, [
     List<Object?> p = const [],
-  ]) async => [for (final e in (await frbRpcRaw(m, p))! as List) f(e! as _J)];
+  ]) async => jsonMapList(await frbRpcRaw(m, p), f);
 
   Future<EngineNode> _node(String m, [List<Object?> p = const []]) =>
       _obj(m, EngineNode.fromJson, p);

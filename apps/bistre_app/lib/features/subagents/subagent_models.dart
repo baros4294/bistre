@@ -28,7 +28,7 @@ List<ToolActivityEntry> pendingSubagentApprovalsFor(
 ];
 
 bool _needsAttention(FolioController ctrl, EngineAgentRun run) =>
-    run.isConflictPreserved ||
+    run.hasPendingWorktreeReview ||
     run.status == 'waiting_approval' ||
     run.status == 'awaiting_approval' ||
     pendingSubagentApprovalsFor(ctrl, run).isNotEmpty;
@@ -154,11 +154,13 @@ class SubagentConflictDetails {
     required this.filesChanged,
     required this.testStatus,
     this.worktreePath,
+    this.isReviewPending = false,
   });
 
   final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
   final String? worktreePath;
+  final bool isReviewPending;
 }
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
@@ -222,12 +224,14 @@ L10nKey subagentStatusKey(String status) => switch (status.toLowerCase()) {
   'cancelled' ||
   'indeterminate_halt' => L10nKey.subagentStatusInterrupted,
   'completed' => L10nKey.subagentStatusCompleted,
+  'review_pending' => L10nKey.subagentStatusReviewPending,
   'conflict_preserved' => L10nKey.subagentStatusConflictPreserved,
   _ => L10nKey.subagentStatusFailed,
 };
 
 Color _statusColorForKey(BistreThemeData theme, L10nKey key) => switch (key) {
-  L10nKey.subagentStatusRunning => theme.accentBrass,
+  L10nKey.subagentStatusRunning ||
+  L10nKey.subagentStatusReviewPending => theme.accentBrass,
   L10nKey.subagentStatusAwaitingApproval ||
   L10nKey.subagentStatusConflictPreserved => theme.statusWarn,
   L10nKey.subagentStatusCompleted => theme.statusOk,

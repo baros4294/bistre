@@ -14,7 +14,7 @@ export 'fake_context.dart' show scheduleSimulatedReply;
 typedef _Gw = RecordingStubGateway;
 typedef _Pt = EnginePromptTemplate;
 
-Future<List<T>> _empty<T>(_Gw g, String m) => g.gated(m, () => const []);
+Future<List<T>> _empty<T>(_Gw gw, String m) => gw.gated(m, () => const []);
 Future<T> Function(_Gw, String) _c<T>(T v) =>
     (g, m) => g.gated(m, () => v);
 
@@ -27,6 +27,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
   'listCheckpoints': _empty<EngineCheckpoint>,
   'getCheckpointBlob': _c<Uint8List?>(null),
+  'getCheckpointDiff': _c<String?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'listExcludedNodes': _empty<String>,
   'listChatFiles': _empty<EngineChatFile>,
