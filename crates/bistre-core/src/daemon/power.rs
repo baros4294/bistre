@@ -135,11 +135,6 @@ impl PowerCoordinator {
 
     /// Re-attempts a failed inhibitor once [`POWER_RETRY_BACKOFF`] has elapsed. Event-driven:
     /// called from run steps, never from a timer. Returns `true` when a retry was attempted.
-    pub fn retry_if_due(&self) -> bool {
-        let mut state = lock_or_recover(&self.state, "power_state");
-        self.retry_if_due_locked(&mut state)
-    }
-
     fn retry_if_due_locked(&self, state: &mut PowerLeaseState) -> bool {
         let due = state
             .last_failure
@@ -339,14 +334,20 @@ mod tests {
                 .last_failure
                 .is_some()
         );
-        assert!(!coord.retry_if_due(), "must wait for the 5 s backoff");
+        {
+            let mut st = lock_or_recover(&coord.state, "power_state");
+            assert!(
+                !coord.retry_if_due_locked(&mut st),
+                "must wait for the 5 s backoff"
+            );
+        }
         assert_eq!(backend.attempts.load(Ordering::SeqCst), 1);
 
         {
             let mut st = lock_or_recover(&coord.state, "power_state");
             st.last_failure = Instant::now().checked_sub(POWER_RETRY_BACKOFF);
+            assert!(coord.retry_if_due_locked(&mut st));
         }
-        assert!(coord.retry_if_due());
         assert!(
             lock_or_recover(&coord.state, "power_state")
                 .last_failure
