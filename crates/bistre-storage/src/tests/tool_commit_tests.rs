@@ -581,3 +581,61 @@ fn recover_interrupted_runs_prunes_event_log_strictly_above_retention() -> TestR
     assert!(exists(&storage, 129)?);
     Ok(())
 }
+
+#[test]
+fn replay_live_events_after_sqlite_fallback_emits_resync_only_when_stripped_events_skipped()
+-> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("replay_fallback.sqlite"))?;
+
+    // Empty SQLite fallback (`skipped_max == 0`): must NOT emit `events_resync_required`.
+    assert!(storage.replay_live_events_after(0, 10)?.is_empty());
+
+    // Unstripped audit event only (`skipped_max == 0`): replayed verbatim with no resync.
+    let audit_event = EngineEvent::RunStarted {
+        thread_id: "thread_audit".to_owned(),
+        node_id: "node_audit".to_owned(),
+    };
+    let audit_cursor =
+        storage.append_engine_event_log(Some("thread_audit".to_owned()), &audit_event)?;
+    storage.event_ring.clear();
+    let unstripped_only = storage.replay_live_events_after(0, 10)?;
+    assert_eq!(unstripped_only.len(), 1);
+    assert_eq!(
+        unstripped_only.first().map(|r| r.cursor),
+        Some(audit_cursor)
+    );
+    assert_eq!(
+        unstripped_only.first().map(|r| &r.event),
+        Some(&audit_event)
+    );
+
+    // Stripped content-bearing event (`skipped_max > 0`): omitted and replaced by a single
+    // `events_resync_required` diagnostic pinned at `skipped_max`.
+    let stripped_event = EngineEvent::ThinkingDelta {
+        thread_id: "thread_audit".to_owned(),
+        node_id: "node_audit".to_owned(),
+        delta: "sensitive reasoning".to_owned(),
+    };
+    let stripped_cursor =
+        storage.append_engine_event_log(Some("thread_audit".to_owned()), &stripped_event)?;
+    assert!(stripped_cursor > audit_cursor);
+    storage.event_ring.clear();
+    let with_resync = storage.replay_live_events_after(0, 10)?;
+    assert_eq!(with_resync.len(), 2);
+    assert_eq!(with_resync.first().map(|r| r.cursor), Some(audit_cursor));
+    assert_eq!(
+        with_resync
+            .get(1)
+            .map(|r| (r.cursor, &r.thread_id, &r.event)),
+        Some((
+            stripped_cursor,
+            &None,
+            &EngineEvent::DiagnosticRaised {
+                key: DiagnosticKey::RunInterrupted,
+                detail_code: Some("events_resync_required".to_owned()),
+            },
+        ))
+    );
+    Ok(())
+}
