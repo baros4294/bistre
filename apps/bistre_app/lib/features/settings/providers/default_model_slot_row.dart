@@ -15,12 +15,26 @@ import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'model_picker_field.dart';
 
+/// Builds provider dropdown options with each provider's [LabIcon], optionally
+/// prefixed by a [noneLabel] entry mapped to `''`.
+List<BistreDropdownOption<String>> providerDropdownOptions(
+  List<EngineProvider> providers, {
+  String? noneLabel,
+}) => [
+  if (noneLabel != null) BistreDropdownOption(value: '', label: noneLabel),
+  for (final p in providers)
+    BistreDropdownOption(
+      value: p.id,
+      label: p.name,
+      leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+    ),
+];
+
 /// Reusable provider + model selector row for one Default Models slot (title, summary,
 /// translation, read aloud, or speech-to-text).
 Widget buildDefaultModelSlotRow(
   BistreLocalizationController l10n, {
   required FolioController controller,
-  required List<EngineProvider> providers,
   required String selectedProviderId,
   required TextEditingController modelCtrl,
   required FocusNode modelFocus,
@@ -30,16 +44,10 @@ Widget buildDefaultModelSlotRow(
   String? noneLabel,
   VoidCallback? onSelectNone,
 }) {
-  final options = <BistreDropdownOption<String>>[
-    if (noneLabel case final none?)
-      BistreDropdownOption(value: '', label: none),
-    for (final p in providers)
-      BistreDropdownOption(
-        value: p.id,
-        label: p.name,
-        leading: LabIcon(iconSlug: p.iconSlug, size: 14),
-      ),
-  ];
+  final options = providerDropdownOptions(
+    controller.providers,
+    noneLabel: noneLabel,
+  );
   final effectiveSelected = options.any((o) => o.value == selectedProviderId)
       ? selectedProviderId
       : (options.isNotEmpty ? options.first.value : '');
@@ -98,46 +106,36 @@ class ThinkingLevelsChecklist extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < kThinkingSliderStops.length; i++) ...[
+        for (final (i, (level, labelKey)) in kThinkingSliderStops.indexed) ...[
           if (i > 0) const FolioDivider(),
-          _buildRow(context, theme, l10n, kThinkingSliderStops[i]),
+          BistreSpacing.xy(0, 8).pad(
+            LabelControlLayout(
+              key: ValueKey('thinking_level_row_$level'),
+              label: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  InkText.compact(
+                    l10n.t(labelKey),
+                    color: controller.disabledThinkingLevels.contains(level)
+                        ? theme.inkMuted
+                        : theme.inkPrimary,
+                  ),
+                  InkText.caption(l10n.t(_descriptionKey(level))),
+                ],
+              ),
+              control: BistreSwitch(
+                value: !controller.disabledThinkingLevels.contains(level),
+                semanticsLabel: l10n.t(labelKey),
+                reduceMotionOverride: controller.reduceMotionOverride,
+                onChanged: (_) =>
+                    unawaited(controller.toggleDisabledThinkingLevel(level)),
+              ),
+            ),
+          ),
         ],
       ],
-    );
-  }
-
-  Widget _buildRow(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    (String, L10nKey) stop,
-  ) {
-    final enabled = !controller.disabledThinkingLevels.contains(stop.$1);
-    final label = l10n.t(stop.$2);
-    return Padding(
-      key: ValueKey('thinking_level_row_${stop.$1}'),
-      padding: BistreSpacing.xy(0, 8),
-      child: LabelControlLayout(
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 2,
-          children: [
-            InkText.compact(
-              label,
-              color: enabled ? theme.inkPrimary : theme.inkMuted,
-            ),
-            InkText.caption(l10n.t(_descriptionKey(stop.$1))),
-          ],
-        ),
-        control: BistreSwitch(
-          value: enabled,
-          semanticsLabel: label,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          onChanged: (_) =>
-              unawaited(controller.toggleDisabledThinkingLevel(stop.$1)),
-        ),
-      ),
     );
   }
 }

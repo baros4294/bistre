@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show TextAlign;
 
-import 'markdown_block_parser.dart' show MdTable;
+import 'markdown_block_parser.dart' show MdBlockEnv, MdTable, internMdSpan;
 import 'markdown_parser_caches.dart';
 
 /// Hard GFM table bounds preventing wide-column and tall-row layout amplification.
@@ -99,14 +99,12 @@ List<TextAlign>? computeTableDelimiterAlignments(
 
 /// Parses a GFM pipe table with bounded column, row, and cell caps.
 (MdSpanBlock, int)? tryParseTableSpan(
-  String source,
-  List<MdScannedLine> lines,
+  MdBlockEnv env,
   int startIndex, {
-  required int baseOffset,
-  required MdParserCaches caches,
   required bool Function(int idx) startsOtherBlock,
-  MdBlockWorkCounter? work,
 }) {
+  final (:lines, :caches, :work, source: _, baseOffset: _, depth: _, refs: _) =
+      env;
   final headerLine = lines[startIndex];
   if (!headerLine.text.contains('|') || startIndex + 1 >= lines.length) {
     return null;
@@ -147,29 +145,21 @@ List<TextAlign>? computeTableDelimiterAlignments(
     }
     i++;
   }
-  final start = headerLine.startOffset;
-  final end = lines[i - 1].endOffset;
-  final raw = source.substring(start - baseOffset, end - baseOffset);
-  final meta = (headers.length, rows.length);
-  final content = caches.internContent(
-    MdSpanKind.table,
-    raw,
-    meta,
-    () => MdBlockContent(
-      kind: MdSpanKind.table,
-      raw: raw,
-      meta: meta,
-      block: MdTable(
-        headers: headers,
-        alignments: alignments,
-        rows: rows,
-        rawMarkdown: rawTableLines.join('\n'),
-      ),
-      inlineFlags: caches.inlineFlagsFor(raw),
-      closed: true,
+  return internMdSpan(
+    env,
+    startIndex,
+    i - 1,
+    i,
+    kind: MdSpanKind.table,
+    meta: (headers.length, rows.length),
+    inlineFlags: caches.inlineFlagsFor,
+    buildBlock: (_) => MdTable(
+      headers: headers,
+      alignments: alignments,
+      rows: rows,
+      rawMarkdown: rawTableLines.join('\n'),
     ),
   );
-  return (caches.internSpanBlock(start, end, content), i);
 }
 
 String _trimOuterTablePipes(String line) {
