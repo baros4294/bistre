@@ -244,7 +244,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       radius: BistreRadius.card,
                       border: _filterFocused
                           ? theme.accentBrass
-                          : theme.borderHairline.withValues(alpha: 0.6),
+                          : theme.borderControl,
                       borderWidth: _filterFocused ? 1.4 : 1,
                       child: BistreSpacing.xy(10, 6).pad(
                         Row(
