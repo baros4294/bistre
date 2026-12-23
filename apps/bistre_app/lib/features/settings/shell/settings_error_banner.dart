@@ -60,7 +60,9 @@ class SettingsErrorBanner extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final reason = diag.reason?.trim();
-    return DiagnosticBannerSurface(
+    return buildDiagnosticBannerSurface(
+      theme,
+      l10n,
       dotColor: theme.statusErr,
       message: l10n.resolveDiagnosticText(diag.key),
       reason: reason != null && reason.isNotEmpty

@@ -106,11 +106,11 @@ class _MathFolioViewState extends State<MathFolioView> {
       border: theme.borderHairline,
       child: BistreSpacing.steb(14, 12, 10, 12).pad(
         Row(
+          spacing: 8,
           children: [
             FocusableHorizontalScroller(
               child: BistreSpacing.symV(4).pad(rendered),
             ).exp,
-            const SizedBox(width: 8),
             BistreCopyIconButton(
               color: theme.inkMuted,
               copiedColor: theme.statusOk,
