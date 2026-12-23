@@ -124,26 +124,24 @@ class HeaderPressable extends StatelessWidget {
   final MouseCursor cursor;
 
   @override
-  Widget build(BuildContext context) {
-    return HoverHint(
-      message: onPressed != null ? semanticsLabel : '',
-      child: BistreInteractive(
-        focusNode: focusNode,
-        semanticsLabel: semanticsLabel,
-        expanded: expanded,
-        enabled: onPressed != null,
-        cursor: onPressed != null ? cursor : MouseCursor.defer,
-        focusBorderRadius: BistreRadius.r6,
-        onTap: onPressed,
-        builder: (_, _, _) => Align(
-          alignment: AlignmentDirectional.centerStart,
-          widthFactor: 1,
-          heightFactor: 1,
-          child: child,
-        ).constrain(minHeight: 24),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => HoverHint(
+    message: onPressed != null ? semanticsLabel : '',
+    child: BistreInteractive(
+      focusNode: focusNode,
+      semanticsLabel: semanticsLabel,
+      expanded: expanded,
+      enabled: onPressed != null,
+      cursor: onPressed != null ? cursor : MouseCursor.defer,
+      focusBorderRadius: BistreRadius.r6,
+      onTap: onPressed,
+      builder: (_, _, _) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: child,
+      ).constrain(minHeight: 24),
+    ),
+  );
 }
 
 /// Top OTA banner covering all lifecycle phases: available, downloading (with live progress bar),
@@ -254,6 +252,8 @@ class HeaderTitleRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final thread = active;
+    final title = thread?.title ?? '';
+    final titleDir = contentDirection(title);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     return Row(
@@ -263,7 +263,7 @@ class HeaderTitleRow extends StatelessWidget {
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
           key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
-          title: thread?.title ?? '',
+          title: title,
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
             if (thread != null) {
@@ -279,12 +279,17 @@ class HeaderTitleRow extends StatelessWidget {
                   cursor: SystemMouseCursors.text,
                   onPressed: thread != null ? startEditing : null,
                   child: OwnDirection(
-                    text: thread?.title ?? '',
+                    text: title,
                     child: InkText(
                       thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
                       role: InkTextRole.titleMedium,
                       singleLine: true,
                       softWrap: false,
+                      textAlign:
+                          titleDir != null &&
+                              titleDir != Directionality.of(context)
+                          ? TextAlign.end
+                          : TextAlign.start,
                     ),
                   ),
                 ),
@@ -315,6 +320,41 @@ class HeaderTitleRow extends StatelessWidget {
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
       ],
+    );
+  }
+}
+
+/// Interactive header model subtitle with inline trailing chevron that stays attached on wrap.
+class HeaderModelSubtitle extends StatelessWidget {
+  const HeaderModelSubtitle({
+    super.key,
+    required this.label,
+    required this.maxLines,
+  });
+
+  final String label;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Text.rich(
+      TextSpan(
+        text: label,
+        style: BistreTypography.captionMeta(
+          theme.inkSecondary,
+          config: theme.typography,
+        ),
+        children: [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: BistreSpacing.only(s: 4)
+                .pad(BistreUiIcon.chevronDown.glyph(11, theme.inkMuted)),
+          ),
+        ],
+      ),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }
