@@ -119,12 +119,12 @@ impl StorageHandle {
     ) -> BistreResult<PromptTemplateRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let updated = exec_cached(
+            if exec_cached(
                 tx,
                 "UPDATE prompt_templates SET is_hidden = ?2, updated_at_ms = ?3 WHERE id = ?1",
                 params![id, i64::from(is_hidden), now],
-            )?;
-            if updated == 0 {
+            )? == 0
+            {
                 return Err(BistreError::new(DiagnosticKey::StorageNotFound));
             }
             select_prompt(tx, &id)

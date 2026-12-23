@@ -8,6 +8,7 @@ import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/wallet_cap_bump_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_inspector_drawer.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
 import '../support/settings_fixtures.dart';
+import '../support/shell_fixtures.dart' show isNavRailVisible;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -562,4 +564,82 @@ void main() {
       expect(find.widgetWithText(InkChip, 'All'), findsNothing);
     });
   });
+
+  testWidgets(
+    'while_scrolling MessageNavRail reveals on focus, pauses 5s cooldown, and hides cleanly on hidden',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await seedConversation(
+        gw,
+        title: 'Keyboard rail thread',
+        messages: 16,
+        updatedAtMs: 2000,
+        body: (i) =>
+            'Turn $i with enough text to fill vertical viewport space.\nSecond line of turn $i.',
+      );
+      await withShell(t, gw: gw, (s) async {
+        Future<void> ms(int d) => t.pump(Duration(milliseconds: d));
+        Future<void> setVis(String v) async {
+          await s.controller.saveUiPrefs(
+            s.controller.uiPrefs.copyWith(messageNavVisibility: v),
+            quiet: true,
+          );
+          await t.pumpAndSettle();
+        }
+
+        FocusNode firstRailButtonFocus() => Focus.of(
+          t.element(
+            find
+                .descendant(
+                  of: find.byType(MessageNavRail),
+                  matching: find.byType(BistreIcon),
+                )
+                .first,
+          ),
+        );
+
+        await setVis('while_scrolling');
+        expect(isNavRailVisible(t), isFalse);
+
+        // Idle rail reveals on keyboard focus and stays open past 5 s.
+        final railFocus = firstRailButtonFocus();
+        railFocus.requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+        expect(railFocus.hasFocus, isTrue);
+
+        // Leaving focus hides the idle rail immediately.
+        railFocus.unfocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isFalse);
+
+        // Scroll reveals the rail; focusing pauses the 5 s cooldown until blur.
+        await t.drag(find.byType(CustomScrollView), const Offset(0, 240));
+        await t.pump();
+        await ms(250);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().requestFocus();
+        await t.pump();
+        await ms(6000);
+        expect(isNavRailVisible(t), isTrue);
+
+        firstRailButtonFocus().unfocus();
+        await ms(4600);
+        expect(isNavRailVisible(t), isTrue);
+        await ms(800);
+        expect(isNavRailVisible(t), isFalse);
+
+        // Switching to hidden while focused re-enables ExcludeFocus and drops focus.
+        firstRailButtonFocus().requestFocus();
+        await t.pumpAndSettle();
+        expect(isNavRailVisible(t), isTrue);
+        await setVis('hidden');
+        expect(isNavRailVisible(t), isFalse);
+        expect(firstRailButtonFocus().hasFocus, isFalse);
+      });
+    },
+  );
 }
