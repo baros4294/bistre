@@ -48,15 +48,8 @@ impl InProcessEngine {
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => self.storage.update_assistant(assistant_id, patch);
-        self.delete_thread(thread_id: String) -> () => {
-            let res = self.delete_thread_inner(thread_id.clone()).await;
-            if res.is_ok() {
-                let removed = crate::tool_spill::gc_thread_blobs(&self.data_dir, &thread_id);
-                tracing::debug!(%thread_id, removed, "thread blob gc completed");
-            }
-            res
-        };
-        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => self.storage.list_threads(workspace_id.as_deref());
+        self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
+        self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
         self.steer_active_run_now(thread_id: String, content: String) -> NodeRecord => self.steer_active_run_now_inner(thread_id, &content).await;
         self.synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8> => self.synthesize_speech_inner(&provider_id, &model_id, &text, voice.as_deref()).await;
         self.start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String => self.start_live_voice_session_inner(&provider_id, &model_id, voice, system_prompt).await;
@@ -68,8 +61,8 @@ impl InProcessEngine {
         self.wallet_daily_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms());
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(&self.web, &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => self.storage.thread_spend_micros(&thread_id);
-        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => self.storage.wallet_usage_by_purpose(since_unix_ms);
-        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => self.storage.wallet_spend_breakdown(since_unix_ms);
+        self.wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage> => off_worker(&self.storage, move |s| s.wallet_usage_by_purpose(since_unix_ms)).await;
+        self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
         self.load_draft(thread_id: String) -> Option<DraftRecord> => self.storage.load_draft(&thread_id);
         self.load_settings() -> AppSettings => self.storage.load_settings();
         self.wallet_spend_micros() -> MoneyMicros => self.storage.sum_wallet_spend_micros();
@@ -138,8 +131,11 @@ impl InProcessEngine {
             }).await
         };
         self.storage_stats() -> StorageStats => {
-            let h = self.storage.health()?;
-            Ok(StorageStats { data_dir: self.data_dir.to_string_lossy().into_owned(), db_size_bytes: self.storage.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed) })
+            let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs));
+            off_worker(&self.storage, move |s| {
+                let h = s.health()?;
+                Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) })
+            }).await
         };
         self.install_staged_update() -> ota_install::StagedInstall => {
             let (dir, active) = (self.data_dir.clone(), self.active_runs.load(Ordering::Relaxed));
