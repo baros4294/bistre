@@ -220,20 +220,19 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       label: label,
       selected: selected,
       onPressed: () => widget.onSelected(item),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.accentWax.withValues(alpha: 0.12)
-              : highlighted
-              ? theme.hoverTint
-              : null,
-          borderRadius: BistreRadius.chip,
-          border: highlighted
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : selected
-              ? Border.all(color: theme.accentWax)
-              : null,
-        ),
+      child: bistrePanel(
+        selected
+            ? theme.accentWax.withValues(alpha: 0.12)
+            : highlighted
+            ? theme.hoverTint
+            : null,
+        radius: BistreRadius.chip,
+        border: highlighted
+            ? theme.accentBrass
+            : selected
+            ? theme.accentWax
+            : null,
+        borderWidth: highlighted ? 2 : 1,
         child: BistreSpacing.xy(10, 7).pad(
           Row(
             children: [

@@ -541,12 +541,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           children: [
             SizedBox.square(
               dimension: 26,
-              child: DecoratedBox(
-                decoration: bistreBox(
-                  color: currentColor,
-                  borderColor: theme.borderControl,
-                  radius: BistreRadius.chip,
-                ),
+              child: bistrePanel(
+                currentColor,
+                border: theme.borderControl,
+                radius: BistreRadius.chip,
               ),
             ),
             SizedBox(
