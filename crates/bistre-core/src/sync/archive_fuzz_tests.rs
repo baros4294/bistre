@@ -61,7 +61,7 @@ fn entry_count_bomb_and_unsupported_version_are_rejected_before_extraction() -> 
         .map(|(n, b)| (n.as_str(), b.as_slice()))
         .collect();
     let bomb = make_zip(&refs)?;
-    let err = unpack_sync_archive(dir.path(), &storage, &vault, &bomb, false)
+    let err = unpack_sync_archive(dir.path(), &storage, &vault, &bomb, false, &[])
         .err()
         .ok_or("expected entry bomb error")?;
     assert_eq!(err.key, DiagnosticKey::SyncFailed);
@@ -75,7 +75,7 @@ fn entry_count_bomb_and_unsupported_version_are_rejected_before_extraction() -> 
         SYNC_FORMAT_VERSION + 1
     );
     let future_zip = make_zip(&[(ARCHIVE_META_NAME, future_meta.as_bytes())])?;
-    let ver_err = unpack_sync_archive(dir.path(), &storage, &vault, &future_zip, false)
+    let ver_err = unpack_sync_archive(dir.path(), &storage, &vault, &future_zip, false, &[])
         .err()
         .ok_or("expected unsupported version error")?;
     assert_eq!(
@@ -102,7 +102,7 @@ fn oversized_attachment_and_provider_bundle_bombs_are_rejected_via_streaming_cap
         (ARCHIVE_DB_NAME, &db_bytes),
         ("attachments/bomb.bin", &big_att),
     ])?;
-    let err = unpack_sync_archive(dir.path(), &storage, &vault, &att_bomb, false)
+    let err = unpack_sync_archive(dir.path(), &storage, &vault, &att_bomb, false, &[])
         .err()
         .ok_or("expected attachment bomb error")?;
     assert_eq!(err.detail_code.as_deref(), Some("sync_archive_too_large"));
@@ -116,7 +116,7 @@ fn oversized_attachment_and_provider_bundle_bombs_are_rejected_via_streaming_cap
         (ARCHIVE_DB_NAME, &db_bytes),
         (ARCHIVE_PROVIDERS_NAME, &big_prov),
     ])?;
-    let prov_err = unpack_sync_archive(dir.path(), &storage, &vault, &prov_bomb, true)
+    let prov_err = unpack_sync_archive(dir.path(), &storage, &vault, &prov_bomb, true, &[])
         .err()
         .ok_or("expected provider bomb error")?;
     assert_eq!(
@@ -150,7 +150,7 @@ fn symlink_destination_under_attachments_is_rejected() -> TestResult {
     std::fs::File::create(&outside)?.write_all(b"original")?;
     std::os::unix::fs::symlink(&outside, att_dir.join("escape.txt"))?;
 
-    let err = unpack_sync_archive(dir.path(), &storage, &vault, &archive, false)
+    let err = unpack_sync_archive(dir.path(), &storage, &vault, &archive, false, &[])
         .err()
         .ok_or("expected symlink error")?;
     assert_eq!(err.key, DiagnosticKey::ToolPathDenied);
@@ -171,7 +171,7 @@ fn arbitrary_bytes_never_panic_unpack_sync_archive() -> TestResult {
     let strategy = prop::collection::vec(any::<u8>(), 0..512);
     runner
         .run(&strategy, |raw| {
-            let res = unpack_sync_archive(dir.path(), &storage, &vault, &raw, true);
+            let res = unpack_sync_archive(dir.path(), &storage, &vault, &raw, true, &[]);
             prop_assert!(res.is_err());
             Ok(())
         })
