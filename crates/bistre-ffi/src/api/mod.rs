@@ -267,9 +267,14 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
                     .get("play_sound")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                bistre_core::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound)
-                    .await
-                    .map_err(ffi_err)?;
+                bistre_core::desktop_helpers::notify(
+                    str_arg("title"),
+                    str_arg("body"),
+                    sound,
+                    str_arg("urgency"),
+                )
+                .await
+                .map_err(ffi_err)?;
                 Value::Null
             }
             "open_file" => {

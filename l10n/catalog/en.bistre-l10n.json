@@ -8116,6 +8116,20 @@
       "max_chars": 56,
       "placeholders": {}
     },
+    "settings.desktop.notify_approval": {
+      "message": "Notify when a tool needs approval",
+      "context": "OS desktop notification toggle for tool approval prompts",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
+    "settings.desktop.notify_failure": {
+      "message": "Notify when a run fails in background",
+      "context": "OS desktop notification toggle for failed background runs",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {}
+    },
     "settings.desktop.notify_preview": {
       "message": "Preview",
       "context": "Button next to notification sound toggle that plays a test chime",
