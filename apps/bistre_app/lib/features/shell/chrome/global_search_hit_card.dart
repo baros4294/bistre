@@ -209,14 +209,14 @@ class GlobalSearchHitCard extends StatelessWidget {
                   .firstOrNull
                   ?.title ??
               l10n.t(L10nKey.shellThreadDefaultTitle);
-    String timestamp = '';
-    if (hit.createdAtMs > 0) {
-      final dt = DateTime.fromMillisecondsSinceEpoch(hit.createdAtMs);
-      final m = dt.month.toString().padLeft(2, '0');
-      final d = dt.day.toString().padLeft(2, '0');
-      timestamp =
-          '${dt.year}-$m-$d · ${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
-    }
+    String pad2(int n) => n.toString().padLeft(2, '0');
+    final dt = hit.createdAtMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(hit.createdAtMs)
+        : null;
+    final timestamp = dt == null
+        ? ''
+        : '${dt.year}-${pad2(dt.month)}-${pad2(dt.day)} · '
+              '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
     return BistreSpacing.only(b: 4).pad(
       buildPaletteTile(
         theme: theme,
@@ -230,12 +230,12 @@ class GlobalSearchHitCard extends StatelessWidget {
           spacing: 4,
           children: [
             Row(
+              spacing: 8,
               children: [
                 BistreUiIcon.chat.glyph(
                   13,
                   isSelected ? theme.accentBrass : theme.inkSecondary,
                 ),
-                const SizedBox(width: 6),
                 InkText(
                   title,
                   role: isSelected
@@ -244,12 +244,9 @@ class GlobalSearchHitCard extends StatelessWidget {
                   color: theme.inkPrimary,
                   singleLine: true,
                 ).exp,
-                const SizedBox(width: 8),
                 InkText.caption(roleLabel, color: theme.accentBrass),
-                if (timestamp.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                if (timestamp.isNotEmpty)
                   InkText.caption(timestamp, color: theme.inkMuted),
-                ],
               ],
             ),
             InkText.compact(

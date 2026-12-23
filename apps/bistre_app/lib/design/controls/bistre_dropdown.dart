@@ -42,6 +42,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.alignStart = false,
     this.preferAbove = false,
     this.expand = false,
+    this.reduceMotionOverride = false,
   });
 
   final List<BistreDropdownOption<T>> options;
@@ -50,16 +51,7 @@ class BistreDropdown<T> extends StatefulWidget {
   final String? semanticsLabel;
   final double minMenuWidth;
 
-  /// Aligns the menu's start edge with the trigger's start edge when true, else aligns their
-  /// trailing edges (ideal for trailing controls in `BistreSettingRow`).
-  final bool alignStart;
-
-  /// Opens upward above the trigger whenever there is room, so live previews placed directly
-  /// below the control remain visible while picking.
-  final bool preferAbove;
-
-  /// Expands the trigger row to fill its parent width with the chevron pinned to the trailing edge.
-  final bool expand;
+  final bool alignStart, preferAbove, expand, reduceMotionOverride;
 
   @override
   State<BistreDropdown<T>> createState() => _BistreDropdownState<T>();
@@ -119,24 +111,18 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     if (restoreFocus && mounted) _triggerFocus.requestFocus();
   }
 
-  void _toggleMenu() {
-    if (_open) {
-      _closeMenu(restoreFocus: true);
-    } else {
-      _openMenu(
-        keyboard:
-            _triggerFocus.hasFocus &&
-            FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional,
-      );
-    }
-  }
+  void _toggleMenu() => _open
+      ? _closeMenu(restoreFocus: true)
+      : _openMenu(
+          keyboard:
+              _triggerFocus.hasFocus &&
+              FocusManager.instance.highlightMode ==
+                  FocusHighlightMode.traditional,
+        );
 
   void _selectOption(BistreDropdownOption<T> opt) {
     _closeMenu(restoreFocus: true, immediate: true);
-    if (opt.value != widget.selected) {
-      widget.onSelected(opt.value);
-    }
+    if (opt.value != widget.selected) widget.onSelected(opt.value);
   }
 
   double _measureMenuWidth(BuildContext context, BistreThemeData theme) {
@@ -285,6 +271,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       alignStart: widget.alignStart,
       preferAbove: widget.preferAbove,
       preferBelow: !widget.preferAbove,
+      reduceMotionOverride: widget.reduceMotionOverride,
       surfaceKey: const ValueKey<String>('bistre_dropdown_menu'),
       padding: const EdgeInsetsDirectional.all(5),
       borderRadius: 10,
