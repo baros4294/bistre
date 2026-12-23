@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class TermuxAndServiceTest {
+class TermuxServiceTest {
     private lateinit var app: Application
     private lateinit var origWalFlush: (Long) -> Boolean
     private lateinit var origCancelRuns: (Long) -> Int
