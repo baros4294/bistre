@@ -42,10 +42,12 @@ class FolioMessageFeed extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onReplyToPassage,
+    this.onQuoteSelection,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
+  final ValueChanged<String>? onQuoteSelection;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -56,7 +58,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   final ScrollController _scrollController = ScrollController();
   final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
-  final BistreSelectionControls _selectionControls = BistreSelectionControls();
   late final Listenable _bottomOverlayListenable = Listenable.merge(
     <Listenable>[widget.controller.voiceControlsState, _showJumpToLatest],
   );
@@ -531,9 +532,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           CodeWrapScope(
             wrapByDefault: ctrl.codeWrapFor(viewportWidth),
             overrides: _codeWrapOverrides,
-            child: SelectableRegion(
-              selectionControls: _selectionControls,
-              contextMenuBuilder: buildBistreSelectableContextMenu,
+            child: BistreSelectableRegion(
+              onQuoteSelection: widget.onQuoteSelection,
               child: Listener(
                 onPointerDown: (_) {
                   if (_jumpingToLatest) _interruptAutoFollow();
