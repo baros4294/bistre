@@ -222,9 +222,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
     _selectedId = null;
     _creating = true;
     _iconPickerOpen = _nameRequiredError = _maxTokensError = false;
-    for (final c in _fields.ctrls) {
-      c.clear();
-    }
+    _fields.clear();
     _iconSlug = _defaultProviderId = '';
     _temperatureMilli = _topPMilli = null;
     _toolConfig = AssistantToolConfig.empty;

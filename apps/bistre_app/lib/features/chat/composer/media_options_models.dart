@@ -14,8 +14,7 @@ String? _optStr(Object? v) {
 
 int? _optInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 bool? _optBool(Object? v) => v is bool ? v : null;
-T? _pick<T>(bool clear, T? next, T? current) =>
-    clear ? null : (next ?? current);
+T? _upd<T>(T? next, T? cur, bool clear) => clear ? null : (next ?? cur);
 
 /// Returns true when [v] is a finite, strictly positive floating-point number.
 bool isPositiveFinite(double? v) => v != null && v.isFinite && v > 0;
@@ -79,27 +78,27 @@ class ImageMediaOptions {
     String? moderation,
     bool clearModeration = false,
   }) {
-    final nextBg = _pick(clearBackground, background, this.background);
-    var nextFmt = _pick(clearOutputFormat, outputFormat, this.outputFormat);
+    final nextBg = _upd(background, this.background, clearBackground);
+    var nextFmt = _upd(outputFormat, this.outputFormat, clearOutputFormat);
     // Transparent background requires an alpha-capable format (PNG or WebP).
     if (nextBg == 'transparent' && (nextFmt == 'jpeg' || nextFmt == 'jpg')) {
       nextFmt = 'png';
     }
     return ImageMediaOptions(
-      aspectRatio: _pick(clearAspectRatio, aspectRatio, this.aspectRatio),
-      resolution: _pick(clearResolution, resolution, this.resolution),
-      quality: _pick(clearQuality, quality, this.quality),
+      aspectRatio: _upd(aspectRatio, this.aspectRatio, clearAspectRatio),
+      resolution: _upd(resolution, this.resolution, clearResolution),
+      quality: _upd(quality, this.quality, clearQuality),
       outputFormat: nextFmt,
       background: nextBg,
-      count: _pick(clearCount, count, this.count)?.clamp(1, 10),
-      seed: _pick(clearSeed, seed, this.seed),
-      negativePrompt: _pick(
-        clearNegativePrompt,
+      count: _upd(count, this.count, clearCount)?.clamp(1, 10),
+      seed: _upd(seed, this.seed, clearSeed),
+      negativePrompt: _upd(
         negativePrompt,
         this.negativePrompt,
+        clearNegativePrompt,
       ),
-      watermark: _pick(clearWatermark, watermark, this.watermark),
-      moderation: _pick(clearModeration, moderation, this.moderation),
+      watermark: _upd(watermark, this.watermark, clearWatermark),
+      moderation: _upd(moderation, this.moderation, clearModeration),
     );
   }
 
@@ -171,19 +170,19 @@ class VideoMediaOptions {
     bool? watermark,
     bool clearWatermark = false,
   }) => VideoMediaOptions(
-    aspectRatio: _pick(clearAspectRatio, aspectRatio, this.aspectRatio),
-    resolution: _pick(clearResolution, resolution, this.resolution),
-    durationS: _pick(clearDurationS, durationS, this.durationS)?.clamp(1, 120),
-    generateAudio: _pick(clearGenerateAudio, generateAudio, this.generateAudio),
-    cameraFixed: _pick(clearCameraFixed, cameraFixed, this.cameraFixed),
-    fps: _pick(clearFps, fps, this.fps)?.clamp(1, 120),
-    seed: _pick(clearSeed, seed, this.seed),
-    negativePrompt: _pick(
-      clearNegativePrompt,
+    aspectRatio: _upd(aspectRatio, this.aspectRatio, clearAspectRatio),
+    resolution: _upd(resolution, this.resolution, clearResolution),
+    durationS: _upd(durationS, this.durationS, clearDurationS)?.clamp(1, 120),
+    generateAudio: _upd(generateAudio, this.generateAudio, clearGenerateAudio),
+    cameraFixed: _upd(cameraFixed, this.cameraFixed, clearCameraFixed),
+    fps: _upd(fps, this.fps, clearFps)?.clamp(1, 120),
+    seed: _upd(seed, this.seed, clearSeed),
+    negativePrompt: _upd(
       negativePrompt,
       this.negativePrompt,
+      clearNegativePrompt,
     ),
-    watermark: _pick(clearWatermark, watermark, this.watermark),
+    watermark: _upd(watermark, this.watermark, clearWatermark),
   );
 
   Map<String, Object?> toJson() => {
@@ -237,15 +236,15 @@ class AudioMediaOptions {
     int? durationS,
     bool clearDurationS = false,
   }) => AudioMediaOptions(
-    voice: _pick(clearVoice, voice, this.voice),
-    speedMilli: _pick(
-      clearSpeedMilli,
+    voice: _upd(voice, this.voice, clearVoice),
+    speedMilli: _upd(
       speedMilli,
       this.speedMilli,
+      clearSpeedMilli,
     )?.clamp(250, 4000),
-    outputFormat: _pick(clearOutputFormat, outputFormat, this.outputFormat),
-    instructions: _pick(clearInstructions, instructions, this.instructions),
-    durationS: _pick(clearDurationS, durationS, this.durationS)?.clamp(1, 300),
+    outputFormat: _upd(outputFormat, this.outputFormat, clearOutputFormat),
+    instructions: _upd(instructions, this.instructions, clearInstructions),
+    durationS: _upd(durationS, this.durationS, clearDurationS)?.clamp(1, 300),
   );
 
   Map<String, Object?> toJson() => {
@@ -283,33 +282,26 @@ class MediaOptions {
   });
 
   factory MediaOptions.fromJson(Map<String, Object?> json) {
-    final rawImg = json['image'];
-    final rawVid = json['video'];
-    final rawAud = json['audio'];
-    var img = rawImg is Map<String, Object?>
-        ? ImageMediaOptions.fromJson(rawImg)
-        : const ImageMediaOptions();
-    var vid = rawVid is Map<String, Object?>
-        ? VideoMediaOptions.fromJson(rawVid)
-        : const VideoMediaOptions();
-    final aud = rawAud is Map<String, Object?>
-        ? AudioMediaOptions.fromJson(rawAud)
-        : const AudioMediaOptions();
+    Map<String, Object?> m(String k) => json[k] is Map<String, Object?>
+        ? json[k]! as Map<String, Object?>
+        : const {};
+    var img = ImageMediaOptions.fromJson(m('image'));
+    var vid = VideoMediaOptions.fromJson(m('video'));
+    final aud = AudioMediaOptions.fromJson(m('audio'));
     // Migrate legacy flat keys when scoped keys are absent.
-    final legacyRatio = _optStr(json['aspect_ratio']);
-    final legacyRes = _optStr(json['resolution']);
-    final legacyDur = _optInt(json['duration_s']);
-    if (legacyRatio != null || legacyRes != null) {
+    final r = _optStr(json['aspect_ratio']), res = _optStr(json['resolution']);
+    final dur = _optInt(json['duration_s']);
+    if (r != null || res != null) {
       img = img.copyWith(
-        aspectRatio: img.aspectRatio ?? legacyRatio,
-        resolution: img.resolution ?? legacyRes,
+        aspectRatio: img.aspectRatio ?? r,
+        resolution: img.resolution ?? res,
       );
     }
-    if (legacyRatio != null || legacyRes != null || legacyDur != null) {
+    if (r != null || res != null || dur != null) {
       vid = vid.copyWith(
-        aspectRatio: vid.aspectRatio ?? legacyRatio,
-        resolution: vid.resolution ?? legacyRes,
-        durationS: vid.durationS ?? legacyDur,
+        aspectRatio: vid.aspectRatio ?? r,
+        resolution: vid.resolution ?? res,
+        durationS: vid.durationS ?? dur,
       );
     }
     return MediaOptions(image: img, video: vid, audio: aud);
