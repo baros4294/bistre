@@ -93,19 +93,6 @@ String linuxAutostartEntryImpl(String executable) {
       'Exec="$quoted"\nX-GNOME-Autostart-enabled=true\n';
 }
 
-String resolveLinuxAutostartExecutableImpl({
-  Map<String, String>? environment,
-  String? resolvedExecutable,
-}) {
-  final appImage = ((environment ?? Platform.environment)['APPIMAGE'] ?? '')
-      .trim();
-  return appImage.startsWith('/') &&
-          !appImage.startsWith('/tmp/.mount_') &&
-          !RegExp(r'[\r\n\x00]').hasMatch(appImage)
-      ? appImage
-      : (resolvedExecutable ?? Platform.resolvedExecutable);
-}
-
 Future<bool> speakTextAloudImpl(
   MethodChannel channel,
   String text, {

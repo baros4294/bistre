@@ -358,10 +358,15 @@ class BistreDesktopHost {
   static String resolveLinuxAutostartExecutable({
     Map<String, String>? environment,
     String? resolvedExecutable,
-  }) => resolveLinuxAutostartExecutableImpl(
-    environment: environment,
-    resolvedExecutable: resolvedExecutable,
-  );
+  }) {
+    final appImage = ((environment ?? Platform.environment)['APPIMAGE'] ?? '')
+        .trim();
+    return appImage.startsWith('/') &&
+            !appImage.startsWith('/tmp/.mount_') &&
+            !RegExp(r'[\r\n\x00]').hasMatch(appImage)
+        ? appImage
+        : (resolvedExecutable ?? Platform.resolvedExecutable);
+  }
 
   static bool _writeLinuxAutostartSync(String configDir, String? content) {
     final entry = File('$configDir/autostart/dev.bistre.bistre_app.desktop');

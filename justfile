@@ -87,7 +87,7 @@ test-rust:
   @just _guard step --locked --no-prune --title cargo-doctest --repro-recipe test-rust --cmd cargo test --doc --locked --workspace
   @just _guard smoke
 
-# Run all 58 non-gallery Flutter test suites across 4 parallel shards (reports slow-suite outliers)
+# Run all 59 non-gallery Flutter test suites across 4 parallel shards (reports slow-suite outliers)
 [group('test')]
 test-flutter *flags:
   @just _guard run-flutter-tests --locked --no-prune {{flags}}
