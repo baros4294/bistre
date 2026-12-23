@@ -3738,6 +3738,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.prompts.delete_confirm": {
+      "message": "Xác nhận xóa",
+      "context": "Short second-press confirmation label for deleting a saved prompt template in the composer prompt popover",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "composer.prompts.duplicate": {
       "message": "Nhân bản",
       "context": "Action button to duplicate a prompt template into an editable copy",
@@ -5986,6 +5993,13 @@
         }
       }
     },
+    "settings.agent.mcp_env_remove_confirm": {
+      "message": "Nhấn lần nữa để gỡ bí mật",
+      "context": "Accessible label for the armed remove confirmation state on an MCP environment variable secret row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
     "settings.agent.mcp_env_required": {
       "message": "Nhập tên biến và giá trị.",
       "context": "Inline validation error when adding an MCP environment variable with both fields empty",
@@ -6382,6 +6396,13 @@
       "context": "Button to remove every saved shell command-prefix allowlist entry",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_clear_confirm": {
+      "message": "Nhấn lần nữa để xóa tất cả",
+      "context": "Second-press confirmation label before clearing all saved shell command-prefix allowlist entries across workspaces",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_empty": {
@@ -8710,6 +8731,13 @@
           "example": "Trip plan"
         }
       }
+    },
+    "settings.presets.remove_confirm": {
+      "message": "Xác nhận gỡ",
+      "context": "Short second-press confirmation label for deleting a saved system prompt preset chip",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "settings.presets.save": {
       "message": "Lưu làm mẫu",
