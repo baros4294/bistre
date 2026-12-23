@@ -47,7 +47,7 @@ class DeadNonWidgetHelper {
 ''',
       // Self-matching basename bug: mentions its own filename in a comment!
       'apps/bistre_app/lib/features/chat/orphan.dart': '''
-// orphan.dart — self reference must NOT mask this dead file!
+// orphan.dart: self reference must NOT mask this dead file!
 class OrphanClass {}
 ''',
       // Old hardcoded bistre_app.dart exemption removed.

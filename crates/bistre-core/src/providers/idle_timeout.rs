@@ -1,7 +1,7 @@
 //! Monotonic 3-state semantic-delta idle timeout tracker for provider SSE streams.
 //!
 //! Deadlines advance strictly from the last *semantic delta* (visible text, thinking delta,
-//! or tool-call delta) — never on SSE `: ping` keepalives or non-content control frames
+//! or tool-call delta), never on SSE `: ping` keepalives or non-content control frames
 //! (`message_start`, `response.created`). Supports bidirectional `InVisibleText <-> InThinking`
 //! transitions for interleaved thinking models.
 

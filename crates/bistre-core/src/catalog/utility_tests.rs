@@ -1,7 +1,11 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use bistre_protocol::{DiagnosticKey, NodeRole, ProviderDialect, ThreadMode, ThreadPatch};
-use serde_json::json;
+use bistre_protocol::{
+    DiagnosticKey, NodeRole, ProviderDialect, ThreadMode, ThreadPatch, ToolRiskTier,
+};
+use bistre_storage::StorageHandle;
+use serde_json::{Value, json};
 
 use super::{
     DEFAULT_TITLE_PROMPT, STORED_OLD_TITLE_PROMPT, SUMMARY_SYSTEM_PROMPT, TITLE_MAX_OUTPUT_TOKENS,
@@ -185,5 +189,64 @@ async fn hanging_paid_title_generation_settles_estimated_spend_on_timeout() -> T
         settled > 0,
         "timeout must settle estimated input + partial output spend"
     );
+    Ok(())
+}
+
+#[test]
+fn ask_user_validates_inputs() -> TestResult {
+    use crate::catalog::utility_tools::{ASK_USER_RESULT, dispatch};
+    let c = |n, a| dispatch(n, &a, false);
+    let out = c(
+        "ask_user",
+        json!({"question": "Proceed?", "options": ["Yes", "No"]}),
+    )?;
+    assert!(out.ok);
+    assert_eq!(out.output_text, ASK_USER_RESULT);
+    assert!(c("ask_user", json!({"question": "   "})).is_err());
+    assert!(
+        c(
+            "ask_user",
+            json!({"question": "P", "options": ["1","2","3","4","5"]})
+        )
+        .is_err()
+    );
+    assert!(c("calc_eval", json!({"expression": "1+1"})).is_err());
+    assert!(c("dice_roll", json!({"notation": "2d6"})).is_err());
+    assert!(c("todo_write", json!({"items": []})).is_err());
+    Ok(())
+}
+
+#[test]
+fn exit_plan_mode_validates_plan_only() -> TestResult {
+    use crate::catalog::utility_tools::{EXIT_PLAN_MODE_RESULT, collect_builtin_schemas, dispatch};
+    let args = json!({"title": "Refactor plan", "summary": "1. Read\n2. Edit"});
+    assert!(dispatch("exit_plan_mode", &args, false).is_err());
+    let out = dispatch("exit_plan_mode", &args, true)?;
+    assert!(out.ok);
+    assert_eq!(out.risk_tier, ToolRiskTier::Tier0ReadOnly);
+    assert_eq!(out.summary, "Refactor plan");
+    assert_eq!(out.output_text, EXIT_PLAN_MODE_RESULT);
+    assert!(dispatch("exit_plan_mode", &json!({"summary": "   "}), true).is_err());
+    assert!(
+        dispatch(
+            "exit_plan_mode",
+            &json!({"summary": "ok", "title": 42}),
+            true
+        )
+        .is_err()
+    );
+
+    let dir = tempfile::tempdir()?;
+    let db = StorageHandle::open(dir.path().join("plan_tools.sqlite"))?;
+    let perms = HashMap::new();
+    let act = collect_builtin_schemas(&db, ThreadMode::Act, true, false, false, &perms);
+    let plan = collect_builtin_schemas(&db, ThreadMode::Plan, true, false, false, &perms);
+    let has = |l: &[Value], n: &str| {
+        l.iter()
+            .any(|s| s.get("name").and_then(Value::as_str) == Some(n))
+    };
+    assert!(!has(&act, "exit_plan_mode"));
+    assert!(has(&plan, "exit_plan_mode"));
+    assert!(!has(&plan, "edit"));
     Ok(())
 }
