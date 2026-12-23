@@ -17,10 +17,8 @@ import 'subagent_models.dart';
 import 'subagent_overlay_coordinator.dart' show buildSubagentControlButton;
 
 /// Localizes an optional diagnostic key or raw error message, returning `''` when absent.
-String localizeSubagentErrorKey(
-  BistreLocalizationController l10n,
-  String? key,
-) => key != null && key.isNotEmpty ? l10n.tRawKey(key) : '';
+String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
+    key != null && key.isNotEmpty ? l.tRawKey(key) : '';
 
 /// Bordered surface card shared across subagent inspector, drawer, and conflict views.
 Widget subagentSurfaceBox(
@@ -87,9 +85,13 @@ Widget buildSubagentDrawerHeader(
               (h, theme.accentBrass),
           ])
             InkText.caption(l10n.t(k), color: c),
-          if (run.isConflictPreserved && onOpenConflict != null)
+          if (run.hasPendingWorktreeReview && onOpenConflict != null)
             EngravedButton(
-              label: l10n.t(L10nKey.subagentConflictOpen),
+              label: l10n.t(
+                run.isReviewPending
+                    ? L10nKey.subagentReviewOpen
+                    : L10nKey.subagentConflictOpen,
+              ),
               compact: true,
               onPressed: onOpenConflict,
             ),
@@ -117,32 +119,31 @@ class SubagentInlineErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final card = subagentSurfaceBox(
-      theme,
-      color: theme.statusErr.withValues(alpha: 0.08),
-      borderColor: theme.statusErr.withValues(alpha: 0.35),
+      t,
+      color: t.statusErr.withValues(alpha: 0.08),
+      borderColor: t.statusErr.withValues(alpha: 0.35),
       padding: BistreSpacing.xy(12, 8),
       child: Row(
         spacing: 8,
         children: [
           BistreStatusMark(
             shape: BistreStatusShape.triangle,
-            color: theme.statusErr,
+            color: t.statusErr,
             size: 12,
-            semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
+            semanticsLabel: l.t(L10nKey.asyncPanelErrorLabel),
           ),
-          InkText.compact(message, color: theme.inkPrimary).exp,
+          InkText.compact(message, color: t.inkPrimary).exp,
           if (onRetry case final retry?)
             EngravedButton(
-              label: l10n.t(L10nKey.commonRetry),
+              label: l.t(L10nKey.commonRetry),
               compact: true,
               onPressed: busy ? null : retry,
             ),
           if (onDismiss case final dismiss?)
             bistreCloseButton(
-              l10n.t(L10nKey.shellDismiss),
+              l.t(L10nKey.shellDismiss),
               dismiss,
               dimension: 26,
             ),
@@ -224,8 +225,8 @@ class SubagentStepRow extends StatelessWidget {
   }
 
   Widget _buildDisclosureBody(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
   ) => BistreSpacing.only(s: 15, t: 4).pad(
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,51 +234,51 @@ class SubagentStepRow extends StatelessWidget {
       children: [
         if (loading)
           BistreLiveStatus(
-            announcement: l10n.t(L10nKey.asyncPanelLoading),
+            announcement: l.t(L10nKey.asyncPanelLoading),
             child: const FolioSkeletonRows(rowCount: 2),
           )
         else if (errorMessage case final err? when err.isNotEmpty)
           SubagentInlineErrorBanner(message: err, onRetry: onRetry)
         else if (entries == null)
           InkText.caption(
-            l10n.t(L10nKey.subagentDrawerExpandStep),
-            color: theme.inkMuted,
+            l.t(L10nKey.subagentDrawerExpandStep),
+            color: t.inkMuted,
           )
         else
-          for (final entry in entries!) _buildEntrySlice(theme, l10n, entry),
+          for (final entry in entries!) _buildEntrySlice(t, l, entry),
       ],
     ),
   );
 
   Widget _buildEntrySlice(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
     EngineSubagentTranscriptEntry entry,
   ) {
     final actorBadge = switch (entry.role.toLowerCase()) {
-      'user' => l10n.t(L10nKey.subagentActorYou),
-      'orchestrator' => l10n.t(L10nKey.subagentHeldByOrchestrator),
+      'user' => l.t(L10nKey.subagentActorYou),
+      'orchestrator' => l.t(L10nKey.subagentHeldByOrchestrator),
       _ => null,
     };
     return subagentSurfaceBox(
-      theme,
+      t,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
         children: [
           if (actorBadge != null)
-            InkText.caption(actorBadge, color: theme.accentBrass),
+            InkText.caption(actorBadge, color: t.accentBrass),
           InkText(
             entry.content,
             role: entry.toolName != null
                 ? InkTextRole.codeBlock
                 : InkTextRole.bodyCompact,
-            color: theme.inkPrimary,
+            color: t.inkPrimary,
           ),
           if (entry.truncated)
             InkText.caption(
-              l10n.t(L10nKey.subagentDrawerTruncated),
-              color: theme.inkMuted,
+              l.t(L10nKey.subagentDrawerTruncated),
+              color: t.inkMuted,
             ),
         ],
       ),

@@ -49,6 +49,7 @@ FutureOr<void> Function()? _bareCommandAction(
     '/act' || '/build' => () => ctrl.setActiveThreadMode('act'),
     '/compact' => ctrl.compactActiveThread,
     '/tree' => ctrl.openSessionTree,
+    '/diff' => ctrl.openStudioDiff,
     '/clear' => ctrl.createNewFolio,
     '/rewind' => () {
       if (!ctrl.isStreaming &&

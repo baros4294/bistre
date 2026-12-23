@@ -13,8 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_live_drawer_parts.dart';
-import 'subagent_overlay_coordinator.dart'
-    show effectiveSubRunId, subagentControlMessageKey, subagentDiagKey;
+import 'subagent_models.dart';
 
 /// Interactive Live Subagent Drawer (`4A-3`):
 /// - Two-stage bounded transcript (`listSubagentTranscript(mode: 'index')` -> targeted `slice`)
@@ -74,7 +73,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     run.heldBy,
     run.partialThinkingBuffer,
     run.partialTextBuffer,
-    run.isConflictPreserved,
+    run.hasPendingWorktreeReview,
   );
 
   @override
@@ -204,8 +203,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     if (_sendingControl) return;
     setState(() {
       _sendingControl = true;
-      _controlErrorKey = null;
-      _statusNoteKey = null;
+      _controlErrorKey = _statusNoteKey = null;
     });
     try {
       final res = await widget.controller.gateway.controlSubagent(
@@ -238,9 +236,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   void _submitComposer({bool interrupt = false}) {
-    final msg = _inputCtrl.text.trim();
+    final msg = _inputCtrl.text.trim(), a = _liveRun.isActive;
     if (msg.isEmpty || _sendingControl) return;
-    final a = _liveRun.isActive;
     unawaited(
       _sendControl(
         a ? 'steer' : 'continue',
@@ -290,13 +287,11 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
               ),
               const FolioDivider(),
               _buildTranscriptBody(theme, l10n, run).exp,
-              if (_statusNoteKey case final noteKey?)
-                BistreSpacing.xy(14, 6).pad(
-                  InkText.caption(
-                    l10n.tRawKey(noteKey.key),
-                    color: theme.inkSecondary,
-                  ),
-                ),
+              if (_statusNoteKey case final k?)
+                BistreSpacing.xy(
+                  14,
+                  6,
+                ).pad(InkText.caption(l10n.t(k), color: theme.inkSecondary)),
               if (controlError.isNotEmpty)
                 BistreSpacing.xy(12, 8).pad(
                   SubagentInlineErrorBanner(
@@ -321,11 +316,10 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
   }
 
   Widget _buildTranscriptBody(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    BistreThemeData t,
+    BistreLocalizationController l,
     EngineAgentRun run,
   ) {
-    final t = theme, l = l10n;
     final emptyText = l.t(L10nKey.subagentDrawerEmptySteps);
     final panel = FolioAsyncPanel<List<EngineSubagentTranscriptIndexRow>>(
       state: switch (_indexState) {
@@ -366,18 +360,15 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (th.isNotEmpty)
-          BistreSpacing.only(
-            s: 14,
-            t: 14,
-            e: 14,
-          ).pad(InkText.caption(th, color: t.inkMuted)),
-        if (tx.isNotEmpty)
-          BistreSpacing.only(
-            s: 14,
-            t: 8,
-            e: 14,
-          ).pad(InkText.compact(tx, color: t.inkPrimary)),
+        for (final (text, top, col, cap) in [
+          if (th.isNotEmpty) (th, 14.0, t.inkMuted, true),
+          if (tx.isNotEmpty) (tx, 8.0, t.inkPrimary, false),
+        ])
+          BistreSpacing.only(s: 14, t: top, e: 14).pad(
+            cap
+                ? InkText.caption(text, color: col)
+                : InkText.compact(text, color: col),
+          ),
         panel.exp,
       ],
     );

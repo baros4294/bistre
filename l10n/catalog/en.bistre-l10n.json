@@ -4063,6 +4063,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.diff_desc": {
+      "message": "Inspect edited workspace files and diffs",
+      "context": "Description for /diff slash command: opens Studio Files filtered to edited files",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "composer.slash.draft_desc": {
       "message": "Draft your next message; add a note to shape it",
       "context": "Slash command menu: /draft writes your next message into the field; words after it shape the draft",
@@ -11498,6 +11505,13 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "studio.files.hide_diff": {
+      "message": "Hide diff",
+      "context": "Button label to collapse inline diff viewer on an edited file checkpoint card",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "studio.files.made": {
       "message": "Made by AI",
       "context": "Files tab filter and file label: files a reply or a tool made",
@@ -11529,6 +11543,13 @@
       "context": "Files tab filter and file label: files you sent in the chat",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "studio.files.show_diff": {
+      "message": "Show diff",
+      "context": "Button label to expand inline diff viewer on an edited file checkpoint card",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "studio.files.show_in_chat": {
@@ -12162,6 +12183,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "subagent.review.open": {
+      "message": "Review diff",
+      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "subagent.review.title": {
+      "message": "Review worktree changes",
+      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "subagent.status.awaiting_approval": {
       "message": "Awaiting approval",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -12195,6 +12230,13 @@
       "context": "Subagent lifecycle status: interrupted mid-run",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "subagent.status.review_pending": {
+      "message": "Ready for review",
+      "context": "Subagent lifecycle status: clean worktree changes awaiting user approval",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "subagent.status.running": {

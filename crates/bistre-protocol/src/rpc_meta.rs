@@ -97,6 +97,7 @@ fn is_work_rpc(method: &str) -> bool {
             | "translate_node"
             | "synthesize_speech"
             | "manage_subagent_worktree"
+            | "preview_subagent_worktree"
             | "apply_subagent_worktree"
             | "discard_subagent_worktree"
             | "gc_subagent_worktrees"
@@ -158,6 +159,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "pending_tool_approvals"
             | "list_checkpoints"
             | "preview_rewind"
+            | "get_checkpoint_diff"
             | "get_checkpoint_blob"
             | "get_context_start_pin"
             | "discover_mcp_server"
@@ -179,6 +181,7 @@ fn is_idempotent_rpc(method: &str) -> bool {
             | "list_unread_done_summary"
             | "thread_history_rev"
             | "list_subagent_transcript"
+            | "preview_subagent_worktree"
             | "list_skills_state"
             | "_host_linux_clipboard"
     )
@@ -209,6 +212,18 @@ mod tests {
         assert_eq!(
             classify_rpc_method("get_checkpoint_blob"),
             (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
+        );
+        assert_eq!(
+            classify_rpc_method("get_checkpoint_diff"),
+            (RpcWaitKind::Reply, RpcMutabilityKind::Idempotent)
+        );
+        assert_eq!(
+            classify_rpc_method("preview_subagent_worktree"),
+            (RpcWaitKind::Work, RpcMutabilityKind::Idempotent)
+        );
+        assert_eq!(
+            crate::RunStatus::parse(crate::RunStatus::ReviewPending.as_str()),
+            crate::RunStatus::ReviewPending
         );
     }
 }

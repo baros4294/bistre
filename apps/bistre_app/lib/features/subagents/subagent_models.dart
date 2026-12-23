@@ -29,7 +29,7 @@ List<ToolActivityEntry> pendingSubagentApprovalsFor(
 ];
 
 bool _needsAttention(FolioController ctrl, EngineAgentRun run) =>
-    run.isConflictPreserved ||
+    run.hasPendingWorktreeReview ||
     run.status == 'waiting_approval' ||
     run.status == 'awaiting_approval' ||
     pendingSubagentApprovalsFor(ctrl, run).isNotEmpty;
@@ -155,11 +155,13 @@ class SubagentConflictDetails {
     required this.filesChanged,
     required this.testStatus,
     this.worktreePath,
+    this.isReviewPending = false,
   });
 
   final String subRunId, unifiedDiff, testStatus;
   final List<String> filesChanged;
   final String? worktreePath;
+  final bool isReviewPending;
 }
 
 /// Builds a forest of subagent runs keyed by `parentRunId`, preserving chronological order.
@@ -221,6 +223,7 @@ L10nKey? _tryStatusKey(String lower) => switch (lower) {
   'cancelled' ||
   'indeterminate_halt' => L10nKey.subagentStatusInterrupted,
   'completed' => L10nKey.subagentStatusCompleted,
+  'review_pending' => L10nKey.subagentStatusReviewPending,
   'conflict_preserved' => L10nKey.subagentStatusConflictPreserved,
   'failed' => L10nKey.subagentStatusFailed,
   _ => null,
@@ -231,7 +234,8 @@ L10nKey subagentStatusKey(String status) =>
     _tryStatusKey(status.toLowerCase()) ?? L10nKey.subagentStatusFailed;
 
 Color _statusColorForKey(BistreThemeData theme, L10nKey key) => switch (key) {
-  L10nKey.subagentStatusRunning => theme.accentBrass,
+  L10nKey.subagentStatusRunning ||
+  L10nKey.subagentStatusReviewPending => theme.accentBrass,
   L10nKey.subagentStatusAwaitingApproval ||
   L10nKey.subagentStatusConflictPreserved => theme.statusWarn,
   L10nKey.subagentStatusCompleted => theme.statusOk,
@@ -253,11 +257,8 @@ L10nKey subagentStepStatusKey(bool errorFlag, String status) => errorFlag
       };
 
 /// Maps a transcript step row's error flag and status to a semantic color.
-Color subagentStepStatusColor(
-  BistreThemeData theme,
-  bool errorFlag,
-  String status,
-) => _statusColorForKey(theme, subagentStepStatusKey(errorFlag, status));
+Color subagentStepStatusColor(BistreThemeData t, bool err, String status) =>
+    _statusColorForKey(t, subagentStepStatusKey(err, status));
 
 L10nKey? subagentHeldByKey(String? heldBy) =>
     switch (heldBy?.trim().toLowerCase()) {
@@ -312,15 +313,11 @@ L10nKey subagentConflictApplyFailureKey(String raw) =>
     L10nKey.subagentConflictApplyFailed;
 
 /// Resolves a conflict sheet check status string to localized copy.
-String localizeSubagentCheckStatus(
-  BistreLocalizationController l10n,
-  String raw,
-) {
+String localizeSubagentCheckStatus(BistreLocalizationController l, String raw) {
   final t = raw.trim();
-  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?)
-    return l10n.tRawKey(k.key);
+  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?) return l.t(k);
   return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
-      ? l10n.t(L10nKey.subagentStopReasonUnknown)
+      ? l.t(L10nKey.subagentStopReasonUnknown)
       : t;
 }
 
