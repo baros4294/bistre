@@ -120,7 +120,7 @@ Future<void> pickGlobalSearchDropdownOption(
   await pumpFrames(t, 4);
 }
 
-void registerInlineFindAndGlobalSearchTests() {
+void main() {
   registerGlobalSearchAsyncPanelTests();
   group('inline find and filtered global search', () {
     testWidgets(

@@ -253,7 +253,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             padding: EdgeInsets.zero,
             child: FocusableHorizontalScroller(
               fadeColor: theme.bgSurface,
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsetsDirectional.all(10),
               borderRadius: BistreRadius.control,
               child: IntrinsicWidth(
                 child: Column(
