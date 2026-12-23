@@ -1448,6 +1448,7 @@ enum L10nKey {
   shellSelectionCopy('shell.selection.copy'),
   shellSelectionCut('shell.selection.cut'),
   shellSelectionPaste('shell.selection.paste'),
+  shellSelectionQuote('shell.selection.quote'),
   shellSelectionSelectAll('shell.selection.select_all'),
   shellTabsActiveCount('shell.tabs.active_count'),
   shellTabsCloseEmpty('shell.tabs.close_empty'),
