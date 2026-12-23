@@ -1,10 +1,24 @@
 allprojects {
     repositories {
-        google()
+        google {
+            content {
+                excludeGroup("io.flutter")
+                excludeGroup("org.rustls")
+            }
+        }
         maven {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+            content {
+                excludeGroup("io.flutter")
+                excludeGroup("org.rustls")
+            }
         }
-        mavenCentral()
+        mavenCentral {
+            content {
+                excludeGroup("io.flutter")
+                excludeGroup("org.rustls")
+            }
+        }
     }
 }
 

@@ -82,8 +82,9 @@ impl InProcessEngine {
         status: RunStatus,
         stop_reason: Option<&str>,
     ) -> BistreResult<()> {
-        let updated = self.storage.update_agent_run(
-            sub_run_id.to_owned(),
+        let updated = crate::engine::run_machine::transitions::transition_agent_run(
+            &self.storage,
+            sub_run_id,
             bistre_storage::AgentRunUpdate {
                 status: Some(status),
                 stop_reason: stop_reason.map(|s| Some(s.to_owned())),
