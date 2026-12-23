@@ -112,6 +112,10 @@ impl StorageHandle {
     /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
     /// atomically replaces the live SQLite database from `src_path`.
     pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        self.post_boot.cancel_and_join();
         let staged = self.stage_restore_database(src_path, &[])?;
         self.commit_staged_restore(staged)
     }

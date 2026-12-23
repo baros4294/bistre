@@ -12,8 +12,9 @@ use tempfile::tempdir;
 
 use super::{
     ARCHIVE_DB_NAME, ARCHIVE_META_NAME, ARCHIVE_PROVIDERS_NAME, MAX_ARCHIVE_ENTRIES,
-    MAX_PROVIDER_BUNDLE_BYTES, MAX_SINGLE_ATTACHMENT_BYTES, package_sync_archive,
-    sanitize_attachment_rel_path, unpack_sync_archive,
+    MAX_PROVIDER_BUNDLE_BYTES, MAX_SINGLE_ATTACHMENT_BYTES, MAX_TOTAL_UNPACK_BYTES,
+    extract_entry_to_file, package_sync_archive, parse_staged_secrets, read_archive_meta,
+    read_bounded_zip_entry, rollback_database, sanitize_attachment_rel_path, unpack_sync_archive,
 };
 use crate::sync::SYNC_FORMAT_VERSION;
 
@@ -205,4 +206,150 @@ proptest! {
         let good = format!("attachments/{seg}.bin");
         prop_assert_eq!(sanitize_attachment_rel_path(&good), Some(good));
     }
+}
+
+#[test]
+fn archive_size_caps_and_bounded_entry_boundaries() -> TestResult {
+    assert_eq!(MAX_SINGLE_ATTACHMENT_BYTES, 52_428_800);
+    assert_eq!(MAX_TOTAL_UNPACK_BYTES, 536_870_912);
+
+    assert_eq!(
+        read_bounded_zip_entry(&b"abcd"[..], 4, "r", "too_big")?,
+        b"abcd"
+    );
+    let over_err = read_bounded_zip_entry(&b"abcde"[..], 4, "r", "too_big")
+        .err()
+        .ok_or("expected cap overflow error")?;
+    assert_eq!(over_err.detail_code.as_deref(), Some("too_big"));
+
+    let padded_meta = format!(
+        r#"{{"format_version":{SYNC_FORMAT_VERSION},"schema_version":1,"created_at_ms":1,"includes_providers":false}}{}"#,
+        " ".repeat(2_048)
+    );
+    let padded_zip = make_zip(&[(ARCHIVE_META_NAME, padded_meta.as_bytes())])?;
+    let mut padded_reader = zip::ZipArchive::new(std::io::Cursor::new(padded_zip.as_slice()))?;
+    assert_eq!(
+        read_archive_meta(&mut padded_reader)?.format_version,
+        SYNC_FORMAT_VERSION
+    );
+
+    let dir = tempdir()?;
+    let payload = b"12345678";
+    let payload_zip = make_zip(&[(ARCHIVE_DB_NAME, payload)])?;
+    let mut exact_reader = zip::ZipArchive::new(std::io::Cursor::new(payload_zip.as_slice()))?;
+    let mut exact_total = MAX_TOTAL_UNPACK_BYTES - payload.len() as u64;
+    extract_entry_to_file(
+        &mut exact_reader,
+        ARCHIVE_DB_NAME,
+        &dir.path().join("exact.bin"),
+        &mut exact_total,
+    )?;
+    assert_eq!(exact_total, MAX_TOTAL_UNPACK_BYTES);
+
+    let mut over_reader = zip::ZipArchive::new(std::io::Cursor::new(payload_zip.as_slice()))?;
+    let mut over_total = MAX_TOTAL_UNPACK_BYTES - (payload.len() as u64 - 1);
+    let extract_err = extract_entry_to_file(
+        &mut over_reader,
+        ARCHIVE_DB_NAME,
+        &dir.path().join("over.bin"),
+        &mut over_total,
+    )
+    .err()
+    .ok_or("expected total unpack cap overflow")?;
+    assert_eq!(
+        extract_err.detail_code.as_deref(),
+        Some("sync_archive_too_large")
+    );
+    Ok(())
+}
+
+#[test]
+fn archive_exact_max_entries_and_secret_filter_and_rollback() -> TestResult {
+    let (dir, storage, vault) = open_test_env()?;
+    let meta = format!(
+        r#"{{"format_version":{SYNC_FORMAT_VERSION},"schema_version":1,"created_at_ms":1,"includes_providers":false}}"#
+    );
+    let mut owned: Vec<(String, Vec<u8>)> = Vec::with_capacity(MAX_ARCHIVE_ENTRIES);
+    owned.push((ARCHIVE_META_NAME.to_owned(), meta.into_bytes()));
+    for i in 1..MAX_ARCHIVE_ENTRIES {
+        owned.push((format!("other/e_{i}.txt"), b"x".to_vec()));
+    }
+    let refs: Vec<(&str, &[u8])> = owned
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let exact_zip = make_zip(&refs)?;
+    let exact_err = unpack_sync_archive(dir.path(), &storage, &vault, &exact_zip, false, &[])
+        .err()
+        .ok_or("expected missing DB error at exact entry limit")?;
+    assert_eq!(exact_err.detail_code.as_deref(), Some("sync_db_missing"));
+
+    let bundle_json = br#"{"format_version":1,"secrets":[],"mcp_secrets":[{"vault_key":"mcp_env:s1:K","value":"ok"},{"vault_key":"disallowed:key","value":"evil"},{"vault_key":"mcp_env:s1:EMPTY","value":""}]}"#;
+    let secrets_zip = make_zip(&[(ARCHIVE_PROVIDERS_NAME, bundle_json)])?;
+    let mut sec_reader = zip::ZipArchive::new(std::io::Cursor::new(secrets_zip.as_slice()))?;
+    let mut sec_bytes = 0_u64;
+    let (entries, prov_count) = parse_staged_secrets(&mut sec_reader, &mut sec_bytes)?;
+    assert_eq!(prov_count, 0);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries.first().map(|(k, _)| k.as_str()),
+        Some("mcp_env:s1:K")
+    );
+
+    storage.create_thread(
+        None,
+        "Before Mutation",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let safety = dir.path().join("safety.sqlite3");
+    storage.backup_database(&safety)?;
+    storage.create_thread(
+        None,
+        "After Mutation",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    assert_eq!(storage.list_threads(None)?.len(), 2);
+    rollback_database(&storage, &safety.to_string_lossy());
+    let titles: Vec<String> = storage
+        .list_threads(None)?
+        .into_iter()
+        .map(|t| t.title)
+        .collect();
+    assert_eq!(titles, vec!["Before Mutation"]);
+    Ok(())
+}
+
+#[test]
+fn unpack_skips_providers_and_vault_snapshot_when_provider_restore_disabled() -> TestResult {
+    let (dir_a, storage_a, vault_a) = open_test_env()?;
+    let prov = storage_a.create_provider(
+        "OptOut Prov",
+        bistre_protocol::ProviderDialect::CustomOpenAi,
+        "https://example.invalid/v1",
+        "test-chat-model",
+        "",
+        "",
+    )?;
+    vault_a.put(&crate::InProcessEngine::vault_key(&prov.id), b"sk-skip-me")?;
+    let (archive, _) = package_sync_archive(dir_a.path(), &storage_a, &vault_a, true, 1_000)?;
+
+    let dir_b = tempdir()?;
+    let storage_b = StorageHandle::open_test_ephemeral(dir_b.path().join("sync.sqlite"))?;
+    let vault_b = LocalSecretVault::open(dir_b.path(), Some(VaultKey::generate()?))?;
+    bistre_protocol::atomic_write_bytes_private(
+        &dir_b.path().join(bistre_crypto::LOCAL_VAULT_FILE),
+        b"{not-json",
+    )?;
+
+    let report = unpack_sync_archive(dir_b.path(), &storage_b, &vault_b, &archive, false, &[])?;
+    assert_eq!(report.restored_providers, 0);
+    assert_eq!(
+        std::fs::read(dir_b.path().join(bistre_crypto::LOCAL_VAULT_FILE))?,
+        b"{not-json"
+    );
+    Ok(())
 }
