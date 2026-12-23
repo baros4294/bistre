@@ -10,6 +10,7 @@ enum InkTextRole {
   labelStrong,
   captionMeta,
   codeBlock,
+  kbdKey,
 }
 
 /// Resolves the effective [TextStyle] for [InkTextRole], applying accessible bold text scaling.
@@ -19,6 +20,7 @@ TextStyle resolveInkTextStyle(
   required Color? color,
   required bool boldText,
   FontWeight? fontWeight,
+  bool tabularFigures = false,
 }) {
   final baseColor =
       color ??
@@ -35,8 +37,13 @@ TextStyle resolveInkTextStyle(
     InkTextRole.labelStrong => BistreTypography.labelStrong,
     InkTextRole.captionMeta => BistreTypography.captionMeta,
     InkTextRole.codeBlock => BistreTypography.codeBlock,
+    InkTextRole.kbdKey => BistreTypography.kbdKey,
   };
-  final style = styleBuilder(baseColor, config: theme.typography);
+  final style = styleBuilder(
+    baseColor,
+    config: theme.typography,
+    tabularFigures: tabularFigures,
+  );
   final baseWeight = fontWeight ?? style.fontWeight;
   final effectiveWeight = boldText
       ? switch (baseWeight) {

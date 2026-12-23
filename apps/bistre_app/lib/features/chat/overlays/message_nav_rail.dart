@@ -174,9 +174,11 @@ class _MessageNavRailState extends State<MessageNavRail> {
                     padding: BistreSpacing.xy(3, 4),
                     borderRadius: BistreRadius.r12,
                     boxShadow: BistreTheme.of(context).cardShadow,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: _railButtons(BistreLocalizations.of(context)),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _railButtons(BistreLocalizations.of(context)),
+                      ),
                     ),
                   ),
                 ),
@@ -259,7 +261,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
         14;
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} (${entries.length}/${visible.length})';
-    final filterPlaceholder = l10n.t(L10nKey.chatNavFilterPlaceholder);
+    final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
         children: [
@@ -295,8 +297,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                               title: mapTitle,
                               singleLine: true,
                               badge: InkChip(
-                                label: l10n.t(L10nKey.chatNavPromptsOnly),
-                                tooltip: l10n.t(L10nKey.chatNavPromptsOnlyHint),
+                                label: t(L10nKey.chatNavPromptsOnly),
+                                tooltip: t(L10nKey.chatNavPromptsOnlyHint),
                                 selected: _promptsOnly,
                                 onSelected: () => setState(() {
                                   _promptsOnly = !_promptsOnly;
@@ -304,7 +306,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                 }),
                               ),
                               trailing: bistreCloseButton(
-                                l10n.t(L10nKey.shellClose),
+                                t(L10nKey.shellClose),
                                 _hideMap,
                                 size: 12,
                                 dimension: 24,
@@ -315,8 +317,8 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             QuillInput(
                               controller: _filterCtrl,
                               focusNode: _filterFocus,
-                              placeholder: filterPlaceholder,
-                              semanticsLabel: filterPlaceholder,
+                              placeholder: filterHint,
+                              semanticsLabel: filterHint,
                               maxLines: 1,
                               compact: true,
                               submitOnEnter: false,
@@ -337,7 +339,7 @@ class _MessageNavRailState extends State<MessageNavRail> {
                             ),
                             (entries.isEmpty
                                     ? BistreLiveStatus.text(
-                                        l10n.t(L10nKey.sidebarEmptyFiltered),
+                                        t(L10nKey.sidebarEmptyFiltered),
                                         color: theme.inkMuted,
                                         padding:
                                             const EdgeInsetsDirectional.all(14),
@@ -350,13 +352,12 @@ class _MessageNavRailState extends State<MessageNavRail> {
                                           controller: _mapScroll,
                                           itemExtent: rowExtent,
                                           itemCount: entries.length,
-                                          itemBuilder: (context, rowIdx) =>
-                                              _buildMapRow(
-                                                theme,
-                                                l10n,
-                                                entries[rowIdx],
-                                                rowIdx,
-                                              ),
+                                          itemBuilder: (_, i) => _buildMapRow(
+                                            theme,
+                                            l10n,
+                                            entries[i],
+                                            i,
+                                          ),
                                         ),
                                       ).constrain(
                                         maxHeight: entries.length * rowExtent,
