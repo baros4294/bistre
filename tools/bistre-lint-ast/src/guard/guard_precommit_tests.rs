@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::guard::fs_util::{atomic_write_bytes, run_cli_command, sha256_hex};
 use crate::guard::gates::code_gates::{
-    check_error_silencing_file, check_process_spawn_and_mmap_file, check_rust_ffi_and_sqlite_file,
+    check_audit_id_comments, check_error_silencing_file, check_process_spawn_and_mmap_file,
+    check_rust_ffi_and_sqlite_file,
 };
 use crate::guard::gates::doc_links::check_doc_budgets;
 use crate::guard::gates::manifest_gates::check_renderer_security_and_handoffs;
@@ -675,4 +676,54 @@ fn pre_commit_rejects_staged_policy_deletions_and_allows_non_policy_deletions() 
 
     rm_dir(&tmp);
     Ok(())
+}
+
+#[test]
+fn audit_id_comment_gate_flags_comments_and_ignores_strings_and_docs() {
+    let tag_a = ["A", "-123"].concat();
+    let tag_r2 = ["R2", "-F12"].concat();
+    let tag_evo = ["EVO", "-01"].concat();
+
+    let rs_src = format!(
+        "// Keep order ({tag_a}).\n\
+         /// Doc note ({tag_r2}).\n\
+         /* Block note\n\
+          * with {tag_evo} inside.\n\
+          */\n\
+         let ok_str = \"{tag_a} // not a comment\";\n\
+         // SHA-256 and UTF-8 and A-12 and A-1234 are fine.\n"
+    );
+    let mut findings = Vec::new();
+    check_audit_id_comments(
+        "crates/bistre-core/src/sample.rs",
+        ".rs",
+        "sample.rs",
+        &rs_src,
+        &mut findings,
+    );
+    let lines: Vec<usize> = findings.iter().map(|f| f.line).collect();
+    assert_eq!(lines, vec![1, 2, 4]);
+    assert!(findings.iter().all(|f| f.rule == "audit-id-comment"));
+
+    let cmake_src = format!("# Restrict DLL lookup ({tag_a})\nset(X \"# {tag_a}\")\n");
+    let mut cmake_findings = Vec::new();
+    check_audit_id_comments(
+        "apps/bistre_app/windows/runner/CMakeLists.txt",
+        ".txt",
+        "CMakeLists.txt",
+        &cmake_src,
+        &mut cmake_findings,
+    );
+    assert_eq!(cmake_findings.len(), 1);
+    assert_eq!(cmake_findings.first().map(|f| f.line), Some(1));
+
+    let mut doc_findings = Vec::new();
+    check_audit_id_comments(
+        "docs/STACK.md",
+        ".md",
+        "STACK.md",
+        &rs_src,
+        &mut doc_findings,
+    );
+    assert_eq!(doc_findings, Vec::new());
 }

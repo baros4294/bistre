@@ -64,7 +64,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
 
 use crate::err_invalid as invalid;
 
-/// Appends bounded partial output received during a utility stream for timeout billing (`A-092`).
+/// Appends bounded partial output received during a utility stream for timeout billing.
 pub(crate) fn append_partial_utility_output(slot: &std::sync::Mutex<String>, chunk: &str) {
     const MAX_PARTIAL_BYTES: usize = 4_096;
     let mut buf = bistre_protocol::lock_or_recover(slot, "utility_partial");
@@ -138,7 +138,7 @@ impl InProcessEngine {
     }
 
     /// Settles estimated input + streamed output usage before dropping a timed-out utility
-    /// reservation so paid title requests never leak `$0` billing (`A-092`).
+    /// reservation so paid title requests never leak `$0` billing.
     #[expect(
         clippy::too_many_arguments,
         reason = "Explicit immutable timeout context avoids coupling billing to stream state."
@@ -397,7 +397,6 @@ impl InProcessEngine {
         Box::pin(async move { Ok(crate::diag_log::snapshot_text()) })
     }
 
-    /// Clears the in-memory diagnostic log buffer.
     pub fn clear_diagnostic_log(&self) -> BoxFuture<'_, BistreResult<()>> {
         Box::pin(async move {
             crate::diag_log::clear();

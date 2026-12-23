@@ -1,6 +1,6 @@
 //! Live voice sessions over a TLS `WebSocket` with incremental streaming playback, barge-in,
 //! 16 kHz -> 24 kHz `OpenAI` Realtime resampling, GA event handling, task-abort teardown, and
-//! Wallet Shield usage settlement (`D3-2`, `A-056`, `A-091`).
+//! Wallet Shield usage settlement (`D3-2`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -35,7 +35,7 @@ use crate::voice::{
 
 /// Upper bound for TCP connect, TLS handshake, and `WebSocket` HTTP upgrade.
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-/// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks (`A-091`).
+/// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks.
 const LIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(3);
 /// Bounded reader-to-driver `WebSocket` frame queue capacity.
 const WS_INBOUND_QUEUE_CAP: usize = 64;
@@ -50,7 +50,7 @@ struct ActiveLiveSession {
 }
 
 /// Manages active bidirectional Live Voice `WebSocket` sessions with bounded channels and
-/// deterministic task-abort cleanup on stop or drop (`A-091`).
+/// deterministic task-abort cleanup on stop or drop.
 #[derive(Default)]
 pub(crate) struct LiveVoiceManager {
     sessions: Mutex<HashMap<String, ActiveLiveSession>>,
@@ -129,7 +129,7 @@ impl LiveVoiceManager {
         active.handle.abort();
     }
 
-    /// Stops and aborts one live voice session immediately so its task never leaks (`A-091`).
+    /// Stops and aborts one live voice session immediately so its task never leaks.
     pub(crate) fn stop_session(&self, session_id: &str) {
         if let Some(active) =
             lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)

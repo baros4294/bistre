@@ -206,7 +206,7 @@ impl IpcMuxPool {
         data_dir: Option<&Path>,
         relaunch: Option<&DaemonRelauncher>,
     ) -> Result<DaemonRpcResponse, MuxCallError> {
-        // R2-E4/R2-F4: encode and validate frame size once before dialing so oversized requests
+        // encode and validate frame size once before dialing so oversized requests
         // fail locally without tearing down a healthy shared multiplexed connection, and avoid
         // re-serializing on the writer task or single-shot path.
         let request_id = request.request_id;
@@ -243,7 +243,7 @@ impl IpcMuxPool {
                     return self.call_single_shot_on(stream, encoded, limit).await;
                 }
                 ConnectOutcome::Mux(c) => {
-                    // R2-F4: re-check `alive` under `pending.lock()` before inserting so a waiter
+                    // re-check `alive` under `pending.lock()` before inserting so a waiter
                     // is never parked on a connection whose reader/writer already drained `pending`.
                     let mut pending = c.pending.lock();
                     if c.is_alive() {
@@ -300,7 +300,7 @@ impl IpcMuxPool {
             payload,
             written_tx,
         };
-        // R2-F4: wrap both channel enqueue and frame write completion inside `deadline` so a
+        // wrap both channel enqueue and frame write completion inside `deadline` so a
         // stalled peer never hangs a caller past `limit`.
         match tokio::time::timeout_at(deadline, conn.outbound_tx.send(frame)).await {
             Ok(Ok(())) => {}
@@ -444,7 +444,7 @@ impl IpcMuxPool {
     }
 
     /// Closes any open persistent connection cleanly on engine shutdown or drop,
-    /// even if `self.conn` is contended by an in-flight connect (`R2-F4`).
+    /// even if `self.conn` is contended by an in-flight connect.
     pub fn close_now(&self) {
         if let Some(conn) = self.active_conn.lock().take() {
             conn.close();

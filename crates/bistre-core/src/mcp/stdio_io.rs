@@ -1,4 +1,4 @@
-//! Stdio MCP child-process transport (`D2-3`, `D2-6`, `A-133`):
+//! Stdio MCP child-process transport (`D2-3`, `D2-6`):
 //!
 //! Spawns children exclusively via `process_util::{no_window_command, apply_user_env_overlay,
 //! spawn_contained}` and drives stdin/stdout with dedicated background reader and writer tasks
@@ -26,7 +26,7 @@ pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
 const MAX_PENDING_STDIO_REQUESTS: usize = 64;
 const STDIO_WRITER_QUEUE: usize = 64;
 pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
-/// Hard deadline for writing and flushing one JSON-RPC line to child stdin (`A-133`).
+/// Hard deadline for writing and flushing one JSON-RPC line to child stdin.
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn stdio_err(detail: &str) -> BistreError {

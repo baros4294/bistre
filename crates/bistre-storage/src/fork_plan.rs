@@ -1,5 +1,5 @@
 //! Precomputed thread fork plan (`prepare_fork_plan_on` outside `BEGIN IMMEDIATE`) and batched
-//! row insertion (`insert_fork_plan_rows`) preserving attachment & metadata bindings (`A-123`).
+//! row insertion (`insert_fork_plan_rows`) preserving attachment & metadata bindings.
 
 use std::collections::HashMap;
 
@@ -33,7 +33,7 @@ pub(crate) struct ForkNodeRow {
     pub(crate) created_at_ms: i64,
 }
 
-/// Full fork payload precomputed outside the SQLite write transaction (`A-123`).
+/// Full fork payload precomputed outside the SQLite write transaction.
 pub(crate) struct PreparedForkPlan {
     pub(crate) new_thread_id: String,
     pub(crate) head_id: Option<String>,

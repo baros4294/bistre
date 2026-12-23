@@ -26,7 +26,7 @@ object SharedFiles {
     const val MAX_SAF_FILE_BYTES = 128L * 1024 * 1024
 
     /**
-     * Cache subdirectories managed for SAF transfers and pasted/dropped files (`A-106`).
+     * Cache subdirectories managed for SAF transfers and pasted/dropped files.
      * Only `shared_exports/` is exposed by `res/xml/shared_paths.xml`; `saf_exports/` (which
      * temporarily stages database backups and chat zips before SAF commit) stays strictly private.
      */

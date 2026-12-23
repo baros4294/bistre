@@ -22,7 +22,7 @@ use crate::net::is_windows_unc_path;
 
 /// Maximum files listed in the Storage File Manager to keep UI snappy.
 const MAX_LISTED_FILES: usize = 512;
-/// Highest supported `ChatArchiveBundle.format_version` (`A-175`).
+/// Highest supported `ChatArchiveBundle.format_version`.
 const SUPPORTED_CHAT_ARCHIVE_MAX_VERSION: u32 = 2;
 /// Maximum JSON size accepted when importing chats or settings (`32 MiB`).
 pub(crate) const MAX_IMPORT_JSON_BYTES: usize = 32 * 1024 * 1024;
@@ -292,7 +292,7 @@ pub(crate) fn export_all_threads_json(storage: &StorageHandle) -> BistreResult<S
 }
 
 /// Imports threads from either a `ChatArchiveBundle` JSON (all chats) or a single-thread export JSON
-/// inside one atomic SQLite transaction with explicit cap enforcement, version checking (`A-175`),
+/// inside one atomic SQLite transaction with explicit cap enforcement, version checking,
 /// and attachment confinement (`D3-05`).
 pub(crate) fn import_threads_json(storage: &StorageHandle, raw_json: &str) -> BistreResult<u32> {
     let invalid = |detail: &str| crate::err_invalid(detail);

@@ -60,7 +60,7 @@ class BistrePhoneUseService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Recompute coordinate scaling immediately on rotation or split-screen resize (`A-166`).
+        // Recompute coordinate scaling immediately on rotation or split-screen resize.
         lastScale = computeScaleFromDisplayMetrics()
     }
 
