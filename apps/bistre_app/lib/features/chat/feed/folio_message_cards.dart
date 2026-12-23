@@ -154,15 +154,10 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Row(
-              spacing: 8,
-              children: [
-                const BistreIcon.accent(BistreUiIcon.document, size: 14),
-                InkText.label(
-                  l10n.t(L10nKey.chatCompactedTitle),
-                  color: theme.accentBrass,
-                ).exp,
-              ],
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.chatCompactedTitle),
+              titleColor: theme.accentBrass,
+              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
             ),
             if (_editing)
               QuillInput(
