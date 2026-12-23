@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode, ToolRiskTier};
+use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -78,7 +78,8 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         }
     }
     let has_skills = crate::skill_install::has_app_skills(storage)
-        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage));
+        || (has_workspace && crate::agent_context::workspace_has_any_skills(storage))
+        || crate::skills::user_global_has_any_skills(storage);
     if has_skills && allow_perm("skill_load") {
         schemas.push(crate::agent_context::skill_load_schema());
     }
@@ -111,10 +112,6 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     schemas
 }
 
-fn invalid_input(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
-}
-
 /// Dispatches `diff`, `ask_user`, and Plan-Mode-only `exit_plan_mode`.
 pub(crate) fn dispatch(
     tool_name: &str,
@@ -129,26 +126,12 @@ pub(crate) fn dispatch(
             );
             Ok(ToolExecutionOutput {
                 diff_text: Some(unified.clone()),
-                ..read_only_output("diff", "computed diff".to_owned(), &unified)
+                ..ToolExecutionOutput::readonly("diff", "computed diff", &unified)
             })
         }
         "ask_user" => ask_user(args),
         "exit_plan_mode" if read_only => exit_plan_mode(args),
-        _ => Err(invalid_input("unknown_tool")),
-    }
-}
-
-fn read_only_output(tool_name: &str, summary: String, output_text: &str) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier: ToolRiskTier::Tier0ReadOnly,
-        ok: true,
-        summary,
-        output_text: output_text.to_owned(),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 
@@ -157,7 +140,7 @@ fn req_bounded_str<'a>(args: &'a Value, key: &str, max_chars: usize) -> BistreRe
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= max_chars)
-        .ok_or_else(|| invalid_input(key))
+        .ok_or_else(|| crate::tool_spill::err_invalid(key))
 }
 
 /// Validates the plan summary; the feed shows the approval card and the run pauses.
@@ -168,10 +151,10 @@ fn exit_plan_mode(args: &Value) -> BistreResult<ToolExecutionOutput> {
         Some(Value::String(s)) if s.trim().chars().count() <= MAX_PLAN_TITLE_CHARS => {
             (!s.trim().is_empty()).then(|| s.trim().to_owned())
         }
-        _ => return Err(invalid_input("title")),
+        _ => return Err(crate::tool_spill::err_invalid("title")),
     };
     let label = title.unwrap_or_else(|| summary.chars().take(MAX_OPTION_CHARS).collect());
-    Ok(read_only_output(
+    Ok(ToolExecutionOutput::readonly(
         "exit_plan_mode",
         label,
         EXIT_PLAN_MODE_RESULT,
@@ -182,8 +165,11 @@ fn exit_plan_mode(args: &Value) -> BistreResult<ToolExecutionOutput> {
 fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
     let question = req_bounded_str(args, "question", MAX_QUESTION_CHARS)?;
     check_ask_options(args.get("options"))?;
-    let label = question.chars().take(MAX_OPTION_CHARS).collect();
-    Ok(read_only_output("ask_user", label, ASK_USER_RESULT))
+    Ok(ToolExecutionOutput::readonly(
+        "ask_user",
+        question.chars().take(MAX_OPTION_CHARS).collect::<String>(),
+        ASK_USER_RESULT,
+    ))
 }
 
 /// `ask_user` options: absent, or up to [`MAX_ASK_OPTIONS`] short non-empty strings.
@@ -197,11 +183,13 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
         Some(Value::Array(items)) => items.len() <= MAX_ASK_OPTIONS && items.iter().all(valid),
         Some(_) => false,
     };
-    ok.then_some(()).ok_or_else(|| invalid_input("options"))
+    ok.then_some(())
+        .ok_or_else(|| crate::tool_spill::err_invalid("options"))
 }
 
 #[cfg(test)]
 mod tests {
+    use bistre_protocol::ToolRiskTier;
     use serde_json::json;
 
     use super::*;

@@ -43,11 +43,13 @@ class FolioMessageFeed extends StatefulWidget {
     required this.controller,
     required this.onReplyToPassage,
     this.onFocusComposer,
+    this.onQuoteSelection,
   });
 
   final FolioController controller;
   final ValueChanged<String> onReplyToPassage;
   final VoidCallback? onFocusComposer;
+  final ValueChanged<String>? onQuoteSelection;
 
   @override
   State<FolioMessageFeed> createState() => _FolioMessageFeedState();
@@ -56,25 +58,27 @@ class FolioMessageFeed extends StatefulWidget {
 class _FolioMessageFeedState extends State<FolioMessageFeed> {
   static const Duration _kNavRailScrollCooldown = Duration(seconds: 5);
 
-  final ScrollController _scrollController = ScrollController();
-  final CodeWrapOverrides _codeWrapOverrides = CodeWrapOverrides();
-  final BistreSelectionControls _selectionControls = BistreSelectionControls();
-  late final Listenable _bottomOverlayListenable = Listenable.merge(
-    <Listenable>[widget.controller.voiceState, _showJumpToLatest],
-  );
+  final _scrollController = ScrollController();
+  final _codeWrapOverrides = CodeWrapOverrides();
+  late final _bottomOverlayListenable = Listenable.merge([
+    widget.controller.voiceControlsState,
+    _showJumpToLatest,
+  ]);
   bool _autoFollow = true,
       _liveScrollScheduled = false,
       _programmaticScroll = false,
-      _jumpingToLatest = false;
-  final ValueNotifier<bool> _showJumpToLatest = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _navRailScrollActive = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _completionNotice = ValueNotifier<bool>(false);
-  bool _navRailHovering = false, _wasStreaming = false;
+      _jumpingToLatest = false,
+      _navRailHovering = false,
+      _navRailFocused = false,
+      _wasStreaming = false;
+  final _showJumpToLatest = ValueNotifier<bool>(false),
+      _navRailScrollActive = ValueNotifier<bool>(false),
+      _completionNotice = ValueNotifier<bool>(false);
   Timer? _navRailHideTimer, _wheelIdleTimer;
   double? _lastViewport, _lastMaxExtent;
   late int _lastNodeCount, _lastStreamLen;
   String? _lastHeadId, _lastTailId, _lastThreadId;
-  (List<EngineNode>, bool, bool, bool)? _groupedKey;
+  (List<EngineNode>, (bool, bool, bool))? _groupedKey;
   GroupedVisibleFeed? _cachedGroupedFeed;
 
   void _syncPosition(List<EngineNode> visibleNodes, int streamLen) {
@@ -128,16 +132,28 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   }
 
   /// Shows the message nav rail in `while_scrolling` mode and schedules auto-hide after 5 s
-  /// of scroll inactivity (paused while hovered).
+  /// of scroll inactivity (paused while hovered or focused).
   void _bumpNavRailScrollCooldown() {
     if (widget.controller.messageNavVisibility != 'while_scrolling') return;
     _navRailScrollActive.value = true;
     _cancelNavRailHideTimer();
-    if (_navRailHovering) return;
+    if (_navRailHovering || _navRailFocused) return;
     _navRailHideTimer = Timer(_kNavRailScrollCooldown, () {
       _navRailHideTimer = null;
-      if (mounted && !_navRailHovering) _navRailScrollActive.value = false;
+      if (mounted && !_navRailHovering && !_navRailFocused) {
+        _navRailScrollActive.value = false;
+      }
     });
+  }
+
+  void _setNavRailHeld({bool? hovering, bool? focused}) {
+    if (hovering != null) _navRailHovering = hovering;
+    if (focused != null) _navRailFocused = focused;
+    if (_navRailHovering || _navRailFocused) {
+      _cancelNavRailHideTimer();
+    } else if (_navRailScrollActive.value) {
+      _bumpNavRailScrollCooldown();
+    }
   }
 
   void _interruptAutoFollow() =>
@@ -392,17 +408,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       _scrollController.position.maxScrollExtent,
     );
     final dur = _panelDuration();
-    if (dur == Duration.zero) {
-      _scrollController.jumpTo(clamped);
-    } else {
-      unawaited(
-        _scrollController.animateTo(
-          clamped,
-          duration: dur,
-          curve: BistreMotion.easeOut,
-        ),
-      );
-    }
+    dur == Duration.zero
+        ? _scrollController.jumpTo(clamped)
+        : unawaited(
+            _scrollController.animateTo(
+              clamped,
+              duration: dur,
+              curve: BistreMotion.easeOut,
+            ),
+          );
   }
 
   /// The message being revealed carries this key so it can be scrolled into view once
@@ -412,8 +426,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   GroupedVisibleFeed _resolveGroupedFeed(FolioController ctrl) {
     final nodes = ctrl.visibleBranchNodes;
-    final key = (
-      nodes,
+    final flags = (
       ctrl.isStreaming,
       ctrl.uiPrefs.showThinkingCards,
       ctrl.uiPrefs.showToolCards,
@@ -421,17 +434,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (_cachedGroupedFeed != null &&
         _groupedKey != null &&
         identical(_groupedKey!.$1, nodes) &&
-        _groupedKey!.$2 == key.$2 &&
-        _groupedKey!.$3 == key.$3 &&
-        _groupedKey!.$4 == key.$4) {
+        _groupedKey!.$2 == flags) {
       return _cachedGroupedFeed!;
     }
-    _groupedKey = key;
+    _groupedKey = (nodes, flags);
     return _cachedGroupedFeed = groupVisibleNodes(
       nodes,
-      isStreaming: key.$2,
-      showThinkingCards: key.$3,
-      showToolCards: key.$4,
+      isStreaming: flags.$1,
+      showThinkingCards: flags.$2,
+      showToolCards: flags.$3,
     );
   }
 
@@ -518,30 +529,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         88));
     final navRail = ValueListenableBuilder(
       valueListenable: _navRailScrollActive,
-      builder: (context, railScrollActive, _) => MessageNavRail(
-        nodes: visibleNodes,
-        visible:
-            ctrl.messageNavVisibility == 'always' ||
-            (ctrl.messageNavVisibility == 'while_scrolling' &&
-                railScrollActive),
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        onHoverChanged: (hovering) {
-          _navRailHovering = hovering;
-          if (hovering) {
-            _cancelNavRailHideTimer();
-          } else if (_navRailScrollActive.value) {
-            _bumpNavRailScrollCooldown();
-          }
-        },
-        onJumpTop: () => _onNavJump(() {
-          _autoFollow = false;
-          _scrollToOffset(0);
-        }),
-        onJumpPrev: () => _stepFeedPage(-1, disableAutoFollow: true),
-        onJumpNext: () => _stepFeedPage(1),
-        onJumpLatest: () => _onNavJump(_jumpToLatest),
-        onJumpToIndex: (i) => _onNavJump(() => _jumpToTurnIndex(i)),
-      ),
+      builder: (context, railScrollActive, _) {
+        final whileScrolling = ctrl.messageNavVisibility == 'while_scrolling';
+        return MessageNavRail(
+          nodes: visibleNodes,
+          visible:
+              ctrl.messageNavVisibility == 'always' ||
+              (whileScrolling && railScrollActive),
+          revealOnFocus: whileScrolling,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onHoverChanged: (v) => _setNavRailHeld(hovering: v),
+          onFocusChanged: (v) => _setNavRailHeld(focused: v),
+          onJumpTop: () => _onNavJump(() {
+            _autoFollow = false;
+            _scrollToOffset(0);
+          }),
+          onJumpPrev: () => _stepFeedPage(-1, disableAutoFollow: true),
+          onJumpNext: () => _stepFeedPage(1),
+          onJumpLatest: () => _onNavJump(_jumpToLatest),
+          onJumpToIndex: (i) => _onNavJump(() => _jumpToTurnIndex(i)),
+        );
+      },
     );
     return RepaintBoundary(
       child: Stack(
@@ -550,9 +558,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           CodeWrapScope(
             wrapByDefault: ctrl.codeWrapFor(viewportWidth),
             overrides: _codeWrapOverrides,
-            child: SelectableRegion(
-              selectionControls: _selectionControls,
-              contextMenuBuilder: buildBistreSelectableContextMenu,
+            child: BistreSelectableRegion(
+              onQuoteSelection: widget.onQuoteSelection,
               child: Listener(
                 onPointerDown: (_) {
                   if (_jumpingToLatest) _interruptAutoFollow();
@@ -647,12 +654,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
-    final activeProv = ctrl.activeProvider;
     final grouped = _resolveGroupedFeed(ctrl);
     final entries = grouped.entries;
     final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
-    void rewindCheckpoint(String cpId) =>
-        ctrl.openRewindMenu(checkpointId: cpId);
     return CustomScrollView(
       controller: _scrollController,
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
@@ -666,257 +670,238 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         SliverList.builder(
           addRepaintBoundaries: false,
           itemCount: itemCount,
-          itemBuilder: (context, index) {
-            if (index >= entries.length) {
-              // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
-              final liveToolRows = uncommittedToolRows(
-                ctrl.toolActivities,
-                visibleNodes,
-              );
-              // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
-              return ReadingColumn(
-                child: RepaintBoundary(
-                  child: StreamingPassageCard(
-                    controller: ctrl,
-                    assistantName:
-                        ctrl.activeAssistant?.name ??
-                        l10n.t(L10nKey.shellRoleAssistant),
-                    provider: activeProv,
-                    modelId: ctrl.activeModelId,
-                    committedSteps: grouped.trailingLiveSteps,
-                    committedDurationMs: grouped.trailingDurationMs,
-                    hasSignature: grouped.trailingHasSignature,
-                    toolActivities: liveToolRows,
-                    layoutMode: ctrl.layoutMode,
-                    prefs: ctrl.uiPrefs,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onCopyCode: ctrl.copyCode,
-                    onOpenLink: ctrl.openLink,
-                    onQuoteThinking: widget.onReplyToPassage,
-                    onToolApproval: ctrl.respondToolApproval,
-                    onApproveScoped: (t, r, c, d) =>
-                        ctrl.respondToolApproval(c, d, threadId: t, runId: r),
-                    onRewindCheckpoint: rewindCheckpoint,
-                  ),
-                ),
-              );
-            }
-
-            final entry = entries[index];
-            final (turnGroup, node, nodeIndex) = switch (entry) {
-              SingleNodeFeedEntry(:final node, :final nodeIndex) => (
-                null,
-                node,
-                nodeIndex,
-              ),
-              AssistantTurnFeedEntry(:final group) => (
-                group,
-                group.anchorNode,
-                group.anchorIndex,
-              ),
-            };
-            final revealKey =
-                (_revealNodeId != null &&
-                    _entryMatchesNodeId(entry, _revealNodeId!))
-                ? _revealKey
-                : null;
-            final canAct =
-                nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming;
-            Widget col(Widget child) =>
-                ReadingColumn(key: revealKey, child: child);
-            if (askUserQuestionOf(visibleNodes, nodeIndex) case final asked?) {
-              return col(
-                AskUserCard(
-                  question: asked,
-                  onAnswer: canAct
-                      ? (o) => unawaited(ctrl.submitPassage(o))
-                      : null,
-                ),
-              );
-            }
-            if (planApprovalOf(visibleNodes, nodeIndex) case final plan?) {
-              return col(
-                PlanApprovalCard(
-                  plan: plan,
-                  onApprove: canAct
-                      ? () => unawaited(
-                          approvePlanAndRun(
-                            ctrl,
-                            l10n.t(L10nKey.planApprovalExecutePrompt),
-                          ),
-                        )
-                      : null,
-                  onRevise: canAct
-                      ? () => widget.onFocusComposer?.call()
-                      : null,
-                ),
-              );
-            }
-            if (isToolStepNode(node) && turnGroup != null) {
-              return col(
-                UnifiedThinkingToolDrawer(
-                  steps: turnGroup.steps,
-                  totalDurationMs: turnGroup.totalDurationMs,
-                  hasSignature: turnGroup.hasSignature,
-                  renderMath: ctrl.uiPrefs.renderMathFormulas,
-                  foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onCopyCode: ctrl.copyCode,
-                  onQuoteThinking: widget.onReplyToPassage,
-                  onRewindCheckpoint: rewindCheckpoint,
-                  onOpenLink: ctrl.openLink,
-                  onOpenAttachment: ctrl.openSentAttachment,
-                  attachmentPathResolver: ctrl.sentAttachmentPath,
-                ),
-              );
-            }
-            if (node.role == 'compaction_summary') {
-              return col(CompactionSummaryCard(node: node, ctrl: ctrl));
-            }
-            if (node.role == 'user') {
-              if (node.usageMeta?.goalCheck ?? false)
-                return col(const GoalCheckNote());
-              if (node.usageMeta?.bgTaskWakeup ?? false) {
-                return col(BackgroundTaskWakeupNote(node: node));
-              }
-            }
-            final idle = !ctrl.isStreaming;
-            final isAst = node.role == 'assistant';
-            final hasBody = node.content.trim().isNotEmpty;
-            VoidCallback asyncTap(Future<void> Function() fn) =>
-                () => unawaited(fn());
-            VoidCallback? whenIdle(Future<void> Function() fn) =>
-                idle ? asyncTap(fn) : null;
-            final branchInfo = ctrl.branchInfoFor(node);
-            final isLast = index + 1 == itemCount;
-            final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
-            final nodeSources = isAst
-                ? ctrl.groundingFor(node.id)
-                : const <EngineGroundingSource>[];
-            return col(
-              KeyedSubtree(
-                key: ValueKey(node.id),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isPinnedStart)
-                      buildPinnedContextBanner(
-                        context,
-                        asyncTap(() => ctrl.toggleContextStartPin(node.id)),
-                      ),
-                    SearchHighlightListener(
-                      listenable: ctrl.search,
-                      resolveSpec: () => ctrl.search.highlightForNode(node.id),
-                      child: ListenableBuilder(
-                        listenable: ctrl.voiceState,
-                        builder: (_, _) => PassageItem(
-                          node: node,
-                          onOpenAttachment: ctrl.openSentAttachment,
-                          attachmentPath: ctrl.sentAttachmentPath,
-                          userName: ctrl.settings.userDisplayName.trim(),
-                          userAvatarPath: ctrl.profileAvatarPath,
-                          assistantName:
-                              ctrl.activeAssistant?.name ??
-                              l10n.t(L10nKey.shellRoleAssistant),
-                          activeProvider: activeProv,
-                          layoutMode: ctrl.layoutMode,
-                          showTokenMetrics: ctrl.showTokenMetrics,
-                          prefs: ctrl.uiPrefs,
-                          isPinnedContextStart: isPinnedStart,
-                          branchInfo: branchInfo,
-                          showBottomDivider: !isLast && isAst,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          showActionsAtRest:
-                              // No hover on touch: the newest turns show their actions.
-                              isTouchPlatform && index + 2 >= itemCount,
-                          onCopy: asyncTap(() => ctrl.copyText(node.content)),
-                          onCopyPlain: hasBody
-                              ? asyncTap(
-                                  () => ctrl.copyText(
-                                    markdownToPlainText(node.content),
-                                  ),
-                                )
-                              : null,
-                          onBranchNewChat: whenIdle(
-                            () => ctrl.branchIntoNewChat(node.id),
-                          ),
-                          onSaveAsSkill: isAst && hasBody
-                              ? asyncTap(() => ctrl.saveReplyAsSkill(node))
-                              : null,
-                          onCopyCode: ctrl.copyCode,
-                          onSaveCode: (c, l) => ctrl.saveCodeBlock(
-                            c,
-                            l,
-                            saveTitle: l10n.t(L10nKey.chatCodeSave),
-                          ),
-                          onReply: () => widget.onReplyToPassage(node.content),
-                          onQuoteThinking: widget.onReplyToPassage,
-                          onToggleContextPin: whenIdle(
-                            () => ctrl.toggleContextStartPin(node.id),
-                          ),
-                          isPinnedReply: ctrl.isNodePinned(node.id),
-                          onTogglePinReply: asyncTap(
-                            () => ctrl.togglePinNode(node.id),
-                          ),
-                          onInspectTurnDetails: () =>
-                              ctrl.openTurnDetails(node),
-                          onTranslate: hasBody
-                              ? whenIdle(() => ctrl.translateMessage(node))
-                              : null,
-                          sources: nodeSources,
-                          onOpenLink: ctrl.openLink,
-                          turnGroup: turnGroup,
-                          onRewindCheckpoint: rewindCheckpoint,
-                          isSpeaking: ctrl.speakingNodeId == node.id,
-                          onSpeak: isAst
-                              ? asyncTap(
-                                  () => ctrl.speakAssistantMessage(
-                                    node.id,
-                                    node.content,
-                                  ),
-                                )
-                              : null,
-                          onEditResend: node.role == 'user' && idle
-                              ? (e) => ctrl.editUserMessageAndResend(node.id, e)
-                              : null,
-                          onEditReply: isAst && idle
-                              ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
-                              : null,
-                          isExcluded: ctrl.isExcluded(node.id),
-                          onToggleExcluded: whenIdle(
-                            () => ctrl.toggleNodeExcluded(node.id),
-                          ),
-                          onRegenerate: whenIdle(
-                            () => isAst
-                                ? ctrl.regenerateFromAssistantNode(node)
-                                : ctrl.regenerateFromUserNode(node),
-                          ),
-                          onContinue: isAst && node.isIncomplete
-                              ? whenIdle(() => ctrl.continueTurn(node))
-                              : null,
-                          onDelete: whenIdle(
-                            () => ctrl.deleteMessageNode(node.id),
-                          ),
-                          onBranchDelta: branchInfo == null
-                              ? null
-                              : (d) => _selectBranchAndClamp(
-                                  ctrl,
-                                  branchInfo.parentKey,
-                                  d,
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+          itemBuilder: (ctx, i) => _buildFeedEntry(ctx, l10n, ctrl, grouped, i),
         ),
         // Cleared bottom slot so JumpToLatestPill / FloatingVoicePill never overlap
         // expanded activity timeline text or badges (ADR-0022).
         const SliverToBoxAdapter(child: SizedBox(height: 68)),
       ],
+    );
+  }
+
+  Widget _buildFeedEntry(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    GroupedVisibleFeed grouped,
+    int index,
+  ) {
+    final visibleNodes = ctrl.visibleBranchNodes;
+    final entries = grouped.entries;
+    final itemCount = entries.length + (ctrl.isStreaming ? 1 : 0);
+    final activeProv = ctrl.activeProvider;
+    void rewindCp(String cpId) => ctrl.openRewindMenu(checkpointId: cpId);
+    if (index >= entries.length) {
+      // Finished rows already sit in trailingLiveSteps; live rows stay uncommitted.
+      final liveToolRows = uncommittedToolRows(
+        ctrl.toolActivities,
+        visibleNodes,
+      );
+      // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
+      return ReadingColumn(
+        child: RepaintBoundary(
+          child: StreamingPassageCard(
+            controller: ctrl,
+            assistantName:
+                ctrl.activeAssistant?.name ??
+                l10n.t(L10nKey.shellRoleAssistant),
+            provider: activeProv,
+            modelId: ctrl.activeModelId,
+            committedSteps: grouped.trailingLiveSteps,
+            committedDurationMs: grouped.trailingDurationMs,
+            hasSignature: grouped.trailingHasSignature,
+            toolActivities: liveToolRows,
+            layoutMode: ctrl.layoutMode,
+            prefs: ctrl.uiPrefs,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onCopyCode: ctrl.copyCode,
+            onOpenLink: ctrl.openLink,
+            onQuoteThinking: widget.onReplyToPassage,
+            onToolApproval: ctrl.respondToolApproval,
+            onApproveScoped: (t, r, c, d) =>
+                ctrl.respondToolApproval(c, d, threadId: t, runId: r),
+            onRewindCheckpoint: rewindCp,
+          ),
+        ),
+      );
+    }
+
+    final entry = entries[index];
+    final (turnGroup, node, nodeIndex) = switch (entry) {
+      SingleNodeFeedEntry(:final node, :final nodeIndex) => (
+        null,
+        node,
+        nodeIndex,
+      ),
+      AssistantTurnFeedEntry(:final group) => (
+        group,
+        group.anchorNode,
+        group.anchorIndex,
+      ),
+    };
+    final revealKey =
+        (_revealNodeId != null && _entryMatchesNodeId(entry, _revealNodeId!))
+        ? _revealKey
+        : null;
+    final canAct = nodeIndex + 1 == visibleNodes.length && !ctrl.isStreaming;
+    Widget col(Widget child) => ReadingColumn(key: revealKey, child: child);
+    if (askUserQuestionOf(visibleNodes, nodeIndex) case final asked?) {
+      return col(
+        AskUserCard(
+          question: asked,
+          onAnswer: canAct ? (o) => unawaited(ctrl.submitPassage(o)) : null,
+        ),
+      );
+    }
+    if (planApprovalOf(visibleNodes, nodeIndex) case final plan?) {
+      return col(
+        PlanApprovalCard(
+          plan: plan,
+          onApprove: canAct
+              ? () => unawaited(approvePlanAndRun(ctrl, l10n))
+              : null,
+          onRevise: canAct ? () => widget.onFocusComposer?.call() : null,
+        ),
+      );
+    }
+    if (isToolStepNode(node) && turnGroup != null) {
+      return col(
+        UnifiedThinkingToolDrawer(
+          steps: turnGroup.steps,
+          totalDurationMs: turnGroup.totalDurationMs,
+          hasSignature: turnGroup.hasSignature,
+          renderMath: ctrl.uiPrefs.renderMathFormulas,
+          foldCodeBlocks: ctrl.uiPrefs.autoCollapseCodeBlocks,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onCopyCode: ctrl.copyCode,
+          onQuoteThinking: widget.onReplyToPassage,
+          onRewindCheckpoint: rewindCp,
+          onOpenLink: ctrl.openLink,
+          onOpenAttachment: ctrl.openSentAttachment,
+          attachmentPathResolver: ctrl.sentAttachmentPath,
+        ),
+      );
+    }
+    if (node.role == 'compaction_summary') {
+      return col(CompactionSummaryCard(node: node, ctrl: ctrl));
+    }
+    if (node.role == 'user') {
+      if (node.usageMeta?.goalCheck ?? false) return col(const GoalCheckNote());
+      if (node.usageMeta?.bgTaskWakeup ?? false) {
+        return col(BackgroundTaskWakeupNote(node: node));
+      }
+    }
+    final idle = !ctrl.isStreaming, isAst = node.role == 'assistant';
+    final hasBody = node.content.trim().isNotEmpty;
+    VoidCallback asyncTap(Future<void> Function() fn) =>
+        () => unawaited(fn());
+    VoidCallback? whenIdle(Future<void> Function() fn) =>
+        idle ? asyncTap(fn) : null;
+    final branchInfo = ctrl.branchInfoFor(node);
+    final isLast = index + 1 == itemCount;
+    final isPinnedStart = ctrl.pinnedContextNodeId == node.id;
+    return col(
+      KeyedSubtree(
+        key: ValueKey(node.id),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isPinnedStart)
+              buildPinnedContextBanner(
+                context,
+                asyncTap(() => ctrl.toggleContextStartPin(node.id)),
+              ),
+            SearchHighlightListener(
+              listenable: ctrl.search,
+              resolveSpec: () => ctrl.search.highlightForNode(node.id),
+              child: PassageItem(
+                node: node,
+                onOpenAttachment: ctrl.openSentAttachment,
+                attachmentPath: ctrl.sentAttachmentPath,
+                userName: ctrl.settings.userDisplayName.trim(),
+                userAvatarPath: ctrl.profileAvatarPath,
+                assistantName:
+                    ctrl.activeAssistant?.name ??
+                    l10n.t(L10nKey.shellRoleAssistant),
+                activeProvider: activeProv,
+                layoutMode: ctrl.layoutMode,
+                showTokenMetrics: ctrl.showTokenMetrics,
+                prefs: ctrl.uiPrefs,
+                isPinnedContextStart: isPinnedStart,
+                branchInfo: branchInfo,
+                showBottomDivider: !isLast && isAst,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                // No hover on touch: the newest turns show their actions.
+                showActionsAtRest: isTouchPlatform && index + 2 >= itemCount,
+                onCopy: asyncTap(() => ctrl.copyText(node.content)),
+                onCopyPlain: hasBody
+                    ? asyncTap(
+                        () => ctrl.copyText(markdownToPlainText(node.content)),
+                      )
+                    : null,
+                onBranchNewChat: whenIdle(
+                  () => ctrl.branchIntoNewChat(node.id),
+                ),
+                onSaveAsSkill: isAst && hasBody
+                    ? asyncTap(() => ctrl.saveReplyAsSkill(node))
+                    : null,
+                onCopyCode: ctrl.copyCode,
+                onSaveCode: (c, l) => ctrl.saveCodeBlock(
+                  c,
+                  l,
+                  saveTitle: l10n.t(L10nKey.chatCodeSave),
+                ),
+                onReply: () => widget.onReplyToPassage(node.content),
+                onQuoteThinking: widget.onReplyToPassage,
+                onToggleContextPin: whenIdle(
+                  () => ctrl.toggleContextStartPin(node.id),
+                ),
+                isPinnedReply: ctrl.isNodePinned(node.id),
+                onTogglePinReply: asyncTap(() => ctrl.togglePinNode(node.id)),
+                onInspectTurnDetails: () => ctrl.openTurnDetails(node),
+                onTranslate: hasBody
+                    ? whenIdle(() => ctrl.translateMessage(node))
+                    : null,
+                sources: isAst
+                    ? ctrl.groundingFor(node.id)
+                    : const <EngineGroundingSource>[],
+                onOpenLink: ctrl.openLink,
+                turnGroup: turnGroup,
+                onRewindCheckpoint: rewindCp,
+                speakingNodeIdListenable: ctrl.speakingNodeIdNotifier,
+                onSpeak: isAst
+                    ? asyncTap(
+                        () => ctrl.speakAssistantMessage(node.id, node.content),
+                      )
+                    : null,
+                onEditResend: node.role == 'user' && idle
+                    ? (e) => ctrl.editUserMessageAndResend(node.id, e)
+                    : null,
+                onEditReply: isAst && idle
+                    ? (e) => ctrl.editReplyAsNewVersion(node.id, e)
+                    : null,
+                isExcluded: ctrl.isExcluded(node.id),
+                onToggleExcluded: whenIdle(
+                  () => ctrl.toggleNodeExcluded(node.id),
+                ),
+                onRegenerate: whenIdle(
+                  () => isAst
+                      ? ctrl.regenerateFromAssistantNode(node)
+                      : ctrl.regenerateFromUserNode(node),
+                ),
+                onContinue: isAst && node.isIncomplete
+                    ? whenIdle(() => ctrl.continueTurn(node))
+                    : null,
+                onDelete: whenIdle(() => ctrl.deleteMessageNode(node.id)),
+                onBranchDelta: branchInfo == null
+                    ? null
+                    : (d) =>
+                          _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

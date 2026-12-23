@@ -44,8 +44,9 @@ class _StepMeta {
       return empty;
     }
     if (decoded is! Map<String, Object?>) return empty;
+    final map = decoded;
     final calls = <_Call>[
-      if (decoded['tool_calls'] case final List<Object?> raw)
+      if (map['tool_calls'] case final List<Object?> raw)
         for (final c in raw)
           if (c case {'call_id': final String id, 'name': final String name})
             _Call(
@@ -56,27 +57,25 @@ class _StepMeta {
                   : '',
             ),
     ];
-    final r = decoded['tool_result'] is Map<String, Object?>
-        ? decoded['tool_result']! as Map<String, Object?>
+    final r = map['tool_result'] is Map<String, Object?>
+        ? map['tool_result']! as Map<String, Object?>
         : const <String, Object?>{};
     String s(Map<String, Object?> m, String k, [String d = '']) =>
         m[k] is String ? m[k]! as String : d;
-    String? opt(Map<String, Object?> m, String k) {
-      final v = s(m, k);
-      return v.isEmpty ? null : v;
-    }
+    String? opt(String k) => switch (s(map, k)) {
+      '' => null,
+      final v => v,
+    };
 
     return _StepMeta(
       calls: calls,
       resultCallId: s(r, 'call_id'),
       resultName: s(r, 'name'),
       isError: r['is_error'] == true,
-      riskTier: s(decoded, 'risk_tier', 'tier0_read_only'),
-      diffText: opt(decoded, 'diff_text'),
-      checkpointId: opt(decoded, 'checkpoint_id'),
-      durationMs: decoded['duration_ms'] is int
-          ? decoded['duration_ms']! as int
-          : 0,
+      riskTier: s(map, 'risk_tier', 'tier0_read_only'),
+      diffText: opt('diff_text'),
+      checkpointId: opt('checkpoint_id'),
+      durationMs: map['duration_ms'] is int ? map['duration_ms']! as int : 0,
     );
   }
 }
@@ -124,31 +123,31 @@ Map<String, Object?>? _toolArgsFor(
 /// The question an `ask_user` tool result holds, or null for any other node.
 AskUserQuestion? askUserQuestionOf(List<EngineNode> nodes, int index) {
   final args = _toolArgsFor(nodes, index, 'ask_user');
-  final question = args?['question'];
-  if (question is! String || question.trim().isEmpty) return null;
-  final options = args?['options'];
-  return AskUserQuestion(
-    question: question.trim(),
-    options: [
-      if (options is List)
-        for (final o in options)
-          if (o is String && o.trim().isNotEmpty) o.trim(),
-    ],
-  );
+  if (args?['question'] case final String q when q.trim().isNotEmpty) {
+    final opts = args?['options'];
+    return AskUserQuestion(
+      question: q.trim(),
+      options: [
+        if (opts is List)
+          for (final o in opts)
+            if (o is String && o.trim().isNotEmpty) o.trim(),
+      ],
+    );
+  }
+  return null;
 }
 
 /// The plan summary an `exit_plan_mode` tool result holds, or null for any other node.
 PlanApprovalRequest? planApprovalOf(List<EngineNode> nodes, int index) {
   final args = _toolArgsFor(nodes, index, 'exit_plan_mode');
-  final summary = args?['summary'];
-  if (summary is! String || summary.trim().isEmpty) return null;
-  final rawTitle = args?['title'];
-  return PlanApprovalRequest(
-    title: rawTitle is String && rawTitle.trim().isNotEmpty
-        ? rawTitle.trim()
-        : null,
-    summary: summary.trim(),
-  );
+  if (args?['summary'] case final String s when s.trim().isNotEmpty) {
+    final t = args?['title'];
+    return PlanApprovalRequest(
+      title: t is String && t.trim().isNotEmpty ? t.trim() : null,
+      summary: s.trim(),
+    );
+  }
+  return null;
 }
 
 /// Whether [nodes][index] renders as a standalone interactive card (`ask_user` or `exit_plan_mode`).
@@ -174,14 +173,12 @@ List<ToolActivityEntry> committedToolEntries(
       final usage = node.usageMeta;
       if (withThinking && usage != null && usage.hasThinking) {
         final text = usage.thinkingText.trim();
-        final firstLine = text.split('\n').first.trim();
+        final line = text.split('\n').first.trim();
         entries.add(
           ToolActivityEntry(
             id: '${node.id}:thinking',
             toolName: kThinkingRow,
-            summary: firstLine.length > 120
-                ? '${firstLine.substring(0, wholeUnits(firstLine, 120))}…'
-                : firstLine,
+            summary: clipText(line, 120),
             status: 'completed',
             outputText: text,
             durationMs: usage.thinkingDurationMs,
@@ -284,23 +281,40 @@ class AskUserQuestion {
   final List<String> options;
 }
 
-/// Switches the active thread to `act` and submits [prompt] once switched.
-Future<void> approvePlanAndRun(FolioController ctrl, String prompt) async {
+/// Switches the active thread to `act` and submits the execution prompt once switched.
+Future<void> approvePlanAndRun(
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+) async {
   await ctrl.setActiveThreadMode('act');
-  if (ctrl.activeThreadMode == 'act') await ctrl.submitPassage(prompt);
+  if (ctrl.activeThreadMode == 'act') {
+    await ctrl.submitPassage(l10n.t(L10nKey.planApprovalExecutePrompt));
+  }
 }
 
-Widget _standaloneCard(List<Widget> children) =>
-    BistreSpacing.only(b: BistreSpacing.s12).pad(
-      FolioSurface(
-        tone: FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s8,
-          children: children,
-        ),
-      ),
-    );
+Widget _standaloneCard(List<Widget> children) => BistreSpacing.only(b: 12).pad(
+  FolioSurface(
+    tone: FolioTone.elevated,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: children,
+    ),
+  ),
+);
+
+Widget _cardBtn(
+  String label,
+  VoidCallback? onPressed, {
+  Key? key,
+  bool primary = false,
+}) => EngravedButton(
+  key: key,
+  label: label,
+  primary: primary,
+  compact: true,
+  onPressed: onPressed,
+);
 
 /// A drafted plan submitted via `exit_plan_mode` awaiting user approval.
 class PlanApprovalRequest {
@@ -323,40 +337,37 @@ class PlanApprovalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     return _standaloneCard([
       Row(
-        spacing: BistreSpacing.s8,
+        spacing: 8,
         children: [
-          BistreUiIcon.document.glyph(14, theme.accentBrass),
+          BistreUiIcon.document.glyph(14, t.accentBrass),
           InkText.label(
-            plan.title ?? l10n.t(L10nKey.planApprovalTitle),
-            color: theme.inkPrimary,
+            plan.title ?? l.t(L10nKey.planApprovalTitle),
+            color: t.inkPrimary,
           ).exp,
           WaxSealBadge(
-            label: l10n.t(L10nKey.modePlan),
+            label: l.t(L10nKey.modePlan),
             status: WaxSealStatus.neutral,
           ),
         ],
       ),
-      InkText(plan.summary, color: theme.inkPrimary),
+      InkText(plan.summary, color: t.inkPrimary),
       Wrap(
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          EngravedButton(
+          _cardBtn(
+            l.t(L10nKey.planApprovalApprove),
+            onApprove,
             key: const ValueKey('plan_approval_approve'),
-            label: l10n.t(L10nKey.planApprovalApprove),
             primary: true,
-            compact: true,
-            onPressed: onApprove,
           ),
-          EngravedButton(
+          _cardBtn(
+            l.t(L10nKey.planApprovalRevise),
+            onRevise,
             key: const ValueKey('plan_approval_revise'),
-            label: l10n.t(L10nKey.planApprovalRevise),
-            compact: true,
-            onPressed: onRevise,
           ),
         ],
       ),
@@ -372,23 +383,16 @@ class AskUserCard extends StatelessWidget {
   final ValueChanged<String>? onAnswer;
 
   @override
-  Widget build(BuildContext context) {
-    final answer = onAnswer;
-    return _standaloneCard([
-      InkText(question.question, color: BistreTheme.of(context).inkPrimary),
-      if (question.options.isNotEmpty)
-        Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: [
-            for (final option in question.options)
-              EngravedButton(
-                label: option,
-                compact: true,
-                onPressed: answer == null ? null : () => answer(option),
-              ),
-          ],
-        ),
-    ]);
-  }
+  Widget build(BuildContext context) => _standaloneCard([
+    InkText(question.question, color: BistreTheme.of(context).inkPrimary),
+    if (question.options.isNotEmpty)
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final o in question.options)
+            _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
+        ],
+      ),
+  ]);
 }

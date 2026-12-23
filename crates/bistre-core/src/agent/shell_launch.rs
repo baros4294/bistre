@@ -261,10 +261,7 @@ async fn dispatch_android_shell(
     use serde_json::Value;
 
     if !storage.load_settings()?.termux_bridge_enabled {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "termux_bridge_disabled",
-        ));
+        return Err(crate::tool_spill::err_tier("termux_bridge_disabled"));
     }
     let cmd = args
         .get("command")

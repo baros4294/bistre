@@ -55,7 +55,17 @@ class _FolioComposerState extends State<FolioComposer> {
   final _promptHostKey = GlobalKey<ComposerPromptHostState>();
   late final _contentInsertion = ContentInsertionConfiguration(
     allowedMimeTypes: kComposerInsertedImageMimeTypes,
-    onContentInserted: _onKeyboardContentInserted,
+    onContentInserted: (c) {
+      if (!mounted) return;
+      unawaited(
+        handleKeyboardImageInsertion(
+          widget.controller,
+          c,
+          BistreLocalizations.of(context).t(L10nKey.composerPastedImageName),
+          () => mounted,
+        ),
+      );
+    },
   );
 
   /// The text last handed to the draft save, so selection-only changes save nothing.
@@ -246,26 +256,13 @@ class _FolioComposerState extends State<FolioComposer> {
     }
   }
 
-  void _onKeyboardContentInserted(KeyboardInsertedContent content) {
-    if (!mounted) return;
-    unawaited(
-      handleKeyboardImageInsertion(
-        widget.controller,
-        content,
-        BistreLocalizations.of(context).t(L10nKey.composerPastedImageName),
-        () => mounted,
-      ),
-    );
-  }
-
   List<ComposerTriggerItem> _buildTriggerItems(
     BistreLocalizationController l10n,
-    FolioController ctrl,
   ) => buildComposerTriggerItems(
     prefix: _triggerPrefix,
     query: _triggerQuery,
     l10n: l10n,
-    ctrl: ctrl,
+    ctrl: widget.controller,
   );
 
   void _clearTriggerMenu() {
@@ -286,7 +283,7 @@ class _FolioComposerState extends State<FolioComposer> {
           _imeGuard.recentlyEndedComposing()) {
         return;
       }
-      final items = _buildTriggerItems(l10n, widget.controller);
+      final items = _buildTriggerItems(l10n);
       if (items.isNotEmpty) {
         _applyTriggerOption(
           items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
@@ -332,22 +329,9 @@ class _FolioComposerState extends State<FolioComposer> {
       draftText: () => _textController.text,
     );
 
-    Widget liveButton() => ValueListenableBuilder<int>(
-      valueListenable: ctrl.voiceState,
-      builder: (context, _, _) => BistreIconButton(
-        icon: BistreUiIcon.audioLines,
-        size: 15,
-        dimension: 32,
-        active: ctrl.liveVoiceActive,
-        color: ctrl.liveVoiceActive ? theme.accentWax : theme.inkSecondary,
-        semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
-        onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
-      ),
-    );
-
     final info = ctrl.activeModelInfo;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    List<Widget> baseLeadingButtons() => <Widget>[
+    final baseLeading = <Widget>[
       BistreIconButton(
         icon: BistreUiIcon.paperclip,
         size: 15,
@@ -363,29 +347,27 @@ class _FolioComposerState extends State<FolioComposer> {
       buildComposerPromptsButton(ctrl, _textController, _promptHostKey),
       ComposerFolderButton(controller: ctrl),
     ];
-    final isPlan = ctrl.activeThreadMode == 'plan';
     // The Thinking chip names the chosen level, so it shortens only after Tools and Live.
-    List<Widget> leadingFor(bool compact, [bool shortThinking = false]) =>
-        <Widget>[
-          ...baseLeadingButtons(),
-          const SizedBox(width: 4),
-          ComposerToolsControl(controller: ctrl, compact: compact),
-          if (ctrl.activeThread != null) ...[
-            const SizedBox(width: 4),
-            buildComposerPlanModePill(
-              context,
-              ctrl,
-              key: const ValueKey('composer_plan_mode_pill'),
-              compact: compact,
-            ),
-          ],
-          const SizedBox(width: 4),
-          ...buildComposerModelControls(ctrl, info, compact: shortThinking),
-        ];
+    List<Widget> leadingFor(bool compact, [bool shortThinking = false]) => [
+      ...baseLeading,
+      const SizedBox(width: 4),
+      ComposerToolsControl(controller: ctrl, compact: compact),
+      if (ctrl.activeThread != null) ...[
+        const SizedBox(width: 4),
+        buildComposerPlanModePill(
+          context,
+          ctrl,
+          key: const ValueKey('composer_plan_mode_pill'),
+          compact: compact,
+        ),
+      ],
+      const SizedBox(width: 4),
+      ...buildComposerModelControls(ctrl, info, compact: shortThinking),
+    ];
 
     List<Widget> trailingFor(bool compact) => <Widget>[
       ValueListenableBuilder<int>(
-        valueListenable: ctrl.voiceState,
+        valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _textController,
           hasAttachments: ctrl.attachments.isNotEmpty,
@@ -430,7 +412,7 @@ class _FolioComposerState extends State<FolioComposer> {
           return KeyEventResult.handled;
         }
         if (_triggerPrefix.isEmpty) return KeyEventResult.ignored;
-        final items = _buildTriggerItems(l10n, ctrl);
+        final items = _buildTriggerItems(l10n);
         if (items.isEmpty) return KeyEventResult.ignored;
         if (k == LogicalKeyboardKey.escape) {
           _clearTriggerMenu();
@@ -445,16 +427,16 @@ class _FolioComposerState extends State<FolioComposer> {
           );
           return KeyEventResult.handled;
         }
-        if (k == LogicalKeyboardKey.tab || k == LogicalKeyboardKey.enter) {
-          if (k != LogicalKeyboardKey.enter ||
-              !_imeGuard.recentlyEndedComposing()) {
-            _applyTriggerOption(
-              items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
-            );
-          }
-          return KeyEventResult.handled;
+        if (k != LogicalKeyboardKey.tab && k != LogicalKeyboardKey.enter) {
+          return KeyEventResult.ignored;
         }
-        return KeyEventResult.ignored;
+        if (k == LogicalKeyboardKey.tab ||
+            !_imeGuard.recentlyEndedComposing()) {
+          _applyTriggerOption(
+            items[_triggerSelectedIndex.clamp(0, items.length - 1)].token,
+          );
+        }
+        return KeyEventResult.handled;
       },
       // Ctrl+V and the touch toolbar's Paste: copied files, a picture, or long text join
       // the message as files.
@@ -496,7 +478,7 @@ class _FolioComposerState extends State<FolioComposer> {
         : ListenableBuilder(
             listenable: ctrl.catalog,
             builder: (context, _) {
-              final items = _buildTriggerItems(l10n, ctrl);
+              final items = _buildTriggerItems(l10n);
               if (items.isEmpty) return const SizedBox.shrink();
               final safeIdx = _triggerSelectedIndex.clamp(0, items.length - 1);
               return Column(
@@ -522,6 +504,7 @@ class _FolioComposerState extends State<FolioComposer> {
             },
           );
 
+    final maxAttW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
     final attachmentsPanel = ctrl.attachments.isEmpty
         ? null
         : BistreSpacing.steb(12, 8, 12, 6).pad(
@@ -530,12 +513,12 @@ class _FolioComposerState extends State<FolioComposer> {
               runSpacing: 6,
               children: [
                 for (final att in ctrl.attachments)
-                  buildComposerAttachmentChip(theme, l10n, ctrl, att).constrain(
-                    maxWidth: (MediaQuery.sizeOf(context).width - 64).clamp(
-                      120.0,
-                      280.0,
-                    ),
-                  ),
+                  buildComposerAttachmentChip(
+                    theme,
+                    l10n,
+                    ctrl,
+                    att,
+                  ).constrain(maxWidth: maxAttW),
               ],
             ),
           );
@@ -549,8 +532,22 @@ class _FolioComposerState extends State<FolioComposer> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              ...baseLeadingButtons(),
-              if (BistreDesktopHost.canCaptureMic) liveButton(),
+              ...baseLeading,
+              if (BistreDesktopHost.canCaptureMic)
+                ValueListenableBuilder<int>(
+                  valueListenable: ctrl.voiceControlsState,
+                  builder: (_, _, _) => BistreIconButton(
+                    icon: BistreUiIcon.audioLines,
+                    size: 15,
+                    dimension: 32,
+                    active: ctrl.liveVoiceActive,
+                    color: ctrl.liveVoiceActive
+                        ? theme.accentWax
+                        : theme.inkSecondary,
+                    semanticsLabel: l10n.t(L10nKey.composerLiveVoicePill),
+                    onPressed: () => unawaited(ctrl.toggleLiveVoiceSession()),
+                  ),
+                ),
               BistreSpacing.sym(2).pad(
                 SizedBox(
                   width: 1,
@@ -582,7 +579,7 @@ class _FolioComposerState extends State<FolioComposer> {
               measureKey: (
                 scale,
                 l10n.activeLocale,
-                isPlan,
+                ctrl.activeThreadMode == 'plan',
                 info?.writesText,
                 info?.reasoning,
                 info?.hasMediaChoices,
@@ -685,13 +682,11 @@ class _FolioComposerState extends State<FolioComposer> {
     required Widget composerField,
     required Widget Function(bool) gaugeFor,
   }) {
-    final ctrl = widget.controller;
-    final sent = ctrl.contextBreakdown.value.totalSent;
-    final limit =
-        ctrl.contextBreakdown.value.limitTokens ??
-        ctrl.activeContextLimitOrFetch;
+    final ctrl = widget.controller, b = ctrl.contextBreakdown.value;
+    final limit = b.limitTokens ?? ctrl.activeContextLimitOrFetch;
     final showGauge =
-        limit != null && ((limit > 0 && sent >= limit * 0.75) || sent > limit);
+        limit != null &&
+        (limit > 0 ? b.totalSent >= limit * 0.75 : b.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -724,27 +719,24 @@ class _FolioComposerState extends State<FolioComposer> {
             )
             .exp,
         ListenableBuilder(
-          listenable: Listenable.merge(<Listenable>[
+          listenable: Listenable.merge([
             _textController,
-            ctrl.voiceState,
+            ctrl.voiceControlsState,
           ]),
-          builder: (_, _) {
-            final hasText =
+          builder: (_, _) => buildComposerSendActions(
+            BistreTheme.of(context),
+            BistreLocalizations.of(context),
+            streaming: ctrl.isStreaming,
+            hasText:
                 _textController.text.trim().isNotEmpty ||
-                ctrl.attachments.isNotEmpty;
-            return buildComposerSendActions(
-              BistreTheme.of(context),
-              BistreLocalizations.of(context),
-              streaming: ctrl.isStreaming,
-              hasText: hasText,
-              dictating: ctrl.dictatingActive,
-              canDictate: BistreDesktopHost.canDictate,
-              onSend: () => unawaited(_submit(fromSendButton: true)),
-              onSteerNow: () => unawaited(_steerNow()),
-              onStop: () => unawaited(ctrl.cancelStreaming()),
-              onDictate: () => unawaited(_dictate()),
-            );
-          },
+                ctrl.attachments.isNotEmpty,
+            dictating: ctrl.dictatingActive,
+            canDictate: BistreDesktopHost.canDictate,
+            onSend: () => unawaited(_submit(fromSendButton: true)),
+            onSteerNow: () => unawaited(_steerNow()),
+            onStop: () => unawaited(ctrl.cancelStreaming()),
+            onDictate: () => unawaited(_dictate()),
+          ),
         ),
       ],
     );

@@ -27,14 +27,16 @@ class MessageNavRail extends StatefulWidget {
     required this.onJumpLatest,
     required this.onJumpToIndex,
     this.onHoverChanged,
+    this.onFocusChanged,
+    this.revealOnFocus = false,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineNode> nodes;
-  final bool visible, reduceMotionOverride;
+  final bool visible, revealOnFocus, reduceMotionOverride;
   final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
-  final ValueChanged<bool>? onHoverChanged;
+  final ValueChanged<bool>? onHoverChanged, onFocusChanged;
 
   @override
   State<MessageNavRail> createState() => _MessageNavRailState();
@@ -52,10 +54,16 @@ class _MessageNavRailState extends State<MessageNavRail> {
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
   final ScrollController _mapScroll = ScrollController();
-  bool _promptsOnly = false;
+  bool _promptsOnly = false, _hasFocus = false;
   int _selectedRow = 0;
 
   void _hideMap() => _mapOverlay.hide();
+
+  void _handleFocusChange(bool focused) {
+    if (_hasFocus == focused) return;
+    setState(() => _hasFocus = focused);
+    widget.onFocusChanged?.call(focused);
+  }
 
   @override
   void dispose() {
@@ -93,53 +101,55 @@ class _MessageNavRailState extends State<MessageNavRail> {
     if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final showRail = widget.visible || _mapOverlay.isShowing;
+    final showRail =
+        widget.visible ||
+        (widget.revealOnFocus && _hasFocus) ||
+        _mapOverlay.isShowing;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    Widget b(
+      BistreUiIcon i,
+      L10nKey k,
+      VoidCallback fn, {
+      double s = 13,
+      bool? on,
+    }) => _btn(l10n, i, k, fn, size: s, on: on);
     final railButtons = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final (i, k, fn, s) in [
-          (BistreUiIcon.chevronUp, L10nKey.chatNavTop, widget.onJumpTop, 13.0),
-          (
-            BistreUiIcon.chevronStart,
-            L10nKey.chatNavPrev,
-            widget.onJumpPrev,
-            12.0,
-          ),
-        ])
-          _btn(l10n, i, k, fn, size: s),
+        b(BistreUiIcon.chevronUp, L10nKey.chatNavTop, widget.onJumpTop),
+        b(
+          BistreUiIcon.chevronStart,
+          L10nKey.chatNavPrev,
+          widget.onJumpPrev,
+          s: 12,
+        ),
         ValueListenableBuilder<bool>(
           valueListenable: _mapOverlay.openListenable,
-          builder: (_, open, _) => _btn(
-            l10n,
+          builder: (_, open, _) => b(
             BistreUiIcon.branchTree,
             L10nKey.chatNavMap,
             _toggleMap,
             on: open,
           ),
         ),
-        for (final (i, k, fn, s) in [
-          (
-            BistreUiIcon.chevronEnd,
-            L10nKey.chatNavNext,
-            widget.onJumpNext,
-            12.0,
-          ),
-          (
-            BistreUiIcon.chevronDown,
-            L10nKey.chatJumpToLatest,
-            widget.onJumpLatest,
-            13.0,
-          ),
-        ])
-          _btn(l10n, i, k, fn, size: s),
+        b(
+          BistreUiIcon.chevronEnd,
+          L10nKey.chatNavNext,
+          widget.onJumpNext,
+          s: 12,
+        ),
+        b(
+          BistreUiIcon.chevronDown,
+          L10nKey.chatJumpToLatest,
+          widget.onJumpLatest,
+        ),
       ],
     );
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
-        excluding: !showRail,
+        excluding: !showRail && !widget.revealOnFocus,
         child: AnimatedSlide(
           offset: showRail ? Offset.zero : Offset(isRtl ? -1.4 : 1.4, 0),
           duration: BistreMotion.overlayDuration(
@@ -150,18 +160,23 @@ class _MessageNavRailState extends State<MessageNavRail> {
           child: FolioOverlay(
             controller: _mapOverlay,
             overlayBuilder: _buildMapPopover,
-            child: MouseRegion(
-              onEnter: (_) => widget.onHoverChanged?.call(true),
-              onExit: (_) => widget.onHoverChanged?.call(false),
-              child: CompositedTransformTarget(
-                key: _railKey,
-                link: _mapLink,
-                child: FolioSurface(
-                  tone: FolioTone.elevated,
-                  padding: BistreSpacing.xy(3, 4),
-                  borderRadius: 12,
-                  boxShadow: theme.cardShadow,
-                  child: SingleChildScrollView(child: railButtons),
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: _handleFocusChange,
+              child: MouseRegion(
+                onEnter: (_) => widget.onHoverChanged?.call(true),
+                onExit: (_) => widget.onHoverChanged?.call(false),
+                child: CompositedTransformTarget(
+                  key: _railKey,
+                  link: _mapLink,
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    padding: BistreSpacing.xy(3, 4),
+                    borderRadius: 12,
+                    boxShadow: theme.cardShadow,
+                    child: SingleChildScrollView(child: railButtons),
+                  ),
                 ),
               ),
             ),

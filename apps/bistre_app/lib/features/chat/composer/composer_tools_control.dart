@@ -166,14 +166,11 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
               selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
               onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
               options: [
-                BistreSegmentedOption(
-                  value: 'act',
-                  label: l10n.t(L10nKey.modeAct),
-                ),
-                BistreSegmentedOption(
-                  value: 'plan',
-                  label: l10n.t(L10nKey.modePlan),
-                ),
+                for (final (v, k) in [
+                  ('act', L10nKey.modeAct),
+                  ('plan', L10nKey.modePlan),
+                ])
+                  BistreSegmentedOption(value: v, label: l10n.t(k)),
               ],
             ),
             const SizedBox(height: BistreSpacing.s8),
@@ -305,18 +302,16 @@ Widget buildComposerPlanModePill(
   Key? key,
   bool compact = false,
 }) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
-  final isPlan = ctrl.activeThreadMode == 'plan';
-  final planLabel = l10n.t(L10nKey.modePlan);
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  final isPlan = ctrl.activeThreadMode == 'plan', label = l.t(L10nKey.modePlan);
   return ComposerGhostChip(
     key: key,
-    label: compact && !isPlan ? '' : planLabel,
-    semanticsLabel: isPlan ? planLabel : l10n.t(L10nKey.shortcutTogglePlanMode),
+    label: compact && !isPlan ? '' : label,
+    semanticsLabel: isPlan ? label : l.t(L10nKey.shortcutTogglePlanMode),
     active: isPlan,
     leading: BistreUiIcon.document.glyph(
       14,
-      isPlan ? theme.accentBrass : theme.inkSecondary,
+      isPlan ? t.accentBrass : t.inkSecondary,
     ),
     onPressed: () =>
         unawaited(ctrl.setActiveThreadMode(isPlan ? 'act' : 'plan')),

@@ -52,23 +52,30 @@ class FolioShellScreen extends StatefulWidget {
 class _FolioShellScreenState extends State<FolioShellScreen> {
   static const Duration _kBackExitWindow = Duration(seconds: 2);
 
-  final FocusNode _composerFocus = FocusNode(), _searchFocus = FocusNode();
-  final TextEditingController _searchController = TextEditingController();
-  final FolioOverlayController _providerPopoverCtrl = FolioOverlayController();
-  final LayerLink _providerPillLink = LayerLink();
-  final InteractiveSidebarController _mobileSidebarCtrl =
-      InteractiveSidebarController();
+  final _composerFocus = FocusNode(), _searchFocus = FocusNode();
+  final _searchController = TextEditingController();
+  final _providerPopoverCtrl = FolioOverlayController();
+  final _providerPillLink = LayerLink();
+  final _mobileSidebarCtrl = InteractiveSidebarController();
 
   /// The model pill, so the picker can keep itself inside the window on a phone.
-  final GlobalKey _providerPillKey = GlobalKey();
+  final _providerPillKey = GlobalKey();
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
-  bool _isWideViewport = true, _wasInspectorDocked = false;
-  bool _hadConfiguredProvider = false;
+  bool _isWideViewport = true,
+      _wasInspectorDocked = false,
+      _hadConfiguredProvider = false;
   String _globalSearchInitialQuery = '';
   String? _cachedShortcutJson;
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
-  late final Map<Type, Action<Intent>> _shellActions;
+  late final _shellActions = <Type, Action<Intent>>{
+    _ShellIntent: CallbackAction<_ShellIntent>(
+      onInvoke: (i) {
+        _invokeShellAction(i.action);
+        return null;
+      },
+    ),
+  };
   VoidCallback? _detachQuickAskOpen;
 
   void _invokeShellAction(String action) {
@@ -82,9 +89,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts'),
       'find_in_chat': _openSearchAndFocus,
       'search': _toggleGlobalSearch,
-      'stop_reply': () {
-        if (c.isStreaming) unawaited(c.cancelStreaming());
-      },
+      'stop_reply': () => c.isStreaming ? unawaited(c.cancelStreaming()) : null,
       'toggle_plan_mode': () => unawaited(
         c.setActiveThreadMode(c.activeThreadMode == 'plan' ? 'act' : 'plan'),
       ),
@@ -97,34 +102,26 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     })[action]?.call();
   }
 
-  void _attachController(FolioController ctrl) {
-    ctrl.stores.windowTitle.addListener(_syncMaskedWindowTitle);
-    _hadConfiguredProvider = ctrl.hasConfiguredProvider;
-    ctrl.catalog.composerRevision.addListener(_onProviderReadinessChanged);
-  }
-
-  void _detachController(FolioController ctrl) {
-    ctrl.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
-    ctrl.catalog.composerRevision.removeListener(_onProviderReadinessChanged);
-  }
-
   @override
   void initState() {
     super.initState();
-    _shellActions = {
-      _ShellIntent: CallbackAction<_ShellIntent>(
-        onInvoke: (intent) {
-          _invokeShellAction(intent.action);
-          return null;
-        },
-      ),
-    };
     _attachController(widget.controller);
     _detachQuickAskOpen = attachShellQuickAskListeners(
       widget.controller,
       _composerFocus,
       () => mounted,
     );
+  }
+
+  void _attachController(FolioController c) {
+    c.stores.windowTitle.addListener(_syncMaskedWindowTitle);
+    c.catalog.composerRevision.addListener(_onProviderReadinessChanged);
+    _hadConfiguredProvider = c.hasConfiguredProvider;
+  }
+
+  void _detachController(FolioController c) {
+    c.stores.windowTitle.removeListener(_syncMaskedWindowTitle);
+    c.catalog.composerRevision.removeListener(_onProviderReadinessChanged);
   }
 
   @override
@@ -191,32 +188,24 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
       return;
     }
-    for (final (open, dismiss) in <(bool, VoidCallback)>[
-      (ctrl.previewingAttachment != null, ctrl.closeAttachmentPreview),
-      (ctrl.inspectingTurnNode != null, ctrl.closeTurnDetails),
-      (ctrl.projectEditorOpen, ctrl.dismissProjectEditor),
-      (ctrl.assistantEditorOpen, ctrl.dismissAssistantEditor),
-      (ctrl.pinnedPanelOpen, ctrl.closePinnedPanel),
-      (ctrl.commandPaletteOpen, ctrl.closeCommandPalette),
-      (ctrl.globalSearchOpen, ctrl.closeGlobalSearch),
-      (ctrl.tabSwitcherOpen, ctrl.closeTabSwitcher),
-      (ctrl.sessionTreeOpen, ctrl.closeSessionTree),
-      (ctrl.rewindMenuOpen, ctrl.closeRewindMenu),
+    if (ctrl.dismissActiveModal()) {
+      _lastRootBackAt = null;
+      return;
+    }
+    void closeSearch() {
+      _searchController.clear();
+      ctrl.toggleSearchPanel();
+    }
+
+    final dismissals = <(bool, VoidCallback)>[
       (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
       (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
       (ctrl.inspectorOpen, ctrl.toggleInspector),
-      (
-        ctrl.searchPanelOpen,
-        () {
-          _searchController.clear();
-          ctrl.toggleSearchPanel();
-        },
-      ),
-      (
-        !_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening,
-        _mobileSidebarCtrl.close,
-      ),
-    ]) {
+      (ctrl.searchPanelOpen, closeSearch),
+      if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
+        (true, _mobileSidebarCtrl.close),
+    ];
+    for (final (open, dismiss) in dismissals) {
       if (open) {
         dismiss();
         _lastRootBackAt = null;
@@ -249,10 +238,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ? widget.controller.toggleSidebar()
       : _mobileSidebarCtrl.toggle();
 
-  void _focusSearchNextFrame() =>
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _searchFocus.requestFocus();
-      });
+  void _focusSearchNextFrame() => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => mounted ? _searchFocus.requestFocus() : null,
+  );
 
   void _openSearchAndFocus() {
     if (!widget.controller.searchPanelOpen)
@@ -311,10 +299,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return _cachedShortcutMap = _buildShortcutMap(ctrl);
   }
 
-  void _handleReplyToPassage(String content) {
-    widget.controller.replyToPassage(content);
+  void _focusQuote(ValueChanged<String> quote, String content) {
+    quote(content);
     _composerFocus.requestFocus();
   }
+
+  void _handleQuoteSelection(String content) =>
+      _focusQuote(widget.controller.quoteSelectedText, content);
 
   void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
     _globalSearchInitialQuery = '';
@@ -385,7 +376,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       listenable: ctrl.stores.feed,
       builder: (context, _) => FolioMessageFeed(
         controller: ctrl,
-        onReplyToPassage: _handleReplyToPassage,
+        onReplyToPassage: (s) => _focusQuote(ctrl.replyToPassage, s),
+        onQuoteSelection: _handleQuoteSelection,
         onFocusComposer: _composerFocus.requestFocus,
       ),
     );
@@ -437,7 +429,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               SidebarDockSlideFollower(
                 leadingFactor: 0.25,
                 trailingFactor: 0.75,
-                child: SplitSecondaryPane(controller: ctrl),
+                child: SplitSecondaryPane(
+                  controller: ctrl,
+                  onQuoteSelection: _handleQuoteSelection,
+                ),
               ).exp,
             ],
           ],
@@ -662,7 +657,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
     );
 
-    return BistreSpacing.xy(BistreSpacing.s16, 8).pad(
+    return BistreSpacing.xy(16, 8).pad(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -675,7 +670,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               final leadingRow = SidebarDockSlideFollower(
                 leadingFactor: 1.0,
                 child: Row(
-                  spacing: BistreSpacing.s8,
+                  spacing: 8,
                   children: [
                     sidebarBtn,
                     Column(
@@ -704,23 +699,20 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       ? Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
-                          spacing: BistreSpacing.s4,
+                          spacing: 4,
                           children: [leadingRow, trailing],
                         )
-                      : Row(
-                          spacing: BistreSpacing.s8,
-                          children: [leadingRow.exp, trailing],
-                        );
+                      : Row(spacing: 8, children: [leadingRow.exp, trailing]);
                 },
               );
             },
           ),
           if (isWide) ...[
-            const SizedBox(height: BistreSpacing.s4),
+            const SizedBox(height: 4),
             ChatTabStrip(controller: ctrl),
           ],
           if (ctrl.searchPanelOpen)
-            BistreSpacing.only(t: BistreSpacing.s8).pad(
+            BistreSpacing.only(t: 8).pad(
               FolioFadeSlide(
                 beginOffset: const Offset(0, -0.15),
                 reduceMotionOverride: ctrl.reduceMotionOverride,
