@@ -3,7 +3,7 @@ use bistre_protocol::{CronJobRecord, SystemPowerEvent, ThreadMode, UnattendedPol
 
 #[test]
 fn housekeeping_waits_within_its_bounds() {
-    let hr = Duration::from_secs(3600);
+    let hr = Duration::from_hours(1);
     assert_eq!(housekeeping_wait(Duration::ZERO, false), MIN_SCHEDULE_SLEEP);
     assert_eq!(housekeeping_wait(hr, false), MAX_SCHEDULE_SLEEP);
     assert_eq!(

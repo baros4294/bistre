@@ -31,7 +31,7 @@ fn retry_after_header_bounds_provider_cooldown() {
         reqwest::header::RETRY_AFTER,
         HeaderValue::from_static("120"),
     );
-    assert_eq!(cooldown_for_status(429, &headers), Duration::from_secs(120));
+    assert_eq!(cooldown_for_status(429, &headers), Duration::from_mins(2));
     assert_eq!(
         cooldown_for_status(403, &HeaderMap::new()),
         PROVIDER_ERROR_COOLDOWN
