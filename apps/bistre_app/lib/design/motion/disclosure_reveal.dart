@@ -274,26 +274,17 @@ class _PixelSnappedDisclosureBox extends SingleChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     _RenderPixelSnappedDisclosureBox renderObject,
-  ) {
-    renderObject
-      ..factor = factor
-      ..dpr = dpr;
-  }
+  ) => renderObject.updateClipMetrics(factor, dpr);
 }
 
 mixin _DisclosureClipMetrics on RenderObject {
-  double _factor = 0.0;
-  set factor(double value) {
-    final next = value.clamp(0.0, 1.0);
-    if (_factor == next) return;
-    _factor = next;
-    markNeedsLayout();
-  }
+  double _factor = 0.0, _dpr = 1.0;
 
-  double _dpr = 1.0;
-  set dpr(double value) {
-    if (_dpr == value) return;
-    _dpr = value;
+  void updateClipMetrics(double factor, double dpr) {
+    final nextFactor = factor.clamp(0.0, 1.0);
+    if (_factor == nextFactor && _dpr == dpr) return;
+    _factor = nextFactor;
+    _dpr = dpr;
     markNeedsLayout();
   }
 }
@@ -395,11 +386,7 @@ class _SliverClipReveal extends SingleChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     _RenderSliverClipReveal renderObject,
-  ) {
-    renderObject
-      ..factor = factor
-      ..dpr = dpr;
-  }
+  ) => renderObject.updateClipMetrics(factor, dpr);
 }
 
 class _RenderSliverClipReveal extends RenderProxySliver

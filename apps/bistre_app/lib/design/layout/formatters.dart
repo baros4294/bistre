@@ -31,7 +31,7 @@ String formatMicrosUsd(
             .padLeft(6, '0')
             .replaceFirst(_trailingZerosPattern, '')
             .padRight(2, '0')
-      : showSubCent && abs > 0 && abs < 10000
+      : (showSubCent && abs > 0 && abs < 10000)
       ? (abs ~/ 100).toString().padLeft(4, '0')
       : (rem ~/ 10000).toString().padLeft(2, '0');
   final formatted = '$sign$symbol$dollars.$frac';
@@ -49,19 +49,50 @@ String formatLocalizedUsd(
   isolateLtr: l10n.textDirection == TextDirection.rtl,
 );
 
+/// Whole percent, the same on the ring and in the breakdown panel (40 for 39.8). A share
+/// that is not empty never reads 0, and one that is not full never reads 100.
+String contextPercent(int tokens, int limit, {bool isolateLtr = false}) {
+  final pct = tokens <= 0 || limit <= 0 ? 0 : (tokens * 100 / limit).round();
+  final raw = tokens <= 0 || limit <= 0
+      ? '0'
+      : tokens >= limit
+      ? '$pct'
+      : pct < 1
+      ? '<1'
+      : '${pct > 99 ? 99 : pct}';
+  return isolateLtr ? bidiIsolateLtr(raw) : raw;
+}
+
+/// Isolates a numeric percentage group (`<1%`, `40%`) in RTL so `<` never mirrors to `>` and `%` stays trailing.
+String isolateRtlPercent(
+  BistreLocalizationController l10n,
+  String text,
+  String pct,
+) => l10n.textDirection == TextDirection.rtl
+    ? text.replaceFirst('$pct%', bidiIsolateLtr('$pct%'))
+    : text;
+
+/// Formats a localized context percentage key with RTL-safe `<1%` isolation.
+String formatContextPercent(
+  BistreLocalizationController l10n,
+  L10nKey key,
+  int tokens,
+  int limit,
+) {
+  final pct = contextPercent(tokens, limit);
+  return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
+}
+
 /// Normalizes legacy trust preset names (`parchment`, `parchment_safe`) to canonical ids.
 String normalizeTrustPreset(String raw) => switch (raw) {
-  'off' => 'off',
-  'guided_craft' => 'guided_craft',
-  'unchained_sandbox' => 'unchained_sandbox',
-  'parchment' || 'parchment_safe' || 'strict' => 'strict',
+  'off' || 'guided_craft' || 'unchained_sandbox' => raw,
   _ => 'strict',
 };
 
 /// Canonical localized dropdown options for tool-access trust presets.
 List<BistreDropdownOption<String>> trustPresetOptions(
   BistreLocalizationController l10n,
-) => [
+) => <BistreDropdownOption<String>>[
   for (final (value, key) in const [
     ('off', L10nKey.settingsTrustOffLabel),
     ('strict', L10nKey.settingsTrustParchment),
