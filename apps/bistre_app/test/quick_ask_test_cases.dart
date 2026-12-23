@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_asides.dart'
+    show buildComposerAttachmentChip;
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart'
     show ComposerBackoffNotice;
@@ -557,6 +561,130 @@ void registerQuickAskTests() {
         expect(notifications, isEmpty);
       });
     },
+  );
+
+  testWidgets(
+    'QuickAskScreen attachment chips wrap remove control in TapTargetExpander(minTapTarget) and hit-test cleanly',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final tmpDir = Directory.systemTemp.createTempSync('bistre_qa_chip_');
+        addTearDown(() => tmpDir.deleteSync(recursive: true));
+        final f1 = File('${tmpDir.path}/first.png')..writeAsBytesSync([1, 2]);
+        final f2 = File('${tmpDir.path}/second.png')..writeAsBytesSync([3, 4]);
+        final (:l10n, :ctrl, gw: _) = await bootQuickAskCtrl(
+          dataDir: tmpDir.path,
+        );
+        ctrl
+          ..attachLocalFile(f1.path)
+          ..attachLocalFile(f2.path);
+        await pumpFresh(
+          tester,
+          BistreLocalizations(
+            controller: l10n,
+            child: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) {
+                final theme = BistreTheme.of(context);
+                return Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      for (final att in ctrl.attachments)
+                        buildComposerAttachmentChip(theme, l10n, ctrl, att),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          size: const Size(420, 120),
+        );
+
+        final closeButtons = find.byType(BistreIconButton);
+        expect(closeButtons, findsNWidgets(2));
+        final expanders = find.descendant(
+          of: closeButtons,
+          matching: find.byType(TapTargetExpander),
+        );
+        expect(expanders, findsNWidgets(2));
+        for (final exp in tester.widgetList<TapTargetExpander>(expanders)) {
+          expect(exp.minSize, minTapTarget);
+          expect(exp.minSize, greaterThanOrEqualTo(24.0));
+        }
+
+        final firstBounds = tester.getSemantics(expanders.first).rect;
+        expect(firstBounds.width, greaterThanOrEqualTo(minTapTarget));
+        expect(firstBounds.height, greaterThanOrEqualTo(minTapTarget));
+
+        final firstCenter = tester.getCenter(closeButtons.first);
+        final secondCenter = tester.getCenter(closeButtons.last);
+        expect(
+          (secondCenter - firstCenter).distance,
+          greaterThanOrEqualTo(24.0),
+        );
+
+        // Tap outside the 18x18 close button within the expanded 24x24 hit area of chip 1.
+        await tester.tapAt(firstCenter + const Offset(0, 10));
+        await tester.pump();
+        expect(ctrl.attachments.map((a) => a.name).toList(), <String>[
+          'second.png',
+        ]);
+
+        // Tap outside the 18x18 close button within the expanded 24x24 hit area of chip 2.
+        final remainingCenter = tester.getCenter(closeButtons.first);
+        await tester.tapAt(remainingCenter + const Offset(0, -10));
+        await tester.pump();
+        expect(ctrl.attachments, isEmpty);
+      } finally {
+        handle.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'QuickAskScreen attachment chip remove control expands hit area to 48 dp on touch platforms',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        final (:l10n, :ctrl, gw: _) = await bootQuickAskCtrl();
+        const att = ComposerAttachment(
+          id: 'att-1',
+          name: 'photo.png',
+          mimeType: 'image/png',
+          path: '/tmp/photo.png',
+          isImage: true,
+        );
+        await pumpFresh(
+          tester,
+          BistreLocalizations(
+            controller: l10n,
+            child: Builder(
+              builder: (context) => buildComposerAttachmentChip(
+                BistreTheme.of(context),
+                l10n,
+                ctrl,
+                att,
+              ),
+            ),
+          ),
+          size: const Size(320, 120),
+        );
+        final expander = find.descendant(
+          of: find.byType(BistreIconButton),
+          matching: find.byType(TapTargetExpander),
+        );
+        expect(tester.widget<TapTargetExpander>(expander).minSize, 48.0);
+        final bounds = tester.getSemantics(expander).rect;
+        expect(bounds.width, greaterThanOrEqualTo(48.0));
+        expect(bounds.height, greaterThanOrEqualTo(48.0));
+      } finally {
+        handle.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   testWidgets(

@@ -398,6 +398,7 @@ Widget _shortcutRow(
   key: key,
   label: label,
   borderRadius: BorderRadius.zero,
+  excludeSemantics: !recording,
   semanticsValue: recording ? recordHint : (combo.isEmpty ? emptyLabel : combo),
   onTap: onTap,
   builder: (_, hovered) => ColoredBox(
@@ -416,11 +417,9 @@ Widget _shortcutRow(
                   status: WaxSealStatus.warn,
                 ),
               )
-            : ExcludeSemantics(
-                child: combo.isEmpty
-                    ? InkText.caption(emptyLabel, color: theme.inkMuted)
-                    : _keycapStrip(theme, combo),
-              ),
+            : (combo.isEmpty
+                  ? InkText.caption(emptyLabel, color: theme.inkMuted)
+                  : _keycapStrip(theme, combo)),
         flexTrailing: recording,
       ),
     ),
