@@ -517,22 +517,20 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                       ),
                   child: SizedBox(
                     height: 36,
-                    child: Center(
-                      child: _buildGradientTrack(
-                        theme,
-                        radius: 999,
-                        innerRadius: 999,
-                        focused: _hueFocused,
-                        size: barSize,
-                        bg: HueSpectrumPainter(textDirection: dir),
-                        fg: HueThumbPainter(
-                          hue: _hsv.hue,
-                          thumbStroke: theme.bgElevated,
-                          thumbOuter: theme.inkPrimary,
-                          textDirection: dir,
-                        ),
+                    child: _buildGradientTrack(
+                      theme,
+                      radius: 999,
+                      innerRadius: 999,
+                      focused: _hueFocused,
+                      size: barSize,
+                      bg: HueSpectrumPainter(textDirection: dir),
+                      fg: HueThumbPainter(
+                        hue: _hsv.hue,
+                        thumbStroke: theme.bgElevated,
+                        thumbOuter: theme.inkPrimary,
+                        textDirection: dir,
                       ),
-                    ),
+                    ).centered,
                   ),
                 );
               },

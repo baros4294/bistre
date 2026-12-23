@@ -183,12 +183,12 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
                 },
               ),
               Row(
+                spacing: 8,
                 children: [
                   InkText.caption(
                     l10n.t(L10nKey.chatThinkingFaster),
                     singleLine: true,
                   ).exp,
-                  const SizedBox(width: 8),
                   InkText.caption(
                     l10n.t(L10nKey.chatThinkingThorough),
                     textAlign: TextAlign.end,
@@ -203,6 +203,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
         const SizedBox(height: BistreSpacing.s4),
         Row(
+          spacing: BistreSpacing.s8,
           children: [
             QuillInput(
               controller: _customCtrl,
@@ -213,7 +214,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               compact: true,
               onSubmitted: _applyCustom,
             ).exp,
-            const SizedBox(width: BistreSpacing.s8),
             EngravedButton(
               label: l10n.t(L10nKey.chatThinkingCustomApply),
               compact: true,

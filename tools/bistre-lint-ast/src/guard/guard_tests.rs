@@ -413,21 +413,15 @@ fn i18n_gate_validates_live_workspace_catalogs_cleanly() {
 }
 
 #[test]
-fn policy_lock_covers_scripts_packaging_and_codeql_prefixes() -> Result<(), String> {
+fn policy_lock_covers_static_policy_anchors_and_excludes_volatile_tooling() -> Result<(), String> {
     let tmp = make_test_dir("policy_prefixes")?;
     let covered = [
-        (
-            ".github/scripts/verify-android-apk.sh",
-            b"#!/bin/sh\necho ok\n".as_slice(),
-        ),
-        (
-            "packaging/linux/build-packages.sh",
-            b"#!/bin/sh\necho pkg\n".as_slice(),
-        ),
+        (".githooks/pre-commit", b"#!/bin/sh\necho hook\n".as_slice()),
         (
             ".github/codeql/codeql-config.yml",
             b"name: codeql\n".as_slice(),
         ),
+        ("clippy.toml", b"msrv = \"1.100.0\"\n".as_slice()),
     ];
     let mut files_map = serde_json::Map::new();
     let mut ws = Vec::new();
@@ -436,6 +430,19 @@ fn policy_lock_covers_scripts_packaging_and_codeql_prefixes() -> Result<(), Stri
         atomic_write_bytes(&tmp.join(rel), bytes)?;
         files_map.insert(rel.to_owned(), Value::from(sha256_hex(bytes)));
         ws.push(rel.to_owned());
+    }
+    for volatile in [
+        ".github/scripts/verify-android-apk.sh",
+        "packaging/linux/build-packages.sh",
+        "tools/bistre-lint-ast/src/guard/sloc.rs",
+        "tools/bistre_guard/scripts/ci_planner.py",
+        "tools/bistre_lints/lib/src/forbid_complex_functions.dart",
+        "tools/bistre_i18n/lib/bistre_i18n.dart",
+    ] {
+        assert!(
+            !is_policy_covered_file(volatile),
+            "volatile tooling/script/packaging path `{volatile}` should not require lockfile pinning"
+        );
     }
     let mut ratchets = serde_json::Map::new();
     for (k, v) in compiled_numeric_ratchets() {
@@ -453,12 +460,9 @@ fn policy_lock_covers_scripts_packaging_and_codeql_prefixes() -> Result<(), Stri
     check_policy_lock(&tmp, &ws, lock.as_ref(), &BTreeMap::new(), &mut ok_findings);
     assert!(ok_findings.is_empty(), "{ok_findings:?}");
 
-    atomic_write_bytes(
-        &tmp.join(".github/scripts/verify-android-apk.sh"),
-        b"#!/bin/sh\necho bad\n",
-    )?;
-    atomic_write_bytes(&tmp.join("packaging/windows/extra.iss"), b"; unhashed\n")?;
-    ws.push("packaging/windows/extra.iss".to_owned());
+    atomic_write_bytes(&tmp.join(".githooks/pre-commit"), b"#!/bin/sh\necho bad\n")?;
+    atomic_write_bytes(&tmp.join(".github/codeql/extra.yml"), b"name: unhashed\n")?;
+    ws.push(".github/codeql/extra.yml".to_owned());
     let mut bad_findings = Vec::new();
     check_policy_lock(
         &tmp,
@@ -470,12 +474,12 @@ fn policy_lock_covers_scripts_packaging_and_codeql_prefixes() -> Result<(), Stri
     assert!(
         bad_findings
             .iter()
-            .any(|f| f.file == ".github/scripts/verify-android-apk.sh" && f.rule == "policy-lock")
+            .any(|f| f.file == ".githooks/pre-commit" && f.rule == "policy-lock")
     );
     assert!(
         bad_findings
             .iter()
-            .any(|f| f.file == "packaging/windows/extra.iss" && f.rule == "policy-lock")
+            .any(|f| f.file == ".github/codeql/extra.yml" && f.rule == "policy-lock")
     );
     cleanup_dir(&tmp);
     Ok(())

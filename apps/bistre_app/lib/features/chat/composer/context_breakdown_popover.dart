@@ -222,7 +222,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             minLabelWidth: 140,
             label: title,
             control: InkText.label(
-              l10n.t(L10nKey.chatContextPercentUsed, {
+              tr(L10nKey.chatContextPercentUsed, {
                 'percent': contextPercent(used, limit),
               }),
               color: theme.accentBrass,
@@ -258,12 +258,12 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           l10n.joinMeta([
             limit == null
                 ? _tokensLabel(l10n, used)
-                : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+                : tr(L10nKey.chatContextGaugeOfLimit, {
                     'used': l10n.compactCount(used),
                     'limit': l10n.compactCount(limit),
                   }),
             if (b.promptCacheHitPct case final hitPct?)
-              l10n.t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
+              tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
           ]),
         ),
         const SizedBox(height: BistreSpacing.s8),
@@ -298,7 +298,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           },
         ),
         if (widget.skillsState.isNotEmpty)
-          ContextNotSentSkillsSection(skillsState: widget.skillsState),
+          buildContextNotSentSkillsSection(context, widget.skillsState),
         if (widget.uploadedFilesCount > 0)
           BistreSpacing.symV(3).pad(
             InkText.caption(

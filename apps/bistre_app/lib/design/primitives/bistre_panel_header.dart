@@ -15,7 +15,6 @@ class BistrePanelHeader extends StatelessWidget {
     this.isHeader = true,
     this.leading,
     this.subtitle,
-    this.subtitleGap = 2,
     this.badge,
     this.badgeGap = 0,
     this.trailing,
@@ -28,11 +27,11 @@ class BistrePanelHeader extends StatelessWidget {
   final Color? titleColor;
   final bool singleLine, isHeader;
   final Widget? leading, badge, trailing;
-  final double subtitleGap, badgeGap, trailingGap;
+  final double badgeGap, trailingGap;
 
   @override
   Widget build(BuildContext context) {
-    final titleText = InkText(
+    final t = InkText(
       title,
       role: role,
       color: titleColor,
@@ -40,29 +39,22 @@ class BistrePanelHeader extends StatelessWidget {
       isHeader: isHeader,
     );
     final Widget heading = subtitle == null
-        ? titleText
+        ? t
         : Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: subtitleGap,
-            children: [titleText, InkText.caption(subtitle!)],
+            children: [t, InkText.caption(subtitle!)],
           );
     if (leading == null && badge == null && trailing == null) return heading;
     return Row(
       children: [
-        if (leading case final l?) ...[
-          l,
-          const SizedBox(width: BistreSpacing.s8),
-        ],
+        ?leading,
+        if (leading != null) const SizedBox(width: BistreSpacing.s8),
         heading.exp,
-        if (badge case final b?) ...[
-          if (badgeGap > 0) SizedBox(width: badgeGap),
-          b,
-        ],
-        if (trailing case final t?) ...[
-          if (trailingGap > 0) SizedBox(width: trailingGap),
-          t,
-        ],
+        if (badge != null && badgeGap > 0) SizedBox(width: badgeGap),
+        ?badge,
+        if (trailing != null && trailingGap > 0) SizedBox(width: trailingGap),
+        ?trailing,
       ],
     );
   }

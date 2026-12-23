@@ -54,6 +54,7 @@ class BistreModalDialog extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: BistreSpacing.s12,
                   children: [
                     BistrePanelHeader(
                       title: title,
@@ -69,7 +70,6 @@ class BistreModalDialog extends StatelessWidget {
                       ),
                       trailingGap: BistreSpacing.s8,
                     ),
-                    const SizedBox(height: BistreSpacing.s12),
                     child.flexible,
                   ],
                 ),

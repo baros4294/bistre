@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_skills_section.dart';
@@ -12,6 +13,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/boot_failed_page.dart';
 import 'package:bistre_app/features/studio/chat_inspector_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,7 +58,8 @@ void registerPanelHeaderSemanticsTests() {
         await pumpFresh(
           tester,
           StatefulBuilder(
-            builder: (_, setState) => InspectorDisclosureSection(
+            builder: (ctx, setState) => buildInspectorDisclosure(
+              BistreTheme.of(ctx),
               label: 'Inspector Group',
               open: open,
               reduceMotionOverride: true,
@@ -67,7 +70,7 @@ void registerPanelHeaderSemanticsTests() {
           size: const Size(480, 320),
         );
         final btn = find.descendant(
-          of: find.byType(InspectorDisclosureSection),
+          of: find.byType(StatefulBuilder),
           matching: find.byWidgetPredicate(
             (w) => w is Semantics && (w.properties.button ?? false),
           ),
@@ -194,9 +197,9 @@ void registerPanelHeaderSemanticsTests() {
                     uploadedFilesCount: 0,
                     onClose: () {},
                   ),
-                  const ContextNotSentSkillsSection(
-                    skillsState: [
-                      EngineSkillStateEntry(
+                  Builder(
+                    builder: (ctx) => buildContextNotSentSkillsSection(ctx, [
+                      const EngineSkillStateEntry(
                         slug: 'alpha',
                         name: 'alpha',
                         description: 'Alpha skill',
@@ -208,25 +211,29 @@ void registerPanelHeaderSemanticsTests() {
                         readOnly: false,
                         disableModelInvocation: false,
                       ),
-                    ],
+                    ]),
                   ),
-                  SubagentDrawerHeader(
-                    run: const EngineAgentRun(
-                      id: 'r1',
-                      threadId: 't1',
-                      mode: 'act',
-                      status: 'running',
-                      stepIndex: 0,
-                      maxSteps: 4,
-                      unattendedPolicy: 'ask',
-                      lastHeartbeatMs: 0,
-                      costMicros: 0,
-                      createdAtMs: 0,
-                      updatedAtMs: 0,
+                  Builder(
+                    builder: (ctx) => buildSubagentDrawerHeader(
+                      BistreTheme.of(ctx),
+                      BistreLocalizations.of(ctx),
+                      run: const EngineAgentRun(
+                        id: 'r1',
+                        threadId: 't1',
+                        mode: 'act',
+                        status: 'running',
+                        stepIndex: 0,
+                        maxSteps: 4,
+                        unattendedPolicy: 'ask',
+                        lastHeartbeatMs: 0,
+                        costMicros: 0,
+                        createdAtMs: 0,
+                        updatedAtMs: 0,
+                      ),
+                      sendingControl: false,
+                      onControl: (_) async {},
+                      onClose: () {},
                     ),
-                    sendingControl: false,
-                    onControl: (_) async {},
-                    onClose: () {},
                   ),
                   BootFailedPage(
                     onRetry: () {},

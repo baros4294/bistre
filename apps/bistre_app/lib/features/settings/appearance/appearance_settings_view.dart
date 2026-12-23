@@ -435,6 +435,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             label: tr(L10nKey.settingsAppearanceAccent),
             bottom: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
               children: [
                 Wrap(
                   spacing: 8,
@@ -452,7 +453,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,

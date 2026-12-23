@@ -44,7 +44,8 @@ Widget _mcpTokenRow(
               ? tok
               : Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [tok, const SizedBox(width: 8), trailing],
+                  spacing: 8,
+                  children: [tok, trailing],
                 ),
         ),
       );
@@ -63,6 +64,7 @@ Widget buildContextMcpPage(
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: BistreSpacing.s8,
     children: [
       Wrap(
         spacing: 8,
@@ -79,7 +81,6 @@ Widget buildContextMcpPage(
           BistrePanelHeader(title: l10n.t(L10nKey.chatContextMcpPageTitle)),
         ],
       ),
-      const SizedBox(height: BistreSpacing.s8),
       ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
         child: Column(
