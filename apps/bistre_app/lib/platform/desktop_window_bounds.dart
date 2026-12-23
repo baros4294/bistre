@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 int? _optInt(Map<Object?, Object?> m, String k) => (m[k] as num?)?.toInt();
+bool _inRange(int? v, int lo, [int? hi]) =>
+    v != null && v >= lo && (hi == null || v <= hi);
 
 T? _tryDecodeJson<T>(String raw, T? Function(Object?) parse) {
   final trimmed = raw.trim();
@@ -39,19 +41,14 @@ class DesktopWindowBounds {
     if (raw is! Map<Object?, Object?>) return null;
     final x = _optInt(raw, 'x'), y = _optInt(raw, 'y');
     final w = _optInt(raw, 'width'), h = _optInt(raw, 'height');
-    if (x == null ||
-        y == null ||
-        w == null ||
-        h == null ||
-        w < 720 ||
-        h < 520) {
+    if (x == null || y == null || !_inRange(w, 720) || !_inRange(h, 520)) {
       return null;
     }
     return DesktopWindowBounds(
       x: x,
       y: y,
-      width: w,
-      height: h,
+      width: w!,
+      height: h!,
       maximized: raw['maximized'] as bool? ?? false,
     );
   }
@@ -89,19 +86,15 @@ class QuickAskWindowBounds {
   static QuickAskWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
     final (w, h) = (_optInt(raw, 'width'), _optInt(raw, 'height'));
-    if (w == null ||
-        h == null ||
-        w < minWidth ||
-        h < minHeight ||
-        w > maxWidth ||
-        h > maxHeight) {
+    if (!_inRange(w, minWidth, maxWidth) ||
+        !_inRange(h, minHeight, maxHeight)) {
       return null;
     }
     return QuickAskWindowBounds(
       x: _optInt(raw, 'x'),
       y: _optInt(raw, 'y'),
-      width: w,
-      height: h,
+      width: w!,
+      height: h!,
     );
   }
 

@@ -3,12 +3,16 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
@@ -149,6 +153,94 @@ void main() {
         await tester.runAsync(() => turnFuture);
         expect(ctrl.liveVoiceActive, isFalse);
         expect(micStopped, greaterThanOrEqualTo(2));
+      });
+    },
+  );
+
+  testWidgets(
+    'Live Voice transcript chunks update FloatingVoicePill without rebuilding PassageItem or composer controls',
+    (tester) async {
+      mockHostChannel(
+        tester,
+        (call) => call.method == 'startMicCapture' ? true : null,
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Voice stream');
+      final u1 = gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'First prompt',
+      );
+      final a1 = gw.seedNode(
+        threadId: thread.id,
+        parentId: u1.id,
+        role: 'assistant',
+        content: 'First reply',
+      );
+      final u2 = gw.seedNode(
+        threadId: thread.id,
+        parentId: a1.id,
+        role: 'user',
+        content: 'Second prompt',
+      );
+      gw.seedNode(
+        threadId: thread.id,
+        parentId: u2.id,
+        role: 'assistant',
+        content: 'Second reply',
+      );
+      await withShell(tester, gw: gw, (shell) async {
+        final ctrl = shell.controller;
+        await ctrl.selectThread(thread.id);
+        await tester.pumpAndSettle();
+        expect(find.byType(PassageItem), findsNWidgets(4));
+        expect(find.byType(ComposerDesktopTrailingActions), findsOneWidget);
+
+        await ctrl.toggleLiveVoiceSession();
+        await tester.pump();
+        final sid = ctrl.liveVoiceSessionId!;
+        expect(find.byType(FloatingVoicePill), findsOneWidget);
+
+        var passageRebuilds = 0;
+        var composerRebuilds = 0;
+        final prevHook = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+          final w = e.widget;
+          if (w is PassageItem) passageRebuilds++;
+          if (w is ComposerDesktopTrailingActions || w is FolioComposer) {
+            composerRebuilds++;
+          }
+          prevHook?.call(e, builtOnce);
+        };
+        try {
+          for (final chunk in const ['Checking ', 'WAL ', 'checkpoints']) {
+            gw.emit(
+              LiveVoiceTranscriptEvent(
+                sessionId: sid,
+                role: 'assistant',
+                text: chunk,
+                isFinal: false,
+              ),
+            );
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 200));
+        } finally {
+          debugOnRebuildDirtyWidget = prevHook;
+        }
+
+        expect(passageRebuilds, 0);
+        expect(composerRebuilds, 0);
+        expect(find.textContaining('Checking WAL checkpoints'), findsOneWidget);
+
+        final revBeforeStop = ctrl.liveVoiceTranscriptNotifier.value;
+        await ctrl.stopLiveVoice();
+        await tester.pump();
+        expect(ctrl.liveVoiceTranscript, isEmpty);
+        expect(
+          ctrl.liveVoiceTranscriptNotifier.value,
+          greaterThan(revBeforeStop),
+        );
       });
     },
   );

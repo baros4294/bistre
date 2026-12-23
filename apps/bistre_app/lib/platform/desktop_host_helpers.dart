@@ -49,20 +49,16 @@ Future<bool> playWavBytesImpl(
   MethodChannel channel,
   List<int> wavBytes, {
   bool waitForCompletion = false,
-}) async {
-  if (wavBytes.isEmpty) return false;
-  if (Platform.isLinux) {
-    return playLinuxWavBytesImpl(
-      wavBytes,
-      waitForCompletion: waitForCompletion,
-    );
-  }
-  if (!(Platform.isWindows || Platform.isAndroid)) return false;
-  return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
-    'bytes': Uint8List.fromList(wavBytes),
-    'waitForCompletion': waitForCompletion,
-  });
-}
+}) => wavBytes.isEmpty
+    ? Future<bool>.value(false)
+    : Platform.isLinux
+    ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
+    : (Platform.isWindows || Platform.isAndroid)
+    ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
+        'bytes': Uint8List.fromList(wavBytes),
+        'waitForCompletion': waitForCompletion,
+      })
+    : Future<bool>.value(false);
 
 Future<bool> playLinuxWavBytesImpl(
   List<int> wavBytes, {

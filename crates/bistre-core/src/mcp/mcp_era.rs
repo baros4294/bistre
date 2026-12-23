@@ -224,12 +224,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
             let supported = resp
                 .pointer("/result/supportedVersions")
                 .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::McpRequestFailed,
-                        "mcp_discover_no_versions",
-                    )
-                })?;
+                .ok_or_else(|| crate::tool_spill::err_mcp("mcp_discover_no_versions"))?;
             if supported
                 .iter()
                 .any(|v| v.as_str() == Some(MCP_PROTOCOL_2026))
@@ -314,14 +309,8 @@ pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
     })?;
     match result.get("resultType").and_then(Value::as_str) {
         None | Some("complete") => Ok(result),
-        Some("input_required") => Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_input_required",
-        )),
-        Some(_) => Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            "mcp_result_type_unknown",
-        )),
+        Some("input_required") => Err(crate::tool_spill::err_mcp("mcp_input_required")),
+        Some(_) => Err(crate::tool_spill::err_mcp("mcp_result_type_unknown")),
     }
 }
 

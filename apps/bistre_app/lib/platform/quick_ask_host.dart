@@ -50,13 +50,12 @@ class BistreQuickAskHost {
       ? debugInvokeOverride!(method, args)
       : invokeHostMethod<bool>(_channel, method, args: args, fallback: false);
 
-  static bool get _canInvoke =>
-      debugInvokeOverride != null || Platform.isWindows || Platform.isLinux;
-
   static Future<bool> _invokeDesktop(
     String method, [
     Map<String, Object?>? args,
-  ]) => _canInvoke ? _invokeBool(method, args) : Future<bool>.value(false);
+  ]) => (debugInvokeOverride != null || Platform.isWindows || Platform.isLinux)
+      ? _invokeBool(method, args)
+      : Future<bool>.value(false);
 
   static Map<String, Object?> _activationArgs(String? token) =>
       <String, Object?>{
@@ -69,9 +68,7 @@ class BistreQuickAskHost {
   }
 
   static void _notify<T>(Set<void Function(T)> set, T value) {
-    for (final cb in List<void Function(T)>.of(set)) {
-      cb(value);
-    }
+    for (final cb in List<void Function(T)>.of(set)) cb(value);
   }
 
   /// Dispatches Quick Ask host callbacks received on `bistre/desktop_host`.
@@ -84,13 +81,10 @@ class BistreQuickAskHost {
           _notify(_quickAskBoundsListeners, b);
         }
       case 'onOpenThreadFromQuickAsk':
-        final raw = call.arguments;
-        _notify(
-          _openThreadFromQuickAskListeners,
-          raw is Map<Object?, Object?>
-              ? (raw['threadId'] as String? ?? '')
-              : '',
-        );
+        final id = call.arguments is Map
+            ? (call.arguments as Map)['threadId']
+            : null;
+        _notify(_openThreadFromQuickAskListeners, id is String ? id : '');
       default:
         return false;
     }

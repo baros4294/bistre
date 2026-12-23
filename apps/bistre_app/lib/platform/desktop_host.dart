@@ -64,7 +64,7 @@ class BistreDesktopHost {
 
   static VoidCallback _addListener<T>(Set<T> listeners, T callback) {
     listeners.add(callback);
-    _ensureChannelHandler();
+    ensureChannelHandler();
     return () => listeners.remove(callback);
   }
 
@@ -105,12 +105,10 @@ class BistreDesktopHost {
     }
   }
 
-  static void ensureChannelHandler() => _ensureChannelHandler();
-
   static bool get _isDesktop => Platform.isWindows || Platform.isLinux;
   static bool get _isSupported => _isDesktop || Platform.isAndroid;
 
-  static void _ensureChannelHandler() {
+  static void ensureChannelHandler() {
     if (_channelHandlerAttached || !_isSupported) return;
     _channelHandlerAttached = true;
     _channel.setMethodCallHandler(_handleHostCall);
@@ -182,17 +180,16 @@ class BistreDesktopHost {
         combo,
         quickEntryRefused,
       );
-      return;
+    } else if (Platform.isWindows) {
+      BistreQuickAskHost.quickEntryUnsupported.value = false;
+      final ok = await _invoke<bool?>(
+        'setQuickEntryHotkey',
+        args: {'combo': combo},
+        fallback: null,
+      );
+      // Only the host's `false` means another app holds the combo; the notice says so.
+      quickEntryRefused.value = combo.isNotEmpty && ok == false;
     }
-    if (!Platform.isWindows) return;
-    BistreQuickAskHost.quickEntryUnsupported.value = false;
-    final ok = await _invoke<bool?>(
-      'setQuickEntryHotkey',
-      args: {'combo': combo},
-      fallback: null,
-    );
-    // Only the host's `false` means another app holds the combo; the notice says so.
-    quickEntryRefused.value = combo.isNotEmpty && ok == false;
   }
 
   /// The files or the picture (PNG/JPEG/WebP bytes, at most [kMaxPastedImageBytes]) copied to the
@@ -217,22 +214,23 @@ class BistreDesktopHost {
       return (files: const <String>[], png: null);
     }
     final raw = await _invoke<Object?>('clipboardAttachments', fallback: null);
-    final files = <String>[];
+    if (raw is! Map<Object?, Object?>) {
+      return (files: const <String>[], png: null);
+    }
+    final files = [
+      if (raw['files'] case final List<Object?> listed)
+        ...listed.whereType<String>().where((p) => p.isNotEmpty),
+    ];
     Uint8List? png;
-    if (raw is Map<Object?, Object?>) {
-      if (raw['files'] case final List<Object?> listed) {
-        files.addAll(listed.whereType<String>().where((p) => p.isNotEmpty));
-      }
-      final b64 = raw['png'];
-      // Base64 holds 3 bytes in every 4 characters.
-      if (b64 is String &&
-          b64.isNotEmpty &&
-          b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
-        try {
-          png = base64Decode(b64);
-        } on FormatException catch (e) {
-          _logNonFatal('clipboard_base64', e.message);
-        }
+    final b64 = raw['png'];
+    // Base64 holds 3 bytes in every 4 characters.
+    if (b64 is String &&
+        b64.isNotEmpty &&
+        b64.length ~/ 4 * 3 <= kMaxPastedImageBytes) {
+      try {
+        png = base64Decode(b64);
+      } on FormatException catch (e) {
+        _logNonFatal('clipboard_base64', e.message);
       }
     }
     return (files: files, png: png);
@@ -363,15 +361,13 @@ class BistreDesktopHost {
     Map<String, String>? environment,
     String? resolvedExecutable,
   }) {
-    final env = environment ?? Platform.environment;
-    final appImage = (env['APPIMAGE'] ?? '').trim();
-    if (appImage.isNotEmpty &&
-        appImage.startsWith('/') &&
-        !appImage.startsWith('/tmp/.mount_') &&
-        !RegExp(r'[\r\n\x00]').hasMatch(appImage)) {
-      return appImage;
-    }
-    return resolvedExecutable ?? Platform.resolvedExecutable;
+    final appImage = ((environment ?? Platform.environment)['APPIMAGE'] ?? '')
+        .trim();
+    return appImage.startsWith('/') &&
+            !appImage.startsWith('/tmp/.mount_') &&
+            !RegExp(r'[\r\n\x00]').hasMatch(appImage)
+        ? appImage
+        : (resolvedExecutable ?? Platform.resolvedExecutable);
   }
 
   static bool _writeLinuxAutostartSync(String configDir, String? content) {
@@ -549,14 +545,13 @@ class BistreDesktopHost {
   /// The normalized link when [url] is `http(s)` with a host and no login, the only links
   /// Bistre hands to a browser; `null` otherwise.
   static String? webLink(String url) {
-    final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty) {
-      return null;
-    }
-    return uri.toString();
+    final u = Uri.tryParse(url.trim());
+    return u != null &&
+            (u.scheme == 'http' || u.scheme == 'https') &&
+            u.host.isNotEmpty &&
+            u.userInfo.isEmpty
+        ? u.toString()
+        : null;
   }
 
   /// Opens a web page in the default browser; `false` when it was not opened.
@@ -702,15 +697,15 @@ class BistreDesktopHost {
   }
 
   static void _sweepStaleChimeDirsSync(String tempPath) {
-    var scanned = 0;
-    var swept = 0;
+    var scanned = 0, swept = 0;
     for (final entity in Directory(tempPath).listSync(followLinks: false)) {
       if (++scanned > _kMaxTempDirScan || swept >= _kMaxStaleChimeSweep) break;
       if (entity is! Directory || FileSystemEntity.isLinkSync(entity.path)) {
         continue;
       }
-      final segs = entity.uri.pathSegments.where((s) => s.isNotEmpty);
-      final name = segs.lastOrNull;
+      final name = entity.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .lastOrNull;
       if (name == null || !name.startsWith(_kChimeTempPrefix)) continue;
       swept++;
       _deleteChimeDirSync(entity.path);

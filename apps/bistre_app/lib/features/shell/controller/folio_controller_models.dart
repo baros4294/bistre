@@ -160,17 +160,14 @@ class FolioChatActionState {
 
 /// The open chat's files, Bistre's own skills, the saved prompts, and a pending erase.
 class FolioLibraryState {
-  final AsyncLoadSlot chatFilesSlot = AsyncLoadSlot();
-  final AsyncLoadSlot checkpointsSlot = AsyncLoadSlot();
+  final chatFilesSlot = AsyncLoadSlot(), checkpointsSlot = AsyncLoadSlot();
   List<EngineChatFile> chatFiles = const <EngineChatFile>[];
   List<EngineSkillIndex> appSkills = const <EngineSkillIndex>[];
   List<EnginePromptTemplate> promptTemplates = const <EnginePromptTemplate>[];
   List<PromptPreset> presets = const <PromptPreset>[];
   String? presetsSourceJson;
-  bool loaded = false,
-      promptsLoaded = false,
-      wipePending = false,
-      installingSkill = false;
+  bool loaded = false, promptsLoaded = false, wipePending = false;
+  bool installingSkill = false;
 }
 
 /// What the Android foreground service should do.
@@ -319,12 +316,11 @@ L10nKey exportFileFilterKey(String format) => switch (format.toLowerCase()) {
 
 /// Builds a safe default filename for a thread export in [format] (`markdown`, `html`, or `json`).
 String defaultExportFileName(String? title, String format) {
-  final ext = exportFileExtension(format);
-  final safeTitle = (title ?? 'bistre-chat')
+  final s = (title ?? 'bistre-chat')
       .replaceAll(RegExp(r'[^a-zA-Z0-9_\- ]'), '')
       .trim()
       .replaceAll(' ', '-');
-  return '${safeTitle.isEmpty ? 'bistre-chat' : safeTitle}.$ext';
+  return '${s.isEmpty ? 'bistre-chat' : s}.${exportFileExtension(format)}';
 }
 
 /// Shared async error-handling helpers for `FolioController` mixins.
