@@ -484,17 +484,6 @@ impl InProcessEngine {
         .await
     }
 
-    /// A page of `thread_id`'s nodes before `before_node_id`, oldest first (see storage).
-    pub(crate) fn list_nodes_window_inner(
-        &self,
-        thread_id: &str,
-        before_node_id: Option<&str>,
-        limit: usize,
-    ) -> BistreResult<Vec<NodeRecord>> {
-        self.storage
-            .list_nodes_window(thread_id, before_node_id, limit)
-    }
-
     /// Returns a monotonic history revision for `thread_id`.
     pub(crate) fn thread_history_rev_inner(&self, thread_id: &str) -> BistreResult<i64> {
         self.storage.thread_history_rev(thread_id)
