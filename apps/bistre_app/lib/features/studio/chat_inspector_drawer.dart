@@ -31,18 +31,14 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
       _chatLimitCtrl = TextEditingController();
   final _promptFocus = FocusNode(), _chatLimitFocus = FocusNode();
   String? _syncedThreadId, _pendingPromptTid, _pendingPromptText;
-  int? _syncedChatCap, _previewTempMilli, _previewMaxTok, _previewTopPMilli;
+  int? _syncedChatCap;
   bool _chatLimitInvalid = false, _generationOpen = false, _actionsOpen = false;
+  final List<int?> _preview = <int?>[null, null, null];
 
   /// Edits typed per chat whose save is not confirmed yet. Switching chats never
   /// replaces them with an older stored value; an entry goes once the chat stores it.
   final Map<String, String> _unsavedPrompt = <String, String>{};
   static const Duration _kPromptSaveDebounce = Duration(milliseconds: 300);
-  static List<Widget> _div(double t, double b) => [
-    SizedBox(height: t),
-    const FolioDivider(),
-    SizedBox(height: b),
-  ];
   Timer? _promptDebounce;
 
   @override
@@ -120,7 +116,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     _syncedThreadId = t.id;
     _actionsOpen = false;
     _generationOpen = _numericOverrideCount(t) > 0;
-    _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
+    _preview.fillRange(0, 3, null);
     _promptCtrl.text = _unsavedPrompt[t.id] ?? storedPrompt;
   }
 
@@ -176,85 +172,88 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     FolioController ctrl,
     EngineThread? thread,
   ) {
-    final defaultLabel = l10n.t(L10nKey.settingsAssistantsParamsDefault);
-    Widget row(
-      L10nKey labelKey,
-      int? raw,
-      (double, double, double, double, bool) cfg,
-      int? Function() getP,
-      void Function(int?) setP,
-      Future<void> Function(int) save,
-    ) {
-      final (def, min, max, step, milli) = cfg;
-      final lbl = l10n.t(labelKey);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              InkText.caption(lbl, color: theme.inkSecondary).exp,
-              InkText.caption(
-                raw == null
-                    ? defaultLabel
-                    : (milli ? (raw / 1000.0).toStringAsFixed(2) : '$raw'),
-                color: theme.accentBrass,
-              ),
-            ],
-          ),
-          BistreSlider(
-            value: milli
-                ? (raw ?? def.round()) / 1000.0
-                : (raw ?? def).toDouble().clamp(min, max),
-            min: min,
-            max: max,
-            step: step,
-            semanticsLabel: lbl,
-            unset: raw == null,
-            valueLabel: raw == null ? defaultLabel : null,
-            onChanged: (v) =>
-                setState(() => setP((milli ? v * 1000 : v).round())),
-            onChangeEnd: (v) {
-              final next = (milli ? v * 1000 : v).round();
-              setState(() => setP(next));
-              _commitPreview(
-                save(next),
-                () => getP() == next,
-                () => setP(null),
-              );
-            },
-          ),
-        ],
-      );
-    }
-
+    final def = l10n.t(L10nKey.settingsAssistantsParamsDefault);
+    final specs = [
+      (
+        L10nKey.settingsAssistantsTemperature,
+        _preview[0] ?? thread?.temperatureMilli,
+        700,
+        1000.0,
+        0.0,
+        2.0,
+        0.05,
+        (int n) => ctrl.updateActiveThreadOverrides(temperatureMilli: n),
+      ),
+      (
+        L10nKey.settingsAssistantsMaxTokens,
+        _preview[1] ?? thread?.maxOutputTokens,
+        4096,
+        1.0,
+        256.0,
+        32768.0,
+        256.0,
+        (int n) => ctrl.updateActiveThreadOverrides(maxOutputTokens: n),
+      ),
+      (
+        L10nKey.settingsAssistantsTopP,
+        _preview[2] ?? thread?.topPMilli,
+        1000,
+        1000.0,
+        0.1,
+        1.0,
+        0.05,
+        (int n) => ctrl.updateActiveThreadOverrides(topPMilli: n),
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        row(
-          L10nKey.settingsAssistantsTemperature,
-          _previewTempMilli ?? thread?.temperatureMilli,
-          (700, 0.0, 2.0, 0.05, true),
-          () => _previewTempMilli,
-          (v) => _previewTempMilli = v,
-          (n) => ctrl.updateActiveThreadOverrides(temperatureMilli: n),
-        ),
-        row(
-          L10nKey.settingsAssistantsMaxTokens,
-          _previewMaxTok ?? thread?.maxOutputTokens,
-          (4096, 256, 32768, 256, false),
-          () => _previewMaxTok,
-          (v) => _previewMaxTok = v,
-          (n) => ctrl.updateActiveThreadOverrides(maxOutputTokens: n),
-        ),
-        row(
-          L10nKey.settingsAssistantsTopP,
-          _previewTopPMilli ?? thread?.topPMilli,
-          (1000, 0.1, 1.0, 0.05, true),
-          () => _previewTopPMilli,
-          (v) => _previewTopPMilli = v,
-          (n) => ctrl.updateActiveThreadOverrides(topPMilli: n),
-        ),
+        for (var i = 0; i < specs.length; i++)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  InkText.caption(
+                    l10n.t(specs[i].$1),
+                    color: theme.inkSecondary,
+                  ).exp,
+                  InkText.caption(
+                    specs[i].$2 == null
+                        ? def
+                        : specs[i].$4 == 1.0
+                        ? '${specs[i].$2}'
+                        : (specs[i].$2! / specs[i].$4).toStringAsFixed(2),
+                    color: theme.accentBrass,
+                  ),
+                ],
+              ),
+              BistreSlider(
+                value: ((specs[i].$2 ?? specs[i].$3) / specs[i].$4).clamp(
+                  specs[i].$5,
+                  specs[i].$6,
+                ),
+                min: specs[i].$5,
+                max: specs[i].$6,
+                step: specs[i].$7,
+                semanticsLabel: l10n.t(specs[i].$1),
+                unset: specs[i].$2 == null,
+                valueLabel: specs[i].$2 == null ? def : null,
+                onChanged: (v) =>
+                    setState(() => _preview[i] = (v * specs[i].$4).round()),
+                onChangeEnd: (v) {
+                  final next = (v * specs[i].$4).round();
+                  setState(() => _preview[i] = next);
+                  _commitPreview(
+                    specs[i].$8(next),
+                    () => _preview[i] == next,
+                    () => _preview[i] = null,
+                  );
+                },
+              ),
+            ],
+          ),
         if (thread?.hasAnyOverride == true)
           EngravedButton(
             label: l10n.t(L10nKey.chatInspectorResetParams),
@@ -262,10 +261,9 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
             onPressed: () {
               _promptDebounce?.cancel();
               _pendingPromptTid = _pendingPromptText = null;
-              _previewTempMilli = _previewMaxTok = _previewTopPMilli = null;
+              _preview.fillRange(0, 3, null);
               _promptCtrl.clear();
-              final id = _syncedThreadId;
-              if (id != null) _unsavedPrompt[id] = '';
+              if (_syncedThreadId case final id?) _unsavedPrompt[id] = '';
               unawaited(ctrl.resetActiveThreadOverrides());
             },
           ),
@@ -298,6 +296,21 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     final (inTok, outTok, micros, pinnedCount) = _usageAndPinned(ctrl, thread);
     final numericOverrides = _numericOverrideCount(thread);
 
+    Widget disc(
+      L10nKey lbl,
+      bool open,
+      VoidCallback onToggle,
+      Widget child, [
+      String? badge,
+    ]) => buildInspectorDisclosure(
+      theme,
+      label: l10n.t(lbl),
+      badge: badge,
+      open: open,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onToggle: onToggle,
+      child: child,
+    );
     return FolioFadeSlide(
       beginOffset: const Offset(0.04, 0),
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -337,12 +350,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                           ),
                         ],
                       ),
-                      ..._div(14, 14),
+                      BistreSpacing.symV(14).pad(const FolioDivider()),
                     ],
-                    if (thread != null && ctrl.projects.isNotEmpty) ...[
-                      buildInspectorProjectDropdown(theme, l10n, ctrl, thread),
-                      const SizedBox(height: 16),
-                    ],
+                    if (thread != null && ctrl.projects.isNotEmpty)
+                      BistreSpacing.only(b: 16).pad(
+                        buildInspectorProjectDropdown(
+                          theme,
+                          l10n,
+                          ctrl,
+                          thread,
+                        ),
+                      ),
                     InkText.caption(
                       l10n.t(L10nKey.chatInspectorOverridePrompt),
                       isHeader: true,
@@ -373,7 +391,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       },
                     ),
                     if (thread != null) ...[
-                      ..._div(16, 16),
+                      BistreSpacing.symV(16).pad(const FolioDivider()),
                       buildInspectorUsageSpend(
                         theme,
                         l10n,
@@ -382,39 +400,31 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                         _chatLimitFocus,
                         hasActiveLimit: ctrl.activeChatSpendLimitMicros != null,
                         limitInvalid: _chatLimitInvalid,
-                        onLimitChanged: () {
-                          if (_chatLimitInvalid) {
-                            setState(() => _chatLimitInvalid = false);
-                          }
-                        },
+                        onLimitChanged: () => _chatLimitInvalid
+                            ? setState(() => _chatLimitInvalid = false)
+                            : null,
                         onApplyLimit: _applyChatLimit,
                         onRemoveLimit: _removeChatLimit,
                       ),
                     ],
-                    ..._div(16, 8),
-                    buildInspectorDisclosure(
-                      theme,
-                      label: l10n.t(L10nKey.chatInspectorGenerationParams),
-                      badge: numericOverrides > 0
+                    BistreSpacing.steb(0, 16, 0, 8).pad(const FolioDivider()),
+                    disc(
+                      L10nKey.chatInspectorGenerationParams,
+                      _generationOpen,
+                      () => setState(() => _generationOpen = !_generationOpen),
+                      _buildGenerationSliders(theme, l10n, ctrl, thread),
+                      numericOverrides > 0
                           ? l10n.t(L10nKey.chatInspectorGenerationCustomCount, {
                               'count': numericOverrides,
                             })
                           : null,
-                      open: _generationOpen,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onToggle: () =>
-                          setState(() => _generationOpen = !_generationOpen),
-                      child: _buildGenerationSliders(theme, l10n, ctrl, thread),
                     ),
                     const SizedBox(height: 4),
-                    buildInspectorDisclosure(
-                      theme,
-                      label: l10n.t(L10nKey.chatInspectorConversationActions),
-                      open: _actionsOpen,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onToggle: () =>
-                          setState(() => _actionsOpen = !_actionsOpen),
-                      child: buildInspectorActions(theme, l10n, ctrl),
+                    disc(
+                      L10nKey.chatInspectorConversationActions,
+                      _actionsOpen,
+                      () => setState(() => _actionsOpen = !_actionsOpen),
+                      buildInspectorActions(theme, l10n, ctrl),
                     ),
                   ],
                 ),

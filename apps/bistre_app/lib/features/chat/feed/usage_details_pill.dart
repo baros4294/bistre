@@ -257,7 +257,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                       ],
                     ),
                   const FolioDivider(),
-                  buildUsageBreakdownRows(context, u),
+                  buildUsageBreakdownRows(ctx, u),
                 ],
               );
             },

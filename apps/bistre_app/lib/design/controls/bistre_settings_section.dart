@@ -127,43 +127,37 @@ class BistreSettingsSection extends StatelessWidget {
 }
 
 /// Row-level lazy sliver counterpart to [BistreSettingsSection] for `CustomScrollView` pages.
-///
-/// Builds only rows currently within the viewport + `cacheExtent`, painting one shared card
-/// background, hairline outline, and shadow via `DecoratedSliver`.
 Widget buildSliverSettingsSection(
-  BuildContext context, {
+  BistreThemeData theme, {
   String title = '',
   String? subtitle,
   required int itemCount,
   required IndexedWidgetBuilder itemBuilder,
-}) {
-  final theme = BistreTheme.of(context);
-  return SliverMainAxisGroup(
-    slivers: [
-      if (title.isNotEmpty)
-        SliverToBoxAdapter(
-          child: BistreSpacing.only(b: BistreSpacing.s12)
-              .pad(_buildSectionHeading(theme, title, subtitle)),
-        ),
-      DecoratedSliver(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: theme.borderHairline),
-          boxShadow: theme.cardShadow,
-        ),
-        sliver: SliverPadding(
-          padding: const EdgeInsetsDirectional.all(1),
-          sliver: SliverList.separated(
-            itemCount: itemCount,
-            separatorBuilder: (_, _) => const FolioDivider(),
-            itemBuilder: itemBuilder,
-          ),
+}) => SliverMainAxisGroup(
+  slivers: [
+    if (title.isNotEmpty)
+      SliverToBoxAdapter(
+        child: BistreSpacing.only(b: BistreSpacing.s12)
+            .pad(_buildSectionHeading(theme, title, subtitle)),
+      ),
+    DecoratedSliver(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.borderHairline),
+        boxShadow: theme.cardShadow,
+      ),
+      sliver: SliverPadding(
+        padding: const EdgeInsetsDirectional.all(1),
+        sliver: SliverList.separated(
+          itemCount: itemCount,
+          separatorBuilder: (_, _) => const FolioDivider(),
+          itemBuilder: itemBuilder,
         ),
       ),
-    ],
-  );
-}
+    ),
+  ],
+);
 
 /// Clean standardized row inside a `BistreSettingsSection` or `SliverSettingsSection`.
 class BistreSettingRow extends StatelessWidget {
