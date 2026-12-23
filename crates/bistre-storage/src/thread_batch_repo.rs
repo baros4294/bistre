@@ -22,54 +22,47 @@ fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn delete_thread_rows_in_tx(tx: &rusqlite::Transaction<'_>, thread_id: &str) -> BistreResult<bool> {
+pub(crate) fn delete_thread_rows_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: &str,
+) -> BistreResult<Option<bool>> {
     if query_exists(
         tx,
         "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id = ?1)",
         thread_id,
     )? {
-        exec_cached(
-            tx,
+        for sql in [
             "DELETE FROM tool_execution_intents WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-            [thread_id],
-        )?;
-        exec_cached(
-            tx,
             "DELETE FROM run_steps WHERE run_id IN (SELECT id FROM agent_runs WHERE thread_id = ?1)",
-            [thread_id],
-        )?;
-        exec_cached(
-            tx,
             "DELETE FROM agent_runs WHERE thread_id = ?1",
-            [thread_id],
-        )?;
+        ] {
+            exec_cached(tx, sql, [thread_id])?;
+        }
     }
-    exec_cached(
-        tx,
+    for sql in [
         "DELETE FROM engine_events_log WHERE thread_id = ?1",
-        [thread_id],
-    )?;
-    exec_cached(
-        tx,
         "DELETE FROM memory_entries WHERE scope = 'thread' AND scope_id = ?1",
-        [thread_id],
+    ] {
+        exec_cached(tx, sql, [thread_id])?;
+    }
+    let had_nodes = query_exists(
+        tx,
+        "SELECT EXISTS(SELECT 1 FROM nodes WHERE thread_id = ?1)",
+        thread_id,
     )?;
     if exec_cached(tx, "DELETE FROM threads WHERE id = ?1", [thread_id])? == 0 {
-        return Ok(false);
+        return Ok(None);
     }
     delete_thread_kv_meta_batched(tx, thread_id)?;
-    Ok(true)
+    Ok(Some(had_nodes))
 }
 
-fn exec_batch<F>(
+fn exec_batch(
     tx: &rusqlite::Transaction<'_>,
     sql: &str,
     ids: &[String],
-    mut run: F,
-) -> BistreResult<u32>
-where
-    F: FnMut(&mut rusqlite::CachedStatement<'_>, &str) -> rusqlite::Result<usize>,
-{
+    mut run: impl FnMut(&mut rusqlite::CachedStatement<'_>, &str) -> rusqlite::Result<usize>,
+) -> BistreResult<u32> {
     let mut stmt = tx.prepare_cached(sql).map_err(map_sqlite_err)?;
     let mut total = 0u32;
     for id in ids {
@@ -144,7 +137,7 @@ impl StorageHandle {
             let tx = immediate_tx(conn)?;
             let mut count = 0u32;
             for id in &ids {
-                if delete_thread_rows_in_tx(&tx, id)? {
+                if delete_thread_rows_in_tx(&tx, id)?.is_some() {
                     count = count.saturating_add(1);
                 }
             }

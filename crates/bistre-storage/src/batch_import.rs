@@ -243,11 +243,9 @@ fn apply_kv_mutations(
 }
 
 fn id_or_v7(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        Uuid::now_v7().to_string()
-    } else {
-        trimmed.to_owned()
+    match raw.trim() {
+        "" => Uuid::now_v7().to_string(),
+        trimmed => trimmed.to_owned(),
     }
 }
 
@@ -256,13 +254,19 @@ fn apply_projects(tx: &Transaction<'_>, projects: &[ProjectRecord], now: i64) ->
         if proj.name.trim().is_empty() || proj.id == DEFAULT_WORKSPACE_ID {
             continue;
         }
-        let id = id_or_v7(&proj.id);
         let created = if proj.created_at_ms > 0 {
             proj.created_at_ms
         } else {
             now
         };
-        upsert_workspace_on(tx, &id, proj.name.trim(), None, &proj.instructions, created)?;
+        upsert_workspace_on(
+            tx,
+            &id_or_v7(&proj.id),
+            proj.name.trim(),
+            None,
+            &proj.instructions,
+            created,
+        )?;
     }
     Ok(())
 }

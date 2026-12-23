@@ -12,7 +12,7 @@ use crate::engine::continuation_plan::{
 use crate::engine::continuation_segments::materialize_continuation_turns;
 use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
-use crate::replay_policy::{ChainPlan, ReplayContext, TurnOriginMeta};
+use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
     PromptBudget, TurnHistoryOptions, build_frozen_system_prompt, compact_before_send,
     history_open_permitted, load_thread_mode, near_context_limit, project_turn_history_with_mode,
@@ -252,13 +252,12 @@ impl DurableRun<'_> {
         if let Some(ref acc) = self.accumulated_res {
             let remaining_context_tokens =
                 ctx_window.map(|win| win.saturating_sub(token_est.total()));
-            let fallback_origin = TurnOriginMeta {
-                dialect: self.provider.dialect,
-                provider_id: self.provider.id.clone(),
-                model_id: self.model.to_owned(),
-                system_hash: replay_ctx.system_hash.clone(),
-                tools_hash: replay_ctx.tools_hash.clone(),
-            };
+            let fallback_origin = crate::run_commit::fallback_origin(
+                self.provider,
+                self.model,
+                replay_ctx.system_hash.clone(),
+                replay_ctx.tools_hash.clone(),
+            );
             let plan = plan_continuation(&ContinuationInputs {
                 dialect: self.provider.dialect,
                 is_openrouter: bistre_protocol::dialect::is_openrouter_base(

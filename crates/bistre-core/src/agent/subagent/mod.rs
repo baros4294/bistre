@@ -10,3 +10,6 @@ pub(crate) mod worktree_overlay;
 
 pub(crate) use control::{SubagentRuntimeRegistry, reconcile_stopped_transcript};
 pub(crate) use scheduler::{AdaptiveScheduler, WorkspaceEnvRegistry};
+
+#[cfg(test)]
+mod crash_resilience_tests;
