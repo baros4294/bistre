@@ -154,7 +154,7 @@ void registerTypographyTabularAndScalingTests() {
                 usage: usage,
                 summaryText: '↑418 ↓246 \$0.0031',
               ),
-              const UsageBreakdownRows(usage: usage),
+              Builder(builder: (ctx) => buildUsageBreakdownRows(ctx, usage)),
               const ContextGaugeRing(usage: breakdown, limitTokens: 128000),
               ContextBreakdownPanel(
                 breakdown: breakdown,

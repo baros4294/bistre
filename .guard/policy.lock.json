@@ -35,7 +35,7 @@
   "dir_file_count_allowlist": {},
   "subsystem_sloc_ratchets": {
     "apps/bistre_app/lib": 80846,
-    "crates/bistre-core": 62210,
+    "crates/bistre-core": 62238,
     "crates/bistre-daemon": 2942,
     "crates/bistre-storage": 9310
   },
