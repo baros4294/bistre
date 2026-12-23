@@ -174,10 +174,7 @@ pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> Bist
             DiagnosticKey::NetworkDestinationBlocked,
             "provider_https_required",
         )),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "provider_url_scheme",
-        )),
+        _ => Err(crate::tool_spill::err_invalid("provider_url_scheme")),
     }
 }
 

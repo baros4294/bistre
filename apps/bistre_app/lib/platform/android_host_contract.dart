@@ -26,18 +26,18 @@ Future<T> invokeHostChannel<T>(
 class AndroidHostContract {
   const AndroidHostContract._();
 
-  static const String desktopHostChannel = 'bistre/desktop_host';
-  static const String powerGuardChannel = 'dev.bistre.app/power_guard';
+  static const desktopHostChannel = 'bistre/desktop_host';
+  static const powerGuardChannel = 'dev.bistre.app/power_guard';
 
   // Host-to-Dart callbacks emitted on `bistre/desktop_host`.
-  static const String callbackSharedText = 'onSharedText';
-  static const String callbackWorkspaceSyncResult = 'onWorkspaceSyncResult';
-  static const String callbackPendingPickerResult = 'onPendingPickerResult';
-  static const String callbackFilesDropped = 'onFilesDropped';
-  static const String callbackMicPcmChunk = 'onMicPcmChunk';
-  static const String callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
+  static const callbackSharedText = 'onSharedText';
+  static const callbackWorkspaceSyncResult = 'onWorkspaceSyncResult';
+  static const callbackPendingPickerResult = 'onPendingPickerResult';
+  static const callbackFilesDropped = 'onFilesDropped';
+  static const callbackMicPcmChunk = 'onMicPcmChunk';
+  static const callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
 
-  static const Set<String> androidDesktopHostCallbacks = <String>{
+  static const androidDesktopHostCallbacks = <String>{
     callbackSharedText,
     callbackWorkspaceSyncResult,
     callbackPendingPickerResult,
@@ -47,41 +47,30 @@ class AndroidHostContract {
   };
 
   // Dart-to-Host cold-start replay method on `bistre/desktop_host`.
-  static const String methodConsumePendingSharedText =
-      'consumePendingSharedText';
+  static const methodConsumePendingSharedText = 'consumePendingSharedText';
 
   // `onPendingPickerResult` payload keys and kinds.
-  static const String pickerKeyKind = 'kind';
-  static const String pickerKeyPath = 'path';
-  static const String pickerKindFile = 'file';
-  static const String pickerKindFolder = 'folder';
-  static const String pickerKindSave = 'save';
+  static const pickerKeyKind = 'kind', pickerKeyPath = 'path';
+  static const pickerKindFile = 'file', pickerKindFolder = 'folder';
+  static const pickerKindSave = 'save';
 
   // `onWorkspaceSyncResult` report item keys.
-  static const String syncKeyOk = 'ok';
-  static const String syncKeyMirrorPath = 'mirrorPath';
-  static const String syncKeyCreated = 'created';
-  static const String syncKeyUpdated = 'updated';
-  static const String syncKeyDeleted = 'deleted';
-  static const String syncKeySkipped = 'skipped';
-  static const String syncKeyConflicts = 'conflicts';
-  static const String syncKeyError = 'error';
-  static const String syncConflictKeyPath = 'path';
-  static const String syncConflictKeyReason = 'reason';
+  static const syncKeyOk = 'ok', syncKeyMirrorPath = 'mirrorPath';
+  static const syncKeyCreated = 'created', syncKeyUpdated = 'updated';
+  static const syncKeyDeleted = 'deleted', syncKeySkipped = 'skipped';
+  static const syncKeyConflicts = 'conflicts', syncKeyError = 'error';
+  static const syncConflictKeyPath = 'path', syncConflictKeyReason = 'reason';
 
   // `dev.bistre.app/power_guard` method, callback, and `startAgentService` argument keys.
-  static const String methodStartAgentService = 'startAgentService';
-  static const String callbackPowerEvent = 'onPowerEvent';
-  static const String powerEventKeyEvent = 'event';
+  static const methodStartAgentService = 'startAgentService';
+  static const callbackPowerEvent = 'onPowerEvent',
+      powerEventKeyEvent = 'event';
+  static const argActiveCount = 'activeCount', argSummary = 'summary';
+  static const argHoldLocks = 'holdLocks', argKeepReady = 'keepReady';
+  static const argNeedsMic = 'needsMic';
+  static const argNeedsMediaPlayback = 'needsMediaPlayback';
 
-  static const String argActiveCount = 'activeCount';
-  static const String argSummary = 'summary';
-  static const String argHoldLocks = 'holdLocks';
-  static const String argKeepReady = 'keepReady';
-  static const String argNeedsMic = 'needsMic';
-  static const String argNeedsMediaPlayback = 'needsMediaPlayback';
-
-  static const Set<String> startAgentServiceArgs = <String>{
+  static const startAgentServiceArgs = <String>{
     argActiveCount,
     argSummary,
     argHoldLocks,
@@ -102,11 +91,11 @@ class AndroidPendingPickerResult {
 
   static AndroidPendingPickerResult? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final kind = _str(raw, AndroidHostContract.pickerKeyKind);
-    final path = _str(raw, AndroidHostContract.pickerKeyPath);
-    return (kind.isEmpty || path.isEmpty)
+    final k = _str(raw, AndroidHostContract.pickerKeyKind);
+    final p = _str(raw, AndroidHostContract.pickerKeyPath);
+    return k.isEmpty || p.isEmpty
         ? null
-        : AndroidPendingPickerResult(kind: kind, path: path);
+        : AndroidPendingPickerResult(kind: k, path: p);
   }
 }
 
@@ -121,11 +110,11 @@ class AndroidWorkspaceSyncConflict {
 
   static AndroidWorkspaceSyncConflict? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final path = _str(raw, AndroidHostContract.syncConflictKeyPath);
-    final reason = _str(raw, AndroidHostContract.syncConflictKeyReason);
-    return (path.isEmpty && reason.isEmpty)
+    final p = _str(raw, AndroidHostContract.syncConflictKeyPath);
+    final r = _str(raw, AndroidHostContract.syncConflictKeyReason);
+    return p.isEmpty && r.isEmpty
         ? null
-        : AndroidWorkspaceSyncConflict(path: path, reason: reason);
+        : AndroidWorkspaceSyncConflict(path: p, reason: r);
   }
 }
 
@@ -178,11 +167,10 @@ class AndroidWorkspaceSyncReport {
 class BistreAndroidHostCallbacks {
   const BistreAndroidHostCallbacks._();
 
-  static final _sharedTextListeners = <void Function(String)>{};
-  static final _workspaceSyncListeners =
+  static final _sharedText = <void Function(String)>{};
+  static final _workspaceSync =
       <void Function(List<AndroidWorkspaceSyncReport>)>{};
-  static final _pendingPickerListeners =
-      <void Function(AndroidPendingPickerResult)>{};
+  static final _pendingPicker = <void Function(AndroidPendingPickerResult)>{};
 
   static void _notify<T>(Set<void Function(T)> listeners, T value) {
     for (final cb in List<void Function(T)>.of(listeners)) {
@@ -193,21 +181,20 @@ class BistreAndroidHostCallbacks {
   static bool handleHostCall(MethodCall call) {
     switch (call.method) {
       case AndroidHostContract.callbackSharedText:
-        if (call.arguments case final String text when text.trim().isNotEmpty) {
-          _notify(_sharedTextListeners, text);
+        if (call.arguments case final String t when t.trim().isNotEmpty) {
+          _notify(_sharedText, t);
         }
-        return true;
       case AndroidHostContract.callbackWorkspaceSyncResult:
         final reports = AndroidWorkspaceSyncReport.parseList(call.arguments);
-        if (reports.isNotEmpty) _notify(_workspaceSyncListeners, reports);
-        return true;
+        if (reports.isNotEmpty) _notify(_workspaceSync, reports);
       case AndroidHostContract.callbackPendingPickerResult:
-        final parsed = AndroidPendingPickerResult.tryParse(call.arguments);
-        if (parsed != null) _notify(_pendingPickerListeners, parsed);
-        return true;
+        if (AndroidPendingPickerResult.tryParse(call.arguments) case final p?) {
+          _notify(_pendingPicker, p);
+        }
       default:
         return false;
     }
+    return true;
   }
 
   static VoidCallback attachAll({
@@ -216,18 +203,16 @@ class BistreAndroidHostCallbacks {
     void Function(AndroidPendingPickerResult)? onPendingPicker,
     VoidCallback? ensureHandler,
   }) {
-    if (onSharedText != null) _sharedTextListeners.add(onSharedText);
-    if (onWorkspaceSync != null) _workspaceSyncListeners.add(onWorkspaceSync);
-    if (onPendingPicker != null) _pendingPickerListeners.add(onPendingPicker);
-    if (onSharedText != null ||
-        onWorkspaceSync != null ||
-        onPendingPicker != null) {
+    if (onSharedText != null) _sharedText.add(onSharedText);
+    if (onWorkspaceSync != null) _workspaceSync.add(onWorkspaceSync);
+    if (onPendingPicker != null) _pendingPicker.add(onPendingPicker);
+    if ((onSharedText ?? onWorkspaceSync ?? onPendingPicker) != null) {
       ensureHandler?.call();
     }
     return () {
-      _sharedTextListeners.remove(onSharedText);
-      _workspaceSyncListeners.remove(onWorkspaceSync);
-      _pendingPickerListeners.remove(onPendingPicker);
+      _sharedText.remove(onSharedText);
+      _workspaceSync.remove(onWorkspaceSync);
+      _pendingPicker.remove(onPendingPicker);
     };
   }
 
@@ -238,11 +223,11 @@ class BistreAndroidHostCallbacks {
     bool? isAndroidOverride,
   }) async {
     if (!(isAndroidOverride ?? Platform.isAndroid)) return null;
-    final trimmed = (await invokeHostChannel<String?>(
+    final t = (await invokeHostChannel<String?>(
       channel,
       AndroidHostContract.methodConsumePendingSharedText,
       null,
     ))?.trim();
-    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    return t == null || t.isEmpty ? null : t;
   }
 }

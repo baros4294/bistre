@@ -187,25 +187,15 @@ class AndroidServicePlan {
   final bool run, holdLocks, keepReady, needsMic, needsMediaPlayback;
   final int activeCount;
 
-  @override
-  bool operator ==(Object other) =>
-      other is AndroidServicePlan &&
-      other.run == run &&
-      other.activeCount == activeCount &&
-      other.holdLocks == holdLocks &&
-      other.keepReady == keepReady &&
-      other.needsMic == needsMic &&
-      other.needsMediaPlayback == needsMediaPlayback;
+  Object get _key =>
+      (run, activeCount, holdLocks, keepReady, needsMic, needsMediaPlayback);
 
   @override
-  int get hashCode => Object.hash(
-    run,
-    activeCount,
-    holdLocks,
-    keepReady,
-    needsMic,
-    needsMediaPlayback,
-  );
+  bool operator ==(Object other) =>
+      other is AndroidServicePlan && other._key == _key;
+
+  @override
+  int get hashCode => _key.hashCode;
 }
 
 /// The service follows active runs, starting runs, active voice/TTS media, and running background

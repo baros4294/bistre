@@ -341,12 +341,9 @@ mixin FolioBootMixin on FolioControllerBase {
   void handleSharedText(String text) {
     final clean = text.trim();
     if (clean.isEmpty || session.disposed) return;
-    if (session.bootState != BootState.ready) {
-      final prev = session.pendingSharedText;
-      session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
-      return;
-    }
-    insertDraftText(clean);
+    if (session.bootState == BootState.ready) return insertDraftText(clean);
+    final prev = session.pendingSharedText;
+    session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
   }
 
   void handlePendingPickerResult(AndroidPendingPickerResult result) {
@@ -363,31 +360,30 @@ mixin FolioBootMixin on FolioControllerBase {
   }
 
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
-    if (session.disposed) return;
     final issues = reports.where((r) => r.hasIssue).toList(growable: false);
-    if (issues.isEmpty) return;
-    final hasConflict = issues.any((r) => r.conflicts.isNotEmpty);
+    if (session.disposed || issues.isEmpty) return;
     final detail = issues
         .take(4)
-        .map(
-          (r) => r.conflicts.isNotEmpty
-              ? '${r.mirrorPath}: ${r.conflicts.map((c) => '${c.path} (${c.reason})').join(', ')}'
-              : '${r.mirrorPath}: ${r.error ?? ''}',
-        )
+        .map((r) {
+          final msg = r.conflicts.isNotEmpty
+              ? r.conflicts.map((c) => '${c.path} (${c.reason})').join(', ')
+              : (r.error ?? '');
+          return '${r.mirrorPath}: $msg';
+        })
         .join(' | ');
+    final conflict = issues.any((r) => r.conflicts.isNotEmpty);
     session.setDiagnosticFor(
       null,
-      hasConflict ? 'diag.sync.conflict' : 'diag.sync.failed',
+      conflict ? 'diag.sync.conflict' : 'diag.sync.failed',
       detail: detail,
     );
     notify(StoreMask.sessionComposer);
   }
 }
 
-/// Notifies voice listeners and refreshes the Android foreground service when
-/// microphone or media-playback requirements change.
+/// Refreshes the Android foreground service when microphone or media-playback
+/// requirements change.
 void syncAndroidVoiceService(FolioControllerBase ctrl) {
-  ctrl.voiceState.value++;
   final m = ctrl.media;
   final live = m.liveVoiceSessionId != null || m.liveVoiceConnecting;
   final flags =

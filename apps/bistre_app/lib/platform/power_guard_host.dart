@@ -102,41 +102,30 @@ class BistrePowerGuardHost {
   }
 
   static Future<T> _invoke<T>(
-    MethodChannel channel,
+    MethodChannel ch,
     String method,
     T fallback, [
     Map<String, Object?>? args,
     bool? isAndroidOverride,
   ]) => !(isAndroidOverride ?? Platform.isAndroid)
       ? Future<T>.value(fallback)
-      : invokeHostChannel<T>(channel, method, fallback, args: args);
+      : invokeHostChannel<T>(ch, method, fallback, args: args);
 
   static Future<Map<Object?, Object?>?> _invokeMap(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-    bool? isAndroidOverride,
-  ]) => _invoke<Map<Object?, Object?>?>(
-    channel,
-    method,
-    null,
-    args,
-    isAndroidOverride,
-  );
+    MethodChannel ch,
+    String m, [
+    Map<String, Object?>? a,
+    bool? ov,
+  ]) => _invoke<Map<Object?, Object?>?>(ch, m, null, a, ov);
 
-  static Future<bool> _invokeBool(
-    MethodChannel channel,
-    String method, [
-    Map<String, Object?>? args,
-  ]) => _invoke<bool>(channel, method, false, args);
+  static Future<bool> _invokeBool(MethodChannel ch, String m) =>
+      _invoke<bool>(ch, m, false);
 
   static Future<AndroidPowerState> _invokePowerState(
-    String method, [
-    Map<String, Object?>? args,
-    bool? isAndroidOverride,
-  ]) async => _decodePowerState(
-    await _invokeMap(_powerChannel, method, args, isAndroidOverride),
-  );
+    String m, [
+    Map<String, Object?>? a,
+    bool? ov,
+  ]) async => _decodePowerState(await _invokeMap(_powerChannel, m, a, ov));
 
   static Future<AndroidPowerState> startAndroidAgentService({
     required int activeCount,
@@ -179,12 +168,13 @@ class BistrePowerGuardHost {
 
   static Future<AndroidTermuxPermissionResult> requestTermuxPermission() async {
     final raw = await _invokeMap(_termuxChannel, 'requestPermission');
-    if (raw == null) return const AndroidTermuxPermissionResult();
-    return AndroidTermuxPermissionResult(
-      granted: raw['granted'] as bool? ?? false,
-      status: raw['status'] as String? ?? 'denied',
-      termuxStatus: _decodeTermuxStatus(raw),
-    );
+    return raw == null
+        ? const AndroidTermuxPermissionResult()
+        : AndroidTermuxPermissionResult(
+            granted: raw['granted'] as bool? ?? false,
+            status: raw['status'] as String? ?? 'denied',
+            termuxStatus: _decodeTermuxStatus(raw),
+          );
   }
 
   static Future<bool> openTermuxApp() =>
@@ -192,12 +182,13 @@ class BistrePowerGuardHost {
 
   static Future<AndroidAccessibilityStatus> getAccessibilityStatus() async {
     final raw = await _invokeMap(_phoneUseChannel, 'getAccessibilityStatus');
-    if (raw == null) return const AndroidAccessibilityStatus();
-    return AndroidAccessibilityStatus(
-      enabled: raw['enabled'] as bool? ?? false,
-      connected: raw['connected'] as bool? ?? false,
-      sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
-    );
+    return raw == null
+        ? const AndroidAccessibilityStatus()
+        : AndroidAccessibilityStatus(
+            enabled: raw['enabled'] as bool? ?? false,
+            connected: raw['connected'] as bool? ?? false,
+            sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
+          );
   }
 
   static Future<bool> openAccessibilitySettings() =>
@@ -210,7 +201,7 @@ class BistrePowerGuardHost {
     String Function(L10nKey key)? translateKey,
     @visibleForTesting bool? isAndroidOverride,
   }) async {
-    String tr(L10nKey key) => translateKey?.call(key) ?? key.key;
+    String tr(L10nKey k) => translateKey?.call(k) ?? k.key;
     ({bool ok, String outputText}) fail(String msg) =>
         (ok: false, outputText: msg);
     if (!(isAndroidOverride ?? Platform.isAndroid)) {
@@ -219,17 +210,14 @@ class BistrePowerGuardHost {
     try {
       final raw = await _termuxChannel.invokeMethod<Map<Object?, Object?>>(
         'runShell',
-        <String, Object?>{
-          'command': command,
-          'workDir': workDir,
-          'timeoutMs': timeoutMs,
-        },
+        {'command': command, 'workDir': workDir, 'timeoutMs': timeoutMs},
       );
-      if (raw == null) return fail(tr(L10nKey.hostTermuxNoResponse));
-      return (
-        ok: raw['ok'] as bool? ?? false,
-        outputText: raw['outputText'] as String? ?? '',
-      );
+      return raw == null
+          ? fail(tr(L10nKey.hostTermuxNoResponse))
+          : (
+              ok: raw['ok'] as bool? ?? false,
+              outputText: raw['outputText'] as String? ?? '',
+            );
     } on PlatformException catch (e) {
       return fail(e.message ?? tr(L10nKey.hostTermuxInvocationFailed));
     } on MissingPluginException {
@@ -237,26 +225,26 @@ class BistrePowerGuardHost {
     }
   }
 
-  static AndroidPowerState _decodePowerState(Map<Object?, Object?>? raw) {
-    if (raw == null) return const AndroidPowerState();
-    return AndroidPowerState(
-      fgsActive: raw['fgsActive'] as bool? ?? false,
-      batteryUnrestricted: raw['batteryUnrestricted'] as bool? ?? false,
-      backgroundRestricted: raw['backgroundRestricted'] as bool? ?? false,
-      notificationsEnabled: raw['notificationsEnabled'] as bool? ?? true,
-      standbyBucket: (raw['standbyBucket'] as num?)?.toInt() ?? 0,
-    );
-  }
+  static AndroidPowerState _decodePowerState(Map<Object?, Object?>? raw) =>
+      raw == null
+      ? const AndroidPowerState()
+      : AndroidPowerState(
+          fgsActive: raw['fgsActive'] as bool? ?? false,
+          batteryUnrestricted: raw['batteryUnrestricted'] as bool? ?? false,
+          backgroundRestricted: raw['backgroundRestricted'] as bool? ?? false,
+          notificationsEnabled: raw['notificationsEnabled'] as bool? ?? true,
+          standbyBucket: (raw['standbyBucket'] as num?)?.toInt() ?? 0,
+        );
 
-  static AndroidTermuxStatus _decodeTermuxStatus(Map<Object?, Object?>? raw) {
-    if (raw == null) return const AndroidTermuxStatus();
-    return AndroidTermuxStatus(
-      installed: raw['installed'] as bool? ?? false,
-      permissionDeclared: raw['permissionDeclared'] as bool? ?? false,
-      permissionGranted: raw['permissionGranted'] as bool? ?? false,
-      setupCommand:
-          raw['setupCommand'] as String? ??
-          const AndroidTermuxStatus().setupCommand,
-    );
-  }
+  static AndroidTermuxStatus _decodeTermuxStatus(Map<Object?, Object?>? raw) =>
+      raw == null
+      ? const AndroidTermuxStatus()
+      : AndroidTermuxStatus(
+          installed: raw['installed'] as bool? ?? false,
+          permissionDeclared: raw['permissionDeclared'] as bool? ?? false,
+          permissionGranted: raw['permissionGranted'] as bool? ?? false,
+          setupCommand:
+              raw['setupCommand'] as String? ??
+              const AndroidTermuxStatus().setupCommand,
+        );
 }

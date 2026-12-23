@@ -345,13 +345,11 @@ Stream<BistreEvent> wrapCancelableEventStream(
   late final StreamController<BistreEvent> ctrl;
   ctrl = StreamController<BistreEvent>(
     sync: true,
-    onListen: () {
-      inner = open().listen(
-        ctrl.add,
-        onError: ctrl.addError,
-        onDone: ctrl.close,
-      );
-    },
+    onListen: () => inner = open().listen(
+      ctrl.add,
+      onError: ctrl.addError,
+      onDone: ctrl.close,
+    ),
     onPause: () => inner?.pause(),
     onResume: () => inner?.resume(),
     onCancel: () {
