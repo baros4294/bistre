@@ -19,12 +19,16 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 
+pub use crate::platform::contained_child::{
+    ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
+    ContainedStdout, spawn_contained, spawn_contained_with_stdio,
+};
 pub use crate::platform::path_policy::{
     apply_user_env_overlay, build_desktop_host_env_map, build_untrusted_env_map,
     is_blocked_overlay_env_key, is_untrusted_baseline_env_key, is_windows_app_exec_alias,
-    resolve_trusted_system_exe,
+    resolve_trusted_system_exe, resolve_trusted_system_exe as find_on_path,
 };
 use crate::platform::path_policy::{containable_powershell_path, containable_pwsh_path};
 
@@ -44,12 +48,9 @@ const SCRUBBED_ENV_VARS_ARRAY: [&str; 1 + bistre_crypto::env_scrub::SCRUBBED_EXA
 pub const SCRUBBED_ENV_VARS: &[&str] = &SCRUBBED_ENV_VARS_ARRAY;
 
 fn should_scrub_child_env_key(key: &OsStr) -> bool {
-    let upper = key.to_string_lossy().to_ascii_uppercase();
-    upper.starts_with("BISTRE_")
-        || upper.ends_with("_PASSPHRASE")
-        || bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES
-            .iter()
-            .any(|s| upper.ends_with(s))
+    let u = key.to_string_lossy().to_ascii_uppercase();
+    let s = bistre_crypto::env_scrub::SCRUBBED_ENV_SUFFIXES;
+    u.starts_with("BISTRE_") || u.ends_with("_PASSPHRASE") || s.iter().any(|x| u.ends_with(x))
 }
 
 /// Removes sensitive Bistre, provider, cloud, and dynamic-linker variables from `cmd`.
@@ -57,10 +58,8 @@ pub(crate) fn scrub_child_env(cmd: &mut Command) {
     for var in SCRUBBED_ENV_VARS {
         cmd.env_remove(var);
     }
-    for (k, _) in std::env::vars_os() {
-        if should_scrub_child_env_key(&k) {
-            cmd.env_remove(&k);
-        }
+    for (k, _) in std::env::vars_os().filter(|(k, _)| should_scrub_child_env_key(k)) {
+        cmd.env_remove(&k);
     }
 }
 
@@ -100,13 +99,9 @@ fn build_contained_command(program: impl AsRef<OsStr>, desktop_host_env: bool) -
     let mut cmd = Command::new(program);
     cmd.stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW | bistre_crypto::containment::CREATE_SUSPENDED);
-    }
+    cmd.creation_flags(CREATE_NO_WINDOW);
     #[cfg(unix)]
-    {
-        cmd.process_group(0);
-    }
+    cmd.process_group(0);
     contain_with_parent(cmd.as_std_mut());
     if desktop_host_env {
         scrub_child_env(&mut cmd);
@@ -141,125 +136,7 @@ pub fn contain_with_parent(cmd: &mut std::process::Command) {
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub fn contain_with_parent(_cmd: &mut std::process::Command) {}
 
-/// Lifetime guard returned with every contained child. On Windows it owns the child's
-/// kill-on-close Job Object; on Unix it holds the child's process group (`process_group(0)`).
-/// [`ChildContainment::kill_tree`] and `Drop` terminate the child and every descendant.
-#[derive(Debug, Default)]
-pub struct ChildContainment {
-    #[cfg(windows)]
-    job: Option<bistre_crypto::containment::KillOnCloseJob>,
-    #[cfg(unix)]
-    pgid: Option<u32>,
-}
-
-impl ChildContainment {
-    /// Kills every process still in the job or process group; returns `false` when none is held.
-    pub fn kill_tree(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.job
-                .as_ref()
-                .is_some_and(bistre_crypto::containment::KillOnCloseJob::terminate)
-        }
-        #[cfg(unix)]
-        {
-            self.pgid
-                .is_some_and(bistre_crypto::containment::kill_process_group)
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            false
-        }
-    }
-
-    /// Reports whether `child` is inside this guard's job.
-    #[cfg(windows)]
-    pub fn holds(&self, child: &Child) -> bool {
-        match (self.job.as_ref(), child.raw_handle()) {
-            (Some(job), Some(handle)) => job.contains(handle.expose_provenance()),
-            _ => false,
-        }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for ChildContainment {
-    fn drop(&mut self) {
-        if let Some(pgid) = self.pgid.take() {
-            let _killed = bistre_crypto::containment::kill_process_group(pgid);
-        }
-    }
-}
-
-/// The ONLY spawn site for [`no_window_command`] children: spawns `cmd` and, on Windows, places the
-/// child in its own kill-on-close Job Object. A refused assignment is logged, never fatal, because
-/// the timeout tree-kill and `kill_on_drop` still apply. Keep the guard alive as long as the child.
-pub fn spawn_contained(cmd: &mut Command) -> std::io::Result<(Child, ChildContainment)> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Single audited spawn site that applies Job Object containment."
-    )]
-    let child = cmd.spawn()?;
-    #[cfg(windows)]
-    {
-        let mut child = child;
-        let job = bistre_crypto::containment::KillOnCloseJob::new().filter(|job| {
-            child
-                .raw_handle()
-                .is_some_and(|handle| job.assign(handle.expose_provenance()))
-        });
-        if job.is_none() {
-            tracing::warn!("child process could not join a kill-on-close job object");
-        }
-        let resume_res = match child.id() {
-            Some(pid) => bistre_crypto::containment::resume_process_threads(pid),
-            None => Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "missing_child_pid",
-            )),
-        };
-        if let Err(err) = resume_res {
-            if let Some(ref active_job) = job {
-                let _terminated = active_job.terminate();
-            }
-            if child.start_kill().is_err() {
-                tracing::debug!("suspended child already terminated after resume failure");
-            }
-            return Err(err);
-        }
-        Ok((child, ChildContainment { job }))
-    }
-    #[cfg(unix)]
-    {
-        let pgid = child.id();
-        Ok((child, ChildContainment { pgid }))
-    }
-    #[cfg(not(any(windows, unix)))]
-    {
-        Ok((child, ChildContainment::default()))
-    }
-}
-
-/// Win32 `CREATE_NEW_PROCESS_GROUP`: a console Ctrl+C in the app never reaches the child.
-#[cfg(windows)]
-const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-/// Win32 `CREATE_BREAKAWAY_FROM_JOB`: the child leaves a job the app itself was started in.
-#[cfg(windows)]
-const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-
-/// The daemon, `bistre-daemon --active-scoped --data-dir <dir>`: it must outlive the window so
-/// runs survive closing it (ADR-0003), and bounds its own life by exiting once no app is
-/// attached and no work is live.
-pub fn spawn_detached_daemon(exe: &Path, data_dir: &Path) -> std::io::Result<()> {
-    spawn_detached(
-        exe,
-        &[
-            OsStr::new("--active-scoped"),
-            OsStr::new("--data-dir"),
-            data_dir.as_os_str(),
-        ],
-    )
-}
+pub use bistre_crypto::containment::spawn_detached_daemon;
 
 /// The only children that are NOT contained, because they must outlive the window: the daemon
 /// and an update's installer or relaunched app (Spec 10). Each gets no window, its own process
@@ -293,201 +170,135 @@ pub fn spawn_detached_with_env(
             }
         }
         #[cfg(unix)]
-        {
-            cmd.process_group(0);
-        }
+        cmd.process_group(0);
         cmd
     };
-    #[cfg(windows)]
-    {
-        // Breaking away is refused inside a job that does not allow it; then start it plainly.
-        let mut cmd = build();
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let first = cmd.spawn();
-        if first.is_ok() {
-            return first.map(drop);
-        }
-        let mut cmd = build();
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let child = cmd.spawn();
-        child.map(drop)
-    }
-    #[cfg(not(windows))]
-    {
-        // tokio reaps the exited child in the background, so it never lingers as a zombie.
-        let mut cmd = build();
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "Audited detached spawn; containment would kill it with the window."
-        )]
-        let child = cmd.spawn();
-        child.map(drop)
-    }
+    spawn_detached_platform(build)
 }
 
-pub fn find_on_path(exe: &str) -> Option<PathBuf> {
-    resolve_trusted_system_exe(exe)
+pub(crate) fn spawn_detached_cmd(mut cmd: Command) -> std::io::Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Audited detached spawn; containment would kill it with the window."
+    )]
+    cmd.spawn().map(drop)
+}
+
+#[cfg(windows)]
+use crate::platform::process_win32::spawn_detached_platform;
+
+#[cfg(not(windows))]
+fn spawn_detached_platform(build: impl Fn() -> Command) -> std::io::Result<()> {
+    spawn_detached_cmd(build())
 }
 
 /// Picks the platform shell for a command line.
 pub fn preferred_shell() -> ShellKind {
-    if cfg!(windows) {
-        if containable_pwsh_path().is_some() {
-            ShellKind::Pwsh
-        } else if containable_powershell_path().is_some() {
-            ShellKind::PowerShell
-        } else {
-            ShellKind::Cmd
-        }
-    } else {
+    if !cfg!(windows) {
         ShellKind::Sh
+    } else if containable_pwsh_path().is_some() {
+        ShellKind::Pwsh
+    } else if containable_powershell_path().is_some() {
+        ShellKind::PowerShell
+    } else {
+        ShellKind::Cmd
     }
 }
 
 /// Builds a no-window shell command for `script` using `kind`, rooted at `cwd`.
 pub fn shell_command(kind: ShellKind, script: &str, cwd: &Path) -> Command {
-    let mut cmd = match kind {
-        ShellKind::Pwsh => {
-            let mut c = match containable_pwsh_path() {
-                Some(path) => no_window_command(path),
-                None => match resolve_trusted_system_exe("pwsh") {
-                    Some(path) => no_window_command(path),
-                    None => no_window_command("pwsh"),
-                },
-            };
-            c.args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-OutputFormat",
-                "Text",
-                "-Command",
-                script,
-            ]);
-            c
-        }
-        ShellKind::PowerShell => {
-            let mut c = match containable_powershell_path() {
-                Some(path) => no_window_command(path),
-                None => match resolve_trusted_system_exe("powershell") {
-                    Some(path) => no_window_command(path),
-                    None => no_window_command("powershell"),
-                },
-            };
-            c.args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-OutputFormat",
-                "Text",
-                "-Command",
-                script,
-            ]);
-            c
-        }
-        ShellKind::Cmd => {
-            let mut c = match resolve_trusted_system_exe("cmd") {
-                Some(path) => no_window_command(path),
-                None => no_window_command("cmd.exe"),
-            };
-            c.args(["/C", script]);
-            c
-        }
-        ShellKind::Sh => {
-            let mut c = match resolve_trusted_system_exe("sh") {
-                Some(path) => no_window_command(path),
-                None => no_window_command("/bin/sh"),
-            };
-            c.args(["-c", script]);
-            c
-        }
+    const PWSH: &[&str] = &[
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-OutputFormat",
+        "Text",
+        "-Command",
+    ];
+    let to_buf = Path::to_path_buf;
+    let (preferred, fallback, args): (Option<PathBuf>, &str, &[&str]) = match kind {
+        ShellKind::Pwsh => (containable_pwsh_path().map(to_buf), "pwsh", PWSH),
+        ShellKind::PowerShell => (
+            containable_powershell_path().map(to_buf),
+            "powershell",
+            PWSH,
+        ),
+        ShellKind::Cmd => (resolve_trusted_system_exe("cmd"), "cmd.exe", &["/C"]),
+        ShellKind::Sh => (resolve_trusted_system_exe("sh"), "/bin/sh", &["-c"]),
     };
-    cmd.current_dir(cwd).env("PYTHONUNBUFFERED", "1");
+    let mut cmd = preferred
+        .or_else(|| resolve_trusted_system_exe(fallback))
+        .map_or_else(|| no_window_command(fallback), no_window_command);
+    cmd.args(args)
+        .arg(script)
+        .current_dir(cwd)
+        .env("PYTHONUNBUFFERED", "1");
     cmd
 }
 
 /// Decodes PowerShell `#< CLIXML` serialized error streams back into plain text lines.
 /// Non-CLIXML input is returned unchanged.
 pub fn decode_clixml(stderr: &str) -> String {
-    let trimmed = stderr.trim_start();
-    let Some(body) = trimmed.strip_prefix("#< CLIXML") else {
-        return stderr.to_owned();
-    };
-    let mut out = String::new();
-    let mut rest = body;
-    while let Some((_, after)) = rest.split_once("<S S=\"Error\">") {
-        let Some((chunk, next)) = after.split_once("</S>") else {
-            break;
-        };
-        out.push_str(&decode_clixml_text(chunk));
-        rest = next;
-    }
-    if out.is_empty() {
-        stderr.to_owned()
-    } else {
-        out.trim_end().to_owned()
-    }
-}
-
-fn decode_clixml_text(raw: &str) -> String {
-    let mut s = raw
-        .replace("_x000D__x000A_", "\n")
-        .replace("_x000A_", "\n")
-        .replace("_x000D_", "")
-        .replace("_x0009_", "\t");
-    for (entity, ch) in [
+    const MAP: &[(&str, &str)] = &[
+        ("_x000D__x000A_", "\n"),
+        ("_x000A_", "\n"),
+        ("_x000D_", ""),
+        ("_x0009_", "\t"),
         ("&lt;", "<"),
         ("&gt;", ">"),
         ("&quot;", "\""),
         ("&apos;", "'"),
         ("&amp;", "&"),
-    ] {
-        s = s.replace(entity, ch);
+    ];
+    let Some(mut rest) = stderr.trim_start().strip_prefix("#< CLIXML") else {
+        return stderr.to_owned();
+    };
+    let mut out = String::new();
+    while let Some((_, after)) = rest.split_once("<S S=\"Error\">")
+        && let Some((chunk, next)) = after.split_once("</S>")
+    {
+        out.push_str(
+            &MAP.iter()
+                .fold(chunk.to_owned(), |s, (a, b)| s.replace(a, b)),
+        );
+        rest = next;
     }
-    s
+    if out.is_empty() {
+        stderr
+    } else {
+        out.trim_end()
+    }
+    .to_owned()
 }
 
 /// Per-stream capture cap for [`run_bounded`]; output beyond it is drained and discarded so a
 /// chatty child can never block on a full pipe or grow Bistre's memory without bound (`A-132`).
 pub const MAX_CAPTURE_BYTES: u64 = 8 * 1024 * 1024;
 
-async fn capture_pipe<R>(
+async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
     pipe: Option<R>,
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
-) -> std::io::Result<Vec<u8>>
-where
-    R: tokio::io::AsyncRead + Unpin,
-{
+    cap: usize,
+) -> std::io::Result<Vec<u8>> {
     use tokio::io::AsyncReadExt;
 
     let Some(mut pipe) = pipe else {
         return Ok(Vec::new());
     };
-    let mut buf = Vec::new();
-    let mut chunk = vec![0_u8; 8 * 1024];
-    let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
+    let (mut buf, mut chunk) = (Vec::new(), vec![0_u8; 8 * 1024]);
     while buf.len() < cap {
-        let n = pipe.read(&mut chunk).await?;
-        if n == 0 {
-            return Ok(buf);
-        }
-        let take = n.min(cap - buf.len());
-        let Some(slice) = chunk.get(..take) else {
-            break;
-        };
-        buf.extend_from_slice(slice);
-        if let Some(tx) = &progress
-            && tx.try_send(slice.to_vec()).is_err()
-        {
-            tracing::trace!("progress channel full; output still captured");
+        match pipe.read(&mut chunk).await?.min(cap - buf.len()) {
+            0 => return Ok(buf),
+            end => {
+                if let Some(slice) = chunk.get(..end) {
+                    buf.extend_from_slice(slice);
+                    if let Some(tx) = &progress
+                        && tx.try_send(slice.to_vec()).is_err()
+                    {
+                        tracing::trace!("progress channel full; output still captured");
+                    }
+                }
+            }
         }
     }
     tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
@@ -509,73 +320,40 @@ pub async fn run_bounded_with_progress(
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<Output> {
     let wait_err = |_| crate::err_internal("process_wait");
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let (mut child, containment) =
-        spawn_contained(&mut cmd).map_err(|_| crate::err_internal("process_spawn"))?;
+        spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
+            .map_err(|_| crate::err_internal("process_spawn"))?;
+    #[cfg(windows)]
     let pid = child.id();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let finished = tokio::time::timeout(timeout, async {
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
+    let io_fut = async {
         tokio::join!(
             child.wait(),
-            capture_pipe(stdout, progress.clone()),
-            capture_pipe(stderr, progress)
+            capture_pipe(out, progress.clone(), cap),
+            capture_pipe(err, progress, cap)
         )
-    })
-    .await;
-    if let Ok((status, stdout, stderr)) = finished {
+    };
+    if let Ok((status, stdout, stderr)) = tokio::time::timeout(timeout, io_fut).await {
         return Ok(Output {
             status: status.map_err(wait_err)?,
             stdout: stdout.map_err(wait_err)?,
             stderr: stderr.map_err(wait_err)?,
         });
     }
-    // Terminate the kernel Job Object first (instant, atomic whole-tree kill on Windows) so
-    // descendants cannot outlive a slow `taskkill` spawn under heavy CPU load; fall back to
-    // walking/killing the process group on Unix or if no job object was attached.
-    if !containment.kill_tree() {
-        tracing::debug!("no job object to terminate for the timed-out child; killing process tree");
-        if let Some(pid) = pid {
-            kill_process_tree(pid).await;
-        }
-    }
+    #[cfg(unix)]
+    terminate_timed_out_tree(&containment);
+    #[cfg(windows)]
+    crate::platform::process_win32::terminate_timed_out_tree(&containment, pid).await;
     if child.kill().await.is_err() {
         tracing::debug!("timed-out child already exited before the final kill");
     }
     Err(crate::err_request("process_timeout"))
 }
 
-/// Best-effort kill of `pid` and all of its descendants (no `unsafe`, no extra crates).
-pub async fn kill_process_tree(pid: u32) {
-    let pid_text = pid.to_string();
-    let mut killer = if cfg!(windows) {
-        let mut c = match resolve_trusted_system_exe("taskkill") {
-            Some(path) => no_window_command(path),
-            None => no_window_command("taskkill.exe"),
-        };
-        c.args(["/PID", &pid_text, "/T", "/F"]);
-        c
-    } else {
-        // The child leads its own process group (`process_group(0)`), so `-pid` names the group.
-        let mut c = match resolve_trusted_system_exe("kill") {
-            Some(path) => no_window_command(path),
-            None => no_window_command("/bin/kill"),
-        };
-        c.args(["-KILL", "--", &format!("-{pid_text}")]);
-        c
-    };
-    killer.stdout(Stdio::null()).stderr(Stdio::null());
-    let Ok((mut child, _containment)) = spawn_contained(&mut killer) else {
-        tracing::warn!("process tree killer could not be spawned");
-        return;
-    };
-    // The tree may already be gone; failure to kill an exited tree is not an error.
-    if tokio::time::timeout(Duration::from_secs(5), child.wait())
-        .await
-        .is_err()
-    {
-        tracing::warn!("process tree killer timed out");
-    }
+#[cfg(unix)]
+fn terminate_timed_out_tree(containment: &ChildContainment) {
+    let _killed = containment.kill_tree();
 }
 
 /// Executable / script extensions that Bistre never hands to the OS shell "open" verb (`D1-06`).
@@ -598,13 +376,11 @@ pub fn is_blocked_open_path(path: &str) -> bool {
 pub fn validate_web_link(url: &str) -> BistreResult<reqwest::Url> {
     let refused = || crate::err_invalid("web_link_refused");
     let link = reqwest::Url::parse(url.trim()).map_err(|_| refused())?;
-    let has_host = link.host_str().is_some_and(|h| !h.is_empty());
-    let has_login = !link.username().is_empty() || link.password().is_some();
-    if matches!(link.scheme(), "http" | "https") && has_host && !has_login {
-        Ok(link)
-    } else {
-        Err(refused())
-    }
+    let ok = matches!(link.scheme(), "http" | "https")
+        && link.host_str().is_some_and(|h| !h.is_empty())
+        && link.username().is_empty()
+        && link.password().is_none();
+    ok.then_some(link).ok_or_else(refused)
 }
 
 #[cfg(test)]

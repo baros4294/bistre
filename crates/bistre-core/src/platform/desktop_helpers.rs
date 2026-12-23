@@ -14,7 +14,8 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover}
 
 use crate::platform::path_policy::{checked_open_file_path, write_private_chime_wav};
 use crate::process_util::{
-    ChildContainment, desktop_host_command, find_on_path, run_bounded, spawn_contained,
+    ChildContainment, ContainedChild, desktop_host_command, find_on_path, run_bounded,
+    spawn_contained,
 };
 
 fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
@@ -354,7 +355,7 @@ async fn cancel_spd_say() {
 async fn abort_speech(
     program: &'static str,
     guard: &ChildContainment,
-    child: &mut tokio::process::Child,
+    child: &mut ContainedChild,
     context: &'static str,
 ) {
     if !guard.kill_tree()
