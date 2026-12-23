@@ -697,7 +697,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           label: l10n.t(L10nKey.threadCancel),
           onPressed: ctrl.dismissAssistantEditor,
         ),
-      if (!widget.inlineModal && !_creating && _selectedId != null)
+      if (!widget.inlineModal && !_creating && _selectedId != null) ...[
         EngravedButton(
           label: l10n.t(L10nKey.settingsAssistantsDuplicate),
           icon: BistreUiIcon.copy,
@@ -717,19 +717,17 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             }
           },
         ),
-      if (!widget.inlineModal &&
-          !_creating &&
-          _selectedId != null &&
-          ctrl.assistants.length > 1)
-        BistreTwoPressConfirmButton.labeled(
-          key: ValueKey<String>('assistant_delete_$_selectedId'),
-          label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-          confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
-          icon: BistreUiIcon.trash,
-          iconSize: 13,
-          compact: false,
-          onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
-        ),
+        if (ctrl.assistants.length > 1)
+          BistreTwoPressConfirmButton.labeled(
+            key: ValueKey<String>('assistant_delete_$_selectedId'),
+            label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+            confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteConfirm),
+            icon: BistreUiIcon.trash,
+            iconSize: 13,
+            compact: false,
+            onConfirmed: () => unawaited(_deleteSelectedAssistant(ctrl)),
+          ),
+      ],
     ],
   );
 }

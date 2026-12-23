@@ -663,9 +663,8 @@ fn canonical_workspace_subpath(
     workspace_root: &Path,
     subpath: Option<&str>,
 ) -> BistreResult<PathBuf> {
-    let canon_root = normalize_windows_verbatim(
-        std::fs::canonicalize(workspace_root).map_err(|_| err_tier("workspace_root_invalid"))?,
-    );
+    let canon_root = crate::platform::path_policy::canonicalize_norm(workspace_root)
+        .ok_or_else(|| err_tier("workspace_root_invalid"))?;
     let Some(sub) = subpath else {
         return Ok(canon_root);
     };
@@ -757,9 +756,7 @@ pub fn tool_grep(
 ) -> BistreResult<ToolExecutionOutput> {
     let started = Instant::now();
     let search_root = canonical_workspace_subpath(workspace_root, subpath)?;
-    let canon_root = normalize_windows_verbatim(
-        std::fs::canonicalize(workspace_root).map_err(|_| err_tier("workspace_root_invalid"))?,
-    );
+    let canon_root = canonical_workspace_subpath(workspace_root, None)?;
     if pattern.len() > 1024 {
         return Err(err_invalid("invalid_grep_regex"));
     }
@@ -859,9 +856,7 @@ pub fn tool_glob(workspace_root: &Path, pattern: &str) -> BistreResult<ToolExecu
         .map_err(|_| err_invalid("invalid_glob"))?
         .compile_matcher();
 
-    let canon_root = normalize_windows_verbatim(
-        std::fs::canonicalize(workspace_root).map_err(|_| err_tier("workspace_root_invalid"))?,
-    );
+    let canon_root = canonical_workspace_subpath(workspace_root, None)?;
     let mut files = Vec::new();
     let mut visited_entries: usize = 0;
     let mut bounded = false;
