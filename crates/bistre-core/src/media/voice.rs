@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
 pub use super::live_voice_wire::{LiveTarget, live_ws_target};
-use super::media_gen_http::{MediaHttpConfig, build_media_url_and_headers, key_attempt_slots};
+use super::media_gen_http::{MediaHttpConfig, build_media_request, key_attempt_slots};
 pub(crate) use super::pcm_audio::wrap_pcm16_as_wav;
 use super::pcm_audio::{
     AUDIO_TOKENS_PER_SECOND, audio_duration_to_tokens, estimate_audio_duration_ms,
@@ -176,7 +176,7 @@ async fn post_tts_with_rotation(
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        let target = build_media_url_and_headers(url, cfg, *key, &mut headers)?;
+        let target = build_media_request(url, cfg, *key, &mut headers)?;
         let resp = http
             .post(target)
             .headers(headers)

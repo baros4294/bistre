@@ -12,8 +12,8 @@ use tempfile::tempdir;
 
 use crate::mcp::client::{
     MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpCallRequest, McpHttpTransport, McpServerConfig,
-    call_http_mcp_tool_with_mrtr, call_mcp_tool_rich, close_http_session,
-    discover_http_mcp_server_with_auth, normalize_and_sort_tools,
+    call_http_mcp_tool_with_mrtr, call_mcp_tool_rich, canonicalize_tools, close_http_session,
+    discover_http_mcp_server_with_auth,
 };
 use crate::mcp::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
 use crate::mcp_era::{
@@ -308,7 +308,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
         .map(|i| json!({ "name": format!("tool_{i:03}") }))
         .collect();
     let normalized =
-        normalize_and_sort_tools("cap-srv", &raw_tools, crate::mcp_era::ListCache::default());
+        canonicalize_tools("cap-srv", &raw_tools, crate::mcp_era::ListCache::default());
     assert_eq!(normalized.len(), MAX_MCP_TOOLS_PER_SERVER);
     drop(srv.finish().await);
     Ok(())

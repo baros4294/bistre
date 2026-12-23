@@ -189,7 +189,7 @@ impl InProcessEngine {
     ) -> BistreResult<(ProviderProfile, KeyRing, String, ProviderAdvancedPrefs)> {
         let tid = thread_id.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let (thread, assistant) =
-            crate::engine::engine_queries::get_thread_and_assistant(&self.storage, tid)?;
+            crate::engine::engine_queries::load_thread_context(&self.storage, tid)?;
         let (provider, keys, model, _) =
             self.resolve_execution_target(settings, &thread, assistant.as_ref())?;
         let adv = load_provider_advanced(&self.storage, &provider.id);

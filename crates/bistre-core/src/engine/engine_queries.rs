@@ -39,7 +39,7 @@ pub(crate) fn find_assistant(
         .find(|a| a.id == assistant_id))
 }
 
-pub(crate) fn get_thread_and_assistant(
+pub(crate) fn load_thread_context(
     storage: &StorageHandle,
     thread_id: &str,
 ) -> BistreResult<(ThreadSummary, Option<AssistantRecord>)> {
@@ -137,7 +137,7 @@ impl InProcessEngine {
     /// Loads settings, thread, assistant, provider target, wallet shield check, and system prompt.
     pub(crate) fn prepare_thread_turn(&self, thread_id: &str) -> BistreResult<PreparedTurn> {
         let settings = self.storage.load_settings()?;
-        let (thread, assistant) = get_thread_and_assistant(&self.storage, thread_id)?;
+        let (thread, assistant) = load_thread_context(&self.storage, thread_id)?;
         let (provider, api_key, model, gen_params) =
             self.resolve_execution_target(&settings, &thread, assistant.as_ref())?;
         self.enforce_wallet_shield(&settings, &provider)?;

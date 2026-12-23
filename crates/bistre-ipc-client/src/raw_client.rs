@@ -21,7 +21,7 @@ use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
 use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_and_settle_daemon,
+    DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_daemon_health,
     wait_until_daemon_ready, wait_until_writer_lock_free, writer_lock_is_free,
 };
 use crate::pool::{IpcMuxPool, MuxCallError};
@@ -83,7 +83,7 @@ impl IpcRawClient {
         let endpoint = daemon_ipc_endpoint(&dir);
         let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
 
-        let mut initial_health = probe_and_settle_daemon(&endpoint, &dir).await?;
+        let mut initial_health = probe_daemon_health(&endpoint, &dir).await?;
         let relaunch = if let Some(exe) = daemon_exe {
             if initial_health.is_none() {
                 initial_health = spawn_daemon_with_retry(

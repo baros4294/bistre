@@ -71,7 +71,7 @@ struct WireTool {
 
 /// Normalizes, sanitizes, bounds (`MAX_MCP_TOOLS_PER_SERVER`), and deterministically sorts raw
 /// MCP tool entries (`D1-04`, `D2-2`).
-pub(crate) fn normalize_and_sort_tools_bounded(
+pub(crate) fn canonicalize_tools_bounded(
     server_id: &str,
     raw_tools: &[Value],
     cache: ListCache,
@@ -338,7 +338,7 @@ impl ToolsPaginator {
         if self.cursor.is_some() {
             tracing::warn!(server = %server_id, "tools/list page limit reached; later tools unlisted");
         }
-        normalize_and_sort_tools_bounded(server_id, &self.raw_tools, self.cache)
+        canonicalize_tools_bounded(server_id, &self.raw_tools, self.cache)
     }
 }
 

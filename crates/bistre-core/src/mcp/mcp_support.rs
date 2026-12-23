@@ -351,7 +351,7 @@ pub(super) fn forget_stdio_era(fingerprint: &str) {
 }
 
 /// Checks and records one stdio server start against the `3 starts / 10 min` budget.
-pub(crate) fn record_stdio_start_within_budget(server_id: &str, now: Instant) -> BistreResult<()> {
+pub(crate) fn record_stdio_start(server_id: &str, now: Instant) -> BistreResult<()> {
     let mut map = lock_or_recover(&RESTART_BUDGET, "mcp_stdio_restart_budget");
     let window = map.entry(server_id.to_owned()).or_default();
     while let Some(&front) = window.front() {
