@@ -58,7 +58,11 @@ Future<String> transcribeDictationAudio({required List<int> wavBytes}) =>
 Future<void> reconnectEventStream() =>
     BistreRustLib.instance.api.crateApiReconnectEventStream();
 
-/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and shutdown cancellation.
+/// Cancels any active `subscribe_events` stream task immediately without waiting for the next event.
+Future<void> unsubscribeEvents() =>
+    BistreRustLib.instance.api.crateApiUnsubscribeEvents();
+
+/// Streams engine events to Dart with 16 ms contiguous `DeltaBatch` coalescing and generation cancellation.
 Stream<EventFrame> subscribeEvents() =>
     BistreRustLib.instance.api.crateApiSubscribeEvents();
 
