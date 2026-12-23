@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+import 'plan_mode_test_cases.dart';
 
 Finder _composerInput() => find.descendant(
   of: find.byKey(const Key('composer_input')),
@@ -700,4 +701,6 @@ void main() {
     expect(promptMatchesQuery(sample, 'latency'), isTrue);
     expect(promptMatchesQuery(sample, 'python'), isFalse);
   });
+
+  registerPlanModeTests();
 }

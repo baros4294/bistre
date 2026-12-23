@@ -30,7 +30,6 @@ import '../support/studio_fixtures.dart' show tapSettled;
 import '../support/test_helpers.dart';
 import 'composer_notice_fixes_test_cases.dart';
 import 'composer_notice_test_cases.dart';
-import 'plan_mode_test_cases.dart';
 import 'turn_rewind_test_cases.dart';
 
 Finder _formatChip(String val) => find.descendant(
@@ -648,7 +647,6 @@ void main() {
 
   registerComposerNoticeTests();
   registerComposerNoticeFixTests();
-  registerPlanModeTests();
   registerTurnRewindTests();
 
   testWidgets('inspector and Settings export formats use localized filters', (
