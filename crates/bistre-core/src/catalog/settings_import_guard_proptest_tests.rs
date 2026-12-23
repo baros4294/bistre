@@ -4,7 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use bistre_protocol::{AppSettings, MoneyMicros, TrustPreset};
+use bistre_protocol::{
+    AppSettings, CronJobRecord, MoneyMicros, ProjectRecord, ThreadMode, TrustPreset,
+    UnattendedPolicy,
+};
 use bistre_storage::StorageHandle;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
@@ -12,7 +15,8 @@ use serde_json::{Map, Value, json};
 use tempfile::tempdir;
 
 use super::{
-    bundle_requires_confirmation, loosens_app_safety, scrub_exported_mcp_server, trust_looseness,
+    bundle_requires_confirmation, loosens_app_safety, mcp_servers_changed, memories_changed,
+    projects_changed, schedules_changed, scrub_exported_mcp_server, trust_looseness,
 };
 use crate::catalog::settings_bundle::SettingsBundleV2;
 use crate::mcp::McpServerConfig;
@@ -169,4 +173,189 @@ proptest! {
         prop_assert!(!scrubbed.env.contains_key(sensitive_env));
         prop_assert_eq!(scrubbed.env.get("SAFE_MODE").map(String::as_str), Some("1"));
     }
+}
+
+#[test]
+fn projects_changed_detects_single_field_edits_and_new_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("projects_guard.sqlite"))?;
+    let base = storage.save_project(ProjectRecord {
+        id: "proj_1".to_owned(),
+        name: "Alpha".to_owned(),
+        folder_path: "/tmp/alpha".to_owned(),
+        instructions: "Keep replies concise.".to_owned(),
+        created_at_ms: 1,
+    })?;
+
+    assert!(!projects_changed(&storage, &[]));
+    assert!(!projects_changed(&storage, std::slice::from_ref(&base)));
+
+    let mut name_changed = base.clone();
+    name_changed.name = "Beta".to_owned();
+    assert!(projects_changed(&storage, &[name_changed]));
+
+    let mut instructions_changed = base.clone();
+    instructions_changed.instructions = "Use bullet points.".to_owned();
+    assert!(projects_changed(&storage, &[instructions_changed]));
+
+    let mut new_project = base;
+    new_project.id = "proj_2".to_owned();
+    assert!(projects_changed(&storage, &[new_project]));
+    Ok(())
+}
+
+#[test]
+fn memories_changed_detects_single_field_edits_and_new_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("memories_guard.sqlite"))?;
+    let base = storage.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "tone".to_owned(),
+        "Plain prose".to_owned(),
+        None,
+        true,
+    )?;
+
+    assert!(!memories_changed(&storage, &[]));
+    assert!(!memories_changed(&storage, std::slice::from_ref(&base)));
+
+    let mut key_changed = base.clone();
+    key_changed.key = "style".to_owned();
+    assert!(memories_changed(&storage, &[key_changed]));
+
+    let mut content_changed = base.clone();
+    content_changed.content = "Formal prose".to_owned();
+    assert!(memories_changed(&storage, &[content_changed]));
+
+    let mut scope_changed = base.clone();
+    scope_changed.scope = "workspace".to_owned();
+    assert!(memories_changed(&storage, &[scope_changed]));
+
+    let mut new_memory = base;
+    new_memory.id = "mem_unknown".to_owned();
+    assert!(memories_changed(&storage, &[new_memory]));
+    Ok(())
+}
+
+#[test]
+fn mcp_servers_changed_detects_single_field_edits_and_new_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mcp_guard.sqlite"))?;
+    let base = McpServerConfig {
+        id: "srv_1".to_owned(),
+        name: "Local".to_owned(),
+        enabled: true,
+        transport: "stdio".to_owned(),
+        command: "bistre-mcp".to_owned(),
+        args: vec!["--safe".to_owned()],
+        url: "https://mcp.example.invalid/rpc".to_owned(),
+        env: BTreeMap::from([("MODE".to_owned(), "ro".to_owned())]),
+        env_secret_keys: Vec::new(),
+        auth_mode: String::new(),
+    };
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(std::slice::from_ref(&base))?,
+    )?;
+
+    assert!(!mcp_servers_changed(&storage, &[]));
+    assert!(!mcp_servers_changed(&storage, std::slice::from_ref(&base)));
+
+    let mut enabled_changed = base.clone();
+    enabled_changed.enabled = false;
+    assert!(mcp_servers_changed(&storage, &[enabled_changed]));
+
+    let mut transport_changed = base.clone();
+    transport_changed.transport = "http".to_owned();
+    assert!(mcp_servers_changed(&storage, &[transport_changed]));
+
+    let mut command_changed = base.clone();
+    command_changed.command = "other-mcp".to_owned();
+    assert!(mcp_servers_changed(&storage, &[command_changed]));
+
+    let mut args_changed = base.clone();
+    args_changed.args = vec!["--rw".to_owned()];
+    assert!(mcp_servers_changed(&storage, &[args_changed]));
+
+    let mut url_changed = base.clone();
+    url_changed.url = "https://alt.example.invalid/rpc".to_owned();
+    assert!(mcp_servers_changed(&storage, &[url_changed]));
+
+    let mut env_changed = base.clone();
+    env_changed.env.insert("MODE".to_owned(), "rw".to_owned());
+    assert!(mcp_servers_changed(&storage, &[env_changed]));
+
+    let mut new_server = base;
+    new_server.id = "srv_2".to_owned();
+    assert!(mcp_servers_changed(&storage, &[new_server]));
+    Ok(())
+}
+
+#[test]
+fn schedules_changed_detects_enable_transitions_and_single_field_edits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("schedules_guard.sqlite"))?;
+    let enabled_job = storage.upsert_cron_job(CronJobRecord {
+        id: "job_enabled".to_owned(),
+        name: "Hourly".to_owned(),
+        workspace_id: "ws_1".to_owned(),
+        assistant_id: "asst_1".to_owned(),
+        schedule_expr: "0 * * * *".to_owned(),
+        prompt: "Check status".to_owned(),
+        mode: ThreadMode::Act,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        use_worktree: false,
+        enabled: true,
+        next_run_ms: 0,
+        last_run_id: None,
+        last_status: String::new(),
+    })?;
+    let disabled_job = storage.upsert_cron_job(CronJobRecord {
+        id: "job_disabled".to_owned(),
+        enabled: false,
+        ..enabled_job.clone()
+    })?;
+
+    assert!(!schedules_changed(&storage, &[]));
+    assert!(!schedules_changed(
+        &storage,
+        std::slice::from_ref(&enabled_job)
+    ));
+
+    let mut disabled_incoming = enabled_job.clone();
+    disabled_incoming.enabled = false;
+    disabled_incoming.prompt = "Changed while disabled".to_owned();
+    assert!(!schedules_changed(&storage, &[disabled_incoming]));
+
+    let mut new_disabled = enabled_job.clone();
+    new_disabled.id = "job_new_disabled".to_owned();
+    new_disabled.enabled = false;
+    assert!(!schedules_changed(&storage, &[new_disabled]));
+
+    let mut re_enabled = disabled_job;
+    re_enabled.enabled = true;
+    assert!(schedules_changed(&storage, &[re_enabled]));
+
+    let mut expr_changed = enabled_job.clone();
+    expr_changed.schedule_expr = "*/15 * * * *".to_owned();
+    assert!(schedules_changed(&storage, &[expr_changed]));
+
+    let mut prompt_changed = enabled_job.clone();
+    prompt_changed.prompt = "Run audit".to_owned();
+    assert!(schedules_changed(&storage, &[prompt_changed]));
+
+    let mut workspace_changed = enabled_job.clone();
+    workspace_changed.workspace_id = "ws_2".to_owned();
+    assert!(schedules_changed(&storage, &[workspace_changed]));
+
+    let mut new_enabled = enabled_job;
+    new_enabled.id = "job_new_enabled".to_owned();
+    assert!(schedules_changed(&storage, &[new_enabled]));
+    Ok(())
 }

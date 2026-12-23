@@ -390,7 +390,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         onClose: ctrl.dismissAssistantEditor,
         onOpenSettings: () => ctrl.openAssistantSettings(_selectedId),
         body: _buildEditor(theme, l10n, ctrl),
-        footer: _buildActionBar(theme, l10n, ctrl),
+        footer: _buildActionBar(l10n, ctrl),
       );
     }
 
@@ -680,14 +680,13 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onChanged: (next) => setState(() => _toolConfig = next),
           ),
-          BistreSpacing.only(b: 8).pad(_buildActionBar(theme, l10n, ctrl)),
+          BistreSpacing.only(b: 8).pad(_buildActionBar(l10n, ctrl)),
         ],
       ],
     );
   }
 
   Widget _buildActionBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) => BistreActionBar(
@@ -714,9 +713,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
             if (source == null) return;
             final ok = await ctrl.duplicateAssistant(
               source.id,
-              l10n.t(L10nKey.settingsAssistantsCopyName, <String, Object?>{
-                'name': source.name,
-              }),
+              l10n.t(L10nKey.settingsAssistantsCopyName, {'name': source.name}),
             );
             final copy = ctrl.activeAssistant;
             if (ok && mounted && copy != null) {

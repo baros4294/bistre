@@ -34,7 +34,6 @@ pub mod export;
 pub use export::{ExportBranchScope, ThreadExportOptions};
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
-mod model_catalog;
 pub mod path_utils;
 pub use path_utils::{
     canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,

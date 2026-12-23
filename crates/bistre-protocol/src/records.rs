@@ -111,7 +111,7 @@ pub struct ProviderPatch {
     pub custom_icon_path: Option<String>,
 }
 
-pub use crate::model_catalog::{ModelCatalogInfo, ProviderModelInfo};
+pub use crate::generation::{ModelCatalogInfo, ProviderModelInfo};
 
 /// Attachment selected by the user to be ingested into Bistre's content-addressed blob store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
