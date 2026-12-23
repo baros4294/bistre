@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DiagnosticKey, EngineEvent,
-    IPC_PROTOCOL_VERSION,
+    IPC_PROTOCOL_VERSION, SequencedEngineEvent,
 };
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
@@ -19,7 +19,9 @@ use tokio::sync::{broadcast, watch};
 use crate::client::{DaemonStream, open_daemon_stream, read_ipc_frame_when_ready, write_ipc_frame};
 use crate::handshake::handshake_matches;
 pub use crate::handshake::{DaemonHandshake, probe_handshake};
-use crate::locks::{DAEMON_START_WAIT, StartupLock, probe_and_settle_daemon_opt};
+use crate::locks::{
+    DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_and_settle_daemon_opt,
+};
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
 /// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker (`A-083`).
@@ -188,6 +190,7 @@ pub struct FollowConfig {
     pub endpoint: String,
     pub data_dir: Option<PathBuf>,
     pub tx: broadcast::Sender<EngineEvent>,
+    pub sequenced_tx: Option<broadcast::Sender<SequencedEngineEvent>>,
     pub relaunch: Option<DaemonRelauncher>,
     pub coordinator: Arc<RelaunchCoordinator>,
     pub on_failover: Option<FailoverHook>,
@@ -222,7 +225,7 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
     let mut shutdown_rx = cfg.shutdown_rx.clone();
     loop {
         let ended = tokio::select! {
-            err = forward_frames(&mut stream, &cfg.tx, &mut cursor) => err,
+            err = forward_frames(&mut stream, &cfg.tx, cfg.sequenced_tx.as_ref(), &mut cursor) => err,
             () = wait_shutdown(&mut shutdown_rx) => return,
         };
         tracing::info!(
@@ -236,7 +239,13 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
         match fast_reconnect(&cfg, cursor, &mut shutdown_rx).await {
             FastReconnectOutcome::Connected(sub) => {
                 stream = sub;
-                emit_event(&cfg.tx, EngineEvent::EventStreamRestored);
+                emit_both(
+                    &cfg.tx,
+                    cfg.sequenced_tx.as_ref(),
+                    None,
+                    None,
+                    EngineEvent::EventStreamRestored,
+                );
             }
             FastReconnectOutcome::Shutdown => return,
             FastReconnectOutcome::Exhausted { circuit_open } => {
@@ -250,21 +259,52 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
                 } else {
                     "daemon_lost"
                 };
-                emit_disconnected(&cfg.tx, detail);
+                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), detail);
                 let Some(sub) = slow_probe_until_reconnected(&cfg, cursor, &mut shutdown_rx).await
                 else {
                     return;
                 };
                 stream = sub;
-                emit_event(&cfg.tx, EngineEvent::EventStreamRestored);
+                emit_both(
+                    &cfg.tx,
+                    cfg.sequenced_tx.as_ref(),
+                    None,
+                    None,
+                    EngineEvent::EventStreamRestored,
+                );
             }
         }
     }
 }
 
-fn emit_disconnected(tx: &broadcast::Sender<EngineEvent>, detail: &str) {
-    emit_event(
+fn emit_both(
+    tx: &broadcast::Sender<EngineEvent>,
+    sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
+    daemon_epoch: Option<u64>,
+    event_seq: Option<u64>,
+    event: EngineEvent,
+) {
+    if let Some(seq_tx) = sequenced_tx {
+        let sequenced = SequencedEngineEvent {
+            daemon_epoch,
+            event_seq,
+            event: event.clone(),
+        };
+        emit_sequenced_event(Some(seq_tx), sequenced);
+    }
+    emit_event(tx, event);
+}
+
+fn emit_disconnected(
+    tx: &broadcast::Sender<EngineEvent>,
+    sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
+    detail: &str,
+) {
+    emit_both(
         tx,
+        sequenced_tx,
+        None,
+        None,
         EngineEvent::DiagnosticRaised {
             key: DiagnosticKey::DaemonDisconnected,
             detail_code: Some(detail.to_owned()),
@@ -293,6 +333,7 @@ async fn wait_wake(wake: Option<&Arc<tokio::sync::Notify>>) {
 async fn forward_frames(
     stream: &mut DaemonStream,
     tx: &broadcast::Sender<EngineEvent>,
+    sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
     cursor: &mut Option<u64>,
 ) -> BistreError {
     loop {
@@ -309,7 +350,18 @@ async fn forward_frames(
                 }
                 *cursor = Some(cursor.map_or(frame.cursor, |c| c.max(frame.cursor)));
                 if let Some(event) = frame.event {
-                    emit_event(tx, event);
+                    if matches!(event, EngineEvent::Unknown) {
+                        tracing::debug!(
+                            cursor = frame.cursor,
+                            daemon_epoch = frame.daemon_epoch,
+                            "ignoring forward-version unknown engine event on IPC stream"
+                        );
+                        continue;
+                    }
+                    let daemon_epoch = (frame.daemon_epoch > 0).then_some(frame.daemon_epoch);
+                    let event_seq =
+                        (!event.is_streamed_only() && frame.cursor > 0).then_some(frame.cursor);
+                    emit_both(tx, sequenced_tx, daemon_epoch, event_seq, event);
                 }
             }
             Err(err) => return err,
@@ -407,11 +459,17 @@ async fn slow_probe_until_reconnected(
             if cfg.relaunch.is_some() {
                 match attempt_relaunch_and_subscribe(cfg, cursor).await {
                     Ok(Some(sub)) => return Some(sub),
-                    Ok(None) => emit_disconnected(&cfg.tx, "daemon_lost"),
-                    Err(_) => emit_disconnected(&cfg.tx, "relaunch_circuit_open"),
+                    Ok(None) => {
+                        emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");
+                    }
+                    Err(_) => emit_disconnected(
+                        &cfg.tx,
+                        cfg.sequenced_tx.as_ref(),
+                        "relaunch_circuit_open",
+                    ),
                 }
             } else {
-                emit_disconnected(&cfg.tx, "daemon_lost");
+                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");
             }
         } else {
             delay = delay.saturating_mul(2).min(cfg.timings.slow_max);

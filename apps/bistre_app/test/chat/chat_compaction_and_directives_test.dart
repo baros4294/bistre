@@ -713,5 +713,6 @@ void main() {
       }
     },
   );
+
   registerSlashDispatchAndForkTests();
 }

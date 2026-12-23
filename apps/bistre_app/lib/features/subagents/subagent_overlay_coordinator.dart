@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_approval_controls.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
@@ -49,11 +51,9 @@ class SubagentActionsScope extends StatelessWidget {
       ?.controller;
 
   static SubagentRowActions? actionsFor(BuildContext ctx, ToolActivityEntry e) {
-    final ctrl = maybeOf(ctx);
-    return switch (ctrl == null ? null : resolveSubagentRunForTool(ctrl, e)) {
-      final run? => _runActions(ctx, run),
-      null => null,
-    };
+    final c = maybeOf(ctx);
+    final run = c == null ? null : resolveSubagentRunForTool(c, e);
+    return run == null ? null : _runActions(ctx, run);
   }
 
   @override
@@ -88,10 +88,7 @@ mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
   FolioController get subagentController;
   final Set<String> _busyIds = <String>{};
 
-  bool isSubagentBusy(EngineAgentRun run) =>
-      _busyIds.contains(effectiveSubRunId(run));
-
-  Future<void> runSubagentControl(EngineAgentRun run, String action) async {
+  Future<void> _runControl(EngineAgentRun run, String action) async {
     final id = effectiveSubRunId(run);
     if (!_busyIds.add(id)) return;
     if (mounted) setState(() {});
@@ -107,6 +104,17 @@ mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
       if (mounted) setState(() {});
     }
   }
+
+  EngravedButton subagentControlBtn(
+    BistreLocalizationController l10n,
+    EngineAgentRun run,
+  ) => buildSubagentControlButton(
+    l10n,
+    run,
+    busy: _busyIds.contains(effectiveSubRunId(run)),
+    onPressed: () =>
+        unawaited(_runControl(run, run.isActive ? 'stop' : 'continue')),
+  );
 }
 
 /// Shared Stop / Continue button for helper strip, Studio inspector, and Live Drawer.
@@ -231,6 +239,7 @@ Widget buildSubagentApprovalCard(
   VoidCallback? onInspect,
 }) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final inspectLbl = l10n.t(L10nKey.subagentActionInspect);
   final banner = l10n.t(L10nKey.subagentApprovalBanner, {
     'name': profile,
     'tool': bidiIsolateLtr(ap.toolName),
@@ -244,48 +253,45 @@ Widget buildSubagentApprovalCard(
         radius: BistreRadius.tiny,
         borderColor: theme.statusWarn,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 6,
           children: [
             Row(
               spacing: 6,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 BistreUiIcon.shield.glyph(13, theme.statusWarn),
                 InkText.caption(banner, color: theme.inkPrimary).exp,
               ],
             ),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final (k, dec, pri, dst) in const [
-                  (L10nKey.toolApproveOnce, 'approve_once', true, false),
-                  (L10nKey.toolDeny, 'deny', false, false),
-                  (L10nKey.toolStop, 'stop', false, true),
-                ])
-                  EngravedButton(
-                    label: l10n.t(k),
-                    compact: true,
-                    primary: pri,
-                    destructive: dst,
-                    onPressed: () => unawaited(
-                      ctrl.respondToolApproval(
-                        ap.id,
-                        dec,
-                        threadId: ap.threadId,
-                        runId: ap.runId,
-                        scoped: true,
-                      ),
-                    ),
+            ToolApprovalPreview(entry: ap, compact: true),
+            ToolApprovalControls(
+              entry: ap,
+              isActiveApproval: false,
+              onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
+                  ctrl.respondToolApproval(
+                    id,
+                    d,
+                    threadId: ap.threadId,
+                    runId: ap.runId,
+                    scoped: true,
+                    feedback: feedback,
+                    saveAllowlist: saveAllowlist,
                   ),
-                if (onInspect != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.subagentActionInspect),
-                    compact: true,
-                    onPressed: onInspect,
-                  ),
-              ],
             ),
+            if (onInspect != null)
+              PressableArea(
+                label: inspectLbl,
+                onPressed: onInspect,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    InkText.caption(inspectLbl, color: theme.accentWax),
+                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+                  ],
+                ),
+              ).align(AlignmentDirectional.centerEnd),
           ],
         ),
       ),
@@ -309,8 +315,8 @@ class SubagentOverlayHost extends StatefulWidget {
 }
 
 class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
-  final OverlayPortalController _drawerCtrl = OverlayPortalController();
-  final OverlayPortalController _conflictCtrl = OverlayPortalController();
+  final _drawerCtrl = OverlayPortalController(),
+      _conflictCtrl = OverlayPortalController();
   EngineAgentRun? _drawerRun;
   ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
   _conflictState;
@@ -329,8 +335,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   }
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
-    final ctrl = widget.controller;
-    final id = effectiveSubRunId(run);
+    final ctrl = widget.controller, id = effectiveSubRunId(run);
     var unifiedDiff = '';
     var filesChanged = const <String>[];
     var worktreePath = run.worktreePath;
@@ -364,24 +369,22 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();
   }
 
-  Widget _buildDrawerOverlay(BuildContext _) {
-    final run = _drawerRun;
-    if (run == null) return const SizedBox.shrink();
-    return SubagentLiveDrawer(
+  Widget _buildDrawerOverlay(BuildContext _) => switch (_drawerRun) {
+    final run? => SubagentLiveDrawer(
       controller: widget.controller,
       run: run,
       onClose: _closeDrawer,
       onOpenConflict: run.hasPendingWorktreeReview
           ? () => unawaited(openConflictSheet(run))
           : null,
-    );
-  }
+    ),
+    null => const SizedBox.shrink(),
+  };
 
   Widget _buildConflictOverlay(BuildContext _) {
     final state = _conflictState;
     if (state == null) return const SizedBox.shrink();
-    final ctrl = widget.controller;
-    final id = state.details.subRunId;
+    final ctrl = widget.controller, id = state.details.subRunId;
     Future<void> thenRefresh(Future<void> Function() fn) async {
       await fn();
       await ctrl.refreshAgentRuns();

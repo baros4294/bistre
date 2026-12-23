@@ -102,7 +102,7 @@ pub(crate) fn run_pending_forensic_scrub_with_quiesce(
     read_pool: Option<&ReadPool>,
     has_pre_migration_backups: Option<&AtomicBool>,
 ) -> BistreResult<bool> {
-    if !is_forensic_scrub_pending(conn)? {
+    if get_kv_meta_on(conn, KV_FORENSIC_SCRUB_PENDING_KEY)?.as_deref() != Some("1") {
         return Ok(false);
     }
     if !scrub_fts5_for_forensic_delete(conn, fts_secure_delete, fts_repair)? {
