@@ -3822,6 +3822,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.prompts.delete_confirm": {
+      "message": "Confirm delete",
+      "context": "Short second-press confirmation label for deleting a saved prompt template in the composer prompt popover",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "composer.prompts.duplicate": {
       "message": "Duplicate",
       "context": "Action button to duplicate a prompt template into an editable copy",
@@ -6070,6 +6077,13 @@
         }
       }
     },
+    "settings.agent.mcp_env_remove_confirm": {
+      "message": "Press again to remove secret",
+      "context": "Accessible label for the armed remove confirmation state on an MCP environment variable secret row in Settings > Agent",
+      "tone": "concise_action",
+      "max_chars": 44,
+      "placeholders": {}
+    },
     "settings.agent.mcp_env_required": {
       "message": "Enter a variable name and value.",
       "context": "Inline validation error when adding an MCP environment variable with both fields empty",
@@ -6466,6 +6480,13 @@
       "context": "Button to remove every saved shell command-prefix allowlist entry",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.agent.shell_allowlist_clear_confirm": {
+      "message": "Press again to clear all",
+      "context": "Second-press confirmation label before clearing all saved shell command-prefix allowlist entries across workspaces",
+      "tone": "concise_action",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_empty": {
@@ -8780,6 +8801,13 @@
           "example": "Trip plan"
         }
       }
+    },
+    "settings.presets.remove_confirm": {
+      "message": "Confirm remove",
+      "context": "Short second-press confirmation label for deleting a saved system prompt preset chip",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
     },
     "settings.presets.save": {
       "message": "Save as preset",
