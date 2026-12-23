@@ -76,6 +76,9 @@ pub struct ActiveToolCatalog {
     /// Read-only Plan mode: only Tier-0 reads may run, whatever tool the model calls
     /// Hiding write tools alone is insufficient; enforce read-only Plan mode at execution time (including shell and MCP calls).
     pub read_only: bool,
+    /// When `true`, `canonical_schemas` is frozen for the run epoch and mid-run dynamic tool
+    /// offers emit trailing availability notices instead of mutating the prefix tool array.
+    pub manifest_frozen: bool,
 }
 
 impl Default for ActiveToolCatalog {
@@ -92,6 +95,7 @@ impl Default for ActiveToolCatalog {
             web_search_endpoint: None,
             policy_unreadable: false,
             read_only: false,
+            manifest_frozen: false,
         }
     }
 }
@@ -118,11 +122,18 @@ impl ActiveToolCatalog {
 
     /// Formats `canonical_schemas` into the exact wire shape expected by `dialect`.
     pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<Value> {
+        let anthropic_native_defer =
+            dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty();
         let mut out: Vec<Value> = self
             .canonical_schemas
             .iter()
             .filter_map(|t| {
                 let name = t.get("name")?.as_str()?;
+                if anthropic_native_defer
+                    && matches!(name, "mcp_search" | "mcp_schema" | "mcp_call")
+                {
+                    return None;
+                }
                 let desc = t.get("description").and_then(Value::as_str).unwrap_or_default();
                 let params = t
                     .get("parameters")
@@ -142,7 +153,7 @@ impl ActiveToolCatalog {
                 })
             })
             .collect();
-        if dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty() {
+        if anthropic_native_defer {
             out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
                 &self.deferred_mcp_schemas,
             ));
@@ -243,57 +254,24 @@ pub(crate) use crate::mcp::agent_dispatch::resolve_mcp_tool_permission;
 
 /// Adds the tools a turn offers from its own chat: `history_search`/`history_open` after a
 /// summary, `goal_complete` while the chat has an open goal.
+/// When `catalog.manifest_frozen` is `true`, never mutates `canonical_schemas` and returns
+/// trailing availability notices instead so prompt caches and `tools_hash` stay invariant.
 pub(crate) fn offer_turn_tools(
     catalog: &mut ActiveToolCatalog,
     storage: &StorageHandle,
     thread_id: &str,
     mode: ThreadMode,
     history: &[NodeRecord],
-) {
-    crate::history_recall::offer(catalog, history);
-    crate::goal::offer(catalog, storage, thread_id, mode);
+) -> Vec<String> {
+    if !catalog.manifest_frozen {
+        crate::history_recall::offer(catalog, history);
+        crate::goal::offer(catalog, storage, thread_id, mode);
+        return Vec::new();
+    }
+    crate::agent::prefix::offer_turn_tools_frozen(catalog, storage, thread_id, mode, history)
 }
 
-/// Conditionally offers `task_control` (only once the chat has a background task) and
-/// `context_prune` (only once context reaches 30% of the model window), freezing each tool
-/// monotonically within the run epoch so prompt caches stay intact.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit conditional turn-tool inputs with monotonic epoch freeze flags."
-)]
-pub(crate) fn offer_dynamic_turn_tools(
-    catalog: &mut ActiveToolCatalog,
-    bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
-    thread_id: &str,
-    mode: ThreadMode,
-    estimated_tokens: u64,
-    ctx_window: Option<u64>,
-    task_control_offered: &mut bool,
-    prune_offered: &mut bool,
-) {
-    if catalog.trust_preset == TrustPreset::Off {
-        return;
-    }
-    if (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
-        && !catalog.read_only
-        && catalog.permissions.get("task_control") != Some(&ToolPermission::Off)
-    {
-        if !catalog
-            .canonical_schemas
-            .iter()
-            .any(|s| schema_name(s) == "task_control")
-        {
-            // Append at tail so unlocking `task_control` mid-run never shifts earlier tool indices.
-            catalog
-                .canonical_schemas
-                .push(crate::tools::task_control_schema());
-        }
-        *task_control_offered = true;
-    }
-    if crate::context_prune::offer(catalog, mode, estimated_tokens, ctx_window, *prune_offered) {
-        *prune_offered = true;
-    }
-}
+pub(crate) use crate::agent::prefix::offer_dynamic_turn_tools_impl as offer_dynamic_turn_tools;
 
 fn apply_assistant_overrides(
     storage: &StorageHandle,
@@ -402,6 +380,7 @@ pub(crate) fn resolve_active_tool_catalog(
         web_search_endpoint,
         policy_unreadable,
         read_only: thread_mode == ThreadMode::Plan,
+        manifest_frozen: false,
     })
 }
 
@@ -584,17 +563,15 @@ pub(super) async fn dispatch_single_tool(
         "diff" => {
             let unified =
                 compute_unified_diff(ac::req_str(args, "before")?, ac::req_str(args, "after")?);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let mut out = ToolExecutionOutput::simple(
+                "diff",
+                ToolRiskTier::Tier0ReadOnly,
+                true,
+                "computed diff".to_owned(),
+                unified.clone(),
+            );
+            out.diff_text = Some(unified);
+            Ok(out)
         }
         "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {

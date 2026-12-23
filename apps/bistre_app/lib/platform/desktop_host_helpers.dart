@@ -180,3 +180,58 @@ String? webLinkImpl(String url) {
       ? u.toString()
       : null;
 }
+
+Future<bool> copyPictureImpl(
+  MethodChannel channel,
+  String safePath, {
+  required int maxFileBytes,
+  required int maxSidePx,
+  void Function(ui.ImmutableBuffer buffer)? onBuffer,
+}) async {
+  if (Platform.isAndroid) {
+    return invokeChannelBool(channel, 'copyPicture', {'path': safePath});
+  }
+  final file = File(safePath);
+  if (await file.length() > maxFileBytes) return false;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(
+    await file.readAsBytes(),
+  );
+  onBuffer?.call(buffer);
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  ui.Image? image;
+  try {
+    try {
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+    } on Exception {
+      return false;
+    }
+    final w = descriptor.width, h = descriptor.height;
+    final side = w > h ? w : h;
+    final scale = side > maxSidePx ? maxSidePx / side : 1.0;
+    int dim(int d) => side <= 0 ? d : (d * scale).round().clamp(1, maxSidePx);
+    codec = await descriptor.instantiateCodec(
+      targetWidth: dim(w),
+      targetHeight: dim(h),
+    );
+    image = (await codec.getNextFrame()).image;
+    final rgba = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    final png = Platform.isWindows
+        ? await image.toByteData(format: ui.ImageByteFormat.png)
+        : null;
+    if (rgba == null) return false;
+    return await invokeChannelBool(channel, 'copyPicture', {
+      'rgba': rgba.buffer.asUint8List(),
+      'width': image.width,
+      'height': image.height,
+      if (png != null) 'png': png.buffer.asUint8List(),
+    });
+  } finally {
+    image?.dispose();
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer.dispose();
+  }
+}
