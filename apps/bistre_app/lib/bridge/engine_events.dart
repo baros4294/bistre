@@ -98,10 +98,13 @@ final class RunFinishedEvent extends BistreEvent {
     required this.threadId,
     required this.nodeId,
     required this.cancelled,
+    this.failed = false,
     super.envelope,
+    super.eventSeq,
+    super.daemonEpoch,
   });
   final String threadId, nodeId;
-  final bool cancelled;
+  final bool cancelled, failed;
 }
 
 final class RunStateChangedEvent extends BistreEvent {

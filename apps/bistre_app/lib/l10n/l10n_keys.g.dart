@@ -1117,6 +1117,8 @@ enum L10nKey {
   settingsDefaultModelsUsageVoice('settings.default_models.usage_voice'),
   settingsDesktopHeading('settings.desktop.heading'),
   settingsDesktopNotify('settings.desktop.notify'),
+  settingsDesktopNotifyApproval('settings.desktop.notify_approval'),
+  settingsDesktopNotifyFailure('settings.desktop.notify_failure'),
   settingsDesktopNotifyPreview('settings.desktop.notify_preview'),
   settingsDesktopNotifySound('settings.desktop.notify_sound'),
   settingsDesktopRunStartup('settings.desktop.run_startup'),
