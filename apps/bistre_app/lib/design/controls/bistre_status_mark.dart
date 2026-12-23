@@ -13,9 +13,10 @@ import '../theme/bistre_theme.dart';
 Widget buildDiagnosticBannerSurface(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
+  Key? key,
   required Color dotColor,
   required String message,
-  required VoidCallback onDismiss,
+  VoidCallback? onDismiss,
   required bool reduceMotionOverride,
   String? reason,
   List<Widget> actions = const <Widget>[],
@@ -37,6 +38,7 @@ Widget buildDiagnosticBannerSurface(
       ),
   ];
   return FolioFadeSlide(
+    key: key,
     beginOffset: beginOffset,
     reduceMotionOverride: reduceMotionOverride,
     child: DecoratedBox(
@@ -90,12 +92,13 @@ Widget buildDiagnosticBannerSurface(
                       children: allActions,
                     ),
             ).exp,
-            bistreCloseButton(
-              l10n.t(L10nKey.shellDismiss),
-              onDismiss,
-              key: dismissKey,
-              dimension: 26,
-            ),
+            if (onDismiss case final dismiss?)
+              bistreCloseButton(
+                l10n.t(L10nKey.shellDismiss),
+                dismiss,
+                key: dismissKey,
+                dimension: 26,
+              ),
           ],
         ),
       ),
