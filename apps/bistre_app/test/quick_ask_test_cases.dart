@@ -417,7 +417,7 @@ void registerQuickAskTests() {
         masked: false,
         detail: 'run_shell',
       ),
-      'Secret Plan — run_shell',
+      'Secret Plan - run_shell',
     );
     final maskedApproval = BistreQuickAskHost.formatDesktopAlertBody(
       kind: 'approval',
@@ -484,7 +484,7 @@ void registerQuickAskTests() {
         expect(urgentCalls, [true]);
         expect(notifications.length, 1);
         expect(notifications.single['urgency'], 'critical');
-        expect(notifications.single['body'], 'Deploy Script — run_shell');
+        expect(notifications.single['body'], 'Deploy Script - run_shell');
 
         notifications.clear();
         urgentCalls.clear();
@@ -506,7 +506,7 @@ void registerQuickAskTests() {
         await tester.pump();
         expect(notifications.length, 1);
         expect(notifications.single['urgency'], 'critical');
-        expect(notifications.single['body'], 'Deploy Script — Run failed');
+        expect(notifications.single['body'], 'Deploy Script - Run failed');
 
         notifications.clear();
         await ctrl.saveUiPrefs(

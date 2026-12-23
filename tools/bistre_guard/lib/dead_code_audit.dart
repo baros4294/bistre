@@ -260,7 +260,7 @@ void _scanUnusedRustPub(
 }
 
 /// Scans `apps/bistre_app/lib/` for:
-/// 1. Zero-importer production Dart files (excluding self-matches — a file mentioning its
+/// 1. Zero-importer production Dart files (excluding self-matches: a file mentioning its
 ///    own basename in a comment/string never masks it as imported!).
 /// 2. Zero-caller public Dart classes (both widgets AND non-widget classes).
 void _scanUnusedDartProd(

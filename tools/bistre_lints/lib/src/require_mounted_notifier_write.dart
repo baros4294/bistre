@@ -128,7 +128,7 @@ class _AsyncBlockTracker {
           continue;
         }
         if (guardsLifecycle) {
-          // `if (mounted) { notifier.value = ...; }` — safe inside thenStatement until another await.
+          // `if (mounted) { notifier.value = ...; }`: safe inside thenStatement until another await.
           _scanNested(stmt.thenStatement, afterAwait: false);
           if (stmt.elseStatement != null) {
             _scanNested(stmt.elseStatement!, afterAwait: seenAwait);
