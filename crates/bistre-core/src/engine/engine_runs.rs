@@ -329,15 +329,9 @@ impl DurableRun<'_> {
             return false;
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.fail_with_diagnostic(
+                DiagnosticKey::RunStepLimitReached,
+                Some(format!("max_steps={}", self.max_steps)),
             );
             return false;
         }

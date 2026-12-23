@@ -97,15 +97,9 @@ impl DurableRun<'_> {
             && self.step_index >= self.max_steps
             && (!pending.is_empty() || *paused_turn)
         {
-            self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+            self.fail_with_diagnostic(
+                DiagnosticKey::RunStepLimitReached,
+                Some(format!("max_steps={}", self.max_steps)),
             );
             *paused_turn = false;
             return (Vec::new(), true);
@@ -113,15 +107,9 @@ impl DurableRun<'_> {
         if !pending.is_empty() {
             let sig = canonical_tool_batch_signature(&pending);
             if detect_tool_cycle(&self.tool_batch_history, &sig) {
-                self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::InternalError,
-                        detail_code: Some("tool_loop_breaker".to_owned()),
-                    },
+                self.fail_with_diagnostic(
+                    DiagnosticKey::InternalError,
+                    Some("tool_loop_breaker".to_owned()),
                 );
                 return (Vec::new(), true);
             }
@@ -317,20 +305,29 @@ impl DurableRun<'_> {
         }
         self.auto_continue_count = self.auto_continue_count.saturating_add(1);
         self.incomplete_reason = Some(reason);
+        self.emit_diagnostic(
+            DiagnosticKey::ProviderAutoContinuing,
+            Some(format!(
+                "{}/{MAX_AUTO_CONTINUATIONS}",
+                self.auto_continue_count
+            )),
+        );
+        self.accumulated_res = Some(std::mem::take(combined));
+        true
+    }
+
+    pub(super) fn emit_diagnostic(&self, key: DiagnosticKey, detail_code: Option<String>) {
         emit_logged(
             self.storage,
             self.events_tx,
             Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised {
-                key: DiagnosticKey::ProviderAutoContinuing,
-                detail_code: Some(format!(
-                    "{}/{MAX_AUTO_CONTINUATIONS}",
-                    self.auto_continue_count
-                )),
-            },
+            EngineEvent::DiagnosticRaised { key, detail_code },
         );
-        self.accumulated_res = Some(std::mem::take(combined));
-        true
+    }
+
+    pub(super) fn fail_with_diagnostic(&mut self, key: DiagnosticKey, detail_code: Option<String>) {
+        self.failed_key = Some(key.as_key().to_owned());
+        self.emit_diagnostic(key, detail_code);
     }
 
     fn classify_finish_diagnostics(
@@ -339,28 +336,15 @@ impl DurableRun<'_> {
         step_incomplete: Option<IncompleteReason>,
     ) -> (bool, bool) {
         if let Some(reason) = step_incomplete {
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: reason.diagnostic_key(),
-                    detail_code: reason.detail_code().map(ToOwned::to_owned),
-                },
+            self.emit_diagnostic(
+                reason.diagnostic_key(),
+                reason.detail_code().map(ToOwned::to_owned),
             );
             return (false, true);
         }
         match combined.finish {
             Some(crate::finish::FinishKind::Refusal) => {
-                emit_logged(
-                    self.storage,
-                    self.events_tx,
-                    Some(self.thread_id.to_owned()),
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderReplyRefused,
-                        detail_code: None,
-                    },
-                );
+                self.emit_diagnostic(DiagnosticKey::ProviderReplyRefused, None);
                 (false, true)
             }
             Some(crate::finish::FinishKind::PauseTurn) => (true, false),

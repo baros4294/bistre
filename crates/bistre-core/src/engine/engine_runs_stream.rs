@@ -13,7 +13,7 @@ use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite};
 use super::engine_runs::{DurableRun, PreparedStep, StreamErrOutcome};
 use crate::continuation::{IncompleteReason, classify_incomplete};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
-use crate::events::{emit, emit_logged, note_write};
+use crate::events::{emit, note_write};
 use crate::provider_backoff::ProviderBackoff;
 use crate::turn_context::{
     DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request, utc_now_unix_ms,
@@ -309,17 +309,8 @@ impl DurableRun<'_> {
             return StreamErrOutcome::Stop;
         }
         if !self.cancelled && self.failed_key.is_none() {
-            self.failed_key = Some(err.key.as_key().to_owned());
             self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms);
-            emit_logged(
-                self.storage,
-                self.events_tx,
-                Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            );
+            self.fail_with_diagnostic(err.key, err.detail_code);
         }
         StreamErrOutcome::Stop
     }
@@ -391,14 +382,9 @@ impl DurableRun<'_> {
             .or_else(|| classify_incomplete(&partial))
             .unwrap_or(IncompleteReason::StreamInterrupted);
         self.incomplete_reason = Some(reason);
-        emit_logged(
-            self.storage,
-            self.events_tx,
-            Some(self.thread_id.to_owned()),
-            EngineEvent::DiagnosticRaised {
-                key: reason.diagnostic_key(),
-                detail_code: reason.detail_code().map(ToOwned::to_owned),
-            },
+        self.emit_diagnostic(
+            reason.diagnostic_key(),
+            reason.detail_code().map(ToOwned::to_owned),
         );
         let manual_src = self.manual_continue_source_id.take();
         drop(self.commit_step_reply_if_nonempty(
