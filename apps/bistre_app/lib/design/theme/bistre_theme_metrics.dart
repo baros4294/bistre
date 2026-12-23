@@ -82,77 +82,58 @@ class BistreTypography {
 
   static const _d = BistreTypographyConfig.defaults;
 
-  static TextStyle titleLarge(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx * 1.46).clamp(18.0, 36.0),
-    1.32,
-    weight: FontWeight.w600,
-    letterSpacing: -0.35,
-  );
+  static TextStyle titleLarge(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(
+        c,
+        config,
+        (config.baseFontSizePx * 1.46).clamp(18.0, 36.0),
+        1.32,
+        weight: FontWeight.w600,
+        letterSpacing: -0.35,
+      );
 
-  static TextStyle titleMedium(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx * 1.08).clamp(14.0, 26.0),
-    1.36,
-    weight: FontWeight.w600,
-    letterSpacing: -0.15,
-  );
+  static TextStyle titleMedium(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(
+        c,
+        config,
+        (config.baseFontSizePx * 1.08).clamp(14.0, 26.0),
+        1.36,
+        weight: FontWeight.w600,
+        letterSpacing: -0.15,
+      );
 
-  static TextStyle bodyProse(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(color, config, config.baseFontSizePx, config.lineHeightFactor);
+  static TextStyle bodyProse(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(c, config, config.baseFontSizePx, config.lineHeightFactor);
 
-  static TextStyle bodyCompact(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
-    1.44,
-  );
+  static TextStyle bodyCompact(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(c, config, (config.baseFontSizePx - 1.0).clamp(12.0, 24.0), 1.44);
 
-  static TextStyle labelStrong(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
-    1.38,
-    weight: FontWeight.w600,
-  );
+  static TextStyle labelStrong(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(
+        c,
+        config,
+        (config.baseFontSizePx - 1.5).clamp(12.0, 21.0),
+        1.38,
+        weight: FontWeight.w600,
+      );
 
-  static TextStyle captionMeta(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
-    1.34,
-    weight: FontWeight.w500,
-  );
+  static TextStyle captionMeta(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(
+        c,
+        config,
+        (config.baseFontSizePx - 2.5).clamp(11.0, 18.0),
+        1.34,
+        weight: FontWeight.w500,
+      );
 
-  static TextStyle codeBlock(
-    Color color, {
-    BistreTypographyConfig config = _d,
-  }) => _style(
-    color,
-    config,
-    (config.baseFontSizePx - 1.5).clamp(10.0, 32.0),
-    1.52,
-    mono: true,
-  );
+  static TextStyle codeBlock(Color c, {BistreTypographyConfig config = _d}) =>
+      _style(
+        c,
+        config,
+        (config.baseFontSizePx - 1.5).clamp(10.0, 32.0),
+        1.52,
+        mono: true,
+      );
 }
 
 /// Frequency-aware motion policy honoring `MediaQuery.maybeReduceMotionOf` (ADR-0011).
@@ -185,21 +166,18 @@ class BistreMotion {
   static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
 
   /// Shared spring physics specs (single source of truth across all design primitives).
-  static final SpringDescription pressScaleSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 680, ratio: 0.78);
-  static final SpringDescription hoverLiftSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 560);
-  static final SpringDescription sliderThumbSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 520);
-  static final SpringDescription disclosureSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 420);
+  static SpringDescription _spring(double s, [double r = 1]) =>
+      SpringDescription.withDampingRatio(mass: 1, stiffness: s, ratio: r);
+  static final SpringDescription pressScaleSpring = _spring(680, 0.78),
+      hoverLiftSpring = _spring(560),
+      sliderThumbSpring = _spring(520),
+      disclosureSpring = _spring(420),
+      toastPopSpring = _spring(580);
   static const SpringDescription drawerSettleSpring = SpringDescription(
     mass: 1.0,
     stiffness: 380.0,
     damping: 39.0,
   );
-  static final SpringDescription toastPopSpring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 580);
 
   static const Tolerance springTolerance = Tolerance(
     distance: 0.002,

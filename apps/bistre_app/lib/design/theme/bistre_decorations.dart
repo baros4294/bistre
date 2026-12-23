@@ -4,12 +4,10 @@ import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
 
-/// Width of the single bold start-edge accent bar.
-const double kRubricMarkWidth = 3;
-
-/// Inner halo and outer focus ring widths for filled controls (W3C C40 / G195).
-const double kDualFocusInnerWidth = 1.5;
-const double kDualFocusOuterWidth = 2.0;
+/// Rubric bar width and dual-focus ring widths (W3C C40 / G195).
+const double kRubricMarkWidth = 3,
+    kDualFocusInnerWidth = 1.5,
+    kDualFocusOuterWidth = 2.0;
 
 /// Picks the higher-contrast inner halo (`onAccentWax` or `bgCanvas`) against both accents.
 Color dualFocusHaloColor(BistreThemeData theme) {
@@ -105,20 +103,10 @@ const double kMaxTextScaledWidthFactor = 1.6;
 /// Text scale at which phone header secondary actions stack below the title.
 const double kHeaderStackTextScale = 1.35;
 
-/// "One bold mark" (`docs/DESIGN.md` §1.1): the single start-edge accent bar used ONLY
-/// for the selected sidebar chat, the active settings category, the empty-chat intro, and user
-/// prompts in `Document` layout. Direction-aware (start edge in LTR and RTL).
-/// Square-cornered on purpose: Flutter cannot paint a one-sided border with rounded corners.
-BoxDecoration rubricMark(BistreThemeData theme, {Color? fill}) => BoxDecoration(
-  color: fill,
-  border: BorderDirectional(
-    start: BorderSide(color: theme.accentWax, width: kRubricMarkWidth),
-  ),
-);
-
 /// Shared internal design primitive for the four legal `rubricMark` surfaces
 /// (`docs/DESIGN.md` §1.1): empty-chat intro, document-mode user prompts, selected sidebar chat,
-/// and active settings category.
+/// and active settings category. Square-cornered on purpose when wrapping a child: Flutter
+/// cannot paint a one-sided border with rounded corners.
 class RubricMark extends StatelessWidget {
   const RubricMark({super.key, required this.child, this.fill, this.padding})
     : height = 0;
@@ -137,17 +125,22 @@ class RubricMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
+    final accent = BistreTheme.of(context).accentWax;
     return child == null
         ? BistreSpacing.only(e: BistreSpacing.s8).pad(
             SizedBox(
               width: kRubricMarkWidth,
               height: height,
-              child: bistrePanel(theme.accentWax, radius: BistreRadius.tiny),
+              child: bistrePanel(accent, radius: BistreRadius.tiny),
             ),
           )
         : DecoratedBox(
-            decoration: rubricMark(theme, fill: fill),
+            decoration: BoxDecoration(
+              color: fill,
+              border: BorderDirectional(
+                start: BorderSide(color: accent, width: kRubricMarkWidth),
+              ),
+            ),
             child: padding?.pad(child!) ?? child,
           );
   }
