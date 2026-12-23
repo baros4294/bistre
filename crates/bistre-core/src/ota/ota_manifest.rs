@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::Path;
 
+use crate::tool_spill::{err_ota_check, err_ota_integrity};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 
@@ -199,8 +200,7 @@ impl OtaManifestV2 {
     /// Parses manifest bytes (after their signature verified). Another `format` is
     /// `diag.ota.manifest_unsupported`; anything malformed is `diag.ota.check_failed`.
     pub(crate) fn parse(bytes: &[u8]) -> BistreResult<Self> {
-        let check_err =
-            |d: &'static str| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, d);
+        let check_err = |d: &'static str| err_ota_check(d);
         let probe: serde_json::Value =
             serde_json::from_slice(bytes).map_err(|_| check_err("manifest_json"))?;
         let format = probe.get("format").and_then(serde_json::Value::as_u64);
@@ -225,8 +225,7 @@ impl OtaManifestV2 {
         now_unix_ms: i64,
         require_expiry: bool,
     ) -> BistreResult<()> {
-        let integrity =
-            |d: &'static str| BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, d);
+        let integrity = |d: &'static str| err_ota_integrity(d);
         if now_unix_ms <= 0 {
             return Err(integrity("ota_clock_invalid"));
         }
@@ -253,7 +252,7 @@ fn hash_file(path: &Path) -> BistreResult<(String, u64)> {
         } else {
             "asset_read"
         };
-        BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
+        err_ota_check(detail)
     })
 }
 
@@ -274,18 +273,13 @@ pub(crate) fn build_release_manifest(
 ) -> BistreResult<OtaManifestV2> {
     let semver = tag.strip_prefix('v').unwrap_or(tag).to_owned();
     if semver != built_version || crate::ota::semver_util::parse_semver_strict(&semver).is_none() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::OtaCheckFailed,
-            "tag_version_mismatch",
-        ));
+        return Err(err_ota_check("tag_version_mismatch"));
     }
     let mut targets = BTreeMap::new();
     for target in OtaTarget::ALL {
         let name = target.asset_file_name(tag);
         let (sha256, size) = hash_file(&dist.join(&name))?;
-        let size_bytes = NonZeroU64::new(size).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "asset_empty")
-        })?;
+        let size_bytes = NonZeroU64::new(size).ok_or_else(|| err_ota_check("asset_empty"))?;
         targets.insert(
             target,
             OtaAsset {

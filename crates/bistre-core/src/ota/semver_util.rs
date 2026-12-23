@@ -4,12 +4,13 @@
 use std::path::Path;
 use std::time::Duration;
 
+use bistre_protocol::BistreResult;
 pub(crate) use bistre_protocol::semver::{
     is_prerelease, is_same_semver, is_semver_newer, parse_semver_strict,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::platform::civil_date::days_from_civil;
+use crate::tool_spill::err_ota_check;
 
 /// Channel-aware update availability check: `"stable"` ignores prereleases while `"beta"` accepts
 /// them, always enforcing strict `SemVer` 2.0 monotonicity.
@@ -30,8 +31,8 @@ pub(crate) fn is_update_available_for_channel(
 /// Derives the detached `.minisig` signature URL for `feed_url`, inserting `.minisig` onto the
 /// URL path BEFORE any query string (`?token=...`) so signed CDN URLs stay intact (`D5-8`).
 pub(crate) fn minisig_url_for(feed_url: &str) -> BistreResult<String> {
-    let mut parsed = reqwest::Url::parse(feed_url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "invalid_feed_url"))?;
+    let mut parsed =
+        reqwest::Url::parse(feed_url.trim()).map_err(|_| err_ota_check("invalid_feed_url"))?;
     let next_path = format!("{}.minisig", parsed.path());
     parsed.set_path(&next_path);
     Ok(parsed.into())

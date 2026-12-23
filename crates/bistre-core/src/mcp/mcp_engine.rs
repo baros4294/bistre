@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 
 use crate::catalog::settings_import_guard::scrub_exported_mcp_server;
@@ -18,6 +18,7 @@ use crate::mcp_era::{
     HttpEra, bump_auth_epoch, forget_http_eras_except, forget_http_eras_for_server, http_era_key,
 };
 use crate::process_util::is_blocked_overlay_env_key;
+use crate::tool_spill::err_internal;
 
 /// Long CLI flags (case-insensitive) whose value argument must be redacted on export (`A-001`).
 const SECRET_LONG_FLAGS: &[&str] = &[
@@ -329,9 +330,7 @@ pub(crate) fn prepare_mcp_servers_kv_write(
     close_dropped_eras(&previous, Some(&kept_eras), vault, transport);
     forget_dropped_server_tokens(&previous, &next_servers, vault);
     seal_mcp_server_envs(&mut next_servers, &previous, vault)?;
-    serde_json::to_string(&next_servers).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp_servers")
-    })
+    serde_json::to_string(&next_servers).map_err(|_| err_internal("serialize_mcp_servers"))
 }
 
 /// Stores or removes one stdio environment secret in `LocalSecretVault`, updates
@@ -365,9 +364,8 @@ pub(crate) fn set_mcp_env_var(
         updated_keys.clone_from(&srv.env_secret_keys);
     }
     if found {
-        let encoded = serde_json::to_string(&servers).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp_servers")
-        })?;
+        let encoded =
+            serde_json::to_string(&servers).map_err(|_| err_internal("serialize_mcp_servers"))?;
         storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
     }
     crate::mcp_stdio::close_stdio_session(server_id);

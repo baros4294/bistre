@@ -4,10 +4,11 @@
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use uuid::Uuid;
 
 use crate::skills;
+use crate::tool_spill::{err_internal, err_invalid};
 use crate::tools::secret_paths::{is_forbidden_secret_path, is_windows_reserved_device_name};
 
 /// Maximum ZIP central-directory entries accepted in a skill archive (`D2-08`).
@@ -22,13 +23,13 @@ pub const MAX_SKILL_NAME_CHARS: usize = 64;
 pub const SKILL_FILE: &str = "SKILL.md";
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "skill staging operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        err_internal(detail)
     }
 }
 

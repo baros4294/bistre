@@ -72,19 +72,12 @@ pub(crate) fn run_boot_housekeeping(
             settings.pricing_auto_refresh
         }
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable at engine start"
-            );
+            crate::events::warn_err(&err, "settings unreadable at engine start");
             false
         }
     };
     if let Err(err) = ota_install::clear_finished_updates(dir, CORE_VERSION) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or(""),
-            "finished update files not cleared"
-        );
+        crate::events::warn_err(&err, "finished update files not cleared");
     }
     crate::remote_cleanup::spawn_startup_drain(
         Arc::clone(storage),
@@ -118,19 +111,10 @@ pub(crate) fn recover_interrupted_on_boot(
 ) {
     let fault_tx = events_tx.clone();
     storage.set_integrity_fault_listener(Arc::new(move |err| {
-        crate::engine::events::emit(
-            &fault_tx,
-            bistre_protocol::EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: err.detail_code.clone(),
-            },
-        );
+        crate::events::emit_diag(&fault_tx, err.key, err.detail_code.clone());
     }));
     if let Err(err) = crate::durability::recover_interrupted_runs(storage, events_tx) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "boot recovery of interrupted agent runs failed"
-        );
+        crate::events::warn_err(&err, "boot recovery of interrupted agent runs failed");
     }
 }
 

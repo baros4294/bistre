@@ -30,6 +30,41 @@ fn vault_err(detail: &'static str) -> BistreError {
 }
 
 #[cfg(target_os = "linux")]
+fn vault_attrs(dir: &str) -> [(&'static str, &str); 3] {
+    [
+        ("application", "bistre"),
+        ("purpose", "vault-key"),
+        ("data_dir", dir),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+use crate::events::{debug_err as debug_vault_err, warn_err as warn_vault_err};
+
+#[cfg(target_os = "linux")]
+async fn ss_store_key(
+    keyring: &oo7::Keyring,
+    attrs: &[(&str, &str); 3],
+    key: &VaultKey,
+    deadline: tokio::time::Instant,
+    op: Duration,
+) -> BistreResult<()> {
+    run_secret_service_op(
+        deadline,
+        op,
+        "secret_service_store",
+        keyring.create_item(
+            "Bistre secret vault key",
+            attrs,
+            oo7::Secret::blob(key.as_bytes()),
+            true,
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SecretServiceMode {
     Startup,
@@ -120,10 +155,9 @@ where
     match resolve_key_from_passphrase_or_ss(data_dir, passphrase, secret_service_lookup).await {
         Ok(key) => Some(key),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "vault key unavailable; new API keys cannot be stored until one is available"
+            warn_vault_err(
+                &err,
+                "vault key unavailable; new API keys cannot be stored until one is available",
             );
             None
         }
@@ -189,11 +223,7 @@ async fn delete_vault_key_for_dir(
     dir: &str,
     deadline: tokio::time::Instant,
 ) -> bool {
-    let attrs = [
-        ("application", "bistre"),
-        ("purpose", "vault-key"),
-        ("data_dir", dir),
-    ];
+    let attrs = vault_attrs(dir);
     let items = match ss_op(
         deadline,
         "secret_service_search",
@@ -203,21 +233,16 @@ async fn delete_vault_key_for_dir(
     {
         Ok(items) => items,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "failed to search Secret Service vault key during wipe"
+            warn_vault_err(
+                &err,
+                "failed to search Secret Service vault key during wipe",
             );
             return err.detail_code.as_deref() != Some(SECRET_SERVICE_TIMEOUT_DETAIL);
         }
     };
     for item in items {
         if let Err(err) = ss_op(deadline, "secret_service_delete", item.delete()).await {
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "failed to delete Secret Service vault key"
-            );
+            warn_vault_err(&err, "failed to delete Secret Service vault key");
             if err.detail_code.as_deref() == Some(SECRET_SERVICE_TIMEOUT_DETAIL) {
                 return false;
             }
@@ -236,19 +261,17 @@ pub(crate) async fn delete_vault_key(data_dir: &Path) {
     let keyring = match ss_op(deadline, "secret_service_unavailable", oo7::Keyring::new()).await {
         Ok(keyring) => keyring,
         Err(err) => {
-            tracing::debug!(
-                key = err.key.as_key(),
-                detail = err.detail_code.as_deref().unwrap_or(""),
-                "Secret Service unavailable while clearing vault key during wipe"
+            debug_vault_err(
+                &err,
+                "Secret Service unavailable while clearing vault key during wipe",
             );
             return;
         }
     };
     if let Err(err) = ss_op(deadline, "secret_service_locked", keyring.unlock()).await {
-        tracing::debug!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or(""),
-            "Secret Service locked while clearing vault key during wipe"
+        debug_vault_err(
+            &err,
+            "Secret Service locked while clearing vault key during wipe",
         );
         return;
     }
@@ -336,11 +359,7 @@ async fn migrate_legacy_secret_service_key(
     deadline: tokio::time::Instant,
 ) -> BistreResult<Option<VaultKey>> {
     let op = mode.op_timeout();
-    let legacy_attrs = [
-        ("application", "bistre"),
-        ("purpose", "vault-key"),
-        ("data_dir", raw_dir),
-    ];
+    let legacy_attrs = vault_attrs(raw_dir);
     let legacy = run_secret_service_op(
         deadline,
         op,
@@ -361,18 +380,7 @@ async fn migrate_legacy_secret_service_key(
     let secret =
         run_secret_service_op(deadline, op, "secret_service_read", old_item.secret()).await?;
     let key = VaultKey::from_slice(secret.as_bytes())?;
-    run_secret_service_op(
-        deadline,
-        op,
-        "secret_service_store",
-        keyring.create_item(
-            "Bistre secret vault key",
-            canonical_attrs,
-            oo7::Secret::blob(key.as_bytes()),
-            true,
-        ),
-    )
-    .await?;
+    ss_store_key(keyring, canonical_attrs, &key, deadline, op).await?;
     Ok(Some(key))
 }
 
@@ -385,11 +393,7 @@ async fn secret_service_key_with_mode(
     let deadline = tokio::time::Instant::now() + mode.total_timeout();
     let canonical_dir = canonical_vault_dir_key(data_dir);
     let raw_dir = data_dir.to_string_lossy().into_owned();
-    let attributes = [
-        ("application", "bistre"),
-        ("purpose", "vault-key"),
-        ("data_dir", canonical_dir.as_str()),
-    ];
+    let attributes = vault_attrs(&canonical_dir);
     let keyring = run_secret_service_op(
         deadline,
         op,
@@ -416,18 +420,7 @@ async fn secret_service_key_with_mode(
     if items.is_empty() {
         allow_secret_service_key_creation(data_dir)?;
         let key = VaultKey::generate()?;
-        run_secret_service_op(
-            deadline,
-            op,
-            "secret_service_store",
-            keyring.create_item(
-                "Bistre secret vault key",
-                &attributes,
-                oo7::Secret::blob(key.as_bytes()),
-                true,
-            ),
-        )
-        .await?;
+        ss_store_key(&keyring, &attributes, &key, deadline, op).await?;
         items = run_secret_service_op(
             deadline,
             op,

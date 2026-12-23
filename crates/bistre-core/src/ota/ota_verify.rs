@@ -17,6 +17,8 @@ use crate::ota::linux_pkg::sha256_open_file;
 use crate::ota::semver_util::{is_same_semver, is_semver_newer};
 use crate::ota::{StagedUpdateReceipt, normalize_sha256};
 use crate::ota_manifest::{OtaManifestV2, OtaTarget};
+use crate::tool_spill::err_internal;
+use crate::tool_spill::err_ota_integrity;
 
 pub(super) const RECEIPT_FILE: &str = "staged.json";
 const MAX_RECEIPT_BYTES: usize = 2 * 1024 * 1024;
@@ -26,11 +28,11 @@ pub(super) fn staging_dir(data_dir: &Path) -> PathBuf {
 }
 
 pub(super) fn integrity(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
+    err_ota_integrity(detail)
 }
 
 pub(super) fn io_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    err_internal(detail)
 }
 
 fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {

@@ -8,10 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, ToolRiskTier,
-    TrustPreset,
-};
+use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
@@ -20,6 +17,7 @@ use crate::compaction::{
     DEFAULT_KEEP_RECENT_TOKENS, StageHandoffLedgers, apply_ledgers_to_summary_body,
     create_hierarchical_compaction,
 };
+use crate::tool_spill::{err_internal, err_invalid, err_not_found};
 use crate::tools::ToolExecutionOutput;
 
 /// Tool name exposed conditionally once context fill reaches [`CONTEXT_PRUNE_OFFER_PERCENT`].
@@ -43,14 +41,11 @@ pub(crate) fn load_masked_tools(
     let Some(raw) = storage.get_kv_meta(&format!("{MASKED_TOOL_KEY_PREFIX}{thread_id}"))? else {
         return Ok(Vec::new());
     };
-    serde_json::from_str(&raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "masked_tools_decode"))
+    serde_json::from_str(&raw).map_err(|_| err_invalid("masked_tools_decode"))
 }
 
 fn save_masked_tools(storage: &StorageHandle, thread_id: &str, ids: &[String]) -> BistreResult<()> {
-    let encoded = serde_json::to_string(ids).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "masked_tools_encode")
-    })?;
+    let encoded = serde_json::to_string(ids).map_err(|_| err_internal("masked_tools_encode"))?;
     storage.set_kv_meta(format!("{MASKED_TOOL_KEY_PREFIX}{thread_id}"), encoded)
 }
 
@@ -143,7 +138,7 @@ pub(crate) fn dispatch(
     match action {
         "mask" => dispatch_mask(storage, thread_id, args),
         "fold" => dispatch_fold(storage, thread_id, args),
-        _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
+        _ => Err(err_invalid("invalid_prune_action")),
     }
 }
 
@@ -189,7 +184,7 @@ fn dispatch_mask(
         .get("node_ids")
         .and_then(Value::as_array)
         .filter(|arr| !arr.is_empty() && arr.len() <= MAX_MASK_IDS)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "node_ids"))?;
+        .ok_or_else(|| err_invalid("node_ids"))?;
     let lookup_ids: Vec<&str> = raw_ids
         .iter()
         .filter_map(|raw| raw.as_str().map(str::trim).filter(|s| !s.is_empty()))
@@ -259,7 +254,7 @@ fn dispatch_fold(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= MAX_FOLD_SUMMARY_CHARS)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "summary"))?;
+        .ok_or_else(|| err_invalid("summary"))?;
     let keep_tokens = args
         .get("keep_recent_tokens")
         .and_then(Value::as_u64)
@@ -268,7 +263,7 @@ fn dispatch_fold(
     let head = storage
         .get_thread(thread_id)?
         .and_then(|t| t.active_head_node_id)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_messages"))?;
+        .ok_or_else(|| err_not_found("no_messages"))?;
     let branch = storage.list_branch(thread_id, &head)?;
     let arg_ledgers = StageHandoffLedgers::from_tool_args(args);
     let (merged_summary, _) = apply_ledgers_to_summary_body(summary.to_owned(), &arg_ledgers);

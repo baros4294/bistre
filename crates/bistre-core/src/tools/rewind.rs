@@ -14,6 +14,7 @@ use bistre_storage::StorageHandle;
 use cap_std::{ambient_authority, fs::Dir};
 
 use crate::fs_tools::ABSENT_FILE_DIGEST;
+use crate::tool_spill::{err_internal, err_not_found};
 use crate::tools::dispatch::{MAX_READ_FILE_BYTES, bytes_blake3, compute_unified_diff};
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, is_forbidden_secret_path, read_workspace_file_confined,
@@ -77,7 +78,7 @@ pub(crate) fn execute_workspace_rewind(
     }
     let (plans, _) = build_file_plans(storage, thread_id, target)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
+        .map_err(|_| err_not_found("workspace_open"))?;
     let mut res = RewindExecutionResult::default();
     for plan in &plans {
         if skip_paths.contains(&plan.file_path) {
@@ -354,9 +355,8 @@ fn apply_single_file_restore(
     )?;
     if target_absent {
         if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
-            })?;
+            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
+                .map_err(|_| err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
@@ -365,9 +365,8 @@ fn apply_single_file_restore(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
     {
-        dir.create_dir_all(parent).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
-        })?;
+        dir.create_dir_all(parent)
+            .map_err(|_| err_internal("rewind_parent_create"))?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)

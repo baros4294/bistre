@@ -10,9 +10,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bistre_protocol::ProviderProfile;
+use bistre_protocol::{BistreError, ProviderProfile};
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
+
+fn warn_err(err: &BistreError, id: &str, msg: &'static str) {
+    tracing::warn!(key = err.key.as_key(), id, "{msg}");
+}
 
 /// Bounded per-directory file deletion cap to keep forensic sweeps deterministic.
 const MAX_FORENSIC_REMOVALS: usize = 4_096;
@@ -45,13 +49,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread background tasks before forensic delete"
-            );
-        }
+        Err(err) => warn_err(&err, thread_id, "list thread background tasks failed"),
     }
     let mut hashes = HashSet::new();
     match storage.list_attachment_refs(thread_id) {
@@ -69,13 +67,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread attachments before forensic delete"
-            );
-        }
+        Err(err) => warn_err(&err, thread_id, "list thread attachments failed"),
     }
     match storage.list_thread_attachment_meta_jsons(thread_id) {
         Ok(meta_jsons) => {
@@ -87,13 +79,7 @@ pub(crate) fn collect_thread_artifacts(
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to list thread attachment metadata before forensic delete"
-            );
-        }
+        Err(err) => warn_err(&err, thread_id, "list thread attachment metadata failed"),
     }
     plan.attachment_hashes = hashes.into_iter().collect();
     plan
@@ -192,10 +178,7 @@ fn collect_live_attachment_hashes(storage: &StorageHandle) -> HashSet<String> {
     let snap = match storage.collect_live_attachment_refs() {
         Ok(s) => s,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "could not collect live attachment refs during forensic cleanup"
-            );
+            warn_err(&err, "", "collect live attachment refs failed");
             return live;
         }
     };
@@ -232,22 +215,14 @@ pub(crate) fn purge_provider_artifacts(
         crate::attachments::clear_remote_file_cache(data_dir);
     }
     if let Err(err) = storage.clear_pending_remote_deletions_for_provider(provider_id.to_owned()) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            provider_id,
-            "failed to clear pending remote deletions for deleted provider"
-        );
+        warn_err(&err, provider_id, "clear pending remote deletions failed");
     }
     for key in [
         format!("provider.adv:{provider_id}"),
         format!("provider.overrides:{provider_id}"),
     ] {
         if let Err(err) = storage.delete_kv_meta(key) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                provider_id,
-                "failed to remove deleted provider metadata key"
-            );
+            warn_err(&err, provider_id, "remove deleted provider metadata failed");
         }
     }
 }
@@ -289,10 +264,7 @@ pub(crate) async fn purge_provider_off_worker(
     })
     .await
     {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "provider forensic cleanup task failed"
-        );
+        warn_err(&err, "", "provider forensic cleanup task failed");
     }
 }
 
@@ -307,11 +279,7 @@ impl crate::InProcessEngine {
         let primary_key = Zeroizing::new(match self.load_key_ring(&provider_id) {
             Ok(ring) => ring.primary().unwrap_or("").to_owned(),
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    provider_id = %provider_id,
-                    "provider key ring unreadable during forensic delete"
-                );
+                warn_err(&err, &provider_id, "provider key ring unreadable");
                 String::new()
             }
         });
@@ -341,7 +309,7 @@ impl crate::InProcessEngine {
         thread_id: String,
     ) -> bistre_protocol::BistreResult<()> {
         if self.delete_threads_batch_inner(vec![thread_id]).await? == 0 {
-            return Err(bistre_protocol::BistreError::new(
+            return Err(BistreError::new(
                 bistre_protocol::DiagnosticKey::StorageNotFound,
             ));
         }
@@ -385,10 +353,7 @@ impl crate::InProcessEngine {
             })
             .await
             {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "thread forensic cleanup task failed"
-                );
+                warn_err(&err, "", "thread forensic cleanup task failed");
             }
         }
         Ok(deleted)

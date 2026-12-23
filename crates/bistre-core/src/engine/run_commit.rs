@@ -6,7 +6,7 @@ use bistre_protocol::{EngineEvent, ProviderDialect, ProviderProfile, SpendPurpos
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
-use crate::events::{emit, emit_logged};
+use crate::events::emit_logged;
 use crate::providers::{self, StreamOutcome};
 use crate::replay_policy::{ServerStateMeta, TurnOriginMeta};
 use crate::turn_context::StreamServices;
@@ -103,13 +103,7 @@ fn insert_optional_meta_fields(
             Ok(atts) => {
                 map.insert("attachments".to_owned(), serde_json::json!(atts));
             }
-            Err(err) => emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            ),
+            Err(err) => crate::events::emit_diag(args.events_tx, err.key, err.detail_code),
         }
     }
     if !res.grounding.is_empty() {
@@ -169,13 +163,7 @@ pub(crate) fn commit_assistant_reply(
     match saved {
         Err(err) => {
             *failed_key = Some(err.key.as_key().to_owned());
-            emit(
-                args.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: err.key,
-                    detail_code: err.detail_code,
-                },
-            );
+            crate::events::emit_diag(args.events_tx, err.key, err.detail_code);
             None
         }
         Ok(committed) => {
@@ -230,12 +218,6 @@ pub(crate) fn settle_chat_spend(
     };
     if let Err(err) = recorded {
         tracing::error!(key = err.key.as_key(), "wallet spend record failed");
-        emit(
-            events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: err.detail_code,
-            },
-        );
+        crate::events::emit_diag(events_tx, err.key, err.detail_code);
     }
 }

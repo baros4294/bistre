@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -21,6 +21,7 @@ use crate::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
     ContainedStdout, apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
+use crate::tool_spill::err_mcp;
 use crate::{internal_err, invalid_input};
 
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
@@ -32,7 +33,7 @@ pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    err_mcp(detail)
 }
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;

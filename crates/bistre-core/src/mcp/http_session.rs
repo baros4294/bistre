@@ -438,10 +438,7 @@ impl<'a> McpSession<'a> {
             .open_json_response(self.url, headers, Some(&notif), MCP_CALL_TIMEOUT)
             .await
         {
-            tracing::debug!(
-                key = err.key.as_key(),
-                "mcp notifications/initialized ignored"
-            );
+            crate::events::debug_err(&err, "mcp notifications/initialized ignored");
         }
         Ok(resp)
     }

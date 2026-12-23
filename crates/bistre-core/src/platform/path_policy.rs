@@ -9,9 +9,10 @@ use bistre_crypto::fs_confinement::{
     ConfinedOpen, is_path_reparse_or_symlink, normalize_windows_verbatim, open_confined,
 };
 use bistre_crypto::pipe_identity::restrict_path_owner_only;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use tokio::process::Command;
 
+use crate::tool_spill::{err_invalid, err_io};
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
 const UNTRUSTED_WINDOWS_ENV_ALLOWLIST: &[&str] = &[
@@ -381,7 +382,7 @@ pub(crate) fn containable_powershell_path() -> Option<&'static Path> {
 
 /// Validates and canonicalizes a local file path before handing it to the OS opener (`D1-06`).
 pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
-    let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "open_file_refused");
+    let refused = || err_invalid("open_file_refused");
     let file = Path::new(path);
     if crate::process_util::is_blocked_open_path(path)
         || !file.is_absolute()
@@ -400,19 +401,15 @@ pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
 
 /// Writes a private `0600`/owner-only `O_EXCL` chime WAV file inside a private user dir (`D1-06`).
 pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> BistreResult<()> {
-    std::fs::create_dir_all(dir).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))
-    })?;
+    std::fs::create_dir_all(dir).map_err(|err| err_io(format!("chime_dir:{err}")))?;
     restrict_path_owner_only(dir)?;
     let (mut f, _) = open_confined(
         dir,
         Path::new(name),
         ConfinedOpen::CreateNew { private: true },
     )
-    .map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_create:{err}"))
-    })?;
-    f.write_all(wav).and_then(|()| f.sync_all()).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
-    })
+    .map_err(|err| err_io(format!("chime_create:{err}")))?;
+    f.write_all(wav)
+        .and_then(|()| f.sync_all())
+        .map_err(|err| err_io(format!("chime_write:{err}")))
 }

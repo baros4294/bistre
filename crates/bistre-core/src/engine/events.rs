@@ -3,6 +3,7 @@
 //! `let _ =` is banned (`AGENTS.md` §2, `just guard`); these helpers name *why* an outcome may be
 //! ignored and make every non-fatal failure visible in the trace log.
 
+use crate::tool_spill::{err_internal, err_invalid};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, EngineEvent};
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
@@ -65,12 +66,58 @@ pub(crate) fn ok_opt<T, E>(res: Result<T, E>) -> Option<T> {
     }
 }
 
+/// Broadcasts a `DiagnosticRaised` event.
+pub(crate) fn emit_diag(
+    events_tx: &broadcast::Sender<EngineEvent>,
+    key: DiagnosticKey,
+    detail_code: Option<String>,
+) {
+    emit(
+        events_tx,
+        EngineEvent::DiagnosticRaised { key, detail_code },
+    );
+}
+
+/// Appends and broadcasts a `DiagnosticRaised` event for an optional thread.
+pub(crate) fn emit_diag_logged(
+    storage: &StorageHandle,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: Option<String>,
+    key: DiagnosticKey,
+    detail_code: Option<String>,
+) {
+    emit_logged(
+        storage,
+        events_tx,
+        thread_id,
+        EngineEvent::DiagnosticRaised { key, detail_code },
+    );
+}
+
+/// Logs a non-fatal `BistreError` at `WARN` level with its diagnostic key and detail code.
+pub(crate) fn warn_err(err: &BistreError, msg: &str) {
+    tracing::warn!(
+        key = err.key.as_key(),
+        detail = err.detail_code.as_deref().unwrap_or(""),
+        "{msg}"
+    );
+}
+
+/// Logs a non-fatal `BistreError` at `DEBUG` level with its diagnostic key and detail code.
+pub(crate) fn debug_err(err: &BistreError, msg: &str) {
+    tracing::debug!(
+        key = err.key.as_key(),
+        detail = err.detail_code.as_deref().unwrap_or(""),
+        "{msg}"
+    );
+}
+
 /// Constructs an `InvalidInput` error with a detail message.
 pub(crate) fn invalid_input(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_invalid(detail)
 }
 
 /// Constructs an `InternalError` error with a detail message.
 pub(crate) fn internal_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    err_internal(detail)
 }

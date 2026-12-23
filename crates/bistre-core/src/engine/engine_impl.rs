@@ -11,6 +11,7 @@ use crate::off_worker::off_worker;
 use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
 use crate::storage_files;
+use crate::tool_spill::err_invalid;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
     AttachmentInput, BistreError, BistreResult, BoxFuture, CORE_VERSION, CheckpointMetadata,
@@ -174,12 +175,10 @@ impl InProcessEngine {
                 &updated.id,
                 &updated.base_url,
             )? {
-                emit(
+                crate::events::emit_diag(
                     &self.events_tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::ProviderHeadersCleared,
-                        detail_code: None,
-                    },
+                    DiagnosticKey::ProviderHeadersCleared,
+                    None,
                 );
             }
             if sets_default {
@@ -220,9 +219,7 @@ impl InProcessEngine {
             self.require_hydrated_provider(&provider_id)?;
             let updated = self
                 .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key")
-                })?;
+                .ok_or_else(|| err_invalid("empty_api_key"))?;
 
             // Auto-select this provider if none is currently active, and trigger pricing
             // refresh now that a real provider is configured.
@@ -294,7 +291,7 @@ impl InProcessEngine {
         self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String => {
             let guidance = guidance.trim();
             if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(crate::tool_spill::err_invalid("guidance_length"));
+                return Err(err_invalid("guidance_length"));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
             if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {

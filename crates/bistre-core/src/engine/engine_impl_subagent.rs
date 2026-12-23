@@ -10,6 +10,7 @@ use super::engine_impl::async_methods;
 use crate::agent::subagent::{control, worktree};
 use crate::events::emit;
 use crate::off_worker::off_worker;
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, InProcessEngine};
 
 impl InProcessEngine {
@@ -87,11 +88,7 @@ impl InProcessEngine {
         sub_run_id: Option<String>,
     ) -> BoxFuture<'_, BistreResult<WorktreeConflictResult>> {
         Box::pin(async move {
-            let need_id = || {
-                sub_run_id.ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_sub_run_id")
-                })
-            };
+            let need_id = || sub_run_id.ok_or_else(|| err_invalid("missing_sub_run_id"));
             match action.trim().to_ascii_lowercase().as_str() {
                 "apply" => self.apply_subagent_worktree(need_id()?).await,
                 "discard" => self.discard_subagent_worktree(need_id()?).await,
@@ -103,7 +100,7 @@ impl InProcessEngine {
                     unified_diff: None,
                     message: self.gc_subagent_worktrees().await?.to_string(),
                 }),
-                _ => Err(crate::tool_spill::err_invalid("unknown_worktree_action")),
+                _ => Err(err_invalid("unknown_worktree_action")),
             }
         })
     }

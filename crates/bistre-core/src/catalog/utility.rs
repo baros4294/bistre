@@ -23,6 +23,7 @@ use crate::provider_prefs::{
     DefaultModelsPrefs, ProviderAdvancedPrefs, load_default_models, load_provider_advanced,
     load_provider_overrides,
 };
+use crate::tool_spill::{err_invalid, err_stream};
 use crate::{InProcessEngine, compaction, net, providers, wallet};
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
@@ -400,10 +401,7 @@ impl InProcessEngine {
                         &partial,
                         is_local,
                     );
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "title_timeout",
-                    ));
+                    return Err(err_stream("title_timeout"));
                 }
             }
         } else {
@@ -469,9 +467,7 @@ impl InProcessEngine {
         let first_user = branch
             .iter()
             .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "no_user_message")
-            })?;
+            .ok_or_else(|| err_invalid("no_user_message"))?;
         let first_assistant = branch
             .iter()
             .find(|n| n.role == NodeRole::Assistant && !n.content.trim().is_empty());
@@ -624,9 +620,9 @@ impl InProcessEngine {
             Ok(_) => None,
             Err(err) => {
                 if err.key != DiagnosticKey::ProviderNotConfigured {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        "model compaction summary unavailable; falling back to local summary"
+                    crate::events::warn_err(
+                        &err,
+                        "model compaction summary unavailable; falling back to local summary",
                     );
                 }
                 None
@@ -644,7 +640,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let text = content.trim();
         if text.is_empty() || text.chars().count() > MAX_EDITED_SUMMARY_CHARS {
-            return Err(crate::tool_spill::err_invalid("summary_length"));
+            return Err(err_invalid("summary_length"));
         }
         self.storage
             .rewrite_compaction_summary(thread_id, node_id, text)
@@ -710,7 +706,7 @@ impl InProcessEngine {
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         let text = source.content.trim();
         if text.is_empty() {
-            return Err(crate::tool_spill::err_invalid("empty_message"));
+            return Err(err_invalid("empty_message"));
         }
         let defaults = load_default_models(&self.storage);
         let lang = target_language

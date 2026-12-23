@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::http_clients::loopback_client;
 use crate::net::is_loopback_url;
 use crate::ssrf::{PublicFetch, PublicWebTransport};
+use crate::tool_spill::{err_invalid, err_provider};
 use crate::tools::ToolExecutionOutput;
 use crate::web_search_parse::{
     ExaParseResult, format_hits, is_bot_challenge, parse_custom_json, parse_ddg_html,
@@ -85,8 +86,7 @@ impl WebSearchBackend {
 }
 
 fn validate_search_url(raw: &str) -> BistreResult<()> {
-    let invalid =
-        || BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint");
+    let invalid = || err_invalid("invalid_search_endpoint");
     let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| invalid())?;
     matches!(parsed.scheme(), "http" | "https")
         .then_some(())
@@ -222,7 +222,7 @@ pub(crate) async fn execute_search(
     let started = Instant::now();
     let clean_query = query.trim();
     if clean_query.is_empty() {
-        return Err(crate::tool_spill::err_invalid("empty_search_query"));
+        return Err(err_invalid("empty_search_query"));
     }
     let limit = max_results.clamp(1, 10);
     let encoded = encode_query_component(clean_query);
@@ -296,7 +296,7 @@ fn check_endpoint_status(status: u16, body: &str) -> BistreResult<()> {
         ));
     }
     if !(200..300).contains(&status) {
-        return Err(crate::tool_spill::err_provider("web_search_http_error"));
+        return Err(err_provider("web_search_http_error"));
     }
     Ok(())
 }
@@ -556,9 +556,7 @@ async fn fetch_public_or_loopback(
         .headers(headers.clone())
         .send()
         .await
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_search")
-        })?;
+        .map_err(|_| err_provider("web_search"))?;
     crate::ssrf::read_capped_mode(resp, &final_url, SEARCH_RESPONSE_MAX_BYTES, true).await
 }
 

@@ -14,7 +14,6 @@ use bistre_storage::StorageHandle;
 use serde_json::Value;
 use tokio::sync::{broadcast, oneshot};
 
-use crate::events::emit;
 use crate::hooks::HookEventKind;
 
 /// Pending live tool-approval waiters. Keyed by thread, run, and call id: the same provider
@@ -322,6 +321,38 @@ fn approved_hooks_digest(storage: &StorageHandle, ws: &Path) -> BistreResult<Opt
     storage.get_kv_meta(&crate::hooks::hooks_approval_key(ws))
 }
 
+fn emit_hooks_approval_required(events_tx: &broadcast::Sender<EngineEvent>) {
+    crate::events::emit_diag(events_tx, DiagnosticKey::HooksApprovalRequired, None);
+}
+
+fn log_hook_outcome(
+    outcome: BistreResult<crate::hooks::HookRun>,
+    events_tx: Option<&broadcast::Sender<EngineEvent>>,
+    event: HookEventKind,
+    failed_msg: &str,
+    err_msg: &str,
+) {
+    match outcome {
+        Ok(crate::hooks::HookRun::None) => {}
+        Ok(crate::hooks::HookRun::NotApproved) => {
+            if let Some(tx) = events_tx {
+                emit_hooks_approval_required(tx);
+            }
+        }
+        Ok(crate::hooks::HookRun::Ran(results)) => {
+            for r in results.iter().filter(|r| !r.ok) {
+                tracing::warn!(?event, exit = r.exit_code, command = %r.command, "{failed_msg}");
+            }
+        }
+        Err(err) => tracing::warn!(
+            ?event,
+            key = err.key.as_key(),
+            detail = err.detail_code.as_deref().unwrap_or_default(),
+            "{err_msg}"
+        ),
+    }
+}
+
 /// Runs the pre-tool hooks for `tool` and returns why the call must not run, if it must not.
 pub(crate) async fn pre_tool_hook_verdict(
     storage: &StorageHandle,
@@ -348,13 +379,7 @@ pub(crate) async fn pre_tool_hook_verdict(
     {
         Ok(crate::hooks::HookRun::None) => None,
         Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
+            emit_hooks_approval_required(events_tx);
             Some(
                 "Workspace hooks in .bistre/hooks.json are not approved yet, so this call was not run."
                     .to_owned(),
@@ -384,10 +409,7 @@ pub(crate) async fn run_post_tool_hooks(
     let approved = match approved_hooks_digest(storage, ws) {
         Ok(d) => d,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "post-tool hooks skipped: approval unreadable"
-            );
+            crate::events::warn_err(&err, "post-tool hooks skipped: approval unreadable");
             return;
         }
     };
@@ -396,19 +418,13 @@ pub(crate) async fn run_post_tool_hooks(
         () = crate::providers::until_cancelled(cancel_flag) => return,
         r = crate::hooks::run_lifecycle_hooks(ws, HookEventKind::PostToolUse, Some(tool), approved.as_deref()) => r,
     };
-    match outcome {
-        Ok(crate::hooks::HookRun::Ran(results)) => {
-            for r in results.iter().filter(|r| !r.ok) {
-                tracing::warn!(exit = r.exit_code, command = %r.command, "post-tool hook failed");
-            }
-        }
-        Ok(crate::hooks::HookRun::None | crate::hooks::HookRun::NotApproved) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or_default(),
-            "post-tool hook could not run"
-        ),
-    }
+    log_hook_outcome(
+        outcome,
+        None,
+        HookEventKind::PostToolUse,
+        "post-tool hook failed",
+        "post-tool hook could not run",
+    );
 }
 
 /// Runs approved `RunFinished` or `RunFailed` workspace lifecycle hooks when a run concludes.
@@ -424,10 +440,7 @@ pub(crate) async fn run_end_hooks_for_thread(
         None => match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
             Ok(roots) => roots.into_iter().next(),
             Err(err) => {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "end-hook workspace roots unreadable"
-                );
+                crate::events::debug_err(&err, "end-hook workspace roots unreadable");
                 None
             }
         },
@@ -451,34 +464,14 @@ pub(crate) async fn run_end_hooks_for_thread(
             return;
         }
     };
-    match crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await {
-        Ok(crate::hooks::HookRun::None) => {}
-        Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
-        }
-        Ok(crate::hooks::HookRun::Ran(results)) => {
-            for r in results.iter().filter(|r| !r.ok) {
-                tracing::warn!(
-                    ?event,
-                    exit = r.exit_code,
-                    command = %r.command,
-                    "run lifecycle hook failed"
-                );
-            }
-        }
-        Err(err) => tracing::warn!(
-            ?event,
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or_default(),
-            "run lifecycle hook could not run"
-        ),
-    }
+    let outcome = crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await;
+    log_hook_outcome(
+        outcome,
+        Some(events_tx),
+        event,
+        "run lifecycle hook failed",
+        "run lifecycle hook could not run",
+    );
 }
 
 /// Identifies one paused tool call.

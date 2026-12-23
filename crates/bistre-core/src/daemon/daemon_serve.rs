@@ -21,6 +21,7 @@ use crate::ipc_client::{
     DAEMON_SHUTDOWN, DAEMON_VERSION_PROBE, IPC_MUX_OPEN, read_ipc_frame, write_ipc_frame,
 };
 use crate::ipc_pool::PersistentFrameReader;
+use crate::tool_spill::err_invalid;
 
 /// Maximum concurrent multiplexed unary RPCs accepted on one persistent IPC connection.
 const MAX_INFLIGHT_PER_CONN: usize = 16;
@@ -245,7 +246,7 @@ async fn serve_multiplexed_unary<S>(
                             reject_protocol_mismatch(&mut writer, &req).await;
                             reader_eof = true;
                         } else if req.method == SUBSCRIBE_EVENTS {
-                            let err = BistreError::with_detail(DiagnosticKey::InvalidInput, "subscribe_on_unary_conn");
+                            let err = err_invalid("subscribe_on_unary_conn");
                             if !write_unary_response(&mut writer, req.request_id, error_response(req.request_id, err)).await {
                                 break;
                             }

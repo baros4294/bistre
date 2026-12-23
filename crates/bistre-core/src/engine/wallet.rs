@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::tool_spill::err_wallet;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics,
 };
@@ -92,7 +93,7 @@ impl SpendReservation {
                 key = err.key.as_key(),
                 "wallet reservation denied: settings could not be loaded"
             );
-            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
+            err_wallet(err.key.as_key())
         })?;
         let chat_cap = match thread_id {
             Some(tid) => crate::provider_prefs::load_thread_spend_limit(storage, tid)?,
@@ -122,9 +123,7 @@ impl SpendReservation {
         )
         .map_err(|err| match err.key {
             DiagnosticKey::WalletCeilingExceeded => err,
-            other => {
-                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
-            }
+            other => err_wallet(other.as_key()),
         })
     }
 

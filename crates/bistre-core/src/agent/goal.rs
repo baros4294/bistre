@@ -4,8 +4,7 @@
 //! user wrote.
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, NodeRecord, NodeRole,
-    ThreadMode, TrustPreset,
+    BistreResult, EngineEvent, GoalStatus, NodeRecord, NodeRole, ThreadMode, TrustPreset,
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
@@ -14,6 +13,7 @@ use tokio::sync::broadcast;
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::events::emit;
+use crate::tool_spill::{err_internal, err_invalid};
 use crate::tools::ToolExecutionOutput;
 use crate::turn_context::utc_now_unix_ms;
 
@@ -125,12 +125,11 @@ pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<Thr
     };
     serde_json::from_str(&raw)
         .map(Some)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_decode"))
+        .map_err(|_| err_invalid("goal_decode"))
 }
 
 fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreResult<()> {
-    let encoded = serde_json::to_string(goal)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "goal_encode"))?;
+    let encoded = serde_json::to_string(goal).map_err(|_| err_internal("goal_encode"))?;
     storage.set_kv_meta(key(thread_id), encoded)
 }
 
@@ -191,7 +190,7 @@ pub fn set_objective(
         return Ok(None);
     }
     if clean.chars().count() > MAX_GOAL_CHARS {
-        return Err(crate::tool_spill::err_invalid("goal_too_long"));
+        return Err(err_invalid("goal_too_long"));
     }
     let goal = ThreadGoal {
         objective: clean.to_owned(),
@@ -326,10 +325,7 @@ fn open_goal(storage: &StorageHandle, thread_id: &str, mode: ThreadMode) -> Opti
     match load(storage, thread_id) {
         Ok(goal) => goal.filter(|g| !g.completed),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "chat goal unreadable; runs go on without it"
-            );
+            crate::events::warn_err(&err, "chat goal unreadable; runs go on without it");
             None
         }
     }
@@ -447,13 +443,11 @@ pub fn dispatch(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_complete_args")
-            })
+            .ok_or_else(|| err_invalid("goal_complete_args"))
     };
     let (summary, verification) = (field("summary")?, field("verification")?);
     let Some(mut goal) = load(storage, thread_id)?.filter(|g| !g.completed) else {
-        return Err(crate::tool_spill::err_invalid("no_open_goal"));
+        return Err(err_invalid("no_open_goal"));
     };
     goal.completed = true;
     goal.status = GoalStatus::Completed;

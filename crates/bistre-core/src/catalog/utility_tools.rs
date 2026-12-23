@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode};
+use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
 use crate::agent_tools::ToolPermission;
+use crate::tool_spill::err_invalid;
 use crate::tools::ToolExecutionOutput;
 
 const MAX_QUESTION_CHARS: usize = 2_000;
@@ -126,7 +127,7 @@ fn ask_user_schema() -> Value {
 pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
     match tool_name {
         "ask_user" => ask_user(args),
-        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
+        _ => Err(err_invalid("unknown_tool")),
     }
 }
 
@@ -137,7 +138,7 @@ fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "question"))?;
+        .ok_or_else(|| err_invalid("question"))?;
     check_ask_options(args.get("options"))?;
     Ok(ToolExecutionOutput::readonly(
         "ask_user",
@@ -163,7 +164,7 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
     if ok {
         Ok(())
     } else {
-        Err(crate::tool_spill::err_invalid("options"))
+        Err(err_invalid("options"))
     }
 }
 

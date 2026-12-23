@@ -5,13 +5,12 @@ use std::sync::atomic::Ordering;
 
 use base64::Engine as _;
 use bistre_crypto::{LocalSecretVault, VaultKey};
-use bistre_protocol::{
-    AppHealthSnapshot, BistreError, BistreResult, DiagnosticKey, EngineEvent, VaultState,
-};
+use bistre_protocol::{AppHealthSnapshot, BistreResult, DiagnosticKey, EngineEvent, VaultState};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
 use crate::events::emit;
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, CORE_VERSION, InProcessEngine};
 
 pub(crate) fn emit_degraded_vault_diagnostic(
@@ -25,12 +24,10 @@ pub(crate) fn emit_degraded_vault_diagnostic(
             detail = detail_code.as_deref().unwrap_or(""),
             "local secret vault opened in degraded state"
         );
-        emit(
+        crate::events::emit_diag(
             events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: DiagnosticKey::CryptoVaultUnavailable,
-                detail_code,
-            },
+            DiagnosticKey::CryptoVaultUnavailable,
+            detail_code,
         );
     }
 }
@@ -49,9 +46,7 @@ fn decode_vault_key_base64(key_base64: &str) -> BistreResult<VaultKey> {
     let raw = Zeroizing::new(
         base64::engine::general_purpose::STANDARD
             .decode(key_base64.trim())
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "vault_key_base64")
-            })?,
+            .map_err(|_| err_invalid("vault_key_base64"))?,
     );
     VaultKey::from_slice(&raw)
 }
@@ -100,10 +95,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<VaultState>> {
         Box::pin(async move {
             if !confirm {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "vault_reset_unconfirmed",
-                ));
+                return Err(err_invalid("vault_reset_unconfirmed"));
             }
             let explicit_key = key_base64
                 .as_deref()
@@ -118,11 +110,9 @@ impl InProcessEngine {
                         let vault = Arc::clone(&self.vault);
                         state = crate::off_worker::blocking(move || vault.unlock(key)).await?;
                     }
-                    Err(err) => tracing::warn!(
-                        key = err.key.as_key(),
-                        detail = err.detail_code.as_deref().unwrap_or(""),
-                        "fresh vault key unavailable after reset"
-                    ),
+                    Err(err) => {
+                        crate::events::warn_err(&err, "fresh vault key unavailable after reset");
+                    }
                 }
             }
             emit_vault_invalidated(&self.events_tx);

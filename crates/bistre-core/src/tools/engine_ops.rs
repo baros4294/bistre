@@ -9,6 +9,7 @@ use bistre_protocol::{
     RewindTarget, lock_or_recover,
 };
 
+use crate::tool_spill::err_running;
 use crate::{BoxFuture, InProcessEngine, tools};
 
 /// Workspace rewind preview and execution operations implemented by every `EngineClient`.
@@ -94,10 +95,7 @@ impl EngineRewindClient for InProcessEngine {
                 .get_workspace_checkpoint(&checkpoint_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             if self.has_active_run_on_thread(&cp.thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
+                return Err(err_running("rewind_active_run"));
             }
             let rel_path = tools::tool_rewind_checkpoint(
                 &self.storage,
@@ -142,10 +140,7 @@ impl EngineRewindClient for InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<RewindExecutionResult>> {
         Box::pin(async move {
             if self.has_active_run_on_thread(&thread_id) {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "rewind_active_run",
-                ));
+                return Err(err_running("rewind_active_run"));
             }
             let mut result = if mode == RewindMode::ConversationOnly {
                 RewindExecutionResult::default()

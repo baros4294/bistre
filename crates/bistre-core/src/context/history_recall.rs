@@ -10,6 +10,7 @@ use bistre_storage::{ScopedHistoryQuery, StorageHandle};
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::tool_spill::{err_invalid, err_not_found};
 use crate::tools::ToolExecutionOutput;
 
 /// Searches the messages the latest summary condensed.
@@ -77,7 +78,7 @@ pub(crate) fn dispatch(
         SEARCH => search(storage, thread_id, &branch, pin.as_deref(), args)?,
         OPEN => open(&branch, pin.as_deref(), args)?,
         _ => {
-            return Err(crate::tool_spill::err_invalid("unknown_tool"));
+            return Err(err_invalid("unknown_tool"));
         }
     };
     Ok(ToolExecutionOutput::readonly(
@@ -96,7 +97,7 @@ fn active_branch(
     let head = storage
         .get_thread(thread_id)?
         .and_then(|t| t.active_head_node_id)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_messages"))?;
+        .ok_or_else(|| err_not_found("no_messages"))?;
     let excluded = crate::context_exclusion::load(storage, thread_id)?;
     let branch = crate::context_exclusion::apply(storage.list_branch(thread_id, &head)?, &excluded);
     let pin = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
@@ -231,9 +232,9 @@ fn collect_ranked_matches(
                 }
             }
         }
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            "history_search scoped FTS lookup failed; scanning branch"
+        Err(err) => crate::events::warn_err(
+            &err,
+            "history_search scoped FTS lookup failed; scanning branch",
         ),
     }
     for (pos, node) in condensed.iter().enumerate() {
@@ -279,7 +280,7 @@ fn search(
         .map(str::to_owned)
         .collect();
     if words.is_empty() {
-        return Err(crate::tool_spill::err_invalid("empty_query"));
+        return Err(err_invalid("empty_query"));
     }
     let workspace_root = if allow_cross_thread {
         crate::projects::workspace_roots_for(storage, Some(thread_id))?
@@ -341,7 +342,7 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         .unwrap_or_default()
         .iter()
         .find(|n| n.id == id)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "not_in_chat"))?;
+        .ok_or_else(|| err_not_found("not_in_chat"))?;
     if node.role == NodeRole::CompactionSummary {
         let mut body = node.content.clone();
         if let Some(Ok(meta)) = node
@@ -355,14 +356,14 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         }
         return Ok(("summary".to_owned(), body));
     }
-    let bad_offset = || BistreError::with_detail(DiagnosticKey::InvalidInput, "bad_offset");
+    let bad_offset = || err_invalid("bad_offset");
     let offset = match args.get("offset") {
         None | Some(Value::Null) => 0,
         Some(v) => usize::try_from(v.as_u64().ok_or_else(bad_offset)?).map_err(|_| bad_offset())?,
     };
     let total = node.content.chars().count();
     if offset > total || (offset == total && offset > 0) {
-        return Err(crate::tool_spill::err_invalid("offset_past_end"));
+        return Err(err_invalid("offset_past_end"));
     }
     let mut part: String = node
         .content

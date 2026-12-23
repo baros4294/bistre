@@ -354,10 +354,7 @@ async fn transcribe_audio_cached(
     let trimmed = match res {
         Ok(text) => text,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "audio fallback transcription skipped"
-            );
+            crate::events::warn_err(&err, "audio fallback transcription skipped");
             return None;
         }
     };

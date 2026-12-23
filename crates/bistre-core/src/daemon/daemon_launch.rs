@@ -3,6 +3,8 @@
 //! Either way exactly one process writes the database: the daemon and the in-process engine
 //! both hold the folder's single-writer lock, and the app never opens a second writer.
 
+use crate::tool_spill::err_internal;
+use crate::tool_spill::err_running;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,7 +14,7 @@ pub use bistre_ipc_client::locks::{
 use bistre_ipc_client::locks::{
     detached_daemon_relauncher, probe_and_settle_daemon, wait_until_daemon_ready,
 };
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ensure_private_dir};
+use bistre_protocol::{BistreResult, ensure_private_dir};
 
 use crate::engine_rpc::LocalIpcEngine;
 use crate::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
@@ -55,8 +57,7 @@ pub async fn open_desktop_engine(
     let dir = canonical_data_dir(data_dir);
     let create_dir = dir.clone();
     crate::off_worker::blocking(move || {
-        ensure_private_dir(&create_dir)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create"))
+        ensure_private_dir(&create_dir).map_err(|_| err_internal("data_dir_create"))
     })
     .await?;
     let endpoint = daemon_ipc_endpoint(&dir);
@@ -100,10 +101,7 @@ pub async fn run_pending_wipe_under_lock(data_dir: &Path) -> BistreResult<bool> 
     let dir = data_dir.to_path_buf();
     crate::off_worker::blocking(move || {
         let Some(lock) = WriterLock::try_acquire(&dir)? else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::RuntimeAlreadyRunning,
-                "data_folder_busy",
-            ));
+            return Err(err_running("data_folder_busy"));
         };
         let wiped = crate::data_wipe::run_pending(&dir)?;
         drop(lock);
@@ -127,10 +125,7 @@ pub(crate) fn open_in_process(
     key: Option<crate::VaultKey>,
 ) -> BistreResult<DesktopEngine> {
     let Some(lock) = WriterLock::try_acquire(data_dir)? else {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::RuntimeAlreadyRunning,
-            "data_folder_busy",
-        ));
+        return Err(err_running("data_folder_busy"));
     };
     Ok(DesktopEngine::InProcess(
         InProcessEngine::open(data_dir, key)?,

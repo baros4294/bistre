@@ -9,6 +9,7 @@
 //! - Signed `manifest_json` + `manifest_sig` are persisted in `staged.json` so `ota_verify`
 //!   re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install (`A-031`).
 
+use crate::tool_spill::err_ota_check;
 use bistre_crypto::verify_minisign_bytes;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, UpdateCheckResult};
 
@@ -187,12 +188,9 @@ pub(crate) async fn check_for_updates_on_channel(
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "connect"))?;
+        .map_err(|_| err_ota_check("connect"))?;
     if !resp.status().is_success() {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::OtaCheckFailed,
-            format!("http_{}", resp.status().as_u16()),
-        ));
+        return Err(err_ota_check(format!("http_{}", resp.status().as_u16())));
     }
     let manifest_bytes = read_bounded(resp, MAX_OTA_MANIFEST_BYTES, "read_manifest").await?;
 
@@ -201,7 +199,7 @@ pub(crate) async fn check_for_updates_on_channel(
         .get(&sig_url)
         .send()
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "sig_fetch"))?;
+        .map_err(|_| err_ota_check("sig_fetch"))?;
     if !sig_resp.status().is_success() {
         return Err(BistreError::new(DiagnosticKey::CryptoSignatureInvalid));
     }
@@ -213,8 +211,8 @@ pub(crate) async fn check_for_updates_on_channel(
     let parsed = crate::ota_manifest::OtaManifestV2::parse(&manifest_bytes)?;
     let now_ms = crate::turn_context::utc_now_unix_ms();
     parsed.validate_freshness(now_ms, true)?;
-    let manifest_json = String::from_utf8(manifest_bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_utf8"))?;
+    let manifest_json =
+        String::from_utf8(manifest_bytes).map_err(|_| err_ota_check("manifest_utf8"))?;
     let asset = parsed.asset_for(target)?.clone();
     let latest_version = parsed.semver.trim().to_owned();
     let update_available =
@@ -252,10 +250,8 @@ pub(crate) async fn check_for_updates_on_channel(
 /// Requires public `https://` (or `http://` strictly for loopback test feeds) (`A-079`).
 pub(super) fn require_secure_url<'a>(raw: &'a str, detail: &'static str) -> BistreResult<&'a str> {
     let url = raw.trim();
-    let parsed = reqwest::Url::parse(url)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail))?;
-    crate::http_clients::validate_ota_initial_url(&parsed)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail))?;
+    let parsed = reqwest::Url::parse(url).map_err(|_| err_ota_check(detail))?;
+    crate::http_clients::validate_ota_initial_url(&parsed).map_err(|_| err_ota_check(detail))?;
     Ok(url)
 }
 
@@ -275,7 +271,7 @@ async fn read_bounded(
     max: usize,
     detail: &'static str,
 ) -> BistreResult<Vec<u8>> {
-    let err = BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail);
+    let err = err_ota_check(detail);
     crate::http_clients::read_body_capped(resp, max, err.clone(), err).await
 }
 

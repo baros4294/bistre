@@ -16,6 +16,7 @@ use tokio::sync::broadcast;
 
 use crate::bg_tasks::{BackgroundTaskManager, CompletedWakeup, WakeupKind};
 use crate::events::emit;
+use crate::tool_spill::err_invalid;
 
 pub(crate) use super::transcript::list_subagent_transcript;
 
@@ -339,8 +340,7 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let content = trimmed_message(req)
-            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty"))?;
+        let content = trimmed_message(req).ok_or_else(|| err_invalid("steer_empty"))?;
         let mode = if req.interrupt {
             "interrupt"
         } else {

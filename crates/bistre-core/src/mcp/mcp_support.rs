@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
@@ -18,9 +18,7 @@ use crate::mcp::stdio_io::StdioTransport;
 use crate::mcp::{MCP_CALL_TIMEOUT, McpServerConfig};
 use crate::mcp_era::ProbeVerdict;
 
-pub(super) fn mcp_err(detail: impl Into<String>) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
-}
+pub(super) use crate::tool_spill::err_mcp as mcp_err;
 
 pub(super) fn keyed_async_lock(
     locks: &Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,

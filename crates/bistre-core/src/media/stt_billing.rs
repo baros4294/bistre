@@ -17,6 +17,7 @@ use super::pcm_audio::{
 };
 use crate::provider_prefs::{load_default_models, load_provider_advanced};
 use crate::registry::{CatalogScope, Modality, ModelRates, RateTable};
+use crate::tool_spill::err_wallet;
 use crate::wallet::SpendReservation;
 
 /// Conservative transcript output tokens per second of speech for pre-flight reservation.
@@ -143,16 +144,16 @@ pub(crate) fn resolve_dictation_provider(
 pub(super) fn map_wallet_reserve_err(err: BistreError) -> BistreError {
     match err.key {
         DiagnosticKey::WalletCeilingExceeded => err,
-        other => BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
+        other => err_wallet(other.as_key()),
     }
 }
 
 pub(super) fn load_wallet_settings(
     storage: &StorageHandle,
 ) -> BistreResult<bistre_protocol::AppSettings> {
-    storage.load_settings().map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })
+    storage
+        .load_settings()
+        .map_err(|err| err_wallet(err.key.as_key()))
 }
 
 /// RAII Wallet Shield spend reservation for one STT fallback request (`A-036`).
@@ -476,10 +477,7 @@ impl LiveVoiceBilling {
             usage.output_tokens,
             status.to_owned(),
         ) {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "live voice wallet settlement failed"
-            );
+            crate::events::warn_err(&err, "live voice wallet settlement failed");
         }
     }
 }

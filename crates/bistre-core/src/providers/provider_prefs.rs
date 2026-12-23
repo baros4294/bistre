@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::providers::AuthMode;
 use crate::registry::{Modality, ModalitySet, ModelRates, parse_decimal_scaled};
+use crate::tool_spill::err_wallet;
 
 /// Per-model limits, output modality, and USD/1M price overrides saved under `provider.adv:<id>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -497,9 +498,9 @@ pub(crate) fn load_thread_spend_limit(
     thread_id: &str,
 ) -> BistreResult<Option<MoneyMicros>> {
     let key = format!("thread_spend_limit:{thread_id}");
-    let raw = storage.get_kv_meta(&key).map_err(|err| {
-        BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
-    })?;
+    let raw = storage
+        .get_kv_meta(&key)
+        .map_err(|err| err_wallet(err.key.as_key()))?;
     let Some(raw) = raw else { return Ok(None) };
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -507,10 +508,7 @@ pub(crate) fn load_thread_spend_limit(
     }
     match trimmed.parse::<i64>() {
         Ok(micros) if micros >= 0 => Ok(Some(MoneyMicros(micros))),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::WalletCheckUnavailable,
-            "thread_spend_limit_malformed",
-        )),
+        _ => Err(err_wallet("thread_spend_limit_malformed")),
     }
 }
 /// Loads optional per-thread assistant reply prefill (`kv_meta["thread_reply_prefill:<thread_id>"]`).

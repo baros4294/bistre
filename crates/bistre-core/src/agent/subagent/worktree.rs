@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RunStatus};
+use bistre_protocol::{BistreError, BistreResult, RunStatus};
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +13,7 @@ use super::worktree_overlay::{
     collect_git_dirty_paths, overlay_dirty_tree, overlay_git_dirty_paths,
 };
 use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
+use crate::tool_spill::err_internal;
 
 /// Directory under `<data_dir>` holding subagent worktrees (disjoint from `cron-worktrees/`).
 pub(crate) const SUBAGENT_WORKTREES_DIR: &str = "subagent-worktrees";
@@ -51,7 +52,7 @@ pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
 }
 
 pub(super) fn wt_err(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    err_internal(detail)
 }
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {

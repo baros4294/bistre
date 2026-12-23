@@ -14,6 +14,8 @@ use serde_json::Value;
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::ssrf::{PublicBody, PublicWebTransport};
+use crate::tool_spill::err_net_blocked;
+use crate::tool_spill::{err_internal, err_invalid};
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
 
@@ -47,9 +49,7 @@ impl McpHttpTransport {
         self.local
             .get_or_init(|| {
                 crate::http_clients::loopback_client(Duration::from_secs(5), MCP_CALL_TIMEOUT)
-                    .map_err(|_| {
-                        BistreError::with_detail(DiagnosticKey::InternalError, "mcp_client_init")
-                    })
+                    .map_err(|_| err_internal("mcp_client_init"))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -223,15 +223,11 @@ pub(super) fn mcp_headers(
                 || (parsed.scheme() == "http" && crate::net::is_loopback_url(parsed.as_str()))
         });
         if !safe_scheme {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
-                "mcp_bearer_requires_https_or_loopback",
-            ));
+            return Err(err_net_blocked("mcp_bearer_requires_https_or_loopback"));
         }
         let clean: String = tok.chars().filter(|c| !c.is_control()).collect();
-        let val = HeaderValue::from_str(&format!("Bearer {clean}")).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_bearer_not_a_header_value")
-        })?;
+        let val = HeaderValue::from_str(&format!("Bearer {clean}"))
+            .map_err(|_| err_invalid("mcp_bearer_not_a_header_value"))?;
         headers.insert(reqwest::header::AUTHORIZATION, val);
     }
     Ok(headers)
@@ -422,10 +418,7 @@ pub(crate) fn validate_remote_mcp_url(raw: &str, allow_loopback: bool) -> Bistre
         if allow_loopback {
             return Ok(parsed);
         }
-        return Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
-            "mcp_loopback_requires_confirmation",
-        ));
+        return Err(err_net_blocked("mcp_loopback_requires_confirmation"));
     }
     crate::ssrf::validate_public_url(parsed.as_str())
 }

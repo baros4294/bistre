@@ -21,6 +21,7 @@ use crate::engine_runs::StreamServices;
 use crate::mcp::{McpDiscoveredTool, McpServerConfig};
 use crate::replay_policy::StoredToolCall;
 pub(crate) use crate::tool_batch::execute_tool_batch;
+use crate::tool_spill::{err_invalid, err_not_found};
 use crate::tools::{ReadLedger, ToolExecutionOutput, compute_unified_diff, tool_web_fetch};
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
@@ -516,9 +517,7 @@ pub(crate) async fn dispatch_with_progress(
     }
     if call.name == "subagent_control" {
         let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
-            })?;
+            .map_err(|_| err_invalid("invalid_subagent_control"))?;
         let res = crate::agent::subagent::control::control_subagent(
             storage,
             events_tx,
@@ -606,19 +605,22 @@ pub(super) async fn dispatch_single_tool(
 
     match tool_name {
         "web_fetch" => {
-            let url = args.get("url").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_url")
-            })?;
+            let url = args
+                .get("url")
+                .and_then(Value::as_str)
+                .ok_or_else(|| err_invalid("missing_url"))?;
             tool_web_fetch(&services.web, url).await
         }
         "web_search" => {
-            let query = args.get("query").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_query")
-            })?;
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .ok_or_else(|| err_invalid("missing_query"))?;
             let max_results = crate::agent_context::opt_usize(args, "max_results").unwrap_or(5);
-            let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
-            })?;
+            let endpoint = catalog
+                .web_search_endpoint
+                .clone()
+                .ok_or_else(|| err_invalid("web_search_off"))?;
             crate::web_tools::tool_web_search_with_endpoint(
                 &services.web,
                 query,
@@ -668,17 +670,15 @@ pub(super) async fn dispatch_single_tool(
             let before = crate::agent_context::req_str(args, "before")?;
             let after = crate::agent_context::req_str(args, "after")?;
             let unified = compute_unified_diff(before, after);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let mut out = ToolExecutionOutput::simple(
+                "diff",
+                ToolRiskTier::Tier0ReadOnly,
+                true,
+                "computed diff",
+                unified.clone(),
+            );
+            out.diff_text = Some(unified);
+            Ok(out)
         }
         "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
@@ -709,9 +709,10 @@ pub(super) async fn dispatch_single_tool(
                 })
                 .await;
             }
-            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
-            })?;
+            let ws = catalog
+                .workspace_root
+                .as_ref()
+                .ok_or_else(|| err_not_found("no_workspace"))?;
             dispatch_workspace_builtin(
                 storage,
                 &services.read_ledger,
@@ -727,7 +728,7 @@ pub(super) async fn dispatch_single_tool(
             )
             .await
         }
-        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
+        _ => Err(err_invalid("unknown_tool")),
     }
 }
 
@@ -752,9 +753,10 @@ async fn dispatch_workspace_builtin(
     data_dir: Option<&Path>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "shell" {
-        let cmd = args.get("command").and_then(Value::as_str).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_command")
-        })?;
+        let cmd = args
+            .get("command")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err_invalid("missing_command"))?;
         let timeout_secs = args
             .get("timeout_secs")
             .and_then(Value::as_u64)

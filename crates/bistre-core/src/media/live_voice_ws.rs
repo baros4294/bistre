@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use base64::Engine as _;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::mpsc;
 
+use crate::tool_spill::{err_internal, err_provider, err_stream};
 use crate::voice::MAX_WS_FRAME_BYTES;
 
 /// RFC 6455 Section 1.3 WebSocket accept GUID.
@@ -28,7 +29,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
 /// Reads `N` cryptographically random bytes from the OS CSPRNG via `bistre_crypto`.
 pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
     let hex_str = bistre_crypto::fs_confinement::random_hex(N)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ws_csprng_failed"))?;
+        .map_err(|_| err_internal("ws_csprng_failed"))?;
     let bytes = hex_str.as_bytes();
     let mut out = [0_u8; N];
     for (i, slot) in out.iter_mut().enumerate() {
@@ -38,7 +39,7 @@ pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
             .copied()
             .and_then(hex_nibble);
         let (Some(h), Some(l)) = (hi, lo) else {
-            return Err(crate::tool_spill::err_internal("ws_csprng_decode"));
+            return Err(err_internal("ws_csprng_decode"));
         };
         *slot = (h << 4) | l;
     }
@@ -155,7 +156,7 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
             Some(code) => format!("ws_http_{code}"),
             None => "ws_rejected".to_owned(),
         };
-        return Err(crate::tool_spill::err_provider(detail));
+        return Err(err_provider(detail));
     }
     let mut upgrade_ok = false;
     let mut connection_ok = false;
@@ -180,7 +181,7 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
     }
     let expected = compute_ws_accept(ws_key);
     if !upgrade_ok || !connection_ok || accept_val != Some(expected.as_str()) {
-        return Err(crate::tool_spill::err_provider("ws_accept_mismatch"));
+        return Err(err_provider("ws_accept_mismatch"));
     }
     Ok(())
 }
@@ -206,20 +207,18 @@ pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     stream
         .write_all(req.as_bytes())
         .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_write"))?;
-    stream
-        .flush()
-        .await
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_flush"))?;
+        .map_err(|_| err_provider("ws_write"))?;
+    stream.flush().await.map_err(|_| err_provider("ws_flush"))?;
 
     let mut header_buf = Vec::with_capacity(512);
     let mut byte = [0_u8; 1];
     while header_buf.len() < MAX_WS_HANDSHAKE_HEADER_BYTES {
-        let n = stream.read(&mut byte).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "ws_hdr")
-        })?;
+        let n = stream
+            .read(&mut byte)
+            .await
+            .map_err(|_| err_provider("ws_hdr"))?;
         if n == 0 {
-            return Err(crate::tool_spill::err_provider("ws_eof_handshake"));
+            return Err(err_provider("ws_eof_handshake"));
         }
         header_buf.push(byte[0]);
         if header_buf.ends_with(b"\r\n\r\n") {
@@ -227,7 +226,7 @@ pub(crate) async fn ws_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         }
     }
     if !header_buf.ends_with(b"\r\n\r\n") {
-        return Err(crate::tool_spill::err_provider("ws_hdr_too_large"));
+        return Err(err_provider("ws_hdr_too_large"));
     }
     let header_str = String::from_utf8_lossy(&header_buf);
     validate_ws_handshake_response(&header_str, &ws_key)
@@ -263,17 +262,14 @@ pub(crate) async fn write_ws_frame<W: AsyncWrite + Unpin>(
 ) -> BistreResult<()> {
     let frame = encode_masked_ws_frame(opcode, payload)?;
     tokio::time::timeout(LIVE_WRITE_TIMEOUT, async {
-        writer.write_all(&frame).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_p")
-        })?;
-        writer.flush().await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_f")
-        })
+        writer
+            .write_all(&frame)
+            .await
+            .map_err(|_| err_stream("ws_tx_p"))?;
+        writer.flush().await.map_err(|_| err_stream("ws_tx_f"))
     })
     .await
-    .map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_tx_timeout")
-    })?
+    .map_err(|_| err_stream("ws_tx_timeout"))?
 }
 
 pub(crate) type WsReaderMsg = BistreResult<Option<(u8, Vec<u8>)>>;
@@ -299,12 +295,7 @@ async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
     match reader.read_exact(&mut head).await {
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(_) => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "ws_rx_hdr",
-            ));
-        }
+        Err(_) => return Err(err_stream("ws_rx_hdr")),
     }
     let fin = (head[0] & 0x80) != 0;
     let opcode = head[0] & 0x0F;
@@ -312,29 +303,29 @@ async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
     let mut len = u64::from(head[1] & 0x7F);
     if len == 126 {
         let mut ext = [0_u8; 2];
-        reader.read_exact(&mut ext).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_len16")
-        })?;
+        reader
+            .read_exact(&mut ext)
+            .await
+            .map_err(|_| err_stream("ws_rx_len16"))?;
         len = u64::from(u16::from_be_bytes(ext));
     } else if len == 127 {
         let mut ext = [0_u8; 8];
-        reader.read_exact(&mut ext).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_len64")
-        })?;
+        reader
+            .read_exact(&mut ext)
+            .await
+            .map_err(|_| err_stream("ws_rx_len64"))?;
         len = u64::from_be_bytes(ext);
     }
     let len_usize = usize::try_from(len).unwrap_or(usize::MAX);
     if len_usize > MAX_WS_FRAME_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderStreamInterrupted,
-            "ws_frame_too_large",
-        ));
+        return Err(err_stream("ws_frame_too_large"));
     }
     let mut mask_key = [0_u8; 4];
     if masked {
-        reader.read_exact(&mut mask_key).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_mask")
-        })?;
+        reader
+            .read_exact(&mut mask_key)
+            .await
+            .map_err(|_| err_stream("ws_rx_mask"))?;
     }
     let mut payload = Vec::with_capacity(len_usize.min(64 * 1024));
     if len_usize > 0 {
@@ -342,14 +333,9 @@ async fn read_raw_ws_frame<R: AsyncRead + Unpin>(
             .take(len)
             .read_to_end(&mut payload)
             .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "ws_rx_body")
-            })?;
+            .map_err(|_| err_stream("ws_rx_body"))?;
         if read != len_usize {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "ws_rx_eof",
-            ));
+            return Err(err_stream("ws_rx_eof"));
         }
     }
     if masked {
@@ -379,12 +365,7 @@ impl WsFrameDecoder {
                 return Ok(Some((opcode, payload)));
             }
             match (self.assembled_opcode, opcode) {
-                (None, 0x0) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "ws_unexpected_continuation",
-                    ));
-                }
+                (None, 0x0) => return Err(err_stream("ws_unexpected_continuation")),
                 (None, op) if fin => return Ok(Some((op, payload))),
                 (None, op) => {
                     self.assembled_opcode = Some(op);
@@ -394,10 +375,7 @@ impl WsFrameDecoder {
                     if self.assembled_payload.len().saturating_add(payload.len())
                         > MAX_WS_FRAME_BYTES
                     {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::ProviderStreamInterrupted,
-                            "ws_frame_too_large",
-                        ));
+                        return Err(err_stream("ws_frame_too_large"));
                     }
                     self.assembled_payload.extend_from_slice(&payload);
                     if fin {
@@ -405,12 +383,7 @@ impl WsFrameDecoder {
                         return Ok(Some((op, core::mem::take(&mut self.assembled_payload))));
                     }
                 }
-                (Some(_), _) => {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::ProviderStreamInterrupted,
-                        "ws_interleaved_data_frame",
-                    ));
-                }
+                (Some(_), _) => return Err(err_stream("ws_interleaved_data_frame")),
             }
         }
     }

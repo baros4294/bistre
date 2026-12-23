@@ -38,9 +38,9 @@ static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
     LazyLock::new(|| match bistre_crypto::VaultKey::generate() {
         Ok(key) => zeroize::Zeroizing::new(*key.as_bytes()),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt"
+            crate::events::warn_err(
+                &err,
+                "CSPRNG unavailable for MCP auth_context salt; deriving fallback process salt",
             );
             let mut seed = Vec::with_capacity(48);
             seed.extend_from_slice(uuid::Uuid::now_v7().as_bytes());
@@ -162,10 +162,7 @@ fn listed_for_another_token(
     match storage.get_kv_meta(&format!("{AUTH_KEY_PREFIX}{server_id}")) {
         Ok(stored) => stored.as_deref() != Some(auth),
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "mcp list token unreadable; relisting"
-            );
+            crate::events::warn_err(&err, "mcp list token unreadable; relisting");
             true
         }
     }
@@ -182,10 +179,7 @@ fn fetched_ms(storage: &StorageHandle, server_id: &str) -> Option<i64> {
             }
         },
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "mcp list time unreadable; treated as old"
-            );
+            crate::events::warn_err(&err, "mcp list time unreadable; treated as old");
             None
         }
     }

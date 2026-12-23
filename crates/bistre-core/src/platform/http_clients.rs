@@ -21,11 +21,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
 use reqwest::dns::Resolve;
 
 use crate::providers::ensure_tls_provider;
 use crate::sse::INITIAL_LINE_TIMEOUT;
+use crate::tool_spill::err_internal;
 
 const USER_AGENT: &str = concat!("Bistre/", env!("CARGO_PKG_VERSION"));
 
@@ -127,7 +128,7 @@ pub(crate) fn shared_provider_client() -> BistreResult<reqwest::Client> {
 pub(crate) fn provider_client() -> BistreResult<reqwest::Client> {
     provider_client_builder()
         .build()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "http_client_init"))
+        .map_err(|_| err_internal("http_client_init"))
 }
 
 /// The provider client for tests, resolving `host` to a loopback mock server so a request is
@@ -140,7 +141,7 @@ pub(crate) fn provider_client_resolving(
     provider_client_builder()
         .resolve(host, addr)
         .build()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "http_client_init"))
+        .map_err(|_| err_internal("http_client_init"))
 }
 
 fn provider_client_builder() -> reqwest::ClientBuilder {
@@ -245,7 +246,7 @@ pub(crate) fn ota_client() -> BistreResult<reqwest::Client> {
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
         .build()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_client_init"))
+        .map_err(|_| err_internal("ota_client_init"))
 }
 
 /// Builds a loopback-only client: no proxy, redirects refused, `timeout` per request.
@@ -260,7 +261,7 @@ pub(crate) fn loopback_client(
         .connect_timeout(connect)
         .timeout(timeout)
         .build()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "loopback_client_init"))
+        .map_err(|_| err_internal("loopback_client_init"))
 }
 
 /// Builds the snapshot sync HTTP client (`WebDAV` and S3-compatible endpoints).
@@ -274,7 +275,7 @@ pub(crate) fn sync_client() -> BistreResult<reqwest::Client> {
         .read_timeout(Duration::from_secs(60))
         .timeout(Duration::from_secs(300))
         .build()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "sync_client_init"))
+        .map_err(|_| err_internal("sync_client_init"))
 }
 
 /// The public-web rules: a DNS resolver that admits only public addresses, no proxy, no
@@ -352,6 +353,8 @@ pub(crate) async fn read_body_capped(
 mod tests {
     use super::*;
     use crate::test_support::{MockServer, Scripted};
+    use crate::tool_spill::err_provider;
+    use bistre_protocol::DiagnosticKey;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -449,8 +452,8 @@ mod tests {
         ])
         .await?;
         let client = loopback_client(Duration::from_secs(5), Duration::from_secs(5))?;
-        let broken = BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "broken");
-        let too_large = BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "too_large");
+        let broken = err_provider("broken");
+        let too_large = err_provider("too_large");
 
         let resp1 = client.get(format!("{}/bomb", server.base())).send().await?;
         let err = read_body_capped(resp1, 512, broken.clone(), too_large.clone())

@@ -4,12 +4,14 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect};
+use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use reqwest::header::HeaderMap;
 use serde_json::{Map, Value};
 
 use crate::replay_policy::ReplayContext;
+use crate::tool_spill::err_invalid;
+use crate::tool_spill::err_net_blocked;
 
 pub use crate::capability_cache::{
     CachedCapability, active_capabilities, apply_cached_capabilities, endpoint_hash,
@@ -165,16 +167,12 @@ impl Default for StreamRequestOptions<'_> {
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
-    let parsed = reqwest::Url::parse(url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| err_invalid("provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
         "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
-        "http" => Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
-            "provider_https_required",
-        )),
-        _ => Err(crate::tool_spill::err_invalid("provider_url_scheme")),
+        "http" => Err(err_net_blocked("provider_https_required")),
+        _ => Err(err_invalid("provider_url_scheme")),
     }
 }
 
@@ -183,9 +181,9 @@ pub(crate) fn load_private_requests_fail_closed(storage: &StorageHandle) -> bool
     match storage.load_settings() {
         Ok(settings) => settings.provider_stateless_default,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "settings unreadable; enforcing private_requests fail-closed"
+            crate::events::warn_err(
+                &err,
+                "settings unreadable; enforcing private_requests fail-closed",
             );
             true
         }

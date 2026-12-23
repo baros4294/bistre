@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::attachments::MAX_ATTACHMENT_BYTES;
 use crate::off_worker::{blocking, off_worker};
 use crate::skills::SkillIndexEntry;
+use crate::tool_spill::{err_internal, err_invalid};
 use crate::utility::{UtilitySlot, clip_chars};
 use crate::utility_chat::latest_transcript;
 use crate::{BoxFuture, InProcessEngine, chat_files, skill_install};
@@ -31,13 +32,13 @@ const CHATS_FILE: &str = "chats.json";
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
 
 fn invalid(detail: &str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_invalid(detail)
 }
 
 fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
     move |err| {
         tracing::warn!(error = %err, detail, "file operation failed");
-        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        err_internal(detail)
     }
 }
 

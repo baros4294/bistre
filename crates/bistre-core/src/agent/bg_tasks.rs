@@ -31,6 +31,7 @@ use crate::process_util::{
     ContainedStdout, spawn_contained_with_stdio,
 };
 use crate::providers::until_cancelled;
+use crate::tool_spill::{err_internal, err_not_found};
 use crate::tools::ToolExecutionOutput;
 use crate::turn_context::utc_now_unix_ms;
 
@@ -540,20 +541,19 @@ impl BackgroundTaskManager {
     ) -> BistreResult<()> {
         let tx = {
             let guard = lock_or_recover(&self.state, "bg_task_stdin_owned");
-            let entry = guard.tasks.get(task_id).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
-            })?;
+            let entry = guard
+                .tasks
+                .get(task_id)
+                .ok_or_else(|| err_not_found("task_not_running"))?;
             if entry.thread_id != thread_id {
                 return Err(crate::tool_spill::err_tier("task_thread_mismatch"));
             }
             entry.stdin_tx.clone()
         }
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "task_not_running")
-        })?;
-        tx.send(input.as_bytes().to_vec()).await.map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "task_stdin_closed")
-        })
+        .ok_or_else(|| err_not_found("task_not_running"))?;
+        tx.send(input.as_bytes().to_vec())
+            .await
+            .map_err(|_| err_internal("task_stdin_closed"))
     }
 
     /// Terminates one running background task and its entire process tree.
@@ -704,7 +704,7 @@ fn spawn_piped_shell_child(
     let (mut cmd, _shell) =
         crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
     spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "bg_shell_spawn"))
+        .map_err(|_| err_internal("bg_shell_spawn"))
 }
 
 struct SupervisedResult {

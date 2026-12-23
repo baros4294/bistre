@@ -31,6 +31,7 @@ pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireReque
 use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::registry::ModelRates;
 use crate::sse::SseFramer;
+use crate::tool_spill::{err_invalid, err_provider, err_stream};
 pub(crate) use crate::wire_stream::StreamOutcome;
 use crate::wire_stream::StreamState;
 
@@ -108,8 +109,7 @@ fn build_attempt_request(
         }
         (AuthMode::Query, _) | (_, None) => {}
     }
-    let mut url = reqwest::Url::parse(&wire.url)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+    let mut url = reqwest::Url::parse(&wire.url).map_err(|_| err_invalid("provider_url"))?;
     if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
         url.query_pairs_mut().append_pair("key", key);
     }
@@ -183,7 +183,7 @@ async fn dispatch_with_context<S: std::hash::BuildHasher>(
                     crate::diag_log::sanitize_url(&wire.url)
                 ),
             );
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "connect")
+            err_provider("connect")
         })?;
         let status = resp.status().as_u16();
         if resp.status().is_success() {
@@ -304,9 +304,7 @@ pub(crate) async fn fetch_models_with_auth(
     };
     let mut notices = Vec::new();
     let resp = dispatch(client, wire, keys, &mut notices).await?;
-    let body: Value = resp.json().await.map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "json_decode")
-    })?;
+    let body: Value = resp.json().await.map_err(|_| err_provider("json_decode"))?;
     Ok(parse_models_payload(provider.dialect, &body))
 }
 
@@ -738,10 +736,7 @@ where
                         )
                         && state.out.thinking_text.is_empty()
                     {
-                        return Err(BistreError::with_detail(
-                            DiagnosticKey::ProviderStreamInterrupted,
-                            detail,
-                        ));
+                        return Err(err_stream(detail));
                     }
                     state.out.interrupted = true;
                     break;

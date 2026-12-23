@@ -16,6 +16,7 @@ use crate::media::stt_billing::{
 };
 use crate::media_fallback::transcribe_ephemeral_wav;
 use crate::off_worker::blocking;
+use crate::tool_spill::err_not_found;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
 use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
 
@@ -104,9 +105,7 @@ impl InProcessEngine {
             .iter()
             .find(|p| p.id == provider_id)
             .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
-            })
+            .ok_or_else(|| err_not_found("provider_missing"))
     }
 
     pub(crate) fn send_with_attachments_inner(

@@ -4,12 +4,13 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, SyncConfigInput,
-    SyncConfigView, SyncPullResult, SyncPushResult, SyncTestResult,
+    BistreResult, RestoreDatabaseResult, SyncConfigInput, SyncConfigView, SyncPullResult,
+    SyncPushResult, SyncTestResult,
 };
 
 use crate::off_worker::off_worker;
 use crate::sync::service;
+use crate::tool_spill::err_running;
 use crate::{BoxFuture, InProcessEngine};
 
 /// Restore and encrypted snapshot sync operations implemented by every `EngineClient`.
@@ -99,10 +100,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<RestoreDatabaseResult>> {
         Box::pin(async move {
             if self.active_runs.load(Ordering::Relaxed) > 0 {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "restore_active_runs",
-                ));
+                return Err(err_running("restore_active_runs"));
             }
             let report = off_worker(&self.storage, move |s| {
                 s.restore_database(Path::new(&src_path))
@@ -151,10 +149,7 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<SyncPullResult>> {
         Box::pin(async move {
             if self.active_runs.load(Ordering::Relaxed) > 0 {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::RuntimeAlreadyRunning,
-                    "sync_pull_active_runs",
-                ));
+                return Err(err_running("sync_pull_active_runs"));
             }
             let res =
                 service::pull_sync_snapshot(&self.data_dir, &self.storage, &self.vault, passphrase)

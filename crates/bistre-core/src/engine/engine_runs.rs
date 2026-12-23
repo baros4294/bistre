@@ -11,7 +11,7 @@ use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::continuation::{ContinuationSeed, IncompleteReason, RunDisposition};
 use crate::engine::continuation_plan::{ContinuationPlan, stream_outcome_from_seed};
-use crate::events::{emit, emit_logged, note_write};
+use crate::events::{emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall, TurnOriginMeta};
 use crate::turn_context::{Steering, finish_run};
@@ -218,13 +218,7 @@ impl DurableRun<'_> {
 
     pub(super) fn emit_fatal(&mut self, err: BistreError, detail_override: Option<String>) {
         self.failed_key = Some(err.key.as_key().to_owned());
-        emit(
-            self.events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: detail_override.or(err.detail_code),
-            },
-        );
+        crate::events::emit_diag(self.events_tx, err.key, detail_override.or(err.detail_code));
     }
 
     pub(super) fn record_llm_step_start(&self) -> Option<bistre_protocol::RunStepRecord> {
@@ -316,12 +310,10 @@ impl DurableRun<'_> {
         }
         if self.consecutive_tool_failures >= crate::agent_tools::MAX_CONSECUTIVE_TOOL_FAILURES {
             self.failed_key = Some(DiagnosticKey::InternalError.as_key().to_owned());
-            emit(
+            crate::events::emit_diag(
                 self.events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::InternalError,
-                    detail_code: Some("tool_failure_breaker".to_owned()),
-                },
+                DiagnosticKey::InternalError,
+                Some("tool_failure_breaker".to_owned()),
             );
             return false;
         }
@@ -330,14 +322,12 @@ impl DurableRun<'_> {
         }
         if self.max_steps > 0 && self.step_index >= self.max_steps {
             self.failed_key = Some(DiagnosticKey::RunStepLimitReached.as_key().to_owned());
-            emit_logged(
+            crate::events::emit_diag_logged(
                 self.storage,
                 self.events_tx,
                 Some(self.thread_id.to_owned()),
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::RunStepLimitReached,
-                    detail_code: Some(format!("max_steps={}", self.max_steps)),
-                },
+                DiagnosticKey::RunStepLimitReached,
+                Some(format!("max_steps={}", self.max_steps)),
             );
             return false;
         }

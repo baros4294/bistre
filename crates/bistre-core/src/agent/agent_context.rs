@@ -11,6 +11,7 @@ use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
 use crate::skills;
+use crate::tool_spill::{err_invalid, err_not_found};
 use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
@@ -90,11 +91,9 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
             "https://html.duckduckgo.com/html/?q={encoded_query}"
         ));
     }
-    let parsed = reqwest::Url::parse(clean).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
-    })?;
+    let parsed = reqwest::Url::parse(clean).map_err(|_| err_invalid("invalid_search_endpoint"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(crate::tool_spill::err_invalid("invalid_search_endpoint"));
+        return Err(err_invalid("invalid_search_endpoint"));
     }
     if clean.contains("{query}") {
         return Ok(clean.replace("{query}", encoded_query));
@@ -118,9 +117,9 @@ fn effective_trust_preset_for_thread(storage: &StorageHandle, thread_id: &str) -
         match crate::assistant_tools::load_thread_assistant_overrides(storage, Some(thread_id)) {
             Ok(ov) => ov,
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "assistant tool overrides unreadable; skipping workspace context"
+                crate::events::warn_err(
+                    &err,
+                    "assistant tool overrides unreadable; skipping workspace context",
                 );
                 None
             }
@@ -259,17 +258,7 @@ fn ok_tool_output(
     summary: String,
     output_text: String,
 ) -> ToolExecutionOutput {
-    ToolExecutionOutput {
-        tool_name: tool_name.to_owned(),
-        risk_tier,
-        ok: true,
-        summary,
-        output_text,
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: 0,
-        media_attachments: Vec::new(),
-    }
+    ToolExecutionOutput::simple(tool_name, risk_tier, true, summary, output_text)
 }
 
 fn opt_trimmed<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -363,12 +352,10 @@ pub(crate) fn run_agent_memory(
             let scope = scope_opt.unwrap_or("global");
             let scope_id = match scope {
                 "thread" => thread_id.to_owned(),
-                "project" => access.project_id.map(str::to_owned).ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "thread_project_not_assigned",
-                    )
-                })?,
+                "project" => access
+                    .project_id
+                    .map(str::to_owned)
+                    .ok_or_else(|| err_invalid("thread_project_not_assigned"))?,
                 _ => "default".to_owned(),
             };
             let saved = storage.upsert_memory_entry_scoped(
@@ -404,7 +391,7 @@ pub(crate) fn run_agent_memory(
                 format!("Deleted memory entry {id}."),
             ))
         }
-        _ => Err(crate::tool_spill::err_invalid("invalid_memory_action")),
+        _ => Err(err_invalid("invalid_memory_action")),
     }
 }
 
@@ -435,9 +422,7 @@ pub(crate) fn run_workspace_file_tool(
     let (storage, read_ledger, roots) = (ctx.storage, ctx.read_ledger, ctx.roots);
     let (thread_id, run_id, node_id) = (ctx.thread_id, ctx.run_id, ctx.node_id);
     let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
-    let primary = roots
-        .first()
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
+    let primary = roots.first().ok_or_else(|| err_not_found("no_workspace"))?;
     let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     let mut out = match tool_name {
         "read" => {
@@ -489,7 +474,7 @@ pub(crate) fn run_workspace_file_tool(
         }
         name if crate::fs_tools::FS_TOOL_NAMES.contains(&name) => run_fs(name)?,
         _ => {
-            return Err(crate::tool_spill::err_invalid("unknown_tool"));
+            return Err(err_invalid("unknown_tool"));
         }
     };
     crate::rules::append_lazy_rules_for_tool(storage, roots, thread_id, tool_name, args, &mut out);

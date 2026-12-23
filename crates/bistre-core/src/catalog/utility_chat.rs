@@ -14,6 +14,7 @@ use crate::engine_runs::utc_now_unix_ms;
 use crate::events::emit;
 use crate::off_worker::off_worker;
 use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced};
+use crate::tool_spill::err_invalid;
 use crate::utility::{UtilitySlot, clip_chars};
 use crate::{
     BoxFuture, InProcessEngine, compaction, context_exclusion, goal, providers, raw_exchange,
@@ -63,7 +64,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
 }
 
 fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_invalid(detail)
 }
 
 /// Appends bounded partial output received during a utility stream for timeout billing (`A-092`).

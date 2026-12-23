@@ -176,10 +176,7 @@ pub(crate) fn record_capability(
     if let Ok(json) = serde_json::to_string(&payload)
         && let Err(err) = storage.set_kv_meta(CAP_CACHE_KV_KEY.to_owned(), json)
     {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "failed to persist negative capability cache"
-        );
+        crate::events::warn_err(&err, "failed to persist negative capability cache");
     }
 }
 

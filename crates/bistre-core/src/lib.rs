@@ -6,6 +6,7 @@
 //! - Stores API keys strictly in node-local `SecretVault` (Windows DPAPI / OS vault), never plaintext SQLite.
 //! - Streams real responses over pure `rustls` + `reqwest 0.13` across Big 3 + Custom dialects (Spec 02).
 
+use crate::tool_spill::err_ota_integrity;
 pub(crate) mod agent;
 pub(crate) mod catalog;
 pub(crate) mod context;
@@ -809,12 +810,7 @@ impl InProcessEngine {
             let verified = lock_or_recover(&self.verified_update, "verified_update")
                 .clone()
                 .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| {
-                    BistreError::with_detail(
-                        DiagnosticKey::OtaIntegrityFailed,
-                        "ota_manifest_unverified",
-                    )
-                })?;
+                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
             let ota_http = self.ota_http_client()?;

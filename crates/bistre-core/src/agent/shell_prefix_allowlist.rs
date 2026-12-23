@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::tool_spill::err_io;
 use bistre_crypto::fs_confinement::normalize_windows_verbatim;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
 pub(crate) const SHELL_PREFIX_ALLOWLIST_META_KEY: &str = "agent.shell_prefix_allowlist";
@@ -131,12 +132,8 @@ pub(crate) fn save_shell_prefix_allowlist_entry(
     entry.push(clean_prefix);
     entry.sort();
     entry.dedup();
-    let encoded = serde_json::to_string(&map).map_err(|err| {
-        BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("allowlist_encode: {err}"),
-        )
-    })?;
+    let encoded =
+        serde_json::to_string(&map).map_err(|err| err_io(format!("allowlist_encode: {err}")))?;
     storage.set_kv_meta(SHELL_PREFIX_ALLOWLIST_META_KEY.to_owned(), encoded)?;
     Ok(true)
 }
@@ -272,9 +269,7 @@ mod tests {
 
     #[test]
     fn allowlist_persists_per_workspace_and_fails_closed_on_corrupt_json() -> BistreResult<()> {
-        let io = |e: std::io::Error| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string())
-        };
+        let io = |e: std::io::Error| err_io(e.to_string());
         let dir = tempfile::tempdir().map_err(io)?;
         let storage = StorageHandle::open(dir.path().join("db.sqlite"))?;
         let (ws_a, ws_b) = (dir.path().join("ws_a"), dir.path().join("ws_b"));

@@ -441,16 +441,14 @@ pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tool_spill::err_mcp;
 
     fn rpc_err(code: i64) -> BistreResult<Value> {
-        Err(BistreError::with_detail(
-            DiagnosticKey::McpRequestFailed,
-            format!("mcp_rpc_error_{code};reason=x"),
-        ))
+        Err(err_mcp(format!("mcp_rpc_error_{code};reason=x")))
     }
 
     fn detail(d: &str) -> BistreResult<Value> {
-        Err(BistreError::with_detail(DiagnosticKey::McpRequestFailed, d))
+        Err(err_mcp(d))
     }
 
     #[test]

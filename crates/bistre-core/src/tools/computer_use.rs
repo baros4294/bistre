@@ -26,6 +26,7 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use crate::events::emit;
+use crate::tool_spill::{err_invalid, err_stream};
 use crate::tools::ToolExecutionOutput;
 
 /// Maximum characters accepted by the `type` action.
@@ -82,9 +83,9 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args
         .get(field)
         .and_then(Value::as_i64)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_coord"))?;
+        .ok_or_else(|| err_invalid("invalid_coord"))?;
     if !(0..=MAX_COORD).contains(&v) {
-        return Err(crate::tool_spill::err_invalid("coord_out_of_bounds"));
+        return Err(err_invalid("coord_out_of_bounds"));
     }
     Ok(v)
 }
@@ -92,7 +93,7 @@ fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
 fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
     let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
     if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(crate::tool_spill::err_invalid("scroll_out_of_bounds"));
+        return Err(err_invalid("scroll_out_of_bounds"));
     }
     Ok(v)
 }
@@ -103,7 +104,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         .get("action")
         .and_then(Value::as_str)
         .map(str::trim)
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_action"))?;
+        .ok_or_else(|| err_invalid("missing_action"))?;
     let xy = || -> BistreResult<(i64, i64)> {
         Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
     };
@@ -114,17 +115,18 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
         "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
         "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
         "type" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or_else(|| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_text")
-            })?;
+            let text = args
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| err_invalid("missing_text"))?;
             if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(crate::tool_spill::err_invalid("text_out_of_bounds"));
+                return Err(err_invalid("text_out_of_bounds"));
             }
             if text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
             {
-                return Err(crate::tool_spill::err_invalid("control_chars_forbidden"));
+                return Err(err_invalid("control_chars_forbidden"));
             }
             Ok(ComputerUseAction::Type {
                 text: text.to_owned(),
@@ -136,11 +138,9 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_key")
-                })?;
+                .ok_or_else(|| err_invalid("missing_key"))?;
             if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(crate::tool_spill::err_invalid("key_out_of_bounds"));
+                return Err(err_invalid("key_out_of_bounds"));
             }
             Ok(ComputerUseAction::Key {
                 key: key.to_owned(),
@@ -152,7 +152,7 @@ pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
             delta_x: bounded_scroll(args, "delta_x")?,
             delta_y: bounded_scroll(args, "delta_y")?,
         }),
-        _ => Err(crate::tool_spill::err_invalid("unknown_computer_action")),
+        _ => Err(err_invalid("unknown_computer_action")),
     }
 }
 
@@ -163,10 +163,7 @@ pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
         Ok(Some(raw)) if !raw.trim().is_empty() => raw,
         Ok(_) => return false,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "ui_prefs unreadable; computer_use stays disabled"
-            );
+            crate::events::warn_err(&err, "ui_prefs unreadable; computer_use stays disabled");
             return false;
         }
     };
@@ -272,10 +269,7 @@ impl HostActionBroker {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
                 lock_or_recover(&self.pending, "host_actions").remove(&request_id);
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::ProviderStreamInterrupted,
-                    "cancelled",
-                ));
+                return Err(err_stream("cancelled"));
             }
             res = tokio::time::timeout(timeout, rx) => res,
         };
@@ -292,10 +286,7 @@ impl HostActionBroker {
         };
 
         if cancel_flag.load(Ordering::SeqCst) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ProviderStreamInterrupted,
-                "cancelled",
-            ));
+            return Err(err_stream("cancelled"));
         }
 
         Ok(response)
@@ -319,7 +310,7 @@ impl HostActionBroker {
     ) -> BistreResult<ToolExecutionOutput> {
         let cmd = command.trim();
         if cmd.is_empty() || cmd.chars().count() > 16_384 {
-            return Err(crate::tool_spill::err_invalid("invalid_shell_command"));
+            return Err(err_invalid("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
         let action_json = json!({
@@ -345,17 +336,13 @@ impl HostActionBroker {
             output_text.truncate(cut);
             output_text.push_str("\n...[output truncated]");
         }
-        Ok(ToolExecutionOutput {
-            tool_name: "shell".to_owned(),
-            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-            ok: response.ok,
-            summary: format!("termux shell ({} chars)", cmd.chars().count()),
+        Ok(ToolExecutionOutput::simple(
+            "shell",
+            ToolRiskTier::Tier2ExternalSideEffect,
+            response.ok,
+            format!("termux shell ({} chars)", cmd.chars().count()),
             output_text,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        })
+        ))
     }
 
     /// Emits `EngineEvent::HostActionRequested` and waits for the native host result, racing
@@ -395,22 +382,17 @@ impl HostActionBroker {
             }
         }
 
-        Ok(ToolExecutionOutput {
-            tool_name: "computer_use".to_owned(),
-            risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-            ok: response.ok,
-            summary: format!(
-                "computer_use {:?}",
-                args.get("action")
-                    .and_then(Value::as_str)
-                    .unwrap_or("action")
-            ),
-            output_text: note,
-            diff_text: None,
-            checkpoint_id: None,
-            duration_ms: 0,
-            media_attachments: Vec::new(),
-        })
+        let action_name = args
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or("action");
+        Ok(ToolExecutionOutput::simple(
+            "computer_use",
+            ToolRiskTier::Tier2ExternalSideEffect,
+            response.ok,
+            format!("computer_use {action_name:?}"),
+            note,
+        ))
     }
 }
 

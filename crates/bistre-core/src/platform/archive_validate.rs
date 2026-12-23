@@ -8,17 +8,15 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, rename_noreplace};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 
 use crate::net::is_windows_unc_path;
+use crate::tool_spill::err_path_denied;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 use crate::{internal_err, invalid_input};
 
 fn attachment_denied() -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "import_attachment_path_denied",
-    )
+    err_path_denied("import_attachment_path_denied")
 }
 
 const MAX_IMPORT_THREADS: usize = 10_000;

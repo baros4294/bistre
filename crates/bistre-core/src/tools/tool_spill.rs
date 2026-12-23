@@ -218,6 +218,46 @@ pub(crate) fn err_not_found(detail: impl Into<String>) -> BistreError {
     BistreError::with_detail(DiagnosticKey::StorageNotFound, detail)
 }
 
+pub(crate) fn err_stream(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, detail)
+}
+
+pub(crate) fn err_io(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
+}
+
+pub(crate) fn err_sync(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::SyncFailed, detail)
+}
+
+pub(crate) fn err_path_denied(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail)
+}
+
+pub(crate) fn err_ota_check(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::OtaCheckFailed, detail)
+}
+
+pub(crate) fn err_ota_integrity(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
+}
+
+pub(crate) fn err_wallet(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, detail)
+}
+
+pub(crate) fn err_auth(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, detail)
+}
+
+pub(crate) fn err_running(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::RuntimeAlreadyRunning, detail)
+}
+
+pub(crate) fn err_net_blocked(detail: impl Into<String>) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
+}
+
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
 /// without buffering the entire file in RAM (`A-124`).
 fn stream_blob_line_window(
@@ -238,9 +278,7 @@ fn stream_blob_line_window(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| err_io("blob_read_failed"))?;
         if read == 0 {
             reached_eof = true;
             break;
@@ -302,16 +340,13 @@ fn open_thread_blob(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
     if !valid_name {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolPathDenied,
-            "blob_access_denied",
-        ));
+        return Err(err_path_denied("blob_access_denied"));
     }
     let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| err_not_found("blob_not_found"))?;
     let file = dir
         .open(name)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "blob_not_found"))?;
+        .map_err(|_| err_not_found("blob_not_found"))?;
     Ok((name.to_owned(), file))
 }
 
@@ -325,14 +360,9 @@ pub(crate) fn grep_thread_blob(
     max_matches: Option<usize>,
 ) -> BistreResult<ToolExecutionOutput> {
     if pattern.is_empty() || pattern.len() > 256 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "invalid_regex",
-        ));
+        return Err(err_invalid("invalid_regex"));
     }
-    let regex: regex::Regex = pattern
-        .parse()
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_regex"))?;
+    let regex: regex::Regex = pattern.parse().map_err(|_| err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
@@ -350,9 +380,7 @@ pub(crate) fn grep_thread_blob(
         let read = (&mut reader)
             .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
             .read_until(b'\n', &mut line_buf)
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, "blob_read_failed")
-            })?;
+            .map_err(|_| err_io("blob_read_failed"))?;
         if read == 0 {
             break;
         }

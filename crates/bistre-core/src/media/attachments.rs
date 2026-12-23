@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+use crate::tool_spill::err_internal;
 use base64::Engine as _;
 use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
@@ -551,14 +552,13 @@ pub fn store_attachment_bytes(
     let blake3_hex = blake3::hash(bytes).to_hex().to_string();
     let ext = safe_extension(&name);
     let dest_dir = data_dir.join("attachments");
-    bistre_protocol::ensure_private_dir(&dest_dir)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "attachment_dir"))?;
+    bistre_protocol::ensure_private_dir(&dest_dir).map_err(|_| err_internal("attachment_dir"))?;
     let dest_path = dest_dir.join(format!("{blake3_hex}.{ext}"));
     if std::fs::symlink_metadata(&dest_path).is_err()
         && let Err(err) = bistre_protocol::atomic_write_bytes_private(&dest_path, bytes)
     {
         tracing::debug!(error = %err, "atomic attachment write failed");
-        return Err(crate::tool_spill::err_internal("attachment_store"));
+        return Err(err_internal("attachment_store"));
     }
     Ok(StoredAttachment {
         id: format!("att_{}", Uuid::now_v7()),

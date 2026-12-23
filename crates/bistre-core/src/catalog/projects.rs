@@ -3,9 +3,10 @@
 
 use std::path::PathBuf;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProjectRecord};
+use bistre_protocol::{BistreError, BistreResult, ProjectRecord};
 use bistre_storage::StorageHandle;
 
+use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, InProcessEngine};
 
 /// Most projects one data folder keeps.
@@ -16,7 +17,7 @@ pub(crate) const MAX_PROJECT_NAME_CHARS: usize = 120;
 pub(crate) const MAX_PROJECT_INSTRUCTIONS_CHARS: usize = 16_000;
 
 fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_invalid(detail)
 }
 
 /// The chat's project, or `None` outside one. An unreadable chat or project is an error, so
@@ -59,9 +60,9 @@ pub(crate) fn workspace_roots_for(
             Ok(Some(ov)) => ov.workspace_root,
             Ok(None) => None,
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "assistant tool overrides unreadable; skipping workspace folders"
+                crate::events::warn_err(
+                    &err,
+                    "assistant tool overrides unreadable; skipping workspace folders",
                 );
                 return Ok(Vec::new());
             }
