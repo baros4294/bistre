@@ -54,7 +54,7 @@ fn seed_mcp_tools(
 
 /// The tool rows add up to exactly what a run counts for the same catalog.
 #[test]
-fn tool_rows_match_run_token_sum() -> Result<(), Box<dyn std::error::Error>> {
+fn tool_rows_match_run_schema_tokens() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("b.sqlite"))?;
     let ws = dir.path().join("ws");
@@ -102,8 +102,7 @@ fn publish_test_model(engine: &crate::InProcessEngine, input_per_mtok: i64, cont
 /// outputs stay identical for empty, whitespace, and non-empty drafts, including `Draft`
 /// placement immediately before `DeferredMcpTools`.
 #[tokio::test]
-async fn cached_breakdown_matches_uncached_draft_states() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn cached_breakdowns_match_uncached_drafts() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

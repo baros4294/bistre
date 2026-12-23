@@ -58,8 +58,7 @@ final class MdInlineTokenChain {
     );
     _append(tok);
     if (lastDelim == null) {
-      firstDelim = tok;
-      lastDelim = tok;
+      firstDelim = lastDelim = tok;
     } else {
       lastDelim!.nextDelim = tok;
       tok.prevDelim = lastDelim;
@@ -69,8 +68,7 @@ final class MdInlineTokenChain {
 
   void _append(_MdInlineToken tok) {
     if (tail == null) {
-      head = tok;
-      tail = tok;
+      head = tail = tok;
     } else {
       tail!.next = tok;
       tok.prev = tail;
@@ -79,37 +77,17 @@ final class MdInlineTokenChain {
   }
 
   void unlinkToken(_MdInlineToken tok) {
-    final p = tok.prev;
-    final n = tok.next;
-    if (p != null) {
-      p.next = n;
-    } else {
-      head = n;
-    }
-    if (n != null) {
-      n.prev = p;
-    } else {
-      tail = p;
-    }
-    tok.prev = null;
-    tok.next = null;
+    final p = tok.prev, n = tok.next;
+    p != null ? p.next = n : head = n;
+    n != null ? n.prev = p : tail = p;
+    tok.prev = tok.next = null;
   }
 
   void unlinkDelim(_MdDelimToken tok) {
-    final p = tok.prevDelim;
-    final n = tok.nextDelim;
-    if (p != null) {
-      p.nextDelim = n;
-    } else {
-      firstDelim = n;
-    }
-    if (n != null) {
-      n.prevDelim = p;
-    } else {
-      lastDelim = p;
-    }
-    tok.prevDelim = null;
-    tok.nextDelim = null;
+    final p = tok.prevDelim, n = tok.nextDelim;
+    p != null ? p.nextDelim = n : firstDelim = n;
+    n != null ? n.prevDelim = p : lastDelim = p;
+    tok.prevDelim = tok.nextDelim = null;
   }
 }
 
@@ -199,17 +177,19 @@ void _applyDelimiterPair(
   opener.nextDelim = closer;
   closer.prevDelim = opener;
 
-  final merged = mergeAdjacentMdText(inner);
-  final wrapped = _wrapDelimNodes(opener.charCode, useTwo, merged);
-  final rep = _MdNodeToken(wrapped);
+  final rep = _MdNodeToken(
+    _wrapDelimNodes(opener.charCode, useTwo, mergeAdjacentMdText(inner)),
+  );
   opener.next = rep;
-  rep.prev = opener;
-  rep.next = closer;
+  rep
+    ..prev = opener
+    ..next = closer;
   closer.prev = rep;
 
   if (opener.remaining == 0) {
-    chain.unlinkDelim(opener);
-    chain.unlinkToken(opener);
+    chain
+      ..unlinkDelim(opener)
+      ..unlinkToken(opener);
   }
 }
 
@@ -229,45 +209,36 @@ List<MdInline> _detachInnerNodes(
       if (cur.remaining > 0) {
         inner.add(MdText(String.fromCharCode(cur.charCode) * cur.remaining));
       }
-      cur.prevDelim = null;
-      cur.nextDelim = null;
+      cur.prevDelim = cur.nextDelim = null;
     }
-    cur.prev = null;
-    cur.next = null;
+    cur.prev = cur.next = null;
     cur = nextTok;
   }
   return inner;
 }
 
-MdInline _wrapDelimNodes(int charCode, bool useTwo, List<MdInline> merged) {
-  if (charCode == 0x7E) {
-    if (merged.length == 1 && merged.first is MdStrikethrough) {
-      return merged.first;
-    }
-    return MdStrikethrough(merged);
-  }
-  if (useTwo) {
-    if (merged.length == 1 && merged.first is MdStrong) return merged.first;
-    return MdStrong(merged);
-  }
-  if (merged.length == 1 && merged.first is MdEmphasis) return merged.first;
-  return MdEmphasis(merged);
-}
+MdInline _wrapDelimNodes(int charCode, bool useTwo, List<MdInline> merged) =>
+    switch ((charCode == 0x7E, useTwo, merged)) {
+      (true, _, [final MdStrikethrough s]) => s,
+      (true, _, _) => MdStrikethrough(merged),
+      (_, true, [final MdStrong s]) => s,
+      (_, true, _) => MdStrong(merged),
+      (_, _, [final MdEmphasis e]) => e,
+      _ => MdEmphasis(merged),
+    };
 
 List<MdInline> _collectChainNodes(
   _MdInlineToken? head,
   MdInlineWorkCounter work,
 ) {
   final result = <MdInline>[];
-  var cur = head;
-  while (cur != null) {
+  for (var cur = head; cur != null; cur = cur.next) {
     work.steps++;
     if (cur is _MdNodeToken) {
       result.add(cur.node);
     } else if (cur is _MdDelimToken && cur.remaining > 0) {
       result.add(MdText(String.fromCharCode(cur.charCode) * cur.remaining));
     }
-    cur = cur.next;
   }
   return mergeAdjacentMdText(result);
 }
@@ -288,8 +259,6 @@ List<MdInline> mergeAdjacentMdText(List<MdInline> nodes) {
       out.add(n);
     }
   }
-  if (pending != null) {
-    out.add(MdText(pending.toString()));
-  }
+  if (pending != null) out.add(MdText(pending.toString()));
   return out;
 }
