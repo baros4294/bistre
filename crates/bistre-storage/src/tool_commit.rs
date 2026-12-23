@@ -9,10 +9,10 @@ use bistre_protocol::{
 use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
 
-use crate::durability::map_sqlite_err;
 use crate::harness::{MAX_RETAINED_EVENT_LOG_ROWS, spill_step_output};
 use crate::schema_v18::{transition_tool_intent_on, upsert_tool_intent_on};
 use crate::thread_commit::insert_node_and_advance_head;
+use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 
 /// Owned payload for [`StorageHandle::commit_tool_pre_dispatch`].
@@ -72,31 +72,12 @@ pub(crate) fn insert_run_step_on(
     rec: &RunStepRecord,
     overflow: Option<&[u8]>,
 ) -> BistreResult<()> {
-    conn.execute(
-        "INSERT INTO run_steps (
-            id, run_id, step_index, kind, tool_name, risk_tier,
-            idempotency_key, status, input_json, output_json,
-            duration_ms, created_at_ms, completed_at_ms, result_overflow
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![
-            rec.id,
-            rec.run_id,
-            i64::from(rec.step_index),
-            rec.kind.as_str(),
-            rec.tool_name,
-            i64::from(rec.risk_tier.as_u8()),
-            rec.idempotency_key,
-            rec.status,
-            rec.input_json,
-            rec.output_json,
-            rec.duration_ms,
-            rec.created_at_ms,
-            rec.completed_at_ms,
-            overflow
-        ],
+    exec_cached(
+        conn,
+        "INSERT INTO run_steps (id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms, result_overflow) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![rec.id, rec.run_id, i64::from(rec.step_index), rec.kind.as_str(), rec.tool_name, i64::from(rec.risk_tier.as_u8()), rec.idempotency_key, rec.status, rec.input_json, rec.output_json, rec.duration_ms, rec.created_at_ms, rec.completed_at_ms, overflow],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 pub(crate) fn complete_run_step_on(
@@ -108,15 +89,12 @@ pub(crate) fn complete_run_step_on(
     now_ms: i64,
 ) -> BistreResult<()> {
     let (inline, overflow) = spill_step_output(output_json);
-    conn.execute(
-        "UPDATE run_steps
-         SET status = ?1, output_json = ?2, duration_ms = ?3, completed_at_ms = ?4,
-             result_overflow = ?5
-         WHERE id = ?6",
+    exec_cached(
+        conn,
+        "UPDATE run_steps SET status = ?1, output_json = ?2, duration_ms = ?3, completed_at_ms = ?4, result_overflow = ?5 WHERE id = ?6",
         params![status, inline, duration_ms, now_ms, overflow, step_id],
     )
-    .map_err(map_sqlite_err)?;
-    Ok(())
+    .map(|_| ())
 }
 
 pub(crate) fn append_event_log_on(
@@ -125,20 +103,19 @@ pub(crate) fn append_event_log_on(
     event_json: &str,
     now_ms: i64,
 ) -> BistreResult<u64> {
-    conn.execute(
-        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms)
-         VALUES (?1, ?2, ?3)",
+    exec_cached(
+        conn,
+        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES (?1, ?2, ?3)",
         params![thread_id, event_json, now_ms],
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     let cursor = conn.last_insert_rowid();
     if cursor > MAX_RETAINED_EVENT_LOG_ROWS && cursor % 128 == 0 {
         let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
-        conn.execute(
+        exec_cached(
+            conn,
             "DELETE FROM engine_events_log WHERE cursor <= ?1",
             [prune_before],
-        )
-        .map_err(map_sqlite_err)?;
+        )?;
     }
     Ok(u64::try_from(cursor).unwrap_or(0))
 }

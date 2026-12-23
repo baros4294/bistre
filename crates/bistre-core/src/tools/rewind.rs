@@ -173,10 +173,7 @@ fn build_file_plans(
     for idx in selected {
         let Some(cp) = all.get(idx) else { continue };
         if is_forbidden_secret_path(&cp.file_path) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolTierBlocked,
-                "tier3_secret_path_blocked",
-            ));
+            return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
         }
         let latest = latest_by_path
             .get(cp.file_path.as_str())
@@ -256,10 +253,7 @@ fn read_disk_state(
     rel_path: &str,
 ) -> BistreResult<(Option<Vec<u8>>, String)> {
     if is_forbidden_secret_path(rel_path) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     match read_workspace_file_confined(
         workspace_root,

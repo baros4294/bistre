@@ -366,7 +366,6 @@ const int kMaxViewerTextBytes = 256 * 1024;
 class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   late BistreThemeData _t;
   late BistreLocalizationController _l;
-  final BistreSelectionControls _selection = BistreSelectionControls();
 
   /// The shown text and whether the file was longer; null while loading or not text.
   Future<(String, bool)?>? _text;
@@ -526,9 +525,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
             fadeColor: _t.bgElevated,
             child: FolioSurface(
               borderRadius: 8,
-              child: SelectableRegion(
-                selectionControls: _selection,
-                contextMenuBuilder: buildBistreSelectableContextMenu,
+              child: BistreSelectableRegion(
                 child: InkText(text, role: InkTextRole.codeBlock),
               ),
             ),

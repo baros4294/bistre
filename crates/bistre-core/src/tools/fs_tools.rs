@@ -12,7 +12,7 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, ensure_target_absent, read_workspace_file_confined,
@@ -44,45 +44,20 @@ pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
     if !include_write_tools {
         return Vec::new();
     }
-    vec![json!({
-        "name": "write",
-        "description": "Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "path": { "type": "string" },
-                "content": { "type": "string" }
-            },
-            "required": ["path", "content"]
-        }
-    })]
+    vec![crate::tools::dispatch::parse_schema(
+        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
+    )]
 }
 
 /// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
 pub(crate) fn extra_manage_schemas() -> Vec<Value> {
-    vec![
-        json!({
-            "name": "fs_delete",
-            "description": "Delete one workspace file (saves rewind checkpoint).",
-            "parameters": {
-                "type": "object",
-                "properties": { "path": { "type": "string" } },
-                "required": ["path"]
-            }
-        }),
-        json!({
-            "name": "fs_move",
-            "description": "Move or rename one workspace file without overwriting.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "from": { "type": "string" },
-                    "to": { "type": "string" }
-                },
-                "required": ["from", "to"]
-            }
-        }),
+    [
+        r#"{"name":"fs_delete","description":"Delete one workspace file (saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#,
+        r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
     ]
+    .into_iter()
+    .map(crate::tools::dispatch::parse_schema)
+    .collect()
 }
 
 /// Lists one folder inside `workspace_root` (used by both `read` on a directory and `fs_list`).
@@ -90,10 +65,7 @@ pub(crate) fn list_dir_at(workspace_root: &Path, rel: &str) -> BistreResult<Tool
     let dir = open_root(workspace_root)?;
     let clean = rel.trim().trim_start_matches("./");
     if !clean.is_empty() && is_forbidden_secret_path(clean) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     list(workspace_root, &dir, clean)
 }
@@ -130,10 +102,7 @@ fn run_write_or_edit(
     } else {
         let content = req_arg(args, "content")?;
         if content.len() > MAX_WRITE_BYTES {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "write_too_large",
-            ));
+            return Err(crate::tool_spill::err_invalid("write_too_large"));
         }
         let before = read_existing(&root, &rel)?;
         if before.is_some() {
@@ -186,10 +155,7 @@ pub(crate) fn run(
             let (root, from) = resolve(roots, raw_from)?;
             let (to_root, to) = resolve(roots, raw_to)?;
             if root != to_root || from.is_empty() || to.is_empty() {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::InvalidInput,
-                    "move_paths",
-                ));
+                return Err(crate::tool_spill::err_invalid("move_paths"));
             }
             let dir = open_root(&root)?;
             fresh(read_ledger, thread_id, raw_from, &root, &dir, &from)?;
@@ -203,10 +169,7 @@ pub(crate) fn run(
             delete_file(storage, &root, &dir, ids, &rel)?
         }
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "unknown_tool",
-            ));
+            return Err(crate::tool_spill::err_invalid("unknown_tool"));
         }
     };
     if matches!(tool_name, "fs_move" | "fs_delete") {
@@ -226,10 +189,7 @@ fn resolve(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
         .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
     let rel = rel.trim().trim_start_matches("./").to_owned();
     if !rel.is_empty() && is_forbidden_secret_path(&rel) {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ToolTierBlocked,
-            "tier3_secret_path_blocked",
-        ));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     Ok((root.to_path_buf(), rel))
 }
@@ -375,10 +335,7 @@ fn apply_edits(before: &str, edits: &[Value]) -> BistreResult<String> {
         let target = edit.get("target").and_then(Value::as_str);
         let replacement = edit.get("replacement").and_then(Value::as_str);
         let (Some(target), Some(replacement)) = (target, replacement) else {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "edit_shape",
-            ));
+            return Err(crate::tool_spill::err_invalid("edit_shape"));
         };
         text = apply_replacement(&text, target, replacement).map_err(|err| {
             let detail = err.detail_code.unwrap_or_default();

@@ -43,8 +43,12 @@ async fn create_dir_link_or_junction(target: &Path, link: &Path) -> Result<bool,
             || PathBuf::from("cmd.exe"),
             |root| PathBuf::from(root).join("System32").join("cmd.exe"),
         );
+        let native_link: PathBuf = link.components().collect();
+        let native_target: PathBuf = target.components().collect();
         let mut cmd = no_window_command(&cmd_exe);
-        cmd.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        cmd.args(["/C", "mklink", "/J"])
+            .arg(&native_link)
+            .arg(&native_target);
         match run_bounded(cmd, Duration::from_secs(10)).await {
             Ok(out) => Ok(out.status.success()),
             Err(_) => Ok(false),

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -195,6 +196,20 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     ],
   );
 
+  String _statusAnnouncement(bool blocked, int fileCount) {
+    final preview = switch (_phase) {
+      _PreviewPhase.loading => _l.t(L10nKey.asyncPanelLoading),
+      _PreviewPhase.error => _l.t(L10nKey.rewindPreviewError),
+      _PreviewPhase.ready =>
+        fileCount == 0
+            ? _l.t(L10nKey.rewindNoFileChanges)
+            : _l.t(L10nKey.rewindFilesCount, {'count': '$fileCount'}),
+    };
+    return blocked
+        ? _l.joinMeta([_l.t(L10nKey.rewindActiveRunWarning), preview])
+        : preview;
+  }
+
   @override
   Widget build(BuildContext context) {
     _t = BistreTheme.of(context);
@@ -217,6 +232,9 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       maxHeight: 620,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
       child: _col([
+        BistreLiveStatus.announcer(
+          announcement: _statusAnnouncement(blocked, ready?.files.length ?? 0),
+        ),
         if (split)
           Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -124,10 +124,7 @@ pub(crate) fn validate_env_key(raw: &str) -> BistreResult<&str> {
         || is_blocked_overlay_env_key(key)
         || key.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "mcp_env_key_invalid",
-        ));
+        return Err(crate::tool_spill::err_invalid("mcp_env_key_invalid"));
     }
     Ok(key)
 }
@@ -142,10 +139,7 @@ pub(crate) fn set_server_env_secret(
 ) -> BistreResult<bool> {
     let key = validate_env_key(raw_key)?;
     if value.contains('\0') || value.len() > MAX_ENV_VALUE_BYTES {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "mcp_env_value_invalid",
-        ));
+        return Err(crate::tool_spill::err_invalid("mcp_env_value_invalid"));
     }
     let vkey = env_vault_key(server_id, key);
     if value.is_empty() {
