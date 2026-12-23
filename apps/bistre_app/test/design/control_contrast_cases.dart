@@ -202,7 +202,10 @@ void registerControlContrastCases() {
                     onHoverIndex: (_) {},
                   ),
                 ),
-                const SidebarSelectionCheckbox(checked: false),
+                KeyedSubtree(
+                  key: const ValueKey<String>('sidebar_checkbox'),
+                  child: buildSidebarSelectionCheckbox(theme, false),
+                ),
               ],
             ),
             theme: theme,
@@ -238,7 +241,9 @@ void registerControlContrastCases() {
               (_boxOf(
                         tester,
                         find.descendant(
-                          of: find.byType(SidebarSelectionCheckbox),
+                          of: find.byKey(
+                            const ValueKey<String>('sidebar_checkbox'),
+                          ),
                           matching: find.byType(DecoratedBox),
                         ),
                       ).border!

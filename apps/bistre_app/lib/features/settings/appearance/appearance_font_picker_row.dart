@@ -60,7 +60,8 @@ class AppearanceFontPickerRow extends StatelessWidget {
         onPressed: onToggleOpen,
       ),
       bottom: open
-          ? AppearanceFontPickerList(
+          ? buildAppearanceFontPickerList(
+              context,
               fonts: isMono
                   ? controller.systemFonts
                         .where((f) => f.isMonospaceHint)
