@@ -1,4 +1,4 @@
-# ADR-0019: One Media Protocol for Image, Audio, Video Input/Output
+# ADR-0019: Unified Media I/O Protocol (Image, Audio, Video)
 
 - Status: Accepted
 - Deciders: Bistre owner

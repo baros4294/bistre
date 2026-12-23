@@ -95,7 +95,7 @@ fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResu
 #[test]
 fn self_healing_tool_parser_recovers_xml_leaks_and_deduplicates() {
     let raw = "Sure!\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>";
-    let (calls, cleaned) = crate::tool_call_ids::heal_and_dedup_tool_calls(Vec::new(), raw);
+    let (calls, cleaned) = crate::tool_call_ids::sanitize_tool_calls(Vec::new(), raw);
     assert_eq!(calls.len(), 1);
     assert!(calls.first().is_some_and(|c| c.healed_from_text));
     assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));

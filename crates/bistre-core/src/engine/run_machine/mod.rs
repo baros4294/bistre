@@ -15,7 +15,7 @@ pub use crate::durability::{RecoveryReport, recover_interrupted_runs};
 #[doc(hidden)]
 pub use crate::engine::continuation_plan::ContinuationInputs;
 #[doc(hidden)]
-pub use crate::engine::continuation_segments::record_hop_segment_and_stitch;
+pub use crate::engine::continuation_segments::record_hop_segment;
 pub use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
 pub use crate::wire_stream::StreamOutcome;
 pub use bistre_protocol::finish::FinishKind;

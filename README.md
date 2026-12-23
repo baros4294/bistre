@@ -28,7 +28,7 @@
 
 ## Download
 
-Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > Updates & Storage. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
+Direct installers for Windows, Linux, and Android. Once installed, Bistre verifies signed updates in Settings > System. See what changed in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Platform | Direct download | Additional formats | Notes |
 |---|---|---|---|
@@ -36,11 +36,11 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 | Android (`arm64-v8a`) | [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v2.7.0/bistre-v2.7.0-android-arm64.apk) | [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.7.0/sha256sums-android-arm64.txt) | Edge-to-edge layout, 16 KB page alignment, Keystore-backed vault, foreground service for live runs |
 | Linux (`x64`) | [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.AppImage) | [`.deb`](https://github.com/baros4294/bistre/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v2.7.0/bistre-v2.7.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v2.7.0/sha256sums-linux-x64.txt) | Native Wayland/X11 build with an active-scoped background daemon |
 
-**Platform & ABI policy (v2.7.0):** Bistre ships for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit `armeabi-v7a` and x86/x86_64 Android ABIs are excluded to maintain 16 KB ELF alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.7.0.**
+**Platform ABI policy (v2.7.0):** Bistre ships for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit `armeabi-v7a` and x86/x86_64 Android ABIs are excluded to maintain 16 KB ELF alignment and strict APK size budgets). **macOS and iOS are unsupported in v2.7.0.**
 
 ## Screenshots
 
-| Dark theme (Pure Black) | Tables, LaTeX math, and Mermaid |
+| Dark theme (Pure Black) | Tables, LaTeX math, Mermaid |
 |---|---|
 | ![Bistre Pure Black theme](apps/bistre_app/test/goldens/linux/shell-inspector.png) | ![Tables, LaTeX math, and Mermaid diagram](apps/bistre_app/test/goldens/linux/shell-chat-rich-table-math-mermaid.png) |
 
@@ -54,17 +54,17 @@ Direct installers for Windows, Linux, and Android. Once installed, Bistre verifi
 
 Bistre gives desktop and mobile users one fast, private AI workspace with zero cloud lock-in, analytics, or browser wrappers.
 
-### Privacy, budget, and local storage
+### Local Privacy / Budget
 - Local SQLite WAL storage: Conversations, FTS5 search indexes, attachments, and settings stay on your device. Requests default to stateless mode (`store: false`) with zero telemetry.
 - Wallet Shield: Exact integer spending limits (`MoneyMicros`) reserve budget before every paid request and stop runs cleanly when a daily or per-chat cap is reached.
 - OS-backed key vault: API keys are encrypted with platform keystores and never stored in plain text. Provider settings can be shared as a compact code without exposing your key.
 
-### Providers, agents, and files
+### Multi-Provider Workspace
 - Multi-provider engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or any Custom OpenAI-compatible endpoint with automatic multi-key rotation and self-healing retries.
 - Projects and autonomous runs: Group chats into projects with dedicated folders, instructions, and reviewable hooks. Run multiple chats concurrently with per-tool approval rules (`Ask`, `Allow`, `Off`), reactive background tasks, `/goal` verification, scheduled runs, and MCP server tools.
 - Workspace and media tools: Attach, paste, or drop files and pictures, read workspace images in agent turns, review workspace diffs with 1-tap rewind, generate images and speech, dictate via OS speech or audio-provider fallback, and use opt-in desktop computer use or Android phone use that confirms before every action.
 
-### Reading, coding, and branching
+### Reading Experience
 - Calm pure-Widgets UI: Built on `package:flutter/widgets.dart` with zero Material/Cupertino kits or webviews. Ships with 9 curated light and dark presets, Bubbles and Document layouts, GFM tables, offline LaTeX math, Mermaid diagrams, inline SVG preview, 200% text scaling, and full RTL support (`en`, `vi`, `ar`).
 - Borderless activity timeline and Studio workbench: Inspect agent work through a calm collapsible timeline (grouped reads, diffs, `Search web` URL dropdowns, inline tool images, collapsible thoughts) and a single-column collapsible Studio panel for goals, subagents, background tasks, files, and web sources.
 
@@ -96,7 +96,7 @@ crates/bistre-daemon      Active-scoped desktop daemon (IPC, housekeeping, OS sl
 - Android NDK 30.0.16248370 (for Android builds; pinned in `apps/bistre_app/android/app/build.gradle.kts`)
 - `just` command runner (`cargo install just` or OS package manager)
 
-### Run and verify
+### Local Verification
 
 ```bash
 # Run the desktop app in debug mode (uses isolated .bistre-dev/ storage)
@@ -108,7 +108,7 @@ just check-all
 # Render UI gallery screenshots (desktop, phone, 200% text, RTL)
 just ui-gallery
 
-# Print or raise the app version (see CONTRIBUTING.md, Versions and Releases)
+# Print or raise the app version (see CONTRIBUTING.md, Releases)
 just version
 just bump minor
 
@@ -127,7 +127,7 @@ Bistre ships with hot-loadable ICU message catalogs under [`l10n/catalog/`](l10n
 2. Set `"locale"` and `"direction"` (`ltr` or `rtl`) and translate each `entries.<key>.message` following its `context`, `tone`, and `max_chars`.
 3. Run `just i18n-gen` and `just i18n-check`.
 
-## Security, Community, and License
+## Project Governance
 
 - Security: See [`SECURITY.md`](SECURITY.md) for vulnerability reporting and our cryptographic release verification model.
 - Contributing: See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) for engineering invariants.

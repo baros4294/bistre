@@ -285,7 +285,7 @@ impl PostBootState {
         self.shared.verified.load(Ordering::Acquire)
     }
 
-    pub(crate) fn cancel_and_join(&self) {
+    pub(crate) fn shutdown_worker(&self) {
         self.transition_and_join(PostBootSignal::Cancelled);
     }
 

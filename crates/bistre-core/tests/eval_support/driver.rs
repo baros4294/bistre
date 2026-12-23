@@ -21,8 +21,7 @@ use bistre_core::run_machine::{
     AgentRunMachine, ContinuationInputs, ContinuationTier, MAX_AUTO_CONTINUATIONS,
     PostDispatchCommit, RunEffect, RunEvent, RunMachineConfig, RunPhase, StoredToolCall,
     StreamHopResult, StreamOutcome, ToolBatchResult, ToolPreDispatchInput, TurnOriginMeta,
-    begin_tool_pre_dispatch, classify_incomplete, finish_tool_post_dispatch,
-    record_hop_segment_and_stitch,
+    begin_tool_pre_dispatch, classify_incomplete, finish_tool_post_dispatch, record_hop_segment,
 };
 
 use super::driver_types::{DriverLoopState, tier_label};
@@ -266,7 +265,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
             0,
         )?;
         let cost_delta = res.usage.estimated_cost_micros;
-        let combined = record_hop_segment_and_stitch(
+        let combined = record_hop_segment(
             &mut st.accumulated,
             res,
             self.turn_origin(),

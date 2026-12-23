@@ -674,6 +674,7 @@ void main() {
       });
 
       await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
+        configureTestView(t, const Size(320, 844), textScale: 2.0);
         await openSettingsTab(t, s.controller, SettingsTab.appearance);
         final dd = find.byKey(
           const ValueKey<String>('appearance_subtab_dropdown'),
