@@ -22,11 +22,12 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM,
 };
 use windows_sys::Win32::System::Power::{
-    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GetSystemPowerStatus, HPOWERNOTIFY, POWER_REQUEST_TYPE,
-    PowerClearRequest, PowerCreateRequest, PowerRegisterSuspendResumeNotification,
-    PowerRequestDisplayRequired, PowerRequestExecutionRequired, PowerRequestSystemRequired,
-    PowerSetRequest, PowerUnregisterSuspendResumeNotification, SYSTEM_POWER_STATUS,
+    DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GetSystemPowerStatus, HPOWERNOTIFY, PowerClearRequest,
+    PowerCreateRequest, PowerRegisterSuspendResumeNotification, PowerRequestDisplayRequired,
+    PowerRequestExecutionRequired, PowerRequestSystemRequired, PowerSetRequest,
+    PowerUnregisterSuspendResumeNotification, SYSTEM_POWER_STATUS,
 };
+use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
 use windows_sys::Win32::System::Threading::{
     POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
@@ -37,6 +38,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PostMessageW, PostQuitMessage, SetWindowLongPtrW,
     TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_QUERYENDSESSION, WS_OVERLAPPED,
 };
+
+fn wide_utf16(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(core::iter::once(0)).collect()
+}
 
 #[derive(Debug)]
 struct ActiveHandle {
@@ -56,10 +61,13 @@ impl Drop for ActiveHandle {
         }
         // SAFETY: `handle` is a valid non-null power request handle owned exclusively by `self`.
         unsafe {
-            clear_if_set(handle, PowerRequestSystemRequired);
-            clear_if_set(handle, PowerRequestExecutionRequired);
-            if self.display_held {
-                clear_if_set(handle, PowerRequestDisplayRequired);
+            for req in [PowerRequestSystemRequired, PowerRequestExecutionRequired] {
+                if PowerClearRequest(handle, req) == 0 {
+                    tracing::debug!("power request was not set");
+                }
+            }
+            if self.display_held && PowerClearRequest(handle, PowerRequestDisplayRequired) == 0 {
+                tracing::debug!("power request was not set");
             }
             if CloseHandle(handle) == 0 {
                 tracing::debug!("power request handle close failed");
@@ -101,7 +109,7 @@ impl PowerGuardBackend for Win32PowerGuard {
             return Ok(false);
         }
 
-        let mut wide_reason: Vec<u16> = reason.encode_utf16().chain(core::iter::once(0)).collect();
+        let mut wide_reason = wide_utf16(reason);
         let ctx = REASON_CONTEXT {
             Version: POWER_REQUEST_CONTEXT_VERSION,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
@@ -120,33 +128,23 @@ impl PowerGuardBackend for Win32PowerGuard {
 
         // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
         let sys_ok = unsafe { PowerSetRequest(handle, PowerRequestSystemRequired) } != 0;
-        // SAFETY: `handle` is valid; ExecutionRequired prevents PLM process suspension on Modern Standby.
+        // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
         let exec_ok = unsafe { PowerSetRequest(handle, PowerRequestExecutionRequired) } != 0;
-        let display_held = if policy.windows_keep_awake_on_battery {
-            // SAFETY: Opt-in battery override requested explicitly by user Settings toggle.
-            let ok = unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) };
-            ok != 0
-        } else {
-            false
+        let display_held = policy.windows_keep_awake_on_battery && {
+            // SAFETY: `handle` was just returned valid by `PowerCreateRequest`.
+            unsafe { PowerSetRequest(handle, PowerRequestDisplayRequired) != 0 }
         };
-
         if !sys_ok && !exec_ok {
             // SAFETY: Close unused handle on total failure.
-            unsafe {
-                if CloseHandle(handle) == 0 {
-                    tracing::debug!("power request handle close failed");
-                }
+            if unsafe { CloseHandle(handle) } == 0 {
+                tracing::debug!("power request handle close failed");
             }
             return Err(BistreError::new(DiagnosticKey::PowerGuardDegraded));
         }
-
-        {
-            let mut guard = lock_or_recover(&self.active, "active");
-            *guard = Some(ActiveHandle {
-                raw: handle as isize,
-                display_held,
-            });
-        }
+        *lock_or_recover(&self.active, "active") = Some(ActiveHandle {
+            raw: handle as isize,
+            display_held,
+        });
         Ok(true)
     }
 
@@ -160,34 +158,10 @@ impl PowerGuardBackend for Win32PowerGuard {
         reason = "Audited Win32 GetSystemPowerStatus read-only query isolated to bistre-daemon."
     )]
     fn is_on_ac_power(&self) -> bool {
-        let mut status = SYSTEM_POWER_STATUS {
-            ACLineStatus: 255,
-            BatteryFlag: 0,
-            BatteryLifePercent: 255,
-            SystemStatusFlag: 0,
-            BatteryLifeTime: u32::MAX,
-            BatteryFullLifeTime: u32::MAX,
-        };
-        // SAFETY: `status` is a properly aligned, stack-allocated `SYSTEM_POWER_STATUS` struct.
-        let ok = unsafe { GetSystemPowerStatus(&raw mut status) };
-        if ok == 0 {
-            return true;
-        }
-        // `1` = Online (AC), `0` = Offline (DC battery), `255` = Unknown (desktop).
-        status.ACLineStatus != 0
-    }
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Helper invoking Win32 PowerClearRequest on an owned handle."
-)]
-unsafe fn clear_if_set(handle: HANDLE, req: POWER_REQUEST_TYPE) {
-    // SAFETY: Caller guarantees `handle` is a live handle returned by `PowerCreateRequest`.
-    unsafe {
-        if PowerClearRequest(handle, req) == 0 {
-            tracing::debug!("power request was not set");
-        }
+        // SAFETY: `SYSTEM_POWER_STATUS` is a POD C struct valid when zero-initialized.
+        let mut status: SYSTEM_POWER_STATUS = unsafe { core::mem::zeroed() };
+        // SAFETY: `status` is a properly aligned stack struct populated by Win32.
+        unsafe { GetSystemPowerStatus(&raw mut status) == 0 || status.ACLineStatus != 0 }
     }
 }
 
@@ -205,16 +179,13 @@ impl Win32SuspendWatcher {
         reason = "Audited Win32 PowerRegisterSuspendResumeNotification callback isolated to bistre-daemon."
     )]
     pub(crate) fn register(coordinator: Arc<PowerCoordinator>) -> Option<Self> {
-        let boxed = Box::new(coordinator);
-        let ctx_raw = Box::into_raw(boxed);
+        let ctx_raw = Box::into_raw(Box::new(coordinator));
         let mut params = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
             Callback: Some(suspend_resume_callback),
             Context: ctx_raw.cast(),
         };
         let mut reg_handle: *mut core::ffi::c_void = core::ptr::null_mut();
-
-        // SAFETY: `params.Context` points to `ctx_raw` which remains heap-allocated until
-        // `Win32SuspendWatcher::drop` unregisters the callback first and then reclaims the Box.
+        // SAFETY: `params.Context` stays live until `Win32SuspendWatcher::drop` unregisters it.
         let status = unsafe {
             PowerRegisterSuspendResumeNotification(
                 DEVICE_NOTIFY_CALLBACK,
@@ -223,13 +194,10 @@ impl Win32SuspendWatcher {
             )
         };
         if status != 0 || reg_handle.is_null() {
-            // SAFETY: Registration failed, so Windows will never invoke the callback; reclaim now.
-            unsafe {
-                drop(Box::from_raw(ctx_raw));
-            }
+            // SAFETY: Registration failed; reclaim `ctx_raw` now.
+            unsafe { drop(Box::from_raw(ctx_raw)) };
             return None;
         }
-
         Some(Self {
             reg_handle: reg_handle as HPOWERNOTIFY,
             ctx_ptr: ctx_raw as usize,
@@ -243,10 +211,9 @@ impl Drop for Win32SuspendWatcher {
         reason = "Unregisters Win32 power callback before dropping its heap context."
     )]
     fn drop(&mut self) {
-        let handle: HPOWERNOTIFY = self.reg_handle;
         // SAFETY: Unregister completes synchronously before we reclaim the context Box below.
         unsafe {
-            if PowerUnregisterSuspendResumeNotification(handle) != 0 {
+            if PowerUnregisterSuspendResumeNotification(self.reg_handle) != 0 {
                 tracing::debug!("suspend/resume notification was already unregistered");
             }
             let ctx = self.ctx_ptr as *mut Arc<PowerCoordinator>;
@@ -270,8 +237,7 @@ unsafe extern "system" fn suspend_resume_callback(
         return 0;
     }
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: `context` is the valid `Box<Arc<PowerCoordinator>>` allocated in `register` and
-        // kept alive strictly until `PowerUnregisterSuspendResumeNotification` finishes.
+        // SAFETY: `context` is valid until `Win32SuspendWatcher::drop` unregisters the callback.
         let coord = unsafe { &*context.cast::<Arc<PowerCoordinator>>() };
         match event_type {
             PBT_APMSUSPEND => coord.notify_system_event(SystemPowerEvent::WillSuspend),
@@ -298,15 +264,10 @@ pub(crate) fn create_owner_only_pipe(
     endpoint: &str,
     security: &mut bistre_crypto::pipe_identity::OwnerOnlyPipeSecurity,
 ) -> BistreResult<tokio::net::windows::named_pipe::NamedPipeServer> {
-    // SAFETY: `as_raw_attributes` returns a valid SECURITY_ATTRIBUTES pointer whose descriptor
-    // lives as long as `security`, which outlives this call; the kernel copies it.
+    // SAFETY: `security` outlives this call; the kernel copies the descriptor.
     unsafe { options.create_with_security_attributes_raw(endpoint, security.as_raw_attributes()) }
         .map_err(|err| {
-            tracing::warn!(
-                raw_os_error = err.raw_os_error(),
-                error = %err,
-                "named pipe instance creation failed"
-            );
+            tracing::warn!(raw_os_error = err.raw_os_error(), %err, "named pipe creation failed");
             BistreError::new(DiagnosticKey::DaemonUnavailable)
         })
 }
@@ -321,12 +282,46 @@ pub(crate) struct Win32SessionShutdownWatcher {
 
 struct SessionShutdownCtx {
     shutdown: Arc<watch::Sender<bool>>,
+    urgent_budget: watch::Sender<Option<crate::ShutdownBudget>>,
     drain_done_rx: mpsc::Receiver<()>,
+}
+
+/// RAII guard registering `ShutdownBlockReasonCreate` during `WM_ENDSESSION` WAL draining and
+/// clearing it via `ShutdownBlockReasonDestroy` on drop (even on timeout or panic).
+struct ShutdownBlockReasonGuard(HWND);
+
+impl ShutdownBlockReasonGuard {
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 ShutdownBlockReasonCreate during WM_ENDSESSION."
+    )]
+    fn create(hwnd: HWND, reason: &str) -> Self {
+        let wide = wide_utf16(reason);
+        // SAFETY: `hwnd` is this thread's live top-level window and `wide` is NUL-terminated UTF-16.
+        if unsafe { ShutdownBlockReasonCreate(hwnd, wide.as_ptr()) } == 0 {
+            tracing::debug!("ShutdownBlockReasonCreate returned 0");
+        }
+        Self(hwnd)
+    }
+}
+
+impl Drop for ShutdownBlockReasonGuard {
+    #[expect(
+        unsafe_code,
+        reason = "Audited Win32 ShutdownBlockReasonDestroy on drain exit."
+    )]
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is the live window registered in `ShutdownBlockReasonGuard::create`.
+        if unsafe { ShutdownBlockReasonDestroy(self.0) } == 0 {
+            tracing::debug!("ShutdownBlockReasonDestroy returned 0");
+        }
+    }
 }
 
 impl Win32SessionShutdownWatcher {
     pub(crate) fn spawn(
         shutdown: Arc<watch::Sender<bool>>,
+        urgent_budget: watch::Sender<Option<crate::ShutdownBudget>>,
         drain_done_rx: mpsc::Receiver<()>,
     ) -> Option<Self> {
         let hwnd = Arc::new(AtomicIsize::new(0));
@@ -334,20 +329,17 @@ impl Win32SessionShutdownWatcher {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
         let ctx = SessionShutdownCtx {
             shutdown,
+            urgent_budget,
             drain_done_rx,
         };
-        let thread = match thread::Builder::new()
+        let Ok(thread) = thread::Builder::new()
             .name("bistre-win32-session".to_owned())
             .spawn(move || run_hidden_window_loop(ctx, &hwnd_bg, &ready_tx))
-        {
-            Ok(handle) => handle,
-            Err(err) => {
-                tracing::warn!(error = %err, "failed to spawn win32 session watcher thread");
-                return None;
-            }
+        else {
+            tracing::warn!("failed to spawn win32 session watcher thread");
+            return None;
         };
-        let started = ready_rx.recv().unwrap_or(false);
-        if !started {
+        if !ready_rx.recv().unwrap_or(false) {
             if thread.join().is_err() {
                 tracing::debug!("win32 session watcher thread panicked during init");
             }
@@ -367,13 +359,9 @@ impl Drop for Win32SessionShutdownWatcher {
     )]
     fn drop(&mut self) {
         let raw = self.hwnd.swap(0, Ordering::AcqRel);
-        if raw != 0 {
-            // SAFETY: `raw` is a live HWND created by `run_hidden_window_loop` before exit.
-            unsafe {
-                if PostMessageW(raw as HWND, WM_CLOSE, 0, 0) == 0 {
-                    tracing::debug!("hidden shutdown window already closed");
-                }
-            }
+        // SAFETY: `raw` is a live HWND created by `run_hidden_window_loop` before exit.
+        if raw != 0 && unsafe { PostMessageW(raw as HWND, WM_CLOSE, 0, 0) } == 0 {
+            tracing::debug!("hidden shutdown window already closed");
         }
         if let Some(handle) = self.thread.take()
             && handle.join().is_err()
@@ -392,11 +380,9 @@ fn run_hidden_window_loop(
     hwnd_slot: &AtomicIsize,
     ready_tx: &mpsc::SyncSender<bool>,
 ) {
-    let class_name: Vec<u16> = "STATIC".encode_utf16().chain(core::iter::once(0)).collect();
-    let title: Vec<u16> = format!("BistreDaemonShutdown_{}", std::process::id())
-        .encode_utf16()
-        .chain(core::iter::once(0))
-        .collect();
+    let class_name = wide_utf16("STATIC");
+    let title = wide_utf16(&format!("BistreDaemonShutdown_{}", std::process::id()));
+    let (null_h, null_p) = (core::ptr::null_mut(), core::ptr::null());
     // SAFETY: Creates a hidden top-level window (never `HWND_MESSAGE`, which skips WM_ENDSESSION).
     let hwnd = unsafe {
         CreateWindowExW(
@@ -408,10 +394,10 @@ fn run_hidden_window_loop(
             0,
             0,
             0,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null(),
+            null_h,
+            null_h,
+            null_h,
+            null_p,
         )
     };
     if hwnd.is_null() {
@@ -433,19 +419,14 @@ fn run_hidden_window_loop(
         tracing::debug!("session watcher caller dropped before ready ack");
     }
 
-    // SAFETY: Win32 `MSG` is a POD C struct valid when zero-initialized.
-    let mut msg: MSG = unsafe { core::mem::zeroed() };
-    // SAFETY: Standard Win32 message pump for this thread's hidden window.
-    while unsafe { GetMessageW(&raw mut msg, core::ptr::null_mut(), 0, 0) } > 0 {
-        // SAFETY: `msg` was just populated by `GetMessageW`.
-        unsafe {
+    // SAFETY: Win32 `MSG` is a POD C struct valid when zero-initialized; standard message pump.
+    unsafe {
+        let mut msg: MSG = core::mem::zeroed();
+        while GetMessageW(&raw mut msg, core::ptr::null_mut(), 0, 0) > 0 {
             TranslateMessage(&raw const msg);
             DispatchMessageW(&raw const msg);
         }
-    }
-    hwnd_slot.store(0, Ordering::Release);
-    // SAFETY: Message loop exited (`WM_DESTROY` completed); reclaim the heap context once.
-    unsafe {
+        hwnd_slot.store(0, Ordering::Release);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         drop(Box::from_raw(ctx_raw));
     }
@@ -465,25 +446,22 @@ unsafe extern "system" fn session_wnd_proc(
         WM_QUERYENDSESSION => 1,
         WM_ENDSESSION => {
             if wparam != 0 {
-                // SAFETY: `GWLP_USERDATA` stores the `Box<SessionShutdownCtx>` valid for the window's life.
+                // SAFETY: `GWLP_USERDATA` stores `Box<SessionShutdownCtx>` valid for the window's life.
                 let ptr =
                     unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const SessionShutdownCtx;
                 if !ptr.is_null()
                     && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        // SAFETY: `ptr` points to the live `SessionShutdownCtx` stored in `GWLP_USERDATA`.
+                        // SAFETY: `ptr` points to the live `SessionShutdownCtx` in `GWLP_USERDATA`.
                         let ctx = unsafe { &*ptr };
-                        if ctx.shutdown.send(true).is_err() {
-                            tracing::debug!("shutdown receiver already dropped");
-                        }
-                        // R2-E10: wait for bounded WAL drain before returning 0 to Windows.
-                        if let Err(err) = ctx
-                            .drain_done_rx
-                            .recv_timeout(std::time::Duration::from_secs(4))
-                        {
-                            tracing::warn!(
-                                ?err,
-                                "windows endsession wal drain wait did not complete before deadline"
-                            );
+                        let _block = ShutdownBlockReasonGuard::create(
+                            hwnd,
+                            "Flushing Bistre database checkpoint",
+                        );
+                        let budget = crate::ShutdownBudget::urgent_windows_session();
+                        ctx.urgent_budget.send_replace(Some(budget));
+                        ctx.shutdown.send_replace(true);
+                        if let Err(err) = ctx.drain_done_rx.recv_timeout(budget.remaining()) {
+                            tracing::warn!(?err, "windows endsession wal drain wait timed out");
                         }
                     }))
                     .is_err()
