@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -87,12 +88,17 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final diff = (_overrideDiff ?? widget.details.unifiedDiff).trim();
     final files = widget.details.filesChanged.isNotEmpty
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
+
+    final errorAnnouncement = localizeSubagentErrorKey(
+      l10n,
+      _errorKeyOrMessage,
+    );
 
     return BistreModalDialog(
       title: l10n.t(
@@ -111,7 +117,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          const FolioDivider(),
+          BistreLiveStatus.beside(
+            announcement: errorAnnouncement,
+            child: const FolioDivider(),
+          ),
           Flexible(
             child: ScrollEdgeFade.singleChild(
               fadeColor: theme.bgElevated,
@@ -140,10 +149,11 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               ),
             ),
           ),
-          if (_errorKeyOrMessage case final err? when err.isNotEmpty)
+          if (errorAnnouncement.isNotEmpty)
             SubagentInlineErrorBanner(
-              message: l10n.tRawKey(err),
+              message: errorAnnouncement,
               busy: _busy,
+              announce: false,
               onRetry: _retryAction == null
                   ? null
                   : () => unawaited(_runAction(_retryAction!)),
@@ -167,38 +177,37 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     }),
   );
 
-  Widget _actionsBar(BistreLocalizationController l10n) {
-    Widget btn(L10nKey k, VoidCallback fn, {bool primary = false}) =>
-        EngravedButton(
-          label: l10n.t(k),
-          compact: true,
-          primary: primary,
-          onPressed: _busy ? null : fn,
-        );
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.end,
-      children: [
-        btn(L10nKey.subagentActionInspect, widget.onInspect),
-        btn(
+  Widget _actionsBar(BistreLocalizationController l10n) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    alignment: WrapAlignment.end,
+    children: [
+      for (final (k, fn) in [
+        (L10nKey.subagentActionInspect, widget.onInspect),
+        (
           L10nKey.subagentConflictContinueResolve,
           () => _closeAfter(widget.onContinueToResolve),
         ),
-        BistreTwoPressConfirmButton.labeled(
-          label: l10n.t(L10nKey.subagentConflictDiscard),
-          confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
-          enabled: !_busy,
-          onConfirmed: () => _closeAfter(widget.onDiscardAndGc),
+      ])
+        EngravedButton(
+          label: l10n.t(k),
+          compact: true,
+          onPressed: _busy ? null : fn,
         ),
-        btn(
-          L10nKey.subagentConflictApply,
-          () => unawaited(_runAction(_applyOnce)),
-          primary: true,
-        ),
-      ],
-    );
-  }
+      BistreTwoPressConfirmButton.labeled(
+        label: l10n.t(L10nKey.subagentConflictDiscard),
+        confirmLabel: l10n.t(L10nKey.subagentConflictDiscardConfirm),
+        enabled: !_busy,
+        onConfirmed: () => _closeAfter(widget.onDiscardAndGc),
+      ),
+      EngravedButton(
+        label: l10n.t(L10nKey.subagentConflictApply),
+        compact: true,
+        primary: true,
+        onPressed: _busy ? null : () => unawaited(_runAction(_applyOnce)),
+      ),
+    ],
+  );
 
   Widget _metaBlock(
     BistreThemeData theme,
@@ -206,6 +215,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     List<String> files,
   ) {
     final wt = widget.details.worktreePath?.trim() ?? '';
+    InkText meta(L10nKey k, String p, Object v) =>
+        InkText.caption(l10n.t(k, {p: v}), color: theme.inkSecondary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 6,
@@ -214,18 +225,12 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           spacing: 12,
           runSpacing: 4,
           children: [
-            InkText.caption(
-              l10n.t(L10nKey.subagentConflictTestStatus, {
-                'status': widget.details.testStatus,
-              }),
-              color: theme.inkSecondary,
+            meta(
+              L10nKey.subagentConflictTestStatus,
+              'status',
+              widget.details.testStatus,
             ),
-            InkText.caption(
-              l10n.t(L10nKey.subagentConflictFilesChanged, {
-                'count': files.length,
-              }),
-              color: theme.inkSecondary,
-            ),
+            meta(L10nKey.subagentConflictFilesChanged, 'count', files.length),
           ],
         ),
         if (wt.isNotEmpty)
