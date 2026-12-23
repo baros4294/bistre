@@ -46,8 +46,6 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
-  static final RegExp _mentionTailRe = RegExp(r'@[a-zA-Z0-9._/-]*$');
-
   /// Phone: the tray of occasional controls under the field is open.
   bool _trayOpen = false, _focused = false;
 
@@ -122,7 +120,7 @@ class _FolioComposerState extends State<FolioComposer> {
     _clearTriggerMenu();
     if (token == '@mount') {
       _textController.setTextCollapsed(
-        _textController.text.replaceFirst(_mentionTailRe, ''),
+        replaceComposerMentionToken(_textController.text, ''),
       );
       unawaited(chooseChatFolder(ctrl, token, add: false));
       return;
@@ -140,7 +138,7 @@ class _FolioComposerState extends State<FolioComposer> {
       return;
     }
     _textController.setTextCollapsed(
-      _textController.text.replaceFirst(_mentionTailRe, token),
+      replaceComposerMentionToken(_textController.text, token),
     );
     widget.focusNode.requestFocus();
   }
