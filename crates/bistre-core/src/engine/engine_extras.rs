@@ -104,7 +104,9 @@ impl InProcessEngine {
             .iter()
             .find(|p| p.id == provider_id)
             .map(crate::registry::CatalogScope::of)
-            .ok_or_else(|| crate::err_not_found("provider_missing"))
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "provider_missing")
+            })
     }
 
     pub(crate) fn send_with_attachments_inner(
@@ -116,7 +118,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = user_content.trim();
         if trimmed.is_empty() && attachment_inputs.is_empty() {
-            return Err(crate::err_invalid("empty_prompt"));
+            return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
         let mut stored_attachments = Vec::with_capacity(attachment_inputs.len());
         for input in attachment_inputs {
@@ -141,7 +143,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let trimmed = trimmed_content.trim().to_owned();
         if trimmed.is_empty() && stored_attachments.is_empty() {
-            return Err(crate::err_invalid("empty_prompt"));
+            return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
         let turn = self.prepare_thread_turn(&thread_id)?;
 
@@ -195,7 +197,7 @@ impl InProcessEngine {
     ) -> BistreResult<NodeRecord> {
         let clean = content.trim();
         if clean.is_empty() {
-            return Err(crate::err_invalid("empty_steer"));
+            return Err(crate::tool_spill::err_invalid("empty_steer"));
         }
         // Cancel and await the current in-flight run so it commits before we read active_head.
         self.stop_previous_run(&thread_id).await;
@@ -357,7 +359,7 @@ impl InProcessEngine {
     ) -> BistreResult<()> {
         let current = crate::hooks::load_workspace_hooks(root)?.map(|f| f.digest);
         if current.as_deref() != Some(digest) {
-            return Err(crate::err_invalid("hooks_changed"));
+            return Err(crate::tool_spill::err_invalid("hooks_changed"));
         }
         self.storage
             .set_kv_meta(crate::hooks::hooks_approval_key(root), digest.to_owned())
@@ -456,7 +458,7 @@ impl InProcessEngine {
         wav_bytes: Vec<u8>,
     ) -> BistreResult<String> {
         if wav_bytes.is_empty() {
-            return Err(crate::err_invalid("dictation_empty"));
+            return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
         let profiles: Vec<bistre_protocol::ProviderProfile> = self
             .storage

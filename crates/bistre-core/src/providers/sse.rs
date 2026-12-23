@@ -10,7 +10,7 @@
 //!   whole body is yielded once at EOF.
 //! - Hard `64 MiB` cap on buffered, undispatched bytes.
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 /// Maximum buffered, not-yet-dispatched bytes.
 pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
@@ -108,7 +108,10 @@ impl SseFramer {
 
     fn check_buffer_cap(&self) -> BistreResult<()> {
         if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
-            return Err(crate::err_stream("sse_buffer_cap"));
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_buffer_cap",
+            ));
         }
         Ok(())
     }

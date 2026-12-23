@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 
 use crate::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
@@ -68,7 +68,7 @@ const MAX_HOOKS_FILE_BYTES: u64 = 64 * 1024;
 /// an unreadable, oversized, or malformed one is an error, so a broken config never silently
 /// disables hooks.
 pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<WorkspaceHooks>> {
-    let read_err = || crate::err_invalid("hooks_json_read");
+    let read_err = || BistreError::with_detail(DiagnosticKey::InvalidInput, "hooks_json_read");
     let root_dir = cap_std::fs::Dir::open_ambient_dir(workspace_root, cap_std::ambient_authority())
         .map_err(|_| read_err())?;
     let rel = Path::new(".bistre/hooks.json");
@@ -79,7 +79,7 @@ pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<Worksp
         Err(_) => return Err(read_err()),
     };
     let hooks = serde_json::from_slice::<Vec<WorkspaceHookConfig>>(&bytes)
-        .map_err(|_| crate::err_invalid("hooks_json_parse"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "hooks_json_parse"))?;
     Ok(Some(WorkspaceHooks {
         hooks,
         digest: blake3::hash(&bytes).to_hex().to_string(),
@@ -147,9 +147,9 @@ pub async fn run_lifecycle_hooks(
 
         let output = run_bounded(cmd, timeout).await.map_err(|err| {
             if err.detail_code.as_deref() == Some("process_timeout") {
-                crate::err_request("hook_timeout")
+                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "hook_timeout")
             } else {
-                crate::err_internal("hook_spawn")
+                BistreError::with_detail(DiagnosticKey::InternalError, "hook_spawn")
             }
         })?;
 

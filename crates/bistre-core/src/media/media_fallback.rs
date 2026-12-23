@@ -296,7 +296,7 @@ async fn call_stt_trimmed(
             transcribe_gemini_audio(client, provider, keys, model, att, bytes, cfg).await?
         }
         ProviderDialect::Anthropic => {
-            return Err(crate::err_request("stt_unsupported_dialect"));
+            return Err(crate::tool_spill::err_provider("stt_unsupported_dialect"));
         }
     };
     let trimmed: String = resp
@@ -306,7 +306,7 @@ async fn call_stt_trimmed(
         .take(MAX_TRANSCRIPT_BYTES)
         .collect();
     if trimmed.is_empty() {
-        return Err(crate::err_request("stt_empty_text"));
+        return Err(crate::tool_spill::err_provider("stt_empty_text"));
     }
     Ok((resp.reported_seconds, resp.usage, trimmed))
 }
@@ -386,7 +386,7 @@ pub(crate) async fn transcribe_ephemeral_wav(
 ) -> BistreResult<String> {
     let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
     if wav_bytes.is_empty() || len > MAX_ATTACHMENT_BYTES {
-        return Err(crate::err_invalid("dictation_invalid_wav"));
+        return Err(crate::tool_spill::err_invalid("dictation_invalid_wav"));
     }
     if keys.is_empty() && provider.requires_api_key() {
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));

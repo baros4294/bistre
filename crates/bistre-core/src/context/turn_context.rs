@@ -562,14 +562,14 @@ pub(crate) fn continue_with_bg_wakeups(
         "run_id": run_id,
     })
     .to_string();
-    let run = RunTurn {
+    RunTurn {
         storage,
         events_tx,
         thread_id,
         run_id,
         total_cost,
-    };
-    run.continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
+    }
+    .continue_with(parent_id, &text, meta, "bg_task_wakeup", step_index)
 }
 
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, MoneyMicros};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MoneyMicros};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +42,7 @@ fn load(storage: &StorageHandle) -> BistreResult<Vec<VideoJob>> {
         return Ok(Vec::new());
     };
     serde_json::from_str(&raw)
-        .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "video_jobs_parse"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "video_jobs_parse"))
 }
 
 fn save(storage: &StorageHandle, jobs: &[VideoJob]) -> BistreResult<()> {
@@ -50,7 +50,7 @@ fn save(storage: &StorageHandle, jobs: &[VideoJob]) -> BistreResult<()> {
         return storage.delete_kv_meta(JOBS_KEY.to_owned());
     }
     let raw = serde_json::to_string(jobs)
-        .map_err(|_| crate::diag_err(DiagnosticKey::StorageIoError, "video_jobs_write"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageIoError, "video_jobs_write"))?;
     storage.set_kv_meta(JOBS_KEY.to_owned(), raw)
 }
 

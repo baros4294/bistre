@@ -59,7 +59,7 @@ impl Default for PublicWebTransport {
 }
 
 fn blocked(detail: &str) -> BistreError {
-    crate::diag_err(DiagnosticKey::NetworkDestinationBlocked, detail)
+    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
 }
 
 impl PublicWebTransport {
@@ -117,7 +117,9 @@ impl PublicWebTransport {
                 .headers(active_headers.clone())
                 .send()
                 .await
-                .map_err(|_| crate::err_request("web_fetch"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
+                })?;
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
@@ -180,10 +182,9 @@ impl PublicWebTransport {
                 )
                 .body(encode_form_urlencoded(pairs)),
         };
-        let resp = req
-            .send()
-            .await
-            .map_err(|_| crate::err_request("mcp_connect"))?;
+        let resp = req.send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        })?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(blocked("redirect_refused"));
@@ -210,7 +211,9 @@ impl PublicWebTransport {
             .timeout(max_open)
             .send()
             .await
-            .map_err(|_| crate::err_request("mcp_connect"))?;
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+            })?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
         }
@@ -249,12 +252,15 @@ pub(crate) async fn read_capped_mode(
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|_| crate::err_request("body_read"))?
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "body_read"))?
     {
         let room = cap.saturating_sub(body.len());
         if chunk.len() > room {
             if fail_on_truncate {
-                return Err(crate::err_request("response_too_large"));
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "response_too_large",
+                ));
             }
             if let Some(head) = chunk.get(..room) {
                 body.extend_from_slice(head);

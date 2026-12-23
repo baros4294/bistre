@@ -333,17 +333,10 @@ impl DurableRun<'_> {
     }
 
     pub(super) fn can_compact(&self) -> bool {
-        const MAX_RUN_COMPACTIONS: u8 = 3;
-        const MIN_COMPACTION_STEP_SPACING: u32 = 2;
-        if self.compaction_count >= MAX_RUN_COMPACTIONS {
-            return false;
-        }
-        if let Some(last) = self.last_compaction_step
-            && self.step_index.saturating_sub(last) < MIN_COMPACTION_STEP_SPACING
-        {
-            return false;
-        }
-        true
+        self.compaction_count < 3
+            && self
+                .last_compaction_step
+                .is_none_or(|last| self.step_index.saturating_sub(last) >= 2)
     }
 
     pub(super) fn record_compaction(&mut self) {

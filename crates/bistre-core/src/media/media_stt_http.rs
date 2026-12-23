@@ -201,7 +201,9 @@ pub(super) async fn transcribe_openai_audio(
         },
     )
     .await?;
-    let text = crate::json_str(&val, "text")
+    let text = val
+        .get("text")
+        .and_then(Value::as_str)
         .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?
         .to_owned();
     let (reported_seconds, usage) = parse_openai_stt_usage(&val);
@@ -263,8 +265,14 @@ pub(super) async fn transcribe_gemini_audio(
         .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
     let mut usage = UsageMetrics::default();
     if let Some(meta) = val.get("usageMetadata") {
-        usage.input_tokens = crate::json_u64(meta, "promptTokenCount").unwrap_or(0);
-        usage.output_tokens = crate::json_u64(meta, "candidatesTokenCount").unwrap_or(0);
+        usage.input_tokens = meta
+            .get("promptTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        usage.output_tokens = meta
+            .get("candidatesTokenCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
     }
     Ok(TranscriptionResult {
         text,
@@ -289,7 +297,7 @@ fn reserve_voice_spend(
     }
     let settings = super::stt_billing::load_wallet_settings(storage)?;
     if estimate.is_none() && settings.wallet_daily_ceiling_micros.is_some() {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::WalletPriceUnknown,
             "price_unknown",
         ));

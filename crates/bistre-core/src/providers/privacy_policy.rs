@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, ProviderDialect};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect};
 use bistre_storage::StorageHandle;
 use reqwest::header::HeaderMap;
 use serde_json::{Map, Value};
@@ -167,15 +167,16 @@ impl Default for StreamRequestOptions<'_> {
 /// Plain `http://` is permitted strictly for loopback (`127.0.0.1`, `::1`, `localhost`) or when
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
-    let parsed = reqwest::Url::parse(url.trim()).map_err(|_| crate::err_invalid("provider_url"))?;
+    let parsed = reqwest::Url::parse(url.trim())
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
         "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
-        "http" => Err(crate::diag_err(
+        "http" => Err(BistreError::with_detail(
             DiagnosticKey::NetworkDestinationBlocked,
             "provider_https_required",
         )),
-        _ => Err(crate::err_invalid("provider_url_scheme")),
+        _ => Err(crate::tool_spill::err_invalid("provider_url_scheme")),
     }
 }
 
@@ -290,10 +291,7 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
         obj.insert("provider".to_owned(), Value::Object(Map::new()));
     }
     if let Some(provider) = obj.get_mut("provider").and_then(Value::as_object_mut) {
-        provider.insert(
-            "data_collection".to_owned(),
-            Value::String("deny".to_owned()),
-        );
+        provider.insert("data_collection".to_owned(), Value::from("deny"));
         if private_requests {
             provider.insert("zdr".to_owned(), Value::Bool(true));
         }
@@ -303,10 +301,9 @@ fn apply_openrouter_privacy_fields(obj: &mut Map<String, Value>, private_request
 /// Applies `OpenRouter` `provider.data_collection: "deny"` (and `provider.zdr: true` when
 /// `private_requests` is enabled) to non-chat media/TTS request bodies (`D4-04`).
 pub fn apply_openrouter_media_privacy(body: &mut Value, base_url: &str, private_requests: bool) {
-    if !is_canonical_openrouter_url(base_url) {
-        return;
-    }
-    if let Some(obj) = body.as_object_mut() {
+    if is_canonical_openrouter_url(base_url)
+        && let Some(obj) = body.as_object_mut()
+    {
         apply_openrouter_privacy_fields(obj, private_requests);
     }
 }
@@ -320,12 +317,12 @@ pub(crate) fn apply_gemini_gc_prefix(
     has_tools: bool,
     options: &StreamRequestOptions<'_>,
 ) {
-    let active_cache = (!options.disable_prompt_cache)
-        .then_some(options.gemini_cached_content)
-        .flatten()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if let Some(cache_name) = active_cache {
+    if !options.disable_prompt_cache
+        && let Some(cache_name) = options
+            .gemini_cached_content
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
         obj.insert(
             "cachedContent".to_owned(),
             Value::String(cache_name.to_owned()),

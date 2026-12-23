@@ -57,7 +57,7 @@ impl CustomHeader {
 }
 
 fn invalid(detail: &str) -> BistreError {
-    crate::diag_err(DiagnosticKey::ProviderHeadersInvalid, detail)
+    BistreError::with_detail(DiagnosticKey::ProviderHeadersInvalid, detail)
 }
 
 /// RFC 9110 `token` characters.
@@ -120,7 +120,7 @@ pub(crate) fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Va
         return Ok(None);
     }
     if trimmed.len() > MAX_CUSTOM_BODY {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::ProviderBodyInvalid,
             "body_too_large",
         ));
@@ -128,7 +128,7 @@ pub(crate) fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Va
     match serde_json::from_str::<Value>(trimmed) {
         Ok(Value::Object(m)) if m.is_empty() => Ok(None),
         Ok(Value::Object(m)) => Ok(Some(m)),
-        _ => Err(crate::diag_err(
+        _ => Err(BistreError::with_detail(
             DiagnosticKey::ProviderBodyInvalid,
             "body_not_object",
         )),

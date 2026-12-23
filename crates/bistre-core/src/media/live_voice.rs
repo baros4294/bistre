@@ -112,7 +112,9 @@ impl LiveVoiceManager {
         let tx = lock_or_recover(&self.sessions, "live_voice_sessions")
             .get(session_id)
             .map(|s| s.tx.clone())
-            .ok_or_else(|| crate::err_invalid("live_no_session"))?;
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_session")
+            })?;
         if tx.try_send(LiveOutbound::PcmChunk(pcm_base64)).is_err() {
             tracing::debug!(
                 session_id,
@@ -210,8 +212,10 @@ async fn connect_and_drive(
         TcpStream::connect((target.host.as_str(), target.port)),
     )
     .await
-    .map_err(|_| crate::err_request("live_tcp_timeout"))?
-    .map_err(|_| crate::err_request("live_tcp"))?;
+    .map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp_timeout")
+    })?
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tcp"))?;
 
     macro_rules! drive {
         ($stream:expr) => {
@@ -232,17 +236,21 @@ async fn connect_and_drive(
     }
 
     if target.is_tls {
-        let mut tls_cfg = rustls::ClientConfig::with_platform_verifier()
-            .map_err(|_| crate::err_internal("live_tls_config"))?;
+        let mut tls_cfg = rustls::ClientConfig::with_platform_verifier().map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "live_tls_config")
+        })?;
         tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
         let connector = TlsConnector::from(Arc::new(tls_cfg));
-        let server_name = ServerName::try_from(target.host.clone())
-            .map_err(|_| crate::err_invalid("live_server_name"))?;
+        let server_name = ServerName::try_from(target.host.clone()).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "live_server_name")
+        })?;
         let stream =
             tokio::time::timeout(LIVE_CONNECT_TIMEOUT, connector.connect(server_name, tcp))
                 .await
-                .map_err(|_| crate::err_request("live_tls_timeout"))?
-                .map_err(|_| crate::err_request("live_tls"))?;
+                .map_err(|_| crate::tool_spill::err_provider("live_tls_timeout"))?
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "live_tls")
+                })?;
         drive!(stream)
     } else {
         drive!(tcp)
@@ -314,7 +322,7 @@ pub(crate) fn build_live_audio_payload(
 ) -> BistreResult<(String, usize)> {
     let raw_16k = base64::engine::general_purpose::STANDARD
         .decode(pcm16_16k_base64.trim())
-        .map_err(|_| crate::err_invalid("live_pcm_b64"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_pcm_b64"))?;
     let payload = if dialect == ProviderDialect::GoogleGemini {
         json!({
             "realtimeInput": {

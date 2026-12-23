@@ -341,7 +341,10 @@ pub(crate) fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<F
     if let Some(err) = val
         .get("error")
         .filter(|e| e.is_object() || e.as_str().is_some_and(|s| !s.trim().is_empty()))
-        && crate::json_str(val, "type").is_none_or(|t| matches!(t, "error" | "response.error"))
+        && val
+            .get("type")
+            .and_then(Value::as_str)
+            .is_none_or(|t| matches!(t, "error" | "response.error"))
     {
         return Some(error_kind(err));
     }

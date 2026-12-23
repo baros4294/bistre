@@ -5,7 +5,9 @@ use std::sync::atomic::Ordering;
 
 use base64::Engine as _;
 use bistre_crypto::{LocalSecretVault, VaultKey};
-use bistre_protocol::{AppHealthSnapshot, BistreResult, DiagnosticKey, EngineEvent, VaultState};
+use bistre_protocol::{
+    AppHealthSnapshot, BistreError, BistreResult, DiagnosticKey, EngineEvent, VaultState,
+};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
@@ -47,7 +49,9 @@ fn decode_vault_key_base64(key_base64: &str) -> BistreResult<VaultKey> {
     let raw = Zeroizing::new(
         base64::engine::general_purpose::STANDARD
             .decode(key_base64.trim())
-            .map_err(|_| crate::err_invalid("vault_key_base64"))?,
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "vault_key_base64")
+            })?,
     );
     VaultKey::from_slice(&raw)
 }
@@ -96,7 +100,10 @@ impl InProcessEngine {
     ) -> BoxFuture<'_, BistreResult<VaultState>> {
         Box::pin(async move {
             if !confirm {
-                return Err(crate::err_invalid("vault_reset_unconfirmed"));
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "vault_reset_unconfirmed",
+                ));
             }
             let explicit_key = key_base64
                 .as_deref()

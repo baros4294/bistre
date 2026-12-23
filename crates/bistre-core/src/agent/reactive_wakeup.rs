@@ -47,7 +47,9 @@ pub async fn dispatch_task_control(
             ))
         }
         "send_input" => {
-            let input = crate::json_str(args, "input")
+            let input = args
+                .get("input")
+                .and_then(Value::as_str)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
             bg_tasks
                 .send_input_for_thread(thread_id, task_id, input)
@@ -72,7 +74,7 @@ pub async fn dispatch_task_control(
                 },
             ))
         }
-        _ => Err(crate::err_invalid("unknown_task_action")),
+        _ => Err(crate::tool_spill::err_invalid("unknown_task_action")),
     }
 }
 

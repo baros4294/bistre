@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -30,7 +30,7 @@ pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    crate::err_mcp(detail)
+    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
 }
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
@@ -117,7 +117,7 @@ impl StdioTransport {
     ) -> BistreResult<Arc<Self>> {
         let cmd_str = server.command.trim();
         if cmd_str.is_empty() {
-            return Err(crate::err_invalid("mcp_stdio_command_empty"));
+            return Err(crate::tool_spill::err_invalid("mcp_stdio_command_empty"));
         }
         crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);
@@ -126,14 +126,12 @@ impl StdioTransport {
         let (mut child, containment) =
             spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)
                 .map_err(|_| stdio_err("mcp_stdio_spawn"))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| crate::err_internal("mcp_stdio_stdin"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| crate::err_internal("mcp_stdio_stdout"))?;
+        let stdin = child.stdin.take().ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdin")
+        })?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "mcp_stdio_stdout")
+        })?;
         if let Some(stderr) = child.stderr.take() {
             spawn_stderr_drain(stderr);
         }

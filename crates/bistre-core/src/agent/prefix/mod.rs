@@ -17,10 +17,7 @@ fn eligible_memory_entries(
 ) -> Vec<(String, String, String)> {
     let project_id = crate::agent_context::resolve_thread_project(storage, thread_id)
         .unwrap_or_else(|err| {
-            tracing::warn!(
-                key = err.key.as_key(),
-                "thread project lookup unavailable for saved memory snapshot"
-            );
+            tracing::warn!(key = err.key.as_key(), "thread project lookup unavailable");
             None
         });
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
@@ -53,7 +50,7 @@ pub(crate) fn snapshot_saved_memory_entries(
 ) -> HashMap<String, (String, String)> {
     eligible_memory_entries(storage, thread_id)
         .into_iter()
-        .map(|(id, key, content)| (id, (key, content)))
+        .map(|(id, k, c)| (id, (k, c)))
         .collect()
 }
 
@@ -66,13 +63,15 @@ pub(crate) fn saved_memory_delta_section(
 ) -> Option<String> {
     let mut delta = String::new();
     for (id, key, content) in eligible_memory_entries(storage, thread_id) {
-        if !baseline
+        if baseline
             .get(&id)
-            .is_some_and(|(k, c)| k == &key && c == &content)
+            .is_none_or(|(k, c)| k != &key || c != &content)
         {
-            for part in ["- ", &key, ": ", &content, "\n"] {
-                delta.push_str(part);
-            }
+            delta.push_str("- ");
+            delta.push_str(&key);
+            delta.push_str(": ");
+            delta.push_str(&content);
+            delta.push('\n');
         }
     }
     if delta.is_empty() {
@@ -101,17 +100,9 @@ pub(crate) fn offer_turn_tools_frozen(
     let before = probe.canonical_schemas.len();
     crate::history_recall::offer(&mut probe, history);
     crate::goal::offer(&mut probe, storage, thread_id, mode);
-    probe
-        .canonical_schemas
-        .get(before..)
-        .unwrap_or_default()
-        .iter()
+    probe.canonical_schemas.get(before..).unwrap_or_default().iter()
         .filter_map(|s| s.get("name").and_then(Value::as_str))
-        .map(|name| {
-            format!(
-                "[Tool note] `{name}` is now relevant for this chat (manifest frozen for cache stability)."
-            )
-        })
+        .map(|name| format!("[Tool note] `{name}` is now relevant for this chat (manifest frozen for cache stability)."))
         .collect()
 }
 
@@ -119,7 +110,7 @@ pub(crate) fn offer_turn_tools_frozen(
 /// `catalog.canonical_schemas` when `catalog.manifest_frozen` is `true`.
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit conditional turn-tool inputs with monotonic epoch freeze flags."
+    reason = "Conditional turn-tool inputs with monotonic epoch freeze flags."
 )]
 pub(crate) fn offer_dynamic_turn_tools_impl(
     catalog: &mut ActiveToolCatalog,
@@ -135,20 +126,17 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
     if catalog.trust_preset == TrustPreset::Off {
         return notices;
     }
-    let want_task_control = (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
+    let want_tc = (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
         && !catalog.read_only
         && catalog.permissions.get("task_control") != Some(&ToolPermission::Off);
-    if want_task_control {
+    if want_tc {
         let has_tc = catalog
             .canonical_schemas
             .iter()
             .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"));
         if !has_tc {
             if catalog.manifest_frozen {
-                notices.push(
-                    "[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability)."
-                        .to_owned(),
-                );
+                notices.push("[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability).".to_owned());
             } else {
                 catalog
                     .canonical_schemas
@@ -169,10 +157,7 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
     if crate::context_prune::offer(target, mode, estimated_tokens, ctx_window, *prune_offered) {
         *prune_offered = true;
         if frozen && target.canonical_schemas.len() > before {
-            notices.push(
-                "[Tool note] Context fill reached 30%; `context_prune` is relevant (manifest frozen for cache stability)."
-                    .to_owned(),
-            );
+            notices.push("[Tool note] Context fill reached 30%; `context_prune` is relevant (manifest frozen for cache stability).".to_owned());
         }
     }
     notices

@@ -161,7 +161,7 @@ impl ActiveToolCatalog {
                 })
             })
             .collect();
-        if dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty() {
+        if anthropic_native_defer {
             out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
                 &self.deferred_mcp_schemas,
             ));
@@ -219,7 +219,7 @@ pub(crate) fn load_tool_permissions(
         return Ok(out);
     }
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::ToolApprovalRequired,
             "tool_permissions_unreadable",
         ));
@@ -361,9 +361,9 @@ pub(crate) fn resolve_active_tool_catalog(
     };
     let assistant_overrides =
         apply_assistant_overrides(storage, thread_id, &mut permissions, &mut policy_unreadable);
-    let effective_trust_preset = assistant_overrides
-        .as_ref()
-        .and_then(|ov| ov.trust_preset)
+    let ov = assistant_overrides.as_ref();
+    let effective_trust_preset = ov
+        .and_then(|o| o.trust_preset)
         .unwrap_or(settings.trust_preset);
     if effective_trust_preset == TrustPreset::Off {
         return Ok(ActiveToolCatalog {
@@ -377,20 +377,14 @@ pub(crate) fn resolve_active_tool_catalog(
     let workspace_roots = crate::projects::workspace_roots_for_with_override(
         storage,
         thread_id,
-        assistant_overrides
-            .as_ref()
-            .and_then(|ov| ov.workspace_root.as_deref()),
+        ov.and_then(|o| o.workspace_root.as_deref()),
     )?;
     let workspace_root = workspace_roots.first().cloned();
     let has_workspace = workspace_root.is_some();
-    let web_search_endpoint = match assistant_overrides
-        .as_ref()
-        .and_then(|ov| ov.web_search_endpoint.as_deref())
-    {
-        Some(raw) => {
-            let clean = raw.trim();
-            (!clean.is_empty()).then(|| clean.to_owned())
-        }
+    let web_search_endpoint = match ov.and_then(|o| o.web_search_endpoint.as_deref()) {
+        Some(raw) => Some(raw.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
         None => crate::agent_context::resolve_web_search_endpoint(storage)?,
     };
     let web_search_on = web_search_endpoint.is_some();
@@ -495,7 +489,9 @@ pub(crate) async fn dispatch_with_progress(
     }
     if call.name == "subagent_control" {
         let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
-            .map_err(|_| crate::err_invalid("invalid_subagent_control"))?;
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_subagent_control")
+            })?;
         let res = crate::agent::subagent::control::control_subagent(
             storage,
             events_tx,
@@ -592,24 +588,22 @@ pub(super) async fn dispatch_single_tool(
         .await;
     }
 
+    let arg_str = |k: &str| args.get(k).and_then(Value::as_str);
     match tool_name {
         "web_fetch" => {
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| crate::err_invalid("missing_url"))?;
+            let url = arg_str("url").ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_url")
+            })?;
             tool_web_fetch(&services.web, url).await
         }
         "web_search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| crate::err_invalid("missing_query"))?;
+            let query = arg_str("query").ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_query")
+            })?;
             let max_results = crate::agent_context::opt_usize(args, "max_results").unwrap_or(5);
-            let endpoint = catalog
-                .web_search_endpoint
-                .clone()
-                .ok_or_else(|| crate::err_invalid("web_search_off"))?;
+            let endpoint = catalog.web_search_endpoint.clone().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "web_search_off")
+            })?;
             crate::web_tools::tool_web_search_with_endpoint(
                 &services.web,
                 query,
@@ -630,14 +624,10 @@ pub(super) async fn dispatch_single_tool(
             .await
         }
         "blob_grep" => {
-            let blob_id = args
-                .get("blob_id")
-                .and_then(Value::as_str)
+            let blob_id = arg_str("blob_id")
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
                 .to_owned();
-            let pattern = args
-                .get("pattern")
-                .and_then(Value::as_str)
+            let pattern = arg_str("pattern")
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?
                 .to_owned();
             let max_matches = crate::agent_context::opt_usize(args, "max_matches");
@@ -659,17 +649,15 @@ pub(super) async fn dispatch_single_tool(
             let before = crate::agent_context::req_str(args, "before")?;
             let after = crate::agent_context::req_str(args, "after")?;
             let unified = compute_unified_diff(before, after);
-            Ok(ToolExecutionOutput {
-                tool_name: "diff".to_owned(),
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                ok: true,
-                summary: "computed diff".to_owned(),
-                output_text: unified.clone(),
-                diff_text: Some(unified),
-                checkpoint_id: None,
-                duration_ms: 0,
-                media_attachments: Vec::new(),
-            })
+            let mut out = ToolExecutionOutput::simple(
+                "diff",
+                ToolRiskTier::Tier0ReadOnly,
+                true,
+                "computed diff".to_owned(),
+                unified.clone(),
+            );
+            out.diff_text = Some(unified);
+            Ok(out)
         }
         "ask_user" => crate::utility_tools::dispatch(tool_name, args),
         "history_search" | "history_open" => {
@@ -700,10 +688,9 @@ pub(super) async fn dispatch_single_tool(
                 })
                 .await;
             }
-            let ws = catalog
-                .workspace_root
-                .as_ref()
-                .ok_or_else(|| crate::err_not_found("no_workspace"))?;
+            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
+            })?;
             dispatch_workspace_builtin(
                 storage,
                 &services.read_ledger,
@@ -744,10 +731,9 @@ async fn dispatch_workspace_builtin(
     data_dir: Option<&Path>,
 ) -> BistreResult<ToolExecutionOutput> {
     if tool_name == "shell" {
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| crate::err_invalid("missing_command"))?;
+        let cmd = args.get("command").and_then(Value::as_str).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_command")
+        })?;
         let timeout_secs = args
             .get("timeout_secs")
             .and_then(Value::as_u64)

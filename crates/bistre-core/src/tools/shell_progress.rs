@@ -78,7 +78,7 @@ pub(crate) async fn tool_shell_with_progress(
     if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
         == ToolRiskTier::Tier3Blocked
     {
-        return Err(crate::diag_err(
+        return Err(bistre_protocol::BistreError::with_detail(
             bistre_protocol::DiagnosticKey::ToolTierBlocked,
             "tier3_shell_blocked",
         ));
@@ -91,12 +91,15 @@ pub(crate) async fn tool_shell_with_progress(
         .await
         .map_err(|err| {
             if err.detail_code.as_deref() == Some("process_timeout") {
-                crate::diag_err(
+                bistre_protocol::BistreError::with_detail(
                     bistre_protocol::DiagnosticKey::ProviderRequestFailed,
                     "shell_timeout",
                 )
             } else {
-                crate::diag_err(bistre_protocol::DiagnosticKey::InternalError, "shell_spawn")
+                bistre_protocol::BistreError::with_detail(
+                    bistre_protocol::DiagnosticKey::InternalError,
+                    "shell_spawn",
+                )
             }
         })?;
 
@@ -133,17 +136,20 @@ pub(crate) async fn tool_shell_with_progress(
     if combined.len() > MAX_SHELL_CAPTURE_BYTES {
         combined = crate::web_tools::truncate_head_tail(combined, MAX_SHELL_CAPTURE_BYTES, false);
     }
-    Ok(crate::tools::ToolExecutionOutput::simple(
-        "shell",
-        ToolRiskTier::Tier2ExternalSideEffect,
+    Ok(crate::tools::ToolExecutionOutput {
+        tool_name: "shell".to_owned(),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
         ok,
-        format!(
+        summary: format!(
             "shell (exit {code}) {}",
             first_line_preview(command_str, 120)
         ),
-        combined,
-    )
-    .with_duration(started))
+        output_text: combined,
+        diff_text: None,
+        checkpoint_id: None,
+        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
+        media_attachments: Vec::new(),
+    })
 }
 
 const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;

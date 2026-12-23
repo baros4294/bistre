@@ -356,7 +356,7 @@ impl InProcessEngine {
         let root = roots
             .into_iter()
             .next()
-            .ok_or_else(|| crate::err_not_found("cron_workspace_root_missing"))?;
+            .ok_or_else(|| crate::tool_spill::err_not_found("cron_workspace_root_missing"))?;
         prune_cron_worktrees_logged(
             &self.storage,
             &self.data_dir,

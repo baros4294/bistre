@@ -71,7 +71,10 @@ pub fn external_user_dirs_enabled(storage: &StorageHandle) -> bool {
         }
     };
     match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => crate::json_bool(&v, "externalUserDirsEnabled").unwrap_or(false),
+        Ok(v) => v
+            .get("externalUserDirsEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         Err(err) => {
             tracing::warn!(%err, "ui_prefs json unreadable");
             false

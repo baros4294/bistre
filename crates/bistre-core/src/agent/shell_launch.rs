@@ -251,13 +251,19 @@ async fn dispatch_android_shell(
     args: &serde_json::Value,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     use bistre_protocol::{BistreError, DiagnosticKey};
+    use serde_json::Value;
 
     if !storage.load_settings()?.termux_bridge_enabled {
-        return Err(crate::err_tier("termux_bridge_disabled"));
+        return Err(crate::tool_spill::err_tier("termux_bridge_disabled"));
     }
-    let cmd = crate::json_str(args, "command")
+    let cmd = args
+        .get("command")
+        .and_then(Value::as_str)
         .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
-    let timeout_secs = crate::json_u64(args, "timeout_secs").unwrap_or(60);
+    let timeout_secs = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .unwrap_or(60);
     services
         .host_actions
         .execute_termux_shell(
@@ -301,16 +307,23 @@ pub(super) async fn dispatch_shell_tool(
     };
 
     if !cfg!(target_os = "android") {
-        let force_bg = crate::json_bool(args, "background").unwrap_or(false);
-        let is_daemon = crate::json_bool(args, "is_daemon").unwrap_or(false);
+        let force_bg = args
+            .get("background")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let is_daemon = args
+            .get("is_daemon")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
         let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
         if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
-            let ws = catalog
-                .workspace_root
-                .as_ref()
-                .ok_or_else(|| crate::err_not_found("no_workspace"))?;
-            let cmd = crate::json_str(args, "command")
+            let ws = catalog.workspace_root.as_ref().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace")
+            })?;
+            let cmd = args
+                .get("command")
+                .and_then(Value::as_str)
                 .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
             let label = args.get("label").and_then(Value::as_str);
             let wait_ms = explicit_wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);

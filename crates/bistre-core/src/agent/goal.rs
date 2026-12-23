@@ -125,11 +125,12 @@ pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<Thr
     };
     serde_json::from_str(&raw)
         .map(Some)
-        .map_err(|_| crate::err_invalid("goal_decode"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_decode"))
 }
 
 fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreResult<()> {
-    let encoded = serde_json::to_string(goal).map_err(|_| crate::err_internal("goal_encode"))?;
+    let encoded = serde_json::to_string(goal)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "goal_encode"))?;
     storage.set_kv_meta(key(thread_id), encoded)
 }
 
@@ -190,7 +191,7 @@ pub fn set_objective(
         return Ok(None);
     }
     if clean.chars().count() > MAX_GOAL_CHARS {
-        return Err(crate::err_invalid("goal_too_long"));
+        return Err(crate::tool_spill::err_invalid("goal_too_long"));
     }
     let goal = ThreadGoal {
         objective: clean.to_owned(),

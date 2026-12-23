@@ -8,7 +8,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, rename_noreplace};
-use bistre_protocol::{BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::net::is_windows_unc_path;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
@@ -23,10 +23,16 @@ pub(crate) fn validate_chats_archive_schema(
     data_dir: &Path,
 ) -> BistreResult<HashSet<String>> {
     let Some(threads) = archive.get("threads").and_then(serde_json::Value::as_array) else {
-        return Err(crate::err_invalid("invalid_chats_archive"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_chats_archive",
+        ));
     };
     if threads.len() > MAX_IMPORT_THREADS {
-        return Err(crate::err_invalid("import_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "import_too_large",
+        ));
     }
     let mut referenced = HashSet::new();
     let mut total_nodes = 0_usize;
@@ -36,10 +42,15 @@ pub(crate) fn validate_chats_archive_schema(
         };
         total_nodes = total_nodes.saturating_add(nodes.len());
         if total_nodes > MAX_IMPORT_TOTAL_NODES {
-            return Err(crate::err_invalid("import_too_large"));
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "import_too_large",
+            ));
         }
         for node in nodes {
-            let meta = crate::json_str(node, "provider_meta_json");
+            let meta = node
+                .get("provider_meta_json")
+                .and_then(serde_json::Value::as_str);
             validate_imported_attachments_meta(Some(data_dir), meta)?;
             for att in crate::attachments::parse_node_attachments(meta) {
                 referenced.insert(att.blob_rel_path.replace('\\', "/"));
@@ -66,7 +77,7 @@ pub(crate) fn validate_imported_attachments_meta(
     };
     for att in atts {
         let Some(rel) = att.get("blob_rel_path").and_then(serde_json::Value::as_str) else {
-            return Err(crate::diag_err(
+            return Err(BistreError::with_detail(
                 DiagnosticKey::ToolPathDenied,
                 "import_attachment_path_denied",
             ));
@@ -78,7 +89,7 @@ pub(crate) fn validate_imported_attachments_meta(
 
 fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -> BistreResult<()> {
     let denied = || {
-        crate::diag_err(
+        BistreError::with_detail(
             DiagnosticKey::ToolPathDenied,
             "import_attachment_path_denied",
         )
@@ -122,7 +133,7 @@ pub(crate) fn stage_referenced_zip_attachments(
     initial_bytes: u64,
     max_total_bytes: u64,
 ) -> BistreResult<Vec<(PathBuf, String)>> {
-    let invalid = |d: &str| crate::err_invalid(d);
+    let invalid = |d: &str| BistreError::with_detail(DiagnosticKey::InvalidInput, d);
     let mut staged = Vec::new();
     let mut total_bytes = initial_bytes;
     for i in 0..zip.len() {
@@ -162,7 +173,7 @@ pub(crate) fn stage_referenced_zip_attachments(
         }
         let staged_path = stage_dir.join(file_name);
         bistre_protocol::atomic_write_bytes(&staged_path, &bytes)
-            .map_err(|_| crate::err_internal("zip_stage"))?;
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "zip_stage"))?;
         staged.push((staged_path, file_name.to_owned()));
     }
     Ok(staged)
@@ -178,9 +189,10 @@ pub(crate) fn promote_staged_attachments(
         return Ok(());
     }
     let att_dir = data_dir.join("attachments");
-    std::fs::create_dir_all(&att_dir).map_err(|_| crate::err_internal("zip_promote"))?;
+    std::fs::create_dir_all(&att_dir)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "zip_promote"))?;
     if matches!(is_path_reparse_or_symlink(&att_dir), Ok(true)) {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::ToolPathDenied,
             "import_attachment_path_denied",
         ));
@@ -191,7 +203,10 @@ pub(crate) fn promote_staged_attachments(
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(_) => {
-                return Err(crate::err_internal("zip_promote"));
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    "zip_promote",
+                ));
             }
         }
     }

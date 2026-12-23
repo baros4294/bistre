@@ -87,7 +87,10 @@ fn validate_stage_preconditions<'a>(
     let version_ok = is_semver_newer(&check.latest_version, current_version)
         || (allow_reinstall && is_same_semver(&check.latest_version, current_version));
     if !version_ok {
-        return Err(crate::err_ota_integrity("ota_not_newer"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::OtaIntegrityFailed,
+            "ota_not_newer",
+        ));
     }
     // Enforce external ownership and active-run guards across ALL tracks.
     if check.ownership_mode != "self_managed" {
@@ -97,10 +100,14 @@ fn validate_stage_preconditions<'a>(
         return Err(BistreError::new(DiagnosticKey::OtaActiveRunsDeferred));
     }
     let url = require_secure_url(&check.download_url, "invalid_download_url")?;
-    let expected_sha = normalize_sha256(&check.sha256_hex)
-        .ok_or_else(|| crate::err_ota_integrity("ota_sha256_missing"))?;
+    let expected_sha = normalize_sha256(&check.sha256_hex).ok_or_else(|| {
+        BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, "ota_sha256_missing")
+    })?;
     if check.download_size_bytes > MAX_OTA_PAYLOAD_BYTES {
-        return Err(crate::err_ota_integrity("ota_payload_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::OtaIntegrityFailed,
+            "ota_payload_too_large",
+        ));
     }
     Ok((url, expected_sha))
 }
@@ -108,10 +115,10 @@ fn validate_stage_preconditions<'a>(
 fn prepare_partial_file(data_dir: &Path, version: &str) -> BistreResult<(PathBuf, PathBuf, File)> {
     let root = data_dir.join("ota_staging");
     bistre_protocol::ensure_private_dir(&root)
-        .map_err(|_| crate::err_internal("ota_staging_dir"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_dir"))?;
     let staging_dir = root.join(safe_ota_slot_name(version));
     bistre_protocol::ensure_private_dir(&staging_dir)
-        .map_err(|_| crate::err_internal("ota_staging_dir"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_dir"))?;
     let artifact_path = staging_dir.join("payload.bin");
     let partial_path = staging_dir.join("payload.bin.partial");
     if let Err(err) = remove_file_with_sharing_retry_sync(&partial_path) {
@@ -126,13 +133,13 @@ fn prepare_partial_file(data_dir: &Path, version: &str) -> BistreResult<(PathBuf
     }
     let file = opts
         .open(&partial_path)
-        .map_err(|_| crate::err_internal("ota_staging_write"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
     Ok((artifact_path, partial_path, file))
 }
 
 fn sync_and_close_partial(file: File) -> BistreResult<()> {
     file.sync_all()
-        .map_err(|_| crate::err_internal("ota_staging_write"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
     drop(file);
     Ok(())
 }
@@ -148,13 +155,12 @@ async fn open_download_response(
     url: &str,
     declared_size: u64,
 ) -> BistreResult<(reqwest::Response, u64)> {
-    let resp = http
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| crate::diag_err(DiagnosticKey::OtaCheckFailed, "download_connect"))?;
+    let resp =
+        http.get(url).send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "download_connect")
+        })?;
     if !resp.status().is_success() {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::OtaCheckFailed,
             format!("download_http_{}", resp.status().as_u16()),
         ));
@@ -163,7 +169,10 @@ async fn open_download_response(
         .content_length()
         .is_some_and(|len| len > MAX_OTA_PAYLOAD_BYTES)
     {
-        return Err(crate::err_ota_integrity("ota_payload_too_large"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::OtaIntegrityFailed,
+            "ota_payload_too_large",
+        ));
     }
     let total_bytes = if declared_size > 0 {
         declared_size
@@ -190,20 +199,26 @@ where
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|_| crate::diag_err(DiagnosticKey::OtaCheckFailed, "download_read"))?
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "download_read"))?
     {
         written = written.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         if written > MAX_OTA_PAYLOAD_BYTES {
-            return Err(crate::err_ota_integrity("ota_payload_too_large"));
+            return Err(BistreError::with_detail(
+                DiagnosticKey::OtaIntegrityFailed,
+                "ota_payload_too_large",
+            ));
         }
         hasher.update(&chunk);
         file = tokio::task::spawn_blocking(move || {
-            file.write_all(&chunk)
-                .map_err(|_| crate::err_internal("ota_staging_write"))?;
+            file.write_all(&chunk).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
+            })?;
             Ok::<File, BistreError>(file)
         })
         .await
-        .map_err(|_| crate::err_internal("ota_staging_write"))??;
+        .map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
+        })??;
         let pct = written
             .saturating_mul(100)
             .checked_div(total_bytes)
@@ -251,12 +266,18 @@ fn verify_stream_digest(
         phase: "verifying",
     });
     if info.expected_size > 0 && info.written != info.expected_size {
-        return Err(crate::err_ota_integrity("ota_size_mismatch"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::OtaIntegrityFailed,
+            "ota_size_mismatch",
+        ));
     }
     if hasher.finalize_hex() == info.expected_sha {
         Ok(())
     } else {
-        Err(crate::err_ota_integrity("ota_sha256_mismatch"))
+        Err(BistreError::with_detail(
+            DiagnosticKey::OtaIntegrityFailed,
+            "ota_sha256_mismatch",
+        ))
     }
 }
 
@@ -297,7 +318,7 @@ where
         };
     let synced = tokio::task::spawn_blocking(move || sync_and_close_partial(open_file))
         .await
-        .map_err(|_| crate::err_internal("ota_staging_write"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))
         .and_then(|res| res);
     if let Err(err) = synced {
         return Err((written, err));
@@ -344,7 +365,9 @@ where
     let (artifact_path, partial_path, file) =
         tokio::task::spawn_blocking(move || prepare_partial_file(&dir_owned, &ver_owned))
             .await
-            .map_err(|_| crate::err_internal("ota_staging_dir"))??;
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_dir")
+            })??;
 
     let written = match stream_and_verify_partial(
         &mut resp,
@@ -374,12 +397,13 @@ where
         manifest_sig: check.manifest_sig.clone(),
     };
     let commit_res = tokio::task::spawn_blocking(move || {
-        rename_with_sharing_retry_sync(&partial_path, &artifact_path)
-            .map_err(|_| crate::err_internal("ota_staging_write"))?;
+        rename_with_sharing_retry_sync(&partial_path, &artifact_path).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write")
+        })?;
         write_staged_receipt_record(&commit_dir, &receipt)
     })
     .await
-    .map_err(|_| crate::err_internal("ota_staging_write"))?;
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
     if let Err(err) = commit_res {
         on_progress(UpdateProgress {
             downloaded_bytes: written,
@@ -412,9 +436,9 @@ pub(crate) fn write_staged_receipt_record(
     data_dir: &Path,
     receipt: &StagedUpdateReceipt,
 ) -> BistreResult<()> {
-    let receipt_bytes =
-        serde_json::to_vec_pretty(receipt).map_err(|_| crate::err_internal("ota_staging_write"))?;
+    let receipt_bytes = serde_json::to_vec_pretty(receipt)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))?;
     let receipt_path = data_dir.join("ota_staging").join("staged.json");
     bistre_protocol::atomic_write_bytes_private(&receipt_path, &receipt_bytes)
-        .map_err(|_| crate::err_internal("ota_staging_write"))
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ota_staging_write"))
 }

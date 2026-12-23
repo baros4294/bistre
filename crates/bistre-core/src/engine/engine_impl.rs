@@ -174,7 +174,7 @@ impl InProcessEngine {
             self.require_hydrated_provider(&provider_id)?;
             let updated = self
                 .store_provider_keys(&provider_id, &api_key, true)?
-                .ok_or_else(|| crate::err_invalid("empty_api_key"))?;
+                .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "empty_api_key"))?;
             // Auto-select this provider if none is currently active, and trigger pricing
             // refresh now that a real provider is configured.
             self.activate_provider_if_unset(&provider_id, &updated.default_model, true)?;
@@ -264,7 +264,7 @@ impl InProcessEngine {
         self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String) -> String => {
             let guidance = guidance.trim();
             if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS {
-                return Err(crate::err_invalid("guidance_length"));
+                return Err(crate::tool_spill::err_invalid("guidance_length"));
             }
             let mut turn = self.prepare_thread_turn(&thread_id)?;
             if self.storage.get_node(&thread_id, &user_node_id)?.is_none() {

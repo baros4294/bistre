@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
 use crate::catalog::settings_import_guard::scrub_exported_mcp_server;
@@ -238,7 +238,7 @@ pub(crate) fn rotate_mcp_token(
         delete_oauth_tokens(vault, server_id)?;
     } else {
         if clean.len() > MAX_MCP_TOKEN_BYTES {
-            return Err(crate::err_invalid("mcp_token_too_long"));
+            return Err(crate::tool_spill::err_invalid("mcp_token_too_long"));
         }
         vault.put(&key, clean.as_bytes())?;
     }
@@ -344,7 +344,9 @@ pub(crate) fn prepare_mcp_servers_kv_write(
     close_dropped_eras(&previous, Some(&kept_eras), vault, transport);
     forget_dropped_server_tokens(&previous, &next_servers, vault);
     seal_mcp_server_envs(&mut next_servers, &previous, vault)?;
-    serde_json::to_string(&next_servers).map_err(|_| crate::err_internal("serialize_mcp_servers"))
+    serde_json::to_string(&next_servers).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp_servers")
+    })
 }
 
 /// Stores or removes one stdio environment secret in `LocalSecretVault`, updates
@@ -378,8 +380,9 @@ pub(crate) fn set_mcp_env_var(
         updated_keys.clone_from(&srv.env_secret_keys);
     }
     if found {
-        let encoded = serde_json::to_string(&servers)
-            .map_err(|_| crate::err_internal("serialize_mcp_servers"))?;
+        let encoded = serde_json::to_string(&servers).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "serialize_mcp_servers")
+        })?;
         storage.set_kv_meta("agent.mcp_servers".to_owned(), encoded)?;
     }
     crate::mcp_stdio::close_stdio_session(server_id);

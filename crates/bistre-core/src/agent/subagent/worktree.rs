@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use bistre_protocol::{BistreError, BistreResult, RunStatus};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, RunStatus};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -51,12 +51,12 @@ pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
 }
 
 pub(super) fn wt_err(detail: &str) -> BistreError {
-    crate::err_internal(detail)
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
-        return Err(crate::err_not_found("workspace_root_missing"));
+        return Err(crate::tool_spill::err_not_found("workspace_root_missing"));
     }
     bistre_protocol::ensure_private_dir(parent_c).map_err(|_| wt_err("worktree_parent_dir"))?;
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())

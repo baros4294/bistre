@@ -87,8 +87,9 @@ pub(crate) fn live_ws_target_with_auth(
     allow_insecure_http: bool,
 ) -> BistreResult<LiveTarget> {
     let base = resolve_base_url(dialect, base_url);
-    let parsed =
-        reqwest::Url::parse(&base).map_err(|_| crate::err_invalid("live_invalid_base_url"))?;
+    let parsed = reqwest::Url::parse(&base).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "live_invalid_base_url")
+    })?;
     let is_local = crate::net::is_loopback_url(parsed.as_str());
     let clean_key = crate::credentials::sanitize_secret(api_key);
     if clean_key.is_empty() && !is_local {
@@ -96,11 +97,11 @@ pub(crate) fn live_ws_target_with_auth(
     }
     let host = parsed
         .host_str()
-        .ok_or_else(|| crate::err_invalid("live_no_host"))?
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "live_no_host"))?
         .to_owned();
     let is_tls = parsed.scheme().eq_ignore_ascii_case("https");
     if !is_tls && !is_local && !allow_insecure_http {
-        return Err(crate::err_request("live_insecure_transport"));
+        return Err(crate::tool_spill::err_provider("live_insecure_transport"));
     }
     let port = parsed
         .port_or_known_default()
@@ -124,7 +125,9 @@ pub(crate) fn live_ws_target_with_auth(
             }
         }
         ProviderDialect::Anthropic => {
-            return Err(crate::err_request("live_voice_unsupported_dialect"));
+            return Err(crate::tool_spill::err_provider(
+                "live_voice_unsupported_dialect",
+            ));
         }
     };
     for custom in extra_headers {
@@ -217,7 +220,10 @@ pub(crate) fn handle_gemini_live_json(
     mut billing: Option<&mut LiveVoiceBilling>,
 ) {
     if let Some(err_obj) = val.get("error") {
-        let msg = crate::json_str(err_obj, "message").unwrap_or("live_server_error");
+        let msg = err_obj
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("live_server_error");
         state.fatal_error = Some(format!("live_error;reason={msg}"));
         return;
     }
@@ -225,8 +231,14 @@ pub(crate) fn handle_gemini_live_json(
         && let Some(b) = billing.as_deref_mut()
     {
         b.record_reported_usage(&UsageMetrics {
-            input_tokens: crate::json_u64(meta, "promptTokenCount").unwrap_or(0),
-            output_tokens: crate::json_u64(meta, "candidatesTokenCount").unwrap_or(0),
+            input_tokens: meta
+                .get("promptTokenCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            output_tokens: meta
+                .get("candidatesTokenCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
             ..UsageMetrics::default()
         });
     }
@@ -257,7 +269,10 @@ pub(crate) fn handle_gemini_live_json(
                 && let Some(data) = inline.get("data").and_then(Value::as_str)
                 && let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(data)
             {
-                let mime = crate::json_str(inline, "mimeType").unwrap_or("audio/pcm;rate=24000");
+                let mime = inline
+                    .get("mimeType")
+                    .and_then(Value::as_str)
+                    .unwrap_or("audio/pcm;rate=24000");
                 let rate = parse_pcm_sample_rate_hz(mime);
                 state.push_audio(session_id, &raw, rate, events_tx, billing.as_deref_mut());
             }

@@ -20,13 +20,10 @@ pub(crate) fn effective_cache_ratio_permille(rates: Option<&ModelRates>, is_loca
 /// Returns `1000` when no cached discount is configured (uncached or local pricing).
 #[must_use]
 pub(crate) fn cache_ratio_permille(rates: &ModelRates) -> u64 {
-    let (Ok(input), Some(cached_raw)) = (
+    let (Ok(input), Some(Ok(cached))) = (
         u64::try_from(rates.input_per_mtok),
-        rates.cached_input_per_mtok,
+        rates.cached_input_per_mtok.map(u64::try_from),
     ) else {
-        return 1_000;
-    };
-    let Ok(cached) = u64::try_from(cached_raw) else {
         return 1_000;
     };
     if input == 0 {
@@ -59,8 +56,7 @@ pub(crate) fn latest_prompt_cache_hit_pct(history: &[NodeRecord]) -> Option<u8> 
         .get("origin")
         .and_then(|o| o.get("dialect"))
         .and_then(Value::as_str);
-    let is_anthropic = dialect == Some("anthropic") || cache_write > 0 || cache_write_1h > 0;
-    let total_in = if is_anthropic {
+    let total_in = if dialect == Some("anthropic") || cache_write > 0 || cache_write_1h > 0 {
         input
             .saturating_add(cached)
             .saturating_add(cache_write.max(cache_write_1h))

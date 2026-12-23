@@ -77,7 +77,7 @@ pub(crate) fn execute_workspace_rewind(
     }
     let (plans, _) = build_file_plans(storage, thread_id, target)?;
     let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| crate::err_not_found("workspace_open"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageNotFound, "workspace_open"))?;
     let mut res = RewindExecutionResult::default();
     for plan in &plans {
         if skip_paths.contains(&plan.file_path) {
@@ -86,7 +86,7 @@ pub(crate) fn execute_workspace_rewind(
         }
         let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
         if has_external_conflict(&digest, plan) && !overwrite_conflicts.contains(&plan.file_path) {
-            return Err(crate::diag_err(
+            return Err(BistreError::with_detail(
                 DiagnosticKey::ToolStaleRead,
                 "file_changed_since_tool",
             ));
@@ -173,7 +173,7 @@ fn build_file_plans(
     for idx in selected {
         let Some(cp) = all.get(idx) else { continue };
         if is_forbidden_secret_path(&cp.file_path) {
-            return Err(crate::err_tier("tier3_secret_path_blocked"));
+            return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
         }
         let latest = latest_by_path
             .get(cp.file_path.as_str())
@@ -253,7 +253,7 @@ fn read_disk_state(
     rel_path: &str,
 ) -> BistreResult<(Option<Vec<u8>>, String)> {
     if is_forbidden_secret_path(rel_path) {
-        return Err(crate::err_tier("tier3_secret_path_blocked"));
+        return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
     }
     match read_workspace_file_confined(
         workspace_root,
@@ -354,8 +354,9 @@ fn apply_single_file_restore(
     )?;
     if target_absent {
         if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
-                .map_err(|_| crate::err_internal("rewind_remove_failed"))?;
+            unlink_confined_file(workspace_root, Path::new(&plan.file_path)).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InternalError, "rewind_remove_failed")
+            })?;
         }
         return Ok(safety.id);
     }
@@ -364,8 +365,9 @@ fn apply_single_file_restore(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
     {
-        dir.create_dir_all(parent)
-            .map_err(|_| crate::err_internal("rewind_parent_create"))?;
+        dir.create_dir_all(parent).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "rewind_parent_create")
+        })?;
     }
     atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
     Ok(safety.id)

@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde_json::{Value, json};
 
 use crate::agent_tools::ActiveToolCatalog;
@@ -37,7 +37,10 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
     for key in keys {
         if let Some(schema) = deferred.get(key) {
             let name = schema.get("name").and_then(Value::as_str).unwrap_or(key);
-            let description = crate::json_str(schema, "description").unwrap_or_default();
+            let description = schema
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let input_schema = schema
                 .get("parameters")
                 .cloned()
@@ -58,9 +61,18 @@ pub(crate) fn dispatch_mcp_search(
     catalog: &ActiveToolCatalog,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let query =
-        crate::json_trimmed(args, "query").ok_or_else(|| crate::err_invalid("mcp_search_query"))?;
-    let server_filter = crate::json_trimmed(args, "server").map(str::to_ascii_lowercase);
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_search_query"))?;
+    let server_filter = args
+        .get("server")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
 
     let hits = bm25_rank_deferred(
         &catalog.deferred_mcp_schemas,
@@ -112,7 +124,10 @@ fn bm25_rank_deferred(
         {
             continue;
         }
-        let desc = crate::json_str(schema, "description").unwrap_or("");
+        let desc = schema
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let mut tokens = tokenize(name);
         tokens.extend(tokenize(desc));
         docs.push((name.clone(), tokens));

@@ -225,14 +225,16 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
     };
     let code = err.get("code").and_then(Value::as_i64).unwrap_or(-32000);
     let mut detail = format!("mcp_rpc_error_{code}");
-    if let Some(msg) = crate::json_str(err, "message")
+    if let Some(msg) = err
+        .get("message")
+        .and_then(Value::as_str)
         .map(crate::finish::sanitize_reason)
         .filter(|m| !m.is_empty())
     {
         detail.push_str(";reason=");
         detail.push_str(&msg);
     }
-    Err(crate::err_mcp(detail))
+    Err(crate::tool_spill::err_mcp(detail))
 }
 
 /// Parameters for one MCP `tools/call` invocation.

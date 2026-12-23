@@ -19,11 +19,11 @@ use crate::process_util::{
 };
 
 fn helper_err(key: DiagnosticKey, detail: impl Into<String>) -> BistreError {
-    crate::diag_err(key, detail)
+    BistreError::with_detail(key, detail)
 }
 
 fn internal_err(detail: impl Into<String>) -> BistreError {
-    crate::err_internal(detail)
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn owned(args: &[&str]) -> Vec<String> {

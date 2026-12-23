@@ -90,10 +90,11 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
             "https://html.duckduckgo.com/html/?q={encoded_query}"
         ));
     }
-    let parsed =
-        reqwest::Url::parse(clean).map_err(|_| crate::err_invalid("invalid_search_endpoint"))?;
+    let parsed = reqwest::Url::parse(clean).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
+    })?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(crate::err_invalid("invalid_search_endpoint"));
+        return Err(crate::tool_spill::err_invalid("invalid_search_endpoint"));
     }
     if clean.contains("{query}") {
         return Ok(clean.replace("{query}", encoded_query));
@@ -437,7 +438,7 @@ pub(crate) fn run_workspace_file_tool(
     let (ids, data_dir) = ((thread_id, run_id, node_id), ctx.data_dir);
     let primary = roots
         .first()
-        .ok_or_else(|| crate::err_not_found("no_workspace"))?;
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::StorageNotFound, "no_workspace"))?;
     let run_fs = |n| crate::fs_tools::run(storage, read_ledger, roots, ids, n, args);
     let mut out = match tool_name {
         "read" => {

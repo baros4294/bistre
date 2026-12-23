@@ -134,7 +134,7 @@ fn session_slot(server_id: &str) -> BistreResult<Arc<SessionSlot>> {
         return Ok(Arc::clone(slot));
     }
     if map.len() >= MAX_STDIO_SESSIONS {
-        return Err(crate::err_invalid("mcp_stdio_too_many_servers"));
+        return Err(crate::tool_spill::err_invalid("mcp_stdio_too_many_servers"));
     }
     let slot = Arc::new(SessionSlot {
         init_lock: AsyncMutex::new(()),

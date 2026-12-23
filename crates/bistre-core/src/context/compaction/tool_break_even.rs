@@ -1,11 +1,9 @@
 //! Marginal break-even accounting, unread-tail protection, and single-node tool compaction.
 
-use std::collections::HashMap;
-
 use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
-use super::tool_compaction::is_superseded_read;
+use super::tool_compaction::ReadIndex;
 use crate::replay_policy::{ParsedTurnWireMeta, ReasoningBlock};
 use crate::tokenizer::count_tokens;
 
@@ -25,8 +23,7 @@ pub(crate) fn cache_break_even_allows(
     let lhs = u128::from(remaining_turns_est)
         .saturating_mul(u128::from(c))
         .saturating_mul(u128::from(removed_tokens));
-    let rhs = u128::from(1_000 - c).saturating_mul(u128::from(suffix_tokens));
-    lhs > rhs
+    lhs > u128::from(1_000 - c).saturating_mul(u128::from(suffix_tokens))
 }
 
 pub(super) fn replayed_meta_tokens_from_parsed(meta: &ParsedTurnWireMeta) -> u64 {
@@ -47,13 +44,13 @@ pub(super) fn replayed_meta_tokens_from_parsed(meta: &ParsedTurnWireMeta) -> u64
                 thinking,
                 signature,
             } => count_tokens(thinking).saturating_add(count_tokens(signature)),
-            ReasoningBlock::AnthropicRedactedThinking { data } => count_tokens(data),
-            ReasoningBlock::AnthropicCompaction { content } => count_tokens(content),
             ReasoningBlock::GeminiThought { text, signature } => {
                 count_tokens(text).saturating_add(signature.as_deref().map_or(0, count_tokens))
             }
-            ReasoningBlock::PlainReasoning { text } => count_tokens(text),
-            ReasoningBlock::GeminiTextSignature { signature } => count_tokens(signature),
+            ReasoningBlock::AnthropicRedactedThinking { data: s }
+            | ReasoningBlock::AnthropicCompaction { content: s }
+            | ReasoningBlock::PlainReasoning { text: s }
+            | ReasoningBlock::GeminiTextSignature { signature: s } => count_tokens(s),
             ReasoningBlock::GeminiPictureSignatures { signatures } => signatures
                 .iter()
                 .fold(0, |s: u64, sig| s.saturating_add(count_tokens(sig))),
@@ -72,33 +69,26 @@ pub(super) fn unread_trailing_tool_count(
     if tool_positions.is_empty() {
         return 0;
     }
-    if let Some(last_asst) = history.iter().rposition(|n| n.role == NodeRole::Assistant) {
-        tool_positions
+    match history.iter().rposition(|n| n.role == NodeRole::Assistant) {
+        Some(last_asst) => tool_positions
             .iter()
             .rev()
-            .take_while(|&&pos| pos > last_asst)
-            .count()
-    } else {
-        usize::from(history.last().is_some_and(|n| n.role == NodeRole::Tool))
+            .take_while(|&&p| p > last_asst)
+            .count(),
+        None => usize::from(history.last().is_some_and(|n| n.role == NodeRole::Tool)),
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Applies read-dedup and salience truncation to a single compacted tool node."
-)]
 pub(super) fn compact_single_tool_node(
     node: &NodeRecord,
     meta: Option<&ParsedTurnWireMeta>,
     idx: usize,
     cap: usize,
     history_open_available: bool,
-    call_paths: &HashMap<String, String>,
-    latest_read_idx: &HashMap<String, (usize, String)>,
+    reads: &ReadIndex,
 ) -> NodeRecord {
     let mut cloned = node.clone();
-    if let Some((path, newer_id)) = is_superseded_read(node, meta, idx, call_paths, latest_read_idx)
-    {
+    if let Some((path, newer_id)) = reads.superseded(node, meta, idx) {
         cloned.content = if history_open_available {
             format!(
                 "[dedup: read `{path}` superseded by node {newer_id}; history_open(\"{}\") restores]",
@@ -120,7 +110,7 @@ pub(super) fn compact_single_tool_node(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit pre-parsed metadata and read-position indices for marginal break-even estimation."
+    reason = "Explicit marginal break-even parameters."
 )]
 pub(super) fn tool_compaction_breaks_even(
     history: &[NodeRecord],
@@ -129,21 +119,15 @@ pub(super) fn tool_compaction_breaks_even(
     compact_upto_idx: usize,
     cap: usize,
     cache_ratio_permille: u64,
-    call_paths: &HashMap<String, String>,
-    latest_read_idx: &HashMap<String, (usize, String)>,
+    reads: &ReadIndex,
 ) -> bool {
     let (mut removed_chars, mut suffix_chars, mut suffix_meta_tokens) = (0_usize, 0_usize, 0_u64);
     for (idx, node) in history.iter().enumerate() {
         if idx >= marginal_start_idx && idx <= compact_upto_idx && node.role == NodeRole::Tool {
-            let len = node.content.len();
-            let keep = if is_superseded_read(node, metas.get(idx), idx, call_paths, latest_read_idx)
-                .is_some()
-            {
-                120
-            } else {
-                cap
-            };
-            removed_chars = removed_chars.saturating_add(len.saturating_sub(keep));
+            let keep = reads
+                .superseded(node, metas.get(idx), idx)
+                .map_or(cap, |_| 120);
+            removed_chars = removed_chars.saturating_add(node.content.len().saturating_sub(keep));
         } else if idx > compact_upto_idx {
             suffix_chars = suffix_chars.saturating_add(node.content.len());
             if let Some(meta) = metas.get(idx) {

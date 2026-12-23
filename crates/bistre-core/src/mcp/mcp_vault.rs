@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::{Deserialize, Serialize};
 
 use crate::mcp::McpServerConfig;
@@ -89,7 +89,9 @@ pub fn save_oauth_tokens(
     server_id: &str,
     tokens: &OAuthTokenSet,
 ) -> BistreResult<()> {
-    let encoded = serde_json::to_vec(tokens).map_err(|_| crate::err_mcp("mcp_oauth_serialize"))?;
+    let encoded = serde_json::to_vec(tokens).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_serialize")
+    })?;
     vault.put(&oauth_vault_key(server_id), &encoded)?;
     vault.delete(&crate::mcp::bearer_vault_key(server_id))
 }
@@ -102,8 +104,9 @@ pub fn load_oauth_tokens(
     let Some(bytes) = vault.get(&oauth_vault_key(server_id))? else {
         return Ok(None);
     };
-    let tokens: OAuthTokenSet =
-        serde_json::from_slice(&bytes).map_err(|_| crate::err_mcp("mcp_oauth_vault_corrupt"))?;
+    let tokens: OAuthTokenSet = serde_json::from_slice(&bytes).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_oauth_vault_corrupt")
+    })?;
     Ok(Some(tokens))
 }
 
@@ -121,7 +124,7 @@ pub(crate) fn validate_env_key(raw: &str) -> BistreResult<&str> {
         || is_blocked_overlay_env_key(key)
         || key.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err(crate::err_invalid("mcp_env_key_invalid"));
+        return Err(crate::tool_spill::err_invalid("mcp_env_key_invalid"));
     }
     Ok(key)
 }
@@ -136,7 +139,7 @@ pub(crate) fn set_server_env_secret(
 ) -> BistreResult<bool> {
     let key = validate_env_key(raw_key)?;
     if value.contains('\0') || value.len() > MAX_ENV_VALUE_BYTES {
-        return Err(crate::err_invalid("mcp_env_value_invalid"));
+        return Err(crate::tool_spill::err_invalid("mcp_env_value_invalid"));
     }
     let vkey = env_vault_key(server_id, key);
     if value.is_empty() {

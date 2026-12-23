@@ -41,11 +41,9 @@ impl FrozenPrefixState {
             base_system_prompt,
         )?;
         let base_tokens = compaction::estimate_tokens_for_text(&prompt);
+        let snap = crate::agent_context::snapshot_saved_memory_entries(storage, thread_id);
         self.system_prompt = Some((mode, prompt.clone(), base_tokens));
-        self.memory_snapshot = Some((
-            mode,
-            crate::agent_context::snapshot_saved_memory_entries(storage, thread_id),
-        ));
+        self.memory_snapshot = Some((mode, snap));
         Ok((prompt, base_tokens))
     }
 
@@ -54,7 +52,7 @@ impl FrozenPrefixState {
     /// `(catalog, branch_tokens, schema_tokens, notices)`.
     #[expect(
         clippy::too_many_arguments,
-        reason = "Coordinates frozen tool catalog reuse, turn offers, and schema token accounting."
+        reason = "Coordinates frozen tool catalog reuse and schema token accounting."
     )]
     pub(crate) fn build_step_tool_catalog(
         &mut self,
@@ -71,17 +69,13 @@ impl FrozenPrefixState {
         prune_offered: &mut bool,
     ) -> (ActiveToolCatalog, u64, u64, Vec<String>) {
         let mut catalog = match &self.tool_catalog {
-            Some((frozen_mode, frozen)) if *frozen_mode == mode => {
-                let mut reused = frozen.clone();
-                reused.permissions = live_catalog.permissions;
-                reused.trust_preset = live_catalog.trust_preset;
-                reused.policy_unreadable = live_catalog.policy_unreadable;
-                reused.read_only = live_catalog.read_only;
-                reused.workspace_root = live_catalog.workspace_root;
-                reused.workspace_roots = live_catalog.workspace_roots;
-                reused.web_search_endpoint = live_catalog.web_search_endpoint;
-                reused
-            }
+            Some((frozen_mode, frozen)) if *frozen_mode == mode => ActiveToolCatalog {
+                canonical_schemas: frozen.canonical_schemas.clone(),
+                deferred_mcp_schemas: frozen.deferred_mcp_schemas.clone(),
+                mcp_dispatch: frozen.mcp_dispatch.clone(),
+                manifest_frozen: frozen.manifest_frozen,
+                ..live_catalog
+            },
             _ => live_catalog,
         };
         let mut notices =
@@ -106,9 +100,8 @@ impl FrozenPrefixState {
             .get(schemas_before..)
             .unwrap_or_default()
         {
-            schema_tokens = schema_tokens.saturating_add(
-                crate::context_breakdown::tool_schema_tokens(schema, Some(model)),
-            );
+            let tok = crate::context_breakdown::tool_schema_tokens(schema, Some(model));
+            schema_tokens = schema_tokens.saturating_add(tok);
         }
         if !catalog.manifest_frozen {
             catalog.manifest_frozen = true;
@@ -127,32 +120,30 @@ impl FrozenPrefixState {
         tool_notices: &[String],
         history: &mut Vec<NodeRecord>,
     ) -> u64 {
-        let mut sections: Vec<String> = Vec::new();
+        let mut sections = Vec::new();
         if !tool_notices.is_empty() {
             sections.push(format!(
                 "[Turn tool availability updates]\n{}",
                 tool_notices.join("\n")
             ));
         }
-        if let Some((_, baseline)) = &self.memory_snapshot
+        if let Some((_, base)) = &self.memory_snapshot
             && let Some(delta) =
-                crate::agent_context::saved_memory_delta_section(storage, thread_id, baseline)
+                crate::agent_context::saved_memory_delta_section(storage, thread_id, base)
         {
             sections.push(delta);
         }
-        match crate::context::skills::load_unloaded_skills(storage, thread_id) {
-            Ok(unloaded) => {
-                if let Some(overlay) =
-                    crate::context::skills::format_unloaded_skills_overlay(&unloaded)
-                {
-                    sections.push(overlay);
-                }
-            }
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "failed to load unloaded skills overlay"
-            ),
+        let unloaded = crate::context::skills::load_unloaded_skills(storage, thread_id)
+            .unwrap_or_else(|err| {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    thread_id,
+                    "failed to load unloaded skills overlay"
+                );
+                Vec::new()
+            });
+        if let Some(overlay) = crate::context::skills::format_unloaded_skills_overlay(&unloaded) {
+            sections.push(overlay);
         }
         if sections.is_empty() {
             return 0;
@@ -165,7 +156,7 @@ impl FrozenPrefixState {
         );
         history
             .get(len_before..)
-            .filter(|added| !added.is_empty())
+            .filter(|a| !a.is_empty())
             .map_or(0, |added| {
                 compaction::estimate_history_tokens_for_model(added, Some(model))
             })

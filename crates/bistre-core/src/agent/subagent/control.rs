@@ -91,7 +91,9 @@ pub(crate) fn reconcile_stopped_transcript(
     else {
         return;
     };
-    let Some(calls) = crate::json_arr(&meta, "tool_calls")
+    let Some(calls) = meta
+        .get("tool_calls")
+        .and_then(Value::as_array)
         .filter(|arr| !arr.is_empty())
         .cloned()
     else {
@@ -328,7 +330,8 @@ impl ControlCtx<'_> {
         run: AgentRunRecord,
         req: &SubagentControlRequest,
     ) -> BistreResult<SubagentControlResult> {
-        let content = trimmed_message(req).ok_or_else(|| crate::err_invalid("steer_empty"))?;
+        let content = trimmed_message(req)
+            .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "steer_empty"))?;
         let mode = if req.interrupt {
             "interrupt"
         } else {

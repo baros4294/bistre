@@ -291,12 +291,13 @@ pub(crate) fn is_trailing_turn_context(node: &NodeRecord) -> bool {
     let Some(raw) = node.provider_meta_json.as_deref() else {
         return false;
     };
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return false;
-    };
-    val.get(TRAILING_CONTEXT_MARK)
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    match serde_json::from_str::<Value>(raw) {
+        Ok(v) => v
+            .get(TRAILING_CONTEXT_MARK)
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        Err(_) => false,
+    }
 }
 
 /// Returns `true` for any ephemeral trailing user context message (goal reminder or turn delta).

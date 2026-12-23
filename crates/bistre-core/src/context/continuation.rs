@@ -269,7 +269,7 @@ pub(crate) fn build_continuation_seed(
     let parent_id = target
         .parent_id
         .clone()
-        .ok_or_else(|| crate::err_invalid("continue_turn_parentless"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("continue_turn_parentless"))?;
     let parsed_meta =
         crate::replay_policy::parse_turn_wire_meta(target.provider_meta_json.as_deref());
     let raw_meta = target.provider_meta_json.as_deref().and_then(|raw| {

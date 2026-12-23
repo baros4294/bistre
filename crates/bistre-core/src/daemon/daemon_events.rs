@@ -1,7 +1,7 @@
 //! Event streaming, replay, and live-log deduplication for `bistre-daemon`.
 
 use bistre_protocol::{
-    BistreResult, DaemonEventFrame, DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
+    BistreError, BistreResult, DaemonEventFrame, DiagnosticKey, EngineEvent, IPC_PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{broadcast, watch};
@@ -25,7 +25,7 @@ pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Sen
 ) {
     let ended = match serde_json::from_value::<(Option<u64>,)>(params) {
         Ok((after,)) => stream_events(engine, stream, after, apps, shutdown_rx).await,
-        Err(_) => Err(crate::err_invalid("rpc_params")),
+        Err(_) => Err(crate::tool_spill::err_invalid("rpc_params")),
     };
     if let Err(err) = ended {
         tracing::debug!(key = err.key.as_key(), "event stream ended");
@@ -168,5 +168,5 @@ async fn send<W: AsyncWrite + Unpin + Send>(
     };
     tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(writer, &frame))
         .await
-        .map_err(|_| crate::diag_err(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }

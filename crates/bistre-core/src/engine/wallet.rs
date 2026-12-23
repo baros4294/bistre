@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics,
+};
 use bistre_storage::StorageHandle;
 
 /// An outstanding spend reservation for one paid request.
@@ -101,7 +103,7 @@ impl SpendReservation {
                 key = err.key.as_key(),
                 "wallet reservation denied: settings could not be loaded"
             );
-            crate::diag_err(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
+            BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, err.key.as_key())
         })?;
         let chat_cap = match thread_id {
             Some(tid) => crate::provider_prefs::load_thread_spend_limit(storage, tid)?,
@@ -111,7 +113,7 @@ impl SpendReservation {
         let amount = match estimate {
             Some(cost) => cost,
             None if capped => {
-                return Err(crate::diag_err(
+                return Err(BistreError::with_detail(
                     DiagnosticKey::WalletPriceUnknown,
                     "price_unknown",
                 ));
@@ -131,7 +133,9 @@ impl SpendReservation {
         )
         .map_err(|err| match err.key {
             DiagnosticKey::WalletCeilingExceeded => err,
-            other => crate::diag_err(DiagnosticKey::WalletCheckUnavailable, other.as_key()),
+            other => {
+                BistreError::with_detail(DiagnosticKey::WalletCheckUnavailable, other.as_key())
+            }
         })
     }
 

@@ -88,7 +88,9 @@ fn extract_meta_fields(meta_json: Option<&str>) -> (Option<String>, String, bool
     if let Some(tr) = val.get("tool_result") {
         let name = tr.get("name").and_then(Value::as_str).map(str::to_owned);
         let err = tr.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-        let status = crate::json_str(tr, "status")
+        let status = tr
+            .get("status")
+            .and_then(Value::as_str)
             .unwrap_or(if err { "error" } else { "ok" })
             .to_owned();
         return (name, status, err);

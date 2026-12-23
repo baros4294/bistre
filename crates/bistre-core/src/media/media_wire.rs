@@ -135,7 +135,12 @@ impl MediaCollector {
             let Some(delta) = choice.get("delta").or_else(|| choice.get("message")) else {
                 continue;
             };
-            for image in crate::json_arr(delta, "images").into_iter().flatten() {
+            for image in delta
+                .get("images")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let url = image
                     .get("image_url")
                     .and_then(|u| u.get("url"))
@@ -143,7 +148,10 @@ impl MediaCollector {
                 self.keep(url.and_then(|u| media_ref_of_url(u, None)));
             }
             if let Some(audio) = delta.get("audio") {
-                if let Some(chunk) = crate::json_str(audio, "data").and_then(decode_b64)
+                if let Some(chunk) = audio
+                    .get("data")
+                    .and_then(Value::as_str)
+                    .and_then(decode_b64)
                     && self.room_for(chunk.len())
                 {
                     self.pcm.extend_from_slice(&chunk);
@@ -373,7 +381,9 @@ pub(crate) fn openai_image_edits_multipart(
 
 /// The files of an image reply (`data[]` with `b64_json` or `url`).
 pub(crate) fn image_reply_media(reply: &Value) -> Vec<MediaRef> {
-    crate::json_arr(reply, "data")
+    reply
+        .get("data")
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|item| {
@@ -478,7 +488,9 @@ pub(crate) enum JobState {
 
 /// The id of a started job (`id`, or `OpenRouter`'s `polling_url` tail).
 pub(crate) fn job_id(reply: &Value) -> Option<String> {
-    crate::json_str(reply, "id")
+    reply
+        .get("id")
+        .and_then(Value::as_str)
         .filter(|id| {
             !id.is_empty()
                 && *id != "."
@@ -504,7 +516,10 @@ fn reported_cost_micros(reply: &Value) -> Option<i64> {
 /// Reads a job's status: `completed`/`succeeded` is done; `failed`, `cancelled`,
 /// `canceled`, and `expired` are failures; any other status is still running.
 pub(crate) fn job_state(reply: &Value) -> JobState {
-    let raw = crate::json_str(reply, "status").unwrap_or_default();
+    let raw = reply
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let status = raw.to_ascii_lowercase();
     match status.as_str() {
         "completed" | "succeeded" => {
@@ -538,7 +553,9 @@ pub(crate) fn job_state(reply: &Value) -> JobState {
                 .get("error")
                 .map(|e| match e {
                     Value::String(s) => s.clone(),
-                    other => crate::json_str(other, "message")
+                    other => other
+                        .get("message")
+                        .and_then(Value::as_str)
                         .map_or_else(|| other.to_string(), ToOwned::to_owned),
                 })
                 .unwrap_or(status);
@@ -577,7 +594,9 @@ pub(crate) fn gemini_video_request(model: &str, prompt: &str, frames: &[Generate
 
 /// The media of a Gemini Interactions reply (`steps[]` of type `model_output`).
 pub(crate) fn gemini_interaction_media(reply: &Value) -> Vec<MediaRef> {
-    crate::json_arr(reply, "steps")
+    reply
+        .get("steps")
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter(|s| s.get("type").and_then(Value::as_str) != Some("thought"))

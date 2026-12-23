@@ -157,10 +157,11 @@ pub(crate) fn compact_tool_outputs_with_policy_with_metas(
     };
     let mut compact_upto_idx = initial_upto_idx;
     // Scan ONLY the already-frozen quantum prefix so live-tail reads never mutate cached prefix nodes.
-    let mut prefix = history.get(..=compact_upto_idx).unwrap_or(history);
     let mut prefix_metas = metas.get(..=compact_upto_idx).unwrap_or(metas);
-    let mut call_paths = collect_read_call_paths(prefix, prefix_metas);
-    let mut latest_read_idx = collect_latest_read_positions(prefix, prefix_metas, &call_paths);
+    let mut reads = ReadIndex::build(
+        history.get(..=compact_upto_idx).unwrap_or(history),
+        prefix_metas,
+    );
 
     if !force_chunk {
         let prev_compact_count = compact_count.saturating_sub(quantum);
@@ -175,8 +176,7 @@ pub(crate) fn compact_tool_outputs_with_policy_with_metas(
             compact_upto_idx,
             cap,
             cache_ratio_permille,
-            &call_paths,
-            &latest_read_idx,
+            &reads,
         ) {
             let Some(&prev_idx) = prev_compact_count
                 .checked_sub(1)
@@ -185,10 +185,11 @@ pub(crate) fn compact_tool_outputs_with_policy_with_metas(
                 return history.to_vec();
             };
             compact_upto_idx = prev_idx;
-            prefix = history.get(..=compact_upto_idx).unwrap_or(history);
             prefix_metas = metas.get(..=compact_upto_idx).unwrap_or(metas);
-            call_paths = collect_read_call_paths(prefix, prefix_metas);
-            latest_read_idx = collect_latest_read_positions(prefix, prefix_metas, &call_paths);
+            reads = ReadIndex::build(
+                history.get(..=compact_upto_idx).unwrap_or(history),
+                prefix_metas,
+            );
         }
     }
 
@@ -203,8 +204,7 @@ pub(crate) fn compact_tool_outputs_with_policy_with_metas(
                     idx,
                     cap,
                     history_open_available,
-                    &call_paths,
-                    &latest_read_idx,
+                    &reads,
                 )
             } else {
                 node.clone()
@@ -230,22 +230,45 @@ fn extract_read_call_path(call: &StoredToolCall) -> Option<String> {
     (!path.is_empty() && !path.starts_with("blob:")).then(|| path.to_owned())
 }
 
-fn collect_read_call_paths<N: Borrow<NodeRecord>>(
-    nodes: &[N],
-    metas: &[ParsedTurnWireMeta],
-) -> HashMap<String, String> {
-    let mut by_call_id = HashMap::new();
-    for (node, meta) in nodes.iter().zip(metas) {
-        if node.borrow().role != NodeRole::Assistant {
-            continue;
-        }
-        for call in &meta.tool_calls {
-            if let Some(path) = extract_read_call_path(call) {
-                by_call_id.insert(call.call_id.clone(), path);
+pub(super) struct ReadIndex {
+    call_paths: HashMap<String, String>,
+    latest: HashMap<String, (usize, String)>,
+}
+
+impl ReadIndex {
+    pub(super) fn build<N: Borrow<NodeRecord>>(nodes: &[N], metas: &[ParsedTurnWireMeta]) -> Self {
+        let mut call_paths = HashMap::new();
+        for (node, meta) in nodes.iter().zip(metas) {
+            if node.borrow().role == NodeRole::Assistant {
+                for call in &meta.tool_calls {
+                    if let Some(path) = extract_read_call_path(call) {
+                        call_paths.insert(call.call_id.clone(), path);
+                    }
+                }
             }
         }
+        let mut latest = HashMap::new();
+        for (idx, (raw_node, meta)) in nodes.iter().zip(metas).enumerate() {
+            let node = raw_node.borrow();
+            if node.role == NodeRole::Tool
+                && let Some(path) = tool_node_read_path(node, Some(meta), &call_paths)
+            {
+                latest.insert(path.to_owned(), (idx, node.id.clone()));
+            }
+        }
+        Self { call_paths, latest }
     }
-    by_call_id
+
+    pub(super) fn superseded<'a>(
+        &'a self,
+        node: &'a NodeRecord,
+        meta: Option<&ParsedTurnWireMeta>,
+        idx: usize,
+    ) -> Option<(&'a str, &'a str)> {
+        let path = tool_node_read_path(node, meta, &self.call_paths)?;
+        let (key, (latest_idx, latest_id)) = self.latest.get_key_value(path)?;
+        (*latest_idx > idx).then_some((key.as_str(), latest_id.as_str()))
+    }
 }
 
 fn tool_node_read_path<'a>(
@@ -256,37 +279,9 @@ fn tool_node_read_path<'a>(
     if let Some(p) = read_header_path(&node.content) {
         return Some(p);
     }
-    let res = meta?.tool_result.as_ref()?;
-    call_paths.get(&res.call_id).map(String::as_str)
-}
-
-fn collect_latest_read_positions<N: Borrow<NodeRecord>>(
-    history: &[N],
-    metas: &[ParsedTurnWireMeta],
-    call_paths: &HashMap<String, String>,
-) -> HashMap<String, (usize, String)> {
-    let mut latest = HashMap::new();
-    for (idx, (raw_node, meta)) in history.iter().zip(metas).enumerate() {
-        let node = raw_node.borrow();
-        if node.role == NodeRole::Tool
-            && let Some(path) = tool_node_read_path(node, Some(meta), call_paths)
-        {
-            latest.insert(path.to_owned(), (idx, node.id.clone()));
-        }
-    }
-    latest
-}
-
-pub(super) fn is_superseded_read<'a>(
-    node: &'a NodeRecord,
-    meta: Option<&ParsedTurnWireMeta>,
-    idx: usize,
-    call_paths: &'a HashMap<String, String>,
-    latest: &'a HashMap<String, (usize, String)>,
-) -> Option<(&'a str, &'a str)> {
-    let path = tool_node_read_path(node, meta, call_paths)?;
-    let (key, (latest_idx, latest_id)) = latest.get_key_value(path)?;
-    (*latest_idx > idx).then_some((key.as_str(), latest_id.as_str()))
+    call_paths
+        .get(&meta?.tool_result.as_ref()?.call_id)
+        .map(String::as_str)
 }
 
 /// Structurally evicts earlier `NodeRole::Tool` reads of the same `file_path` before summarizing
@@ -298,16 +293,14 @@ pub(crate) fn evict_superseded_reads_for_summary<'a>(
         .iter()
         .map(|node| parse_turn_wire_meta(node.provider_meta_json.as_deref()))
         .collect();
-    let call_paths = collect_read_call_paths(nodes, &metas);
-    let latest_by_path = collect_latest_read_positions(nodes, &metas, &call_paths);
+    let reads = ReadIndex::build(nodes, &metas);
     nodes
         .iter()
         .zip(&metas)
         .enumerate()
         .filter_map(|(idx, (&node, meta))| {
-            let superseded = node.role == NodeRole::Tool
-                && is_superseded_read(node, Some(meta), idx, &call_paths, &latest_by_path)
-                    .is_some();
+            let superseded =
+                node.role == NodeRole::Tool && reads.superseded(node, Some(meta), idx).is_some();
             (!superseded).then_some(node)
         })
         .collect()

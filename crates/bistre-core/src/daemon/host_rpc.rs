@@ -3,7 +3,7 @@
 //! to `bistre-daemon` without linking `bistre-core` or spawning subprocesses directly.
 
 use base64::Engine as _;
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde_json::{Value, json};
 
 /// Handles daemon-side desktop helper IPC methods, returning `Some(result)` when `method`
@@ -21,11 +21,11 @@ pub(crate) async fn try_dispatch_host_rpc(
 }
 
 async fn dispatch_linux_play_wav(params: Value) -> BistreResult<Value> {
-    let (wav_b64,): (String,) =
-        serde_json::from_value(params).map_err(|_| crate::err_invalid("rpc_params"))?;
+    let (wav_b64,): (String,) = serde_json::from_value(params)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))?;
     let wav = base64::engine::general_purpose::STANDARD
         .decode(wav_b64)
-        .map_err(|_| crate::err_invalid("rpc_base64"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))?;
     let played = crate::desktop_helpers::play_wav_bytes(&wav).await?;
     Ok(Value::Bool(played))
 }
@@ -39,15 +39,18 @@ async fn dispatch_linux_clipboard() -> BistreResult<Value> {
 }
 
 async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
-    let (action, args): (String, Value) =
-        serde_json::from_value(params).map_err(|_| crate::err_invalid("rpc_params"))?;
+    let (action, args): (String, Value) = serde_json::from_value(params)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params"))?;
     let str_arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default();
     match action.as_str() {
         "pick_folder" => Ok(json!(
             crate::desktop_helpers::pick_folder(str_arg("title")).await?
         )),
         "notify" => {
-            let sound = crate::json_bool(&args, "play_sound").unwrap_or(false);
+            let sound = args
+                .get("play_sound")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             crate::desktop_helpers::notify(str_arg("title"), str_arg("body"), sound).await?;
             Ok(Value::Null)
         }
@@ -70,6 +73,6 @@ async fn dispatch_linux_host_call(params: Value) -> BistreResult<Value> {
             crate::desktop_helpers::stop_speaking();
             Ok(Value::Null)
         }
-        _ => Err(crate::err_invalid("unknown_linux_action")),
+        _ => Err(crate::tool_spill::err_invalid("unknown_linux_action")),
     }
 }

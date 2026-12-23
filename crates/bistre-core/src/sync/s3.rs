@@ -1,6 +1,6 @@
 //! S3-compatible HTTP adapter implementing [`SyncBackend`] using AWS Signature V4.
 
-use bistre_protocol::{BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::header::CONTENT_TYPE;
 use zeroize::Zeroizing;
 
@@ -51,11 +51,11 @@ impl S3Backend {
             || clean_bucket.contains("..")
             || clean_bucket.chars().any(char::is_control)
         {
-            return Err(crate::err_invalid("sync_s3_bucket_invalid"));
+            return Err(crate::tool_spill::err_invalid("sync_s3_bucket_invalid"));
         }
         let clean_access = access_key.trim();
         if clean_access.is_empty() || secret_key.trim().is_empty() {
-            return Err(crate::diag_err(
+            return Err(BistreError::with_detail(
                 DiagnosticKey::ProviderAuthFailed,
                 "sync_s3_credentials_missing",
             ));
@@ -108,7 +108,9 @@ impl SyncBackend for S3Backend {
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| crate::err_sync("s3_connect_failed"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_connect_failed")
+                })?;
             let status = resp.status();
             if status.is_success() {
                 return Ok(());
@@ -139,7 +141,9 @@ impl SyncBackend for S3Backend {
                 .headers(headers)
                 .send()
                 .await
-                .map_err(|_| crate::err_sync("s3_get_network"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_get_network")
+                })?;
             read_sync_get_response(resp, max_bytes, "s3_get", "s3_get_read").await
         })
     }
@@ -169,7 +173,9 @@ impl SyncBackend for S3Backend {
                 .body(bytes)
                 .send()
                 .await
-                .map_err(|_| crate::err_sync("s3_put_network"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_put_network")
+                })?;
             check_sync_put_response(resp.status(), "s3_put")
         })
     }

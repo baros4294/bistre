@@ -25,11 +25,11 @@ pub(super) fn staging_dir(data_dir: &Path) -> PathBuf {
 }
 
 pub(super) fn integrity(detail: &'static str) -> BistreError {
-    crate::err_ota_integrity(detail)
+    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
 }
 
 pub(super) fn io_error(detail: &'static str) -> BistreError {
-    crate::err_internal(detail)
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {
@@ -119,7 +119,7 @@ pub(super) fn verify_staged_artifact(
     let receipt =
         pending_staged_update(data_dir, running)?.ok_or_else(|| integrity("ota_nothing_staged"))?;
     if receipt.manifest_json.trim().is_empty() || receipt.manifest_sig.trim().is_empty() {
-        return Err(crate::diag_err(
+        return Err(BistreError::with_detail(
             DiagnosticKey::CryptoSignatureInvalid,
             "ota_receipt_unsigned",
         ));

@@ -30,9 +30,16 @@ const CHATS_FILE: &str = "chats.json";
 
 const DRAFT_MESSAGE_PROMPT: &str = "Write the user's next message in the conversation below, in the user's voice and language, as the user would send it. When the user left a note, the message does what the note says. Return only the message text.";
 
-use crate::err_invalid as invalid;
+fn invalid(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
 
-use crate::io_err;
+fn io_err(detail: &'static str) -> impl Fn(std::io::Error) -> BistreError {
+    move |err| {
+        tracing::warn!(error = %err, detail, "file operation failed");
+        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    }
+}
 
 /// A new chat with an assistant that has an opening message starts with it as the first reply.
 pub(crate) fn open_with_greeting(
@@ -292,7 +299,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(crate::err_request("empty_draft"));
+                return Err(crate::tool_spill::err_provider("empty_draft"));
             }
             Ok(clip_chars(&out.text, MAX_DRAFT_CHARS))
         })

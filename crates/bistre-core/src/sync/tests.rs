@@ -393,11 +393,11 @@ fn map_sync_http_status_maps_auth_and_http_errors() {
     );
     assert_eq!(
         map_sync_http_status(StatusCode::INTERNAL_SERVER_ERROR, "s3_put"),
-        crate::err_sync("s3_put_http_500")
+        BistreError::with_detail(DiagnosticKey::SyncFailed, "s3_put_http_500")
     );
     assert_eq!(
         map_sync_http_status(StatusCode::SERVICE_UNAVAILABLE, "webdav_test"),
-        crate::err_sync("webdav_test_http_503")
+        BistreError::with_detail(DiagnosticKey::SyncFailed, "webdav_test_http_503")
     );
 }
 
@@ -429,7 +429,10 @@ fn append_path_segments_handles_trailing_slashes_and_empty_segments() -> TestRes
     let cannot_be_base = reqwest::Url::parse("data:text/plain,hello")?;
     assert_eq!(
         append_path_segments(&cannot_be_base, "a/b"),
-        Err(crate::err_invalid("sync_endpoint_invalid"))
+        Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "sync_endpoint_invalid"
+        ))
     );
     Ok(())
 }
@@ -461,7 +464,10 @@ fn check_sync_put_response_accepts_success_and_maps_failures() {
     );
     assert_eq!(
         check_sync_put_response(StatusCode::BAD_GATEWAY, "s3_put"),
-        Err(crate::err_sync("s3_put_http_502"))
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "s3_put_http_502"
+        ))
     );
 }
 
@@ -495,7 +501,10 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
     let resp_500 = client.get(server.base()).send().await?;
     assert_eq!(
         read_sync_get_response(resp_500, 64, "webdav_get", "webdav_get_read").await,
-        Err(crate::err_sync("webdav_get_http_500"))
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "webdav_get_http_500"
+        ))
     );
 
     let resp_ok = client.get(server.base()).send().await?;
@@ -507,7 +516,10 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
     let resp_too_large = client.get(server.base()).send().await?;
     assert_eq!(
         read_sync_get_response(resp_too_large, 8, "webdav_get", "webdav_get_read").await,
-        Err(crate::err_sync("sync_snapshot_too_large"))
+        Err(BistreError::with_detail(
+            DiagnosticKey::SyncFailed,
+            "sync_snapshot_too_large"
+        ))
     );
     Ok(())
 }

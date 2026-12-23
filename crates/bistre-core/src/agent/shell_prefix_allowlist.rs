@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bistre_protocol::{BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
 pub(crate) const SHELL_PREFIX_ALLOWLIST_META_KEY: &str = "agent.shell_prefix_allowlist";
@@ -123,7 +123,7 @@ pub(crate) fn save_shell_prefix_allowlist_entry(
     entry.sort();
     entry.dedup();
     let encoded = serde_json::to_string(&map).map_err(|err| {
-        crate::diag_err(
+        BistreError::with_detail(
             DiagnosticKey::StorageIoError,
             format!("allowlist_encode: {err}"),
         )
@@ -156,7 +156,11 @@ pub(crate) fn resolve_shell_approval_context(
     chat_granted: bool,
 ) -> ShellApprovalContext {
     let direct_shell = (tool_name == "shell")
-        .then(|| crate::json_str(parsed_args, "command"))
+        .then(|| {
+            parsed_args
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+        })
         .flatten()
         .and_then(|c| crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws));
     let shell_needs_interpreter = tool_name == "shell" && direct_shell.is_none();
@@ -268,7 +272,9 @@ mod tests {
 
     #[test]
     fn allowlist_persists_per_workspace_and_fails_closed_on_corrupt_json() -> BistreResult<()> {
-        let io = |e: std::io::Error| crate::diag_err(DiagnosticKey::StorageIoError, e.to_string());
+        let io = |e: std::io::Error| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string())
+        };
         let dir = tempfile::tempdir().map_err(io)?;
         let storage = StorageHandle::open(dir.path().join("db.sqlite"))?;
         let (ws_a, ws_b) = (dir.path().join("ws_a"), dir.path().join("ws_b"));

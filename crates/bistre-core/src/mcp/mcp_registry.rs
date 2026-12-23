@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,7 +76,7 @@ pub(crate) async fn search_registry(
     cursor: Option<&str>,
 ) -> BistreResult<McpRegistryPage> {
     let mut url = reqwest::Url::parse(REGISTRY_SERVERS_URL)
-        .map_err(|_| crate::err_invalid("registry_url"))?;
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "registry_url"))?;
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("limit", &PAGE_SIZE.to_string());
@@ -91,16 +91,19 @@ pub(crate) async fn search_registry(
     }
     let fetched = web.get(url.as_str(), MAX_REGISTRY_BYTES).await?;
     if fetched.truncated || !(200..300).contains(&fetched.status) {
-        return Err(crate::err_mcp("mcp_registry"));
+        return Err(crate::tool_spill::err_mcp("mcp_registry"));
     }
     parse_registry_page(&fetched.body)
 }
 
 /// Parses one registry response; a body that is not the registry's shape is an error.
 pub(crate) fn parse_registry_page(body: &[u8]) -> BistreResult<McpRegistryPage> {
-    let bad = || crate::err_mcp("mcp_registry");
+    let bad = || BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_registry");
     let root: Value = serde_json::from_slice(body).map_err(|_| bad())?;
-    let servers = crate::json_arr(&root, "servers").ok_or_else(bad)?;
+    let servers = root
+        .get("servers")
+        .and_then(Value::as_array)
+        .ok_or_else(bad)?;
     let entries = servers
         .iter()
         .take(PAGE_SIZE as usize * 2)
@@ -219,7 +222,11 @@ fn package(server: &Value) -> Option<Launch> {
     server.get("packages")?.as_array()?.iter().find_map(|p| {
         let stdio = p.pointer("/transport/type")?.as_str()? == "stdio";
         let id = p.get("identifier")?.as_str()?.trim();
-        let version = crate::json_str(p, "version").unwrap_or("").trim();
+        let version = p
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let fillable = needs_input(p.get("environmentVariables"))
             || needs_input(p.get("packageArguments"))
             || needs_input(p.get("runtimeArguments"));

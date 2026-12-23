@@ -23,9 +23,16 @@ const MAX_SAVED_DESCRIPTION_CHARS: usize = 200;
 /// Most numbered names tried for a saved reply whose name is taken.
 const MAX_NAME_SUFFIX: u32 = 99;
 
-use crate::err_invalid as invalid;
+fn invalid(detail: &str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
 
-use crate::io_err;
+fn io_err(detail: &str) -> impl Fn(std::io::Error) -> BistreError + '_ {
+    move |err| {
+        tracing::warn!(error = %err, detail, "skill file operation failed");
+        BistreError::with_detail(DiagnosticKey::InternalError, detail)
+    }
+}
 
 /// `<data dir>/skills`.
 pub(crate) fn skills_dir(data_dir: &Path) -> PathBuf {

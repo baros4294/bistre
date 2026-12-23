@@ -4,7 +4,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -253,7 +253,7 @@ impl<'a> McpSession<'a> {
             .get("protocolVersion")
             .and_then(Value::as_str)
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| crate::err_mcp("mcp_initialize_no_version"))?
+            .ok_or_else(|| crate::tool_spill::err_mcp("mcp_initialize_no_version"))?
             .clone_into(&mut self.protocol_version);
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         let spec = McpHeaderSpec {
@@ -325,7 +325,8 @@ async fn decode_success_response(
         return stream_mcp_sse_response(resp, req_id, server_id).await;
     }
     let bytes = read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT).await?;
-    serde_json::from_slice::<Value>(&bytes).map_err(|_| crate::err_mcp("mcp_json"))
+    serde_json::from_slice::<Value>(&bytes)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
 }
 
 /// Task polls on the HTTP session that launched the tool call.

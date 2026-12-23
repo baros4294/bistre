@@ -62,7 +62,9 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
     blocks.join("\n\n")
 }
 
-use crate::err_invalid as invalid;
+fn invalid(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
 
 /// Appends bounded partial output received during a utility stream for timeout billing.
 pub(crate) fn append_partial_utility_output(slot: &std::sync::Mutex<String>, chunk: &str) {
@@ -305,7 +307,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(crate::err_request("empty_answer"));
+                return Err(crate::tool_spill::err_provider("empty_answer"));
             }
             Ok(out.text)
         })
@@ -333,7 +335,7 @@ impl InProcessEngine {
                 )
                 .await?;
             if out.text.is_empty() {
-                return Err(crate::err_request("empty_summary"));
+                return Err(crate::tool_spill::err_provider("empty_summary"));
             }
             let meta = serde_json::json!({
                 "compaction": true,

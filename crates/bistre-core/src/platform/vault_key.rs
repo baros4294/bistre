@@ -26,7 +26,7 @@ const SECRET_SERVICE_INTERACTIVE_TOTAL_TIMEOUT: Duration = Duration::from_secs(9
 const SECRET_SERVICE_TIMEOUT_DETAIL: &str = "secret_service_timeout";
 
 fn vault_err(detail: &'static str) -> BistreError {
-    crate::diag_err(DiagnosticKey::CryptoVaultUnavailable, detail)
+    BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
 }
 
 #[cfg(target_os = "linux")]

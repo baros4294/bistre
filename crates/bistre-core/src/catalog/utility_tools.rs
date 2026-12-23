@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use bistre_protocol::{BistreResult, ThreadMode};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ThreadMode};
 use bistre_storage::StorageHandle;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::agent_tools::ToolPermission;
 use crate::tools::ToolExecutionOutput;
@@ -115,25 +115,29 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 }
 
 fn ask_user_schema() -> Value {
-    crate::tools::parse_schema(&format!(
-        r#"{{"name":"ask_user","description":"Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply.","parameters":{{"type":"object","properties":{{"question":{{"type":"string"}},"options":{{"type":"array","items":{{"type":"string"}}}}}},"required":["question"]}}}}"#
-    ))
+    json!({
+        "name": "ask_user",
+        "description": format!("Ask the user one blocking question (up to {MAX_ASK_OPTIONS} short options) and wait for their reply."),
+        "parameters": crate::tools::parse_schema(r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}"#)
+    })
 }
 
 /// Dispatches `ask_user`.
 pub(crate) fn dispatch(tool_name: &str, args: &Value) -> BistreResult<ToolExecutionOutput> {
     match tool_name {
         "ask_user" => ask_user(args),
-        _ => Err(crate::err_invalid("unknown_tool")),
+        _ => Err(crate::tool_spill::err_invalid("unknown_tool")),
     }
 }
 
 /// Checks the question; the feed shows it and the run waits for the user's answer.
 fn ask_user(args: &Value) -> BistreResult<ToolExecutionOutput> {
-    let question = crate::json_str(args, "question")
+    let question = args
+        .get("question")
+        .and_then(Value::as_str)
         .map(str::trim)
         .filter(|q| !q.is_empty() && q.chars().count() <= MAX_QUESTION_CHARS)
-        .ok_or_else(|| crate::err_invalid("question"))?;
+        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "question"))?;
     check_ask_options(args.get("options"))?;
     Ok(ToolExecutionOutput::readonly(
         "ask_user",
@@ -159,14 +163,13 @@ fn check_ask_options(options: Option<&Value>) -> BistreResult<()> {
     if ok {
         Ok(())
     } else {
-        Err(crate::err_invalid("options"))
+        Err(crate::tool_spill::err_invalid("options"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn ask_user_validates_question_and_options() -> Result<(), Box<dyn std::error::Error>> {

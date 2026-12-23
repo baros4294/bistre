@@ -92,16 +92,16 @@ pub(crate) use tools::{
 pub use bistre_crypto::VaultKey;
 pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
-pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
 #[doc(hidden)]
-pub use context::{
-    compaction::{
-        TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
-        project_effective_history,
-    },
-    grounding::extract_markdown_link_sources,
-    tokenizer::count_tokens as bench_count_tokens,
+pub use context::compaction::{
+    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
+    project_effective_history,
 };
+#[doc(hidden)]
+pub use context::grounding::extract_markdown_link_sources;
+#[doc(hidden)]
+pub use context::tokenizer::count_tokens as bench_count_tokens;
+pub use context::tokenizer::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,
@@ -140,15 +140,8 @@ use bistre_protocol::{
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use credentials::KeyRing;
-pub(crate) use engine::events::{
-    diag_err, err_ota_integrity, err_stream, err_sync, io_err, json_arr, json_bool, json_str,
-    json_trimmed, json_u64,
-};
 use power::{NoopPowerGuardBackend, PowerCoordinator, PowerGuardBackend, PowerLeasePolicy};
 use tokio::sync::{Notify, broadcast};
-pub(crate) use tool_spill::{
-    err_internal, err_invalid, err_mcp, err_not_found, err_provider as err_request, err_tier,
-};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -816,7 +809,12 @@ impl InProcessEngine {
             let verified = lock_or_recover(&self.verified_update, "verified_update")
                 .clone()
                 .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
+                .ok_or_else(|| {
+                    BistreError::with_detail(
+                        DiagnosticKey::OtaIntegrityFailed,
+                        "ota_manifest_unverified",
+                    )
+                })?;
             let events_tx = self.events_tx.clone();
             let version = verified.latest_version().to_owned();
             let ota_http = self.ota_http_client()?;

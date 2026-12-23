@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, PromptScope, PromptTemplateRecord,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{BoxFuture, InProcessEngine};
@@ -28,7 +30,9 @@ struct PromptLibraryBundle {
     prompts: Vec<PromptTemplateRecord>,
 }
 
-use crate::err_invalid as invalid;
+fn invalid(detail: &'static str) -> BistreError {
+    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+}
 
 fn non_empty_id(id: &str) -> BistreResult<String> {
     let clean = id.trim();
@@ -106,7 +110,7 @@ pub(crate) async fn dispatch_prompt_rpc(
     method: &str,
     params: serde_json::Value,
 ) -> BistreResult<serde_json::Value> {
-    let enc = |_| crate::err_internal("rpc_encode");
+    let enc = |_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode");
     match method {
         "list_prompt_templates" => {
             let (scope, include_hidden) =
@@ -174,7 +178,7 @@ impl InProcessEngine {
                         .collect(),
                 })
                 .map(|json| Res::Exported { json })
-                .map_err(|_| crate::diag_err(DiagnosticKey::ExportFailed, "prompts_json")),
+                .map_err(|_| BistreError::with_detail(DiagnosticKey::ExportFailed, "prompts_json")),
                 Cmd::ImportJson { raw_json } => import_prompts_json_sync(storage, &raw_json)
                     .map(|count| Res::Imported { count }),
             },
