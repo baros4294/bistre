@@ -91,7 +91,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn offloaded_storage_and_agent_rpcs_keep_worker_responsive() -> TestResult {
+    async fn offloaded_rpcs_keep_worker_responsive() -> TestResult {
         use bistre_protocol::{NodeRole, SystemPowerEvent, ThreadMode};
         use std::sync::atomic::{AtomicBool, Ordering};
 

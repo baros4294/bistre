@@ -4,8 +4,10 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -244,10 +246,12 @@ class ToolDiffViewer extends StatefulWidget {
     required this.diffText,
     this.callId = '',
     this.maxHeight = 260,
+    this.horizontalScroll = false,
   });
 
   final String diffText, callId;
   final double maxHeight;
+  final bool horizontalScroll;
 
   @override
   State<ToolDiffViewer> createState() => _ToolDiffViewerState();
@@ -260,7 +264,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     final rowExtent = math.max(
       22.0,
       (((theme.typography.baseFontSizePx - 1).clamp(11.0, 24.0) * 1.55) *
@@ -308,22 +312,39 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
                   textDirection: TextDirection.ltr,
-                  child: ListView.builder(
-                    padding: const EdgeInsetsDirectional.all(8),
-                    itemExtent: rowExtent,
-                    addAutomaticKeepAlives: false,
-                    addRepaintBoundaries: false,
-                    itemCount: itemCount,
-                    itemBuilder: (_, index) {
-                      if (split) {
-                        final row = splitRows[index];
-                        return row.header
-                            ? _diffLine(row.left ?? '', theme)
-                            : _splitDiffRowView(row, theme);
-                      }
-                      return _diffLine(unifiedLines[index], theme);
-                    },
-                  ),
+                  child: !split && widget.horizontalScroll
+                      ? SingleChildScrollView(
+                          child: FocusableHorizontalScroller(
+                            fadeColor: theme.bgCanvas,
+                            padding: const EdgeInsetsDirectional.all(8),
+                            borderRadius: BistreRadius.control,
+                            child: IntrinsicWidth(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final line in unifiedLines)
+                                    _diffLine(line, theme, unwrapped: true),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsetsDirectional.all(8),
+                          itemExtent: rowExtent,
+                          addAutomaticKeepAlives: false,
+                          addRepaintBoundaries: false,
+                          itemCount: itemCount,
+                          itemBuilder: (_, index) {
+                            if (split) {
+                              final row = splitRows[index];
+                              return row.header
+                                  ? _diffLine(row.left ?? '', theme)
+                                  : _splitDiffRowView(row, theme);
+                            }
+                            return _diffLine(unifiedLines[index], theme);
+                          },
+                        ),
                 ),
               ),
             ),
@@ -347,30 +368,26 @@ Widget _splitDiffRowView(SplitDiffRow row, BistreThemeData theme) {
   );
 }
 
-Widget _diffLine(String line, BistreThemeData theme) {
+Widget _diffLine(String line, BistreThemeData theme, {bool unwrapped = false}) {
   final isAdd = line.startsWith('+') && !line.startsWith('+++');
   final isDel = line.startsWith('-') && !line.startsWith('---');
-  final isHunk = line.startsWith('@@');
-  final bg = isAdd
-      ? theme.statusOk.withValues(alpha: 0.12)
+  final (bg, fg) = isAdd
+      ? (theme.statusOk.withValues(alpha: 0.12), theme.statusOk)
       : isDel
-      ? theme.statusErr.withValues(alpha: 0.12)
-      : null;
-  final fg = isAdd
-      ? theme.statusOk
-      : isDel
-      ? theme.statusErr
-      : isHunk
-      ? theme.accentBrass
-      : theme.inkSecondary;
+      ? (theme.statusErr.withValues(alpha: 0.12), theme.statusErr)
+      : (
+          theme.bgCanvas.withValues(alpha: 0),
+          line.startsWith('@@') ? theme.accentBrass : theme.inkSecondary,
+        );
   return ColoredBox(
-    color: bg ?? theme.bgCanvas.withValues(alpha: 0),
+    color: bg,
     child: BistreSpacing.xy(6, 1).pad(
       InkText(
         line,
         role: InkTextRole.codeBlock,
         color: fg,
-        singleLine: true,
+        singleLine: !unwrapped,
+        softWrap: unwrapped ? false : null,
       ).align(AlignmentDirectional.centerStart),
     ),
   );

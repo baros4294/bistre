@@ -16,7 +16,7 @@ use crate::mcp::mcp_support::{
     verify_idle_liveness,
 };
 pub(crate) use crate::mcp::mcp_support::{
-    check_and_record_stdio_start, reset_stdio_restart_budget,
+    record_stdio_start_within_budget, reset_stdio_restart_budget,
 };
 pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
 #[cfg(test)]
@@ -451,13 +451,13 @@ mod tests {
         let id = "budget-test-srv";
         reset_stdio_restart_budget(id);
         let t0 = Instant::now();
-        assert!(check_and_record_stdio_start(id, t0).is_ok());
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
-        let fourth = check_and_record_stdio_start(id, t0 + Duration::from_secs(30));
+        assert!(record_stdio_start_within_budget(id, t0).is_ok());
+        assert!(record_stdio_start_within_budget(id, t0 + Duration::from_secs(10)).is_ok());
+        assert!(record_stdio_start_within_budget(id, t0 + Duration::from_secs(20)).is_ok());
+        let fourth = record_stdio_start_within_budget(id, t0 + Duration::from_secs(30));
         let code = fourth.err().and_then(|e| e.detail_code);
         assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
-        assert!(check_and_record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
+        assert!(record_stdio_start_within_budget(id, t0 + Duration::from_secs(605)).is_ok());
         reset_stdio_restart_budget(id);
     }
 

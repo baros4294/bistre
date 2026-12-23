@@ -1,7 +1,7 @@
 import 'markdown_block_parser.dart';
 import 'markdown_streaming_fast_paths.dart';
 
-export 'markdown_html_and_table_parsers.dart';
+export 'markdown_html_table_parsers.dart';
 
 const int kMaxMarkdownBlockDepth = 6;
 

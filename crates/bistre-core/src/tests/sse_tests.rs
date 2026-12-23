@@ -165,7 +165,7 @@ fn streaming_text_buffer_holds_back_split_crlf() {
 }
 
 #[test]
-fn id_field_records_valid_values_and_rejects_nul_or_oversized() -> BistreResult<()> {
+fn id_field_validates_event_id_bounds() -> BistreResult<()> {
     let mut framer = SseFramer::new();
     assert_eq!(framer.last_event_id(), None);
     framer.push_bytes(b"id: evt-1\n")?;
@@ -184,7 +184,7 @@ fn id_field_records_valid_values_and_rejects_nul_or_oversized() -> BistreResult<
 }
 
 #[test]
-fn sse_control_and_comment_lines_set_sse_flag_without_buffering_plain_body() -> BistreResult<()> {
+fn sse_control_lines_set_sse_flag() -> BistreResult<()> {
     for sample in [
         b": keepalive\n".as_slice(),
         b"event: ping\n",

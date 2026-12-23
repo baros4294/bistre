@@ -30,7 +30,14 @@ pub(crate) struct SubagentWorktreeState {
     pub(crate) used_git_worktree: bool,
 }
 
-/// Outcome of applying a worker's diff back to the parent workspace.
+/// Read-only diff and changed file paths computed from a preserved subagent worktree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct WorktreePreview {
+    pub(crate) unified_diff: String,
+    pub(crate) files_changed: Vec<String>,
+}
+
+/// Outcome of applying or checking a worker's diff against the parent workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WorktreeApplyOutcome {
     Clean {
@@ -119,30 +126,26 @@ pub(crate) async fn prepare_overlay_worktree(
     })
 }
 
-async fn run_git_best_effort(cmd: tokio::process::Command, label: &str) {
+async fn run_git_best_effort(git_exe: &Path, repo: &Path, args: &[&str], label: &str) {
+    let mut cmd = git_cmd(git_exe, repo);
+    cmd.args(args);
     match run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await {
         Ok(out) if out.status.success() => {}
         other => tracing::debug!(?other, label, "git subcommand did not succeed"),
     }
 }
 
-async fn run_git_best(git_exe: &Path, repo: &Path, args: &[&str], label: &str) {
-    let mut cmd = git_cmd(git_exe, repo);
-    cmd.args(args);
-    run_git_best_effort(cmd, label).await;
-}
-
 async fn run_git_stdout(
     git_exe: &Path,
     repo: &Path,
     args: &[&str],
-    err_detail: &str,
+    detail: &'static str,
 ) -> BistreResult<String> {
     let mut cmd = git_cmd(git_exe, repo);
     cmd.args(args);
     let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
         .await
-        .map_err(|_| wt_err(err_detail))?;
+        .map_err(|_| wt_err(detail))?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -158,8 +161,8 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
         "-m",
         "bistre-overlay-base",
     ];
-    run_git_best(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_best(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
+    run_git_best_effort(git_exe, worktree, &["add", "-A"], "overlay_add").await;
+    run_git_best_effort(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
     Ok(run_git_stdout(
         git_exe,
         worktree,
@@ -171,57 +174,128 @@ async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<St
     .to_owned())
 }
 
-/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
-/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
-pub(crate) async fn apply_worktree_diff(
+async fn capture_worktree_diff(
+    git_exe: &Path,
+    wt: &Path,
+    base: &str,
+) -> BistreResult<WorktreePreview> {
+    // Stage worker untracked files so `git diff <base>` captures new files too.
+    run_git_best_effort(git_exe, wt, &["add", "-A"], "worktree_stage").await;
+    let unified_diff =
+        run_git_stdout(git_exe, wt, &["diff", "--cached", base], "worktree_diff").await?;
+    if unified_diff.trim().is_empty() {
+        return Ok(WorktreePreview::default());
+    }
+    let names_out = run_git_stdout(
+        git_exe,
+        wt,
+        &["diff", "--cached", "--name-only", base],
+        "worktree_diff",
+    )
+    .await?;
+    let files_changed = names_out
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(WorktreePreview {
+        unified_diff,
+        files_changed,
+    })
+}
+
+fn resolve_git_exe() -> BistreResult<PathBuf> {
+    resolve_trusted_system_exe("git").ok_or_else(|| wt_err("git_unavailable"))
+}
+
+/// Computes worker-only unified diff and changed file paths without modifying `source_root`.
+pub(crate) async fn preview_worktree_diff(
     state: &SubagentWorktreeState,
+) -> BistreResult<WorktreePreview> {
+    let wt = Path::new(&state.worktree_path);
+    if !state.used_git_worktree || tokio::fs::symlink_metadata(wt).await.is_err() {
+        return Ok(WorktreePreview::default());
+    }
+    let git_exe = resolve_git_exe()?;
+    let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
+    capture_worktree_diff(&git_exe, wt, base).await
+}
+
+async fn run_git_apply_step(
+    git_exe: &Path,
+    src: &Path,
+    patch_file: &Path,
+    check_only: bool,
+) -> BistreResult<Option<String>> {
+    let mut cmd = git_cmd(git_exe, src);
+    let (args, detail): (&[&str], &str) = if check_only {
+        (&["apply", "--check", "--3way"], "worktree_apply_check")
+    } else {
+        (&["apply", "--3way"], "worktree_apply")
+    };
+    cmd.args(args).arg(patch_file);
+    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
+        .await
+        .map_err(|_| wt_err(detail))?;
+    Ok((!out.status.success()).then(|| String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+}
+
+async fn apply_or_check_worktree_diff(
+    state: &SubagentWorktreeState,
+    apply_patch: bool,
 ) -> BistreResult<WorktreeApplyOutcome> {
     if !state.used_git_worktree {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
-    let git_exe = resolve_trusted_system_exe("git").ok_or_else(|| wt_err("git_unavailable"))?;
+    let git_exe = resolve_git_exe()?;
     let (wt, src) = (
         Path::new(&state.worktree_path),
         Path::new(&state.source_root),
     );
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
-
-    // Stage worker untracked files so `git diff <base>` captures new files too.
-    run_git_best(&git_exe, wt, &["add", "-A"], "worktree_stage").await;
-    let unified_diff =
-        run_git_stdout(&git_exe, wt, &["diff", "--cached", base], "worktree_diff").await?;
-    if unified_diff.trim().is_empty() {
+    let preview = capture_worktree_diff(&git_exe, wt, base).await?;
+    if preview.unified_diff.trim().is_empty() {
         return Ok(WorktreeApplyOutcome::NoChanges);
     }
-
     let patch_file = wt.join(".bistre-worker.patch");
-    let patch_bytes = unified_diff.as_bytes().to_vec();
-    let patch_path_c = patch_file.clone();
+    let (patch_bytes, patch_path_c) =
+        (preview.unified_diff.as_bytes().to_vec(), patch_file.clone());
     crate::off_worker::blocking(move || {
         bistre_protocol::atomic_write_bytes_private(&patch_path_c, &patch_bytes)
             .map_err(|_| wt_err("patch_write"))
     })
     .await?;
-
     // Check first so overlapping edits fail closed with zero conflict markers left in workspace.
-    for (args, err_detail) in [
-        (&["apply", "--check", "--3way"][..], "worktree_apply_check"),
-        (&["apply", "--3way"][..], "worktree_apply"),
-    ] {
-        let mut cmd = git_cmd(&git_exe, src);
-        cmd.args(args).arg(&patch_file);
-        let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
-            .await
-            .map_err(|_| wt_err(err_detail))?;
-        if !out.status.success() {
-            let reason = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Ok(WorktreeApplyOutcome::ConflictPreserved {
-                unified_diff,
-                reason,
-            });
-        }
-    }
-    Ok(WorktreeApplyOutcome::Clean { unified_diff })
+    let conflict = match run_git_apply_step(&git_exe, src, &patch_file, true).await? {
+        Some(reason) => Some(reason),
+        None if apply_patch => run_git_apply_step(&git_exe, src, &patch_file, false).await?,
+        None => None,
+    };
+    Ok(match conflict {
+        Some(reason) => WorktreeApplyOutcome::ConflictPreserved {
+            unified_diff: preview.unified_diff,
+            reason,
+        },
+        None => WorktreeApplyOutcome::Clean {
+            unified_diff: preview.unified_diff,
+        },
+    })
+}
+
+/// Checks worker-only `unified_diff` against `source_root` without mutating it.
+pub(crate) async fn check_worktree_diff(
+    state: &SubagentWorktreeState,
+) -> BistreResult<WorktreeApplyOutcome> {
+    apply_or_check_worktree_diff(state, false).await
+}
+
+/// Computes worker-only `unified_diff` strictly against `base_commit_sha` and applies it to
+/// `source_root` via `git apply --3way`; aborts cleanly with zero conflict markers on conflict.
+pub(crate) async fn apply_worktree_diff(
+    state: &SubagentWorktreeState,
+) -> BistreResult<WorktreeApplyOutcome> {
+    apply_or_check_worktree_diff(state, true).await
 }
 
 fn remove_dir_if_present_sync(target: &Path) -> bool {
@@ -242,9 +316,10 @@ pub(crate) async fn cleanup_subagent_worktree(
         let mut rm = git_cmd(&git_exe, source_root);
         rm.args(["worktree", "remove", "--force", "--force"])
             .arg(worktree_path);
-        run_git_best_effort(rm, "worktree_remove").await;
-
-        run_git_best(
+        if let Err(err) = run_bounded(rm, GIT_WORKTREE_TIMEOUT).await {
+            tracing::debug!(key = err.key.as_key(), "worktree_remove failed");
+        }
+        run_git_best_effort(
             &git_exe,
             source_root,
             &["worktree", "prune"],
@@ -264,8 +339,9 @@ pub(crate) async fn cleanup_subagent_worktree(
     Ok(())
 }
 
-/// Bounded GC: prunes ONLY expired `Completed`, `Failed`, or `Interrupted` worktrees under
-/// `subagent-worktrees/`; NEVER touches active, `Stopped`, `ConflictPreserved`, or `cron-worktrees/`.
+/// Bounded GC: prunes ONLY expired `Completed`, `Failed`, `Cancelled`, or `Interrupted` worktrees
+/// under `subagent-worktrees/`; NEVER touches active, `Stopped`, `ReviewPending`,
+/// `ConflictPreserved`, or `cron-worktrees/`.
 pub(crate) async fn gc_expired_subagent_worktrees(
     storage: &StorageHandle,
     data_dir: &Path,

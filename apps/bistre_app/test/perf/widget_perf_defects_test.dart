@@ -20,7 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'thinking_tool_frame_probe_test_cases.dart';
+import 'thinking_frame_probe_cases.dart';
 
 void main() {
   test('boot_snapshot collapses startup RPCs and EventsLagged reconciles full state', () async {

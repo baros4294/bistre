@@ -16,7 +16,7 @@ use bistre_protocol::{
     SkillStateEntry, SubagentControlRequest, SubagentControlResult, SubagentInspectMode,
     SubagentTranscriptSlice, SyncConfigInput, SyncConfigView, SyncPullResult, SyncPushResult,
     SyncTestResult, ToolApprovalDecision, ToolApprovalResponse, WalletSpendBreakdown,
-    WorktreeConflictResult, classify_rpc_method, lock_or_recover,
+    WorktreeConflictResult, WorktreePreviewResult, classify_rpc_method, lock_or_recover,
 };
 use serde::{Serialize, de::DeserializeOwned};
 

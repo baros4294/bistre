@@ -22,7 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
-import 'shell_nav_and_notice_test_cases.dart';
+import 'shell_nav_notice_cases.dart';
 
 const MethodChannel _hostChannel = MethodChannel('bistre/desktop_host');
 
@@ -723,7 +723,6 @@ void main() {
       }
     },
   );
-
   registerShellNavRailTests();
 }
 
