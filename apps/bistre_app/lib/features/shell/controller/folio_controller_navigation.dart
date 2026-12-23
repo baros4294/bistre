@@ -40,11 +40,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   Future<void> _commitFont(
     bool mono,
-    String loaded,
-    String family,
-    String path,
-    L10nKey toast,
-  ) async {
+    String loaded, [
+    String family = '',
+    String path = '',
+    L10nKey toast = L10nKey.toastSettingsSaved,
+  ]) async {
     if (mono) {
       prefs.loadedMonoFontFamily = loaded;
     } else {
@@ -82,9 +82,6 @@ mixin FolioNavigationMixin on FolioControllerBase {
   Future<void> _resetFont(bool mono) => _commitFont(
     mono,
     mono ? BistreTypography.fontMono : BistreTypography.fontProse,
-    '',
-    '',
-    L10nKey.toastSettingsSaved,
   );
 
   Future<void> resetProseFont() => _resetFont(false);
@@ -124,18 +121,17 @@ mixin FolioNavigationMixin on FolioControllerBase {
         spec.id: spec.defaultCombo,
     };
     final raw = prefs.settings.customShortcutsJson.trim();
-    if (raw.isNotEmpty) {
-      try {
-        if (jsonDecode(raw) case final Map<String, Object?> decoded) {
-          for (final MapEntry(:key, :value) in decoded.entries) {
-            if (value is String && value.trim().isNotEmpty) {
-              result[key] = value.trim();
-            }
+    if (raw.isEmpty) return result;
+    try {
+      if (jsonDecode(raw) case final Map<String, Object?> decoded) {
+        for (final MapEntry(:key, :value) in decoded.entries) {
+          if (value is String && value.trim().isNotEmpty) {
+            result[key] = value.trim();
           }
         }
-      } on FormatException {
-        // Fallback safely to defaults.
       }
+    } on FormatException {
+      // Fallback safely to defaults.
     }
     return result;
   }
@@ -482,35 +478,22 @@ mixin FolioNavigationMixin on FolioControllerBase {
     if (notifyUi) notify(StoreMask.prefsAppearance);
     prefs.settingsSaveTimer?.cancel();
     final toast = showSavedToast ?? !quiet;
-    if (quiet) {
-      prefs.pendingQuietSettings = next;
-      prefs.settingsSaveTimer = Timer(
-        debounce ?? UiPrefsStore.settingsSaveDebounce,
-        () {
-          final latest = prefs.pendingQuietSettings;
-          prefs.pendingQuietSettings = null;
-          if (latest != null) {
-            unawaited(
-              _enqueueSettingsPersist(
-                prefs.settingsSeq,
-                latest,
-                showSavedToast: toast,
-                notifyUi: notifyUi,
-              ),
-            );
-          }
-        },
-      );
-      return true;
+    Future<bool> persist(int s, EngineSettings v, [EngineSettings? prev]) =>
+        _enqueueSettingsPersist(s, v, toast, notifyUi, prev);
+    if (!quiet) {
+      prefs.pendingQuietSettings = null;
+      return persist(seq, next, prevSettings);
     }
-    prefs.pendingQuietSettings = null;
-    return _enqueueSettingsPersist(
-      seq,
-      next,
-      showSavedToast: toast,
-      notifyUi: notifyUi,
-      prevSettings: prevSettings,
+    prefs.pendingQuietSettings = next;
+    prefs.settingsSaveTimer = Timer(
+      debounce ?? UiPrefsStore.settingsSaveDebounce,
+      () {
+        final latest = prefs.pendingQuietSettings;
+        prefs.pendingQuietSettings = null;
+        if (latest != null) unawaited(persist(prefs.settingsSeq, latest));
+      },
     );
+    return true;
   }
 
   /// Applies [next] at once through the serialized settings patch pipeline (`A-045`).
@@ -519,11 +502,11 @@ mixin FolioNavigationMixin on FolioControllerBase {
 
   Future<bool> _enqueueSettingsPersist(
     int seq,
-    EngineSettings next, {
-    required bool showSavedToast,
-    required bool notifyUi,
+    EngineSettings next,
+    bool showSavedToast,
+    bool notifyUi, [
     EngineSettings? prevSettings,
-  }) {
+  ]) {
     final prev = prefs.settingsSaveChain;
     Future<bool> run() async {
       if (session.disposed || seq != prefs.settingsSeq) return false;

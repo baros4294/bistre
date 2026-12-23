@@ -526,13 +526,11 @@ mixin FolioMediaMixin on FolioControllerBase {
         }
         return null;
       }
-      if (text.isEmpty) {
-        if (!session.chatState.dictationPaused) {
-          showToast(L10nKey.voiceDictateNoSpeech);
-        }
-        return null;
+      if (text.isNotEmpty) return text;
+      if (!session.chatState.dictationPaused) {
+        showToast(L10nKey.voiceDictateNoSpeech);
       }
-      return text;
+      return null;
     } finally {
       if (session.chatState.dictationSeq == seq) {
         media.dictatingActive = false;
@@ -606,12 +604,8 @@ mixin FolioMediaMixin on FolioControllerBase {
         );
         if (_ttsEpoch != epoch || session.disposed) return;
         if (wav.isNotEmpty &&
-            await BistreDesktopHost.playWavBytes(
-              wav,
-              waitForCompletion: true,
-            )) {
+            await BistreDesktopHost.playWavBytes(wav, waitForCompletion: true))
           return;
-        }
       }
       await _speakWithSystemVoice(nodeId, plain, epoch);
     } catch (e) {
@@ -686,20 +680,20 @@ mixin FolioMediaMixin on FolioControllerBase {
       }
       if (!micStarted) {
         await stopLiveVoice();
-        media
-          ..liveVoiceState = 'error'
-          ..liveVoiceError = 'diag.voice.mic_unavailable';
+        _setLiveVoiceError('diag.voice.mic_unavailable');
       }
     } catch (e) {
-      media
-        ..liveVoiceSessionId = null
-        ..liveVoiceState = 'error'
-        ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
+      _setLiveVoiceError(FolioControllerBase.extractDiagKey(e));
     } finally {
       media.liveVoiceConnecting = false;
       _notifyVoiceControls();
     }
   }
+
+  void _setLiveVoiceError(String key) => media
+    ..liveVoiceSessionId = null
+    ..liveVoiceState = 'error'
+    ..liveVoiceError = key;
 
   Future<void> runHandsFreeVoiceTurn() async {
     if (media.liveVoiceSessionId != 'hands_free') return;

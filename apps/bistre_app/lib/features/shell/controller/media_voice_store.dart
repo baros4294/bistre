@@ -50,15 +50,12 @@ class MediaVoiceStore extends ChangeNotifier {
     final key = _keyOf(threadId);
     final current = attachmentsByThread[key] ?? const [];
     if (current.length >= maxAttachments) return;
-    if (item.isImage && current.where((a) => a.isImage).length >= maxImages) {
-      final trimmed = List<ComposerAttachment>.of(current);
-      final oldestImageIdx = trimmed.indexWhere((a) => a.isImage);
-      if (oldestImageIdx >= 0) trimmed.removeAt(oldestImageIdx);
-      trimmed.add(item);
-      attachmentsByThread[key] = trimmed;
-    } else {
-      attachmentsByThread[key] = <ComposerAttachment>[...current, item];
+    final next = List<ComposerAttachment>.of(current);
+    if (item.isImage && next.where((a) => a.isImage).length >= maxImages) {
+      final oldestImageIdx = next.indexWhere((a) => a.isImage);
+      if (oldestImageIdx >= 0) next.removeAt(oldestImageIdx);
     }
+    attachmentsByThread[key] = next..add(item);
   }
 
   void removeAttachmentFor(String? threadId, String id) {
@@ -126,12 +123,8 @@ Future<Uint8List?> captureDictationMicPcm({
     if (!isActive() || done.isCompleted) return;
     try {
       final chunk = base64Decode(pcmBase64);
-      final remaining = maxBytes - pcm.length;
-      if (remaining > 0) {
-        pcm.add(
-          chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
-        );
-      }
+      final rem = maxBytes - pcm.length;
+      if (rem > 0) pcm.add(chunk.length <= rem ? chunk : chunk.sublist(0, rem));
       if (pcm.length >= maxBytes && !done.isCompleted) done.complete(true);
     } on FormatException {
       // Ignore malformed PCM chunk.
