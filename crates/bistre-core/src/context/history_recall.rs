@@ -24,7 +24,7 @@ const SNIPPET_CHARS: usize = 240;
 const MAX_OPEN_CHARS: usize = 8_000;
 const MAX_STEP_LABEL_CHARS: usize = 80;
 
-/// Adds both tools strictly at the deterministic tail of `canonical_schemas` (`A-150`) whenever
+/// Adds both tools strictly at the deterministic tail of `canonical_schemas` whenever
 /// any message in `history` is condensed, masked, compacted, or trimmed and tools are on.
 pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
     let any_condensed = crate::compaction::history_opens_with_summary(history)

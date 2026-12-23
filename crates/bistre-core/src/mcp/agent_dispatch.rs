@@ -143,7 +143,7 @@ pub(crate) fn resolve_call_permission(
 }
 
 /// Resolves the effective tool name and explicit permission for policy/approval/hook checks,
-/// unwrapping `mcp_call` to its inner exposed MCP wire tool name when resolvable (`R2-E7`).
+/// unwrapping `mcp_call` to its inner exposed MCP wire tool name when resolvable.
 pub(crate) fn effective_policy_tool<'a>(
     catalog: &'a ActiveToolCatalog,
     raw_name: &'a str,
@@ -190,7 +190,7 @@ pub(crate) async fn dispatch_mcp_call(
 }
 
 /// Executes one resolved MCP tool call using vault-backed stdio env overlays and OAuth 2.1 /
-/// Bearer HTTP authorization (`A-001`, `D2-5`).
+/// Bearer HTTP authorization (`D2-5`).
 pub(crate) async fn invoke_mcp_tool(
     services: &StreamServices,
     tool_label: &str,

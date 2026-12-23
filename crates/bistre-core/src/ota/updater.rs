@@ -3,11 +3,11 @@
 //! Invariants:
 //! - Plain HTTPS GET of static `manifest.json` (+ mandatory `.minisig` preserving query strings).
 //! - Offline Ed25519 signature verification via `bistre_crypto::verify_minisign_bytes`, signed
-//!   manifest expiry (`A-104`), and SHA-256 verification streamed in 64 KiB chunks (256 MiB cap).
+//!   manifest expiry, and SHA-256 verification streamed in 64 KiB chunks (256 MiB cap).
 //! - Strict `SemVer` 2.0 precedence including prereleases (`semver_util`).
 //! - External ownership (Flatpak/Snap/system pkg) and `active_runs > 0` guards apply to ALL tracks.
 //! - Signed `manifest_json` + `manifest_sig` are persisted in `staged.json` so `ota_verify`
-//!   re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install (`A-031`).
+//!   re-verifies Ed25519 + expiry + FD-pinned SHA-256 before any privileged install.
 
 use crate::tool_spill::err_ota_check;
 use bistre_crypto::verify_minisign_bytes;
@@ -168,7 +168,7 @@ pub(crate) async fn check_for_updates(
 
 /// Performs a zero-telemetry check against `feed_url` (static JSON manifest + mandatory `.minisig`),
 /// applying `channel` (`"stable"` filters out prereleases; `"beta"` accepts them) and enforcing
-/// signed manifest expiry (`A-104`).
+/// signed manifest expiry.
 pub(crate) async fn check_for_updates_on_channel(
     http: &reqwest::Client,
     feed_url: &str,
@@ -247,7 +247,7 @@ pub(crate) async fn check_for_updates_on_channel(
     Ok((summary, verified))
 }
 
-/// Requires public `https://` (or `http://` strictly for loopback test feeds) (`A-079`).
+/// Requires public `https://` (or `http://` strictly for loopback test feeds).
 pub(super) fn require_secure_url<'a>(raw: &'a str, detail: &'static str) -> BistreResult<&'a str> {
     let url = raw.trim();
     let parsed = reqwest::Url::parse(url).map_err(|_| err_ota_check(detail))?;

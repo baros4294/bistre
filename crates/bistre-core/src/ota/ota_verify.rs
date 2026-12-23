@@ -1,5 +1,4 @@
-//! Confined TOCTOU-free verification of staged OTA artifacts before any install or elevation
-//! (`A-031`, `A-104`).
+//! Confined TOCTOU-free verification of staged OTA artifacts before any install or elevation.
 //!
 //! Never trusts unsigned `staged.json`: verifies the `0700` staging directory seal, re-verifies
 //! the Ed25519 signature over the embedded signed manifest, checks signed expiry & strict `SemVer`
@@ -41,7 +40,7 @@ fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {
 }
 
 /// Verifies `dir` is a real directory (never a symlink) and on Unix is owned by the current UID
-/// with zero group/other permissions (`0o700`) (`A-031`).
+/// with zero group/other permissions (`0o700`).
 fn verify_staging_dir_seal(dir: &Path) -> BistreResult<()> {
     let meta = std::fs::symlink_metadata(dir).map_err(|_| integrity("ota_staging_missing"))?;
     if meta.is_symlink() || !meta.is_dir() {
@@ -110,7 +109,7 @@ pub(super) struct VerifiedStagedArtifact {
 }
 
 /// Re-verifies the Ed25519 signature, manifest expiry, `SemVer` monotonicity, staging directory seal,
-/// and FD-pinned payload SHA-256 + size before any install action (`A-031`, `A-104`).
+/// and FD-pinned payload SHA-256 + size before any install action.
 pub(super) fn verify_staged_artifact(
     data_dir: &Path,
     running: &str,

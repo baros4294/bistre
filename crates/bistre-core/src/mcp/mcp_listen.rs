@@ -29,9 +29,9 @@ const LISTEN_RETRY_MIN: Duration = Duration::from_secs(5);
 const LISTEN_RETRY_MAX: Duration = Duration::from_mins(10);
 const LISTEN_STEADY: Duration = Duration::from_mins(10);
 
-/// Coalescing window for bursts of `notifications/tools/list_changed` notices (`A-179`).
+/// Coalescing window for bursts of `notifications/tools/list_changed` notices.
 pub(crate) const LIST_CHANGED_DEBOUNCE: Duration = Duration::from_millis(250);
-/// Upper wait cap so continuous notifications cannot starve a refresh indefinitely (`A-179`).
+/// Upper wait cap so continuous notifications cannot starve a refresh indefinitely.
 const LIST_CHANGED_MAX_WAIT: Duration = Duration::from_secs(1);
 /// Bounded debounce signal queue depth.
 const DEBOUNCE_QUEUE: usize = 16;
@@ -73,13 +73,13 @@ static DECLINED: LazyLock<Mutex<HashMap<String, String>>> =
 pub(crate) enum StreamEnd {
     /// The server closed it (or its time or byte limit passed): open it again.
     Ended,
-    /// The server returned `401 Unauthorized`: attempt OAuth 2.1 refresh before declining (`R2-E8`).
+    /// The server returned `401 Unauthorized`: attempt OAuth 2.1 refresh before declining.
     Unauthorized,
     /// The server does not send tool list changes on a listen stream: stop.
     Declined,
 }
 
-/// What a listener was started from; a change (including token rotation epoch, `A-134`) starts a
+/// What a listener was started from; a change (including token rotation epoch) starts a
 /// new one.
 fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> String {
     serde_json::json!([
@@ -150,7 +150,7 @@ pub(crate) fn keep_listening(
     });
 }
 
-/// Immediately stops any active listener for `server_id` and clears its declined status (`A-134`).
+/// Immediately stops any active listener for `server_id` and clears its declined status.
 pub(crate) fn stop_for_server(server_id: &str) {
     if let Some(old) = lock_or_recover(&LISTENERS, "mcp_listeners").remove(server_id) {
         old.task.abort();
@@ -175,7 +175,7 @@ fn decline(server_id: &str, print: String) {
 }
 
 /// Coalesces bursts of `tools/list_changed` notices into one refresh after `debounce` of quiet
-/// (or at most `max_wait` under a continuous stream of notices, `A-179`).
+/// (or at most `max_wait` under a continuous stream of notices).
 async fn run_change_debouncer<F>(
     mut rx: tokio::sync::mpsc::Receiver<()>,
     debounce: Duration,
@@ -384,7 +384,7 @@ fn drain_sse_payloads(
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
-/// change notice, tracking SSE `id:` into `last_event_id`, and flushing `framer.finish()` on EOF (`A-179`).
+/// change notice, tracking SSE `id:` into `last_event_id`, and flushing `framer.finish()` on EOF.
 pub(crate) async fn listen_once(
     transport: &McpHttpTransport,
     server: &McpServerConfig,

@@ -1,4 +1,4 @@
-//! Full `agentskills.io` runtime (`4B-3`, `A-059`, `A-086`):
+//! Full `agentskills.io` runtime (`4B-3`):
 //! - Multiline YAML frontmatter (`>`, `|`), `globs`/`triggers`, `allowed-tools`,
 //!   `disable-model-invocation`, `read_only: true`.
 //! - Opaque slugs (`app:<slug>`, `ws0:<slug>`) instead of raw OS paths.

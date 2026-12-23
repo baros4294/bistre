@@ -33,7 +33,7 @@ static REFRESHING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::ne
 /// Servers that reported a changed tool list since they were last listed.
 static CHANGED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// Process-local 256-bit cryptographic salt keying [`auth_context`] (`A-144`).
+/// Process-local 256-bit cryptographic salt keying [`auth_context`].
 static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
     LazyLock::new(|| match bistre_crypto::VaultKey::generate() {
         Ok(key) => zeroize::Zeroizing::new(*key.as_bytes()),
@@ -50,7 +50,7 @@ static AUTH_CONTEXT_KEY: LazyLock<zeroize::Zeroizing<[u8; 32]>> =
     });
 
 /// The authorization context of `bearer`: a keyed BLAKE3 MAC of the token using a process-local
-/// 256-bit cryptographic key (never the raw token or an unsalted hash), empty for none (`A-144`).
+/// 256-bit cryptographic key (never the raw token or an unsalted hash), empty for none.
 pub(crate) fn auth_context(bearer: Option<&str>) -> String {
     bearer
         .map(str::trim)

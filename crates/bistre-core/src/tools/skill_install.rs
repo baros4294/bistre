@@ -228,7 +228,7 @@ fn write_skill(
 }
 
 /// Every file under `dir` (symlinks, `.git`, and secret files skipped case-insensitively),
-/// bounded via `Read::take` on no-follow handles (`A-132`).
+/// bounded via `Read::take` on no-follow handles.
 fn read_folder(dir: &Path) -> BistreResult<SkillFiles> {
     let mut files = SkillFiles::new();
     let mut pending = vec![PathBuf::new()];

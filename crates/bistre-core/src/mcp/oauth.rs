@@ -1,5 +1,5 @@
 //! MCP Streamable HTTP OAuth 2.1 token persistence, RFC 8707 resource-bound token resolution,
-//! and per-server mutex-guarded single-flight token refresh (`D2-5`, `A-001`).
+//! and per-server mutex-guarded single-flight token refresh (`D2-5`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -100,7 +100,7 @@ enum RefreshMode<'a> {
 }
 
 /// Returns a valid resource-bound OAuth 2.1 access token for `server_id`, refreshing through a
-/// per-server `tokio::sync::Mutex` so concurrent callers never race a rotating refresh token (`A-001`).
+/// per-server `tokio::sync::Mutex` so concurrent callers never race a rotating refresh token.
 pub async fn get_valid_oauth_access_token(
     transport: &McpHttpTransport,
     vault: &LocalSecretVault,
@@ -119,9 +119,9 @@ pub async fn get_valid_oauth_access_token(
     .await
 }
 
-/// Forces a single-flight OAuth 2.1 access token refresh after an HTTP `401 Unauthorized` response
-/// (`R2-E8`). If another task already rotated the stored token past `rejected_bearer` (or past the
-/// token observed before acquiring the refresh lock when `rejected_bearer` is `None`), returns the
+/// Forces a single-flight OAuth 2.1 access token refresh after an HTTP `401 Unauthorized` response.
+/// If another task already rotated the stored token past `rejected_bearer` (or past the token
+/// observed before acquiring the refresh lock when `rejected_bearer` is `None`), returns the
 /// newer token without consuming the refresh token twice.
 pub(crate) async fn force_refresh_oauth_access_token(
     transport: &McpHttpTransport,

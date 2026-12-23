@@ -1,4 +1,4 @@
-//! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`, `A-001`, `A-133`).
+//! Stdio MCP session pool, discovery, and tool invocation (`D2-3`, `D2-6`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -352,7 +352,7 @@ pub(crate) async fn session_rpc(
     }
 }
 
-/// Sends a bounded `ping` on `server`'s stdio session, recycling the child on timeout (`A-133`).
+/// Sends a bounded `ping` on `server`'s stdio session, recycling the child on timeout.
 #[cfg(test)]
 pub(crate) async fn ping_stdio_session(
     server: &McpServerConfig,

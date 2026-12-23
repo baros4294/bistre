@@ -1,4 +1,4 @@
-//! Unit tests for `mcp_listen` (`A-179`, `R2-E8`).
+//! Unit tests for `mcp_listen`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

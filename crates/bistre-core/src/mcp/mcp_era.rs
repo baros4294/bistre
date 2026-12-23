@@ -24,7 +24,7 @@ pub(crate) const MAX_HTTP_ERAS: usize = 64;
 const MAX_MCP_TOOL_NAME_BYTES: usize = 128;
 /// Maximum byte length for a discovered MCP tool description (`D1-04`).
 const MAX_MCP_TOOL_DESC_BYTES: usize = 2 * 1024;
-/// Maximum tools accepted from one MCP server across all `tools/list` pages (`A-135`).
+/// Maximum tools accepted from one MCP server across all `tools/list` pages.
 pub(crate) const MAX_MCP_TOOLS_PER_SERVER: usize = 256;
 /// Most `tools/list` pages read from one server.
 pub(crate) const MAX_TOOL_LIST_PAGES: u64 = 20;
@@ -70,7 +70,7 @@ struct WireTool {
 }
 
 /// Normalizes, sanitizes, bounds (`MAX_MCP_TOOLS_PER_SERVER`), and deterministically sorts raw
-/// MCP tool entries (`D1-04`, `D2-2`, `A-135`).
+/// MCP tool entries (`D1-04`, `D2-2`).
 pub(crate) fn normalize_and_sort_tools_bounded(
     server_id: &str,
     raw_tools: &[Value],
@@ -105,7 +105,7 @@ pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
 use crate::mcp::mcp_support::{keyed_async_lock, mcp_err};
 
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
-/// resolved `env` map (never plaintext env secrets, `A-001`).
+/// resolved `env` map (never plaintext env secrets).
 #[must_use]
 pub(crate) fn stdio_session_fingerprint(
     server: &McpServerConfig,
@@ -272,7 +272,7 @@ impl ListCache {
     }
 }
 
-/// Adds one `tools/list` page's tools up to [`MAX_MCP_TOOLS_PER_SERVER`] (`A-135`), updates
+/// Adds one `tools/list` page's tools up to [`MAX_MCP_TOOLS_PER_SERVER`], updates
 /// `cache`, and returns the next non-repeating cursor (or `None` when capped or finished).
 pub(crate) fn take_tools_page(
     page: &Value,
@@ -367,7 +367,7 @@ static HTTP_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
 static AUTH_EPOCHS: LazyLock<Mutex<BoundedLru<u64>>> =
     LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
 
-/// Current monotonic auth epoch for `server_id` (bumped on token rotation/revocation, `A-134`).
+/// Current monotonic auth epoch for `server_id` (bumped on token rotation/revocation).
 #[must_use]
 pub(crate) fn auth_epoch(server_id: &str) -> u64 {
     lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs")
@@ -376,7 +376,7 @@ pub(crate) fn auth_epoch(server_id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Bumps `server_id`'s auth epoch so cached HTTP eras and listen fingerprints invalidate (`A-134`).
+/// Bumps `server_id`'s auth epoch so cached HTTP eras and listen fingerprints invalidate.
 pub(crate) fn bump_auth_epoch(server_id: &str) -> u64 {
     let mut map = lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs");
     let next = map.get(server_id).copied().unwrap_or(0).saturating_add(1);
@@ -389,7 +389,7 @@ pub(crate) fn http_init_lock(key: &str) -> Arc<AsyncMutex<()>> {
     keyed_async_lock(&HTTP_INIT_LOCKS, "mcp_http_init_locks", key, MAX_HTTP_ERAS)
 }
 
-/// Cache key bound to server id, trimmed URL, and current auth epoch (`A-134`).
+/// Cache key bound to server id, trimmed URL, and current auth epoch.
 #[must_use]
 pub(crate) fn http_era_key(server: &McpServerConfig) -> String {
     json!([server.id, server.url.trim(), auth_epoch(&server.id)]).to_string()
@@ -418,7 +418,7 @@ pub(crate) fn forget_http_era(key: &str) {
     drop(lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key));
 }
 
-/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation, `A-134`).
+/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
 pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
         .remove_where(|_, e| e.server_id == server_id)

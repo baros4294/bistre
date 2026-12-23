@@ -1,4 +1,4 @@
-//! Host-safe `subagent-worktrees/` isolation, zero-self-conflict dirty overlay (`A-028`, `A-078`),
+//! Host-safe `subagent-worktrees/` isolation, zero-self-conflict dirty overlay,
 //! 3-way patch application with clean conflict abort, and bounded worktree GC.
 
 use std::collections::HashSet;

@@ -145,7 +145,7 @@ String? diffLineRangeLabel(String? diffText) {
   return minStart == maxEnd ? 'L$minStart' : 'L$minStart-$maxEnd';
 }
 
-/// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)` (`A-099`).
+/// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)`.
 final class _TimelineMemoLru<V> {
   static const int maxEntries = 64;
   final _map = <(String, int, int), ({String raw, V value})>{};

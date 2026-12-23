@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 /// The only manifest format this build reads and writes.
 pub(crate) const MANIFEST_FORMAT: u32 = 2;
-/// Default signed manifest validity window (`90` days) emitted by release builds (`A-104`).
+/// Default signed manifest validity window (`90` days) emitted by release builds.
 pub(crate) const DEFAULT_MANIFEST_TTL_MS: i64 = 90 * 86_400_000;
 
 /// A platform build that can update itself.
@@ -154,7 +154,7 @@ pub(crate) struct OtaManifestV2 {
     pub(crate) track: String,
     #[serde(default)]
     pub(crate) release_notes: String,
-    /// Signed expiry timestamp (Unix milliseconds, or RFC 3339 UTC via `expires_at` alias) (`A-104`).
+    /// Signed expiry timestamp (Unix milliseconds, or RFC 3339 UTC via `expires_at` alias).
     #[serde(
         default,
         alias = "expires_at",
@@ -218,7 +218,7 @@ impl OtaManifestV2 {
     }
 
     /// Fails closed when the signed manifest has expired (or omits expiry when `require_expiry`
-    /// is true) (`A-104`).
+    /// is true).
     pub(crate) fn validate_freshness(
         &self,
         now_unix_ms: i64,

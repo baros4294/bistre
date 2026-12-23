@@ -1,4 +1,4 @@
-//! KV-stable MCP deferral (`4B-3`, `A-009`, `A-150`):
+//! KV-stable MCP deferral (`4B-3`):
 //! - BM25 `mcp_search(query, server?)` over `deferred_mcp_schemas` for `OpenAI`, Gemini, and local
 //!   endpoints with zero mid-session tool-array mutations.
 //! - Anthropic native `tool_search_tool_bm25_20251119` + `defer_loading: true` wire formatter.

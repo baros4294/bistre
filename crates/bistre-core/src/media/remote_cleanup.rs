@@ -87,7 +87,7 @@ pub const INITIAL_RETRY_BACKOFF_MS: i64 = 5_000;
 pub const MAX_RETRY_BACKOFF_MS: i64 = 300_000;
 /// Maximum due rows drained per startup batch.
 pub const STARTUP_DRAIN_BATCH_LIMIT: usize = 64;
-/// Per-request HTTP timeout for ephemeral remote file deletion (`R2-E14`).
+/// Per-request HTTP timeout for ephemeral remote file deletion.
 const REMOTE_DELETE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Outcome of one remote ephemeral file `DELETE` attempt.
@@ -133,7 +133,7 @@ impl fmt::Debug for RemoteDeleteTarget<'_> {
 
 /// Sends one provider `DELETE` request for an ephemeral uploaded file.
 /// Returns [`DeleteOutcome::Deleted`] on HTTP 2xx or 404; fails closed on non-HTTPS non-loopback
-/// endpoints unless `allow_insecure_http` is set (`A-029`).
+/// endpoints unless `allow_insecure_http` is set.
 pub async fn attempt_delete_remote_file(
     client: &reqwest::Client,
     target: &RemoteDeleteTarget<'_>,
@@ -143,7 +143,7 @@ pub async fn attempt_delete_remote_file(
 }
 
 /// Sends one provider `DELETE` request honoring `auth_mode`, validated `custom_headers`, and
-/// [`REMOTE_DELETE_TIMEOUT`] (`R2-E14`).
+/// [`REMOTE_DELETE_TIMEOUT`].
 pub(crate) async fn attempt_delete_remote_file_with_options(
     client: &reqwest::Client,
     target: &RemoteDeleteTarget<'_>,
@@ -385,7 +385,7 @@ pub async fn drain_pending_remote_deletions(
         };
         let adv = crate::provider_prefs::load_provider_advanced(storage, &row.provider_id);
         let wired = adv.speaking(&profile);
-        // Vault is locked/unreadable: defer without dropping the row or burning retries (`R2-E14`).
+        // Vault is locked/unreadable: defer without dropping the row or burning retries.
         let Ok(api_key) = load_primary_vault_key(vault, &row.provider_id) else {
             continue;
         };

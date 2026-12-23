@@ -1,4 +1,4 @@
-//! Paginated snapshot storage garbage collection (`A-125`) and zero-TOCTOU bounded file reading (`A-124`).
+//! Paginated snapshot storage garbage collection and zero-TOCTOU bounded file reading.
 
 use std::collections::HashSet;
 use std::io::Read as _;
@@ -11,12 +11,12 @@ use super::storage_files::{categorize_rel_path, is_protected_file, is_stale_upda
 use crate::attachments::parse_node_attachments;
 use crate::tool_spill::{err_internal, err_invalid, err_not_found};
 
-/// Bounded per-batch filesystem GC page size and total safety cap (`A-125`).
+/// Bounded per-batch filesystem GC page size and total safety cap.
 const GC_BATCH_SIZE: usize = 256;
 const MAX_GC_FILES_VISITED: usize = 65_536;
 
 /// Builds the live referenced-path set from a single consistent SQLite snapshot covering
-/// `attachments`, `nodes`, `steering_queue`, and `background_tasks` (`A-125`).
+/// `attachments`, `nodes`, `steering_queue`, and `background_tasks`.
 fn collect_live_storage_ref_set(
     data_dir: &Path,
     storage: &StorageHandle,
@@ -119,7 +119,7 @@ fn collect_gc_candidates_paginated(
 }
 
 /// Removes unreferenced attachment blobs and stale temporary/staged files across paginated
-/// batches without halting at `MAX_LISTED_FILES` or deleting SQLite/steering references (`A-125`).
+/// batches without halting at `MAX_LISTED_FILES` or deleting SQLite/steering references.
 pub(crate) fn clean_unused_storage_files(
     data_dir: &Path,
     storage: &StorageHandle,
@@ -149,7 +149,7 @@ fn read_file_err() -> BistreError {
 }
 
 /// Opens `path` once, verifies it is a non-symlink regular file `<= max_bytes` on the live
-/// descriptor, and returns `(File, byte_len)` (`A-124`, zero TOCTOU).
+/// descriptor, and returns `(File, byte_len)` (zero TOCTOU).
 pub(crate) fn open_regular_bounded_file(
     path: &Path,
     max_bytes: u64,
@@ -173,7 +173,7 @@ pub(crate) fn open_regular_bounded_file(
 }
 
 /// Opens `path` once, validates file type/size on the live descriptor, and streams at most
-/// `max_bytes` into memory using a fixed 64 KiB buffer (`A-124`, zero TOCTOU).
+/// `max_bytes` into memory using a fixed 64 KiB buffer (zero TOCTOU).
 pub(crate) fn read_file_bounded_once(path: &Path, max_bytes: u64) -> BistreResult<Vec<u8>> {
     let (file, len) = open_regular_bounded_file(path, max_bytes)?;
     let cap_hint = usize::try_from(len.min(64 * 1024)).unwrap_or(64 * 1024);

@@ -50,7 +50,7 @@ const MAX_MCP_SCHEMA_ENUM_STR_BYTES: usize = 256;
 pub(super) const MAX_STDIO_SESSIONS: usize = 64;
 pub(crate) const MAX_STDIO_STARTS_PER_WINDOW: usize = 3;
 pub(crate) const STDIO_RESTART_WINDOW: Duration = Duration::from_mins(10);
-/// Idle duration after which a reused stdio session is verified with a bounded `ping` (`A-133`).
+/// Idle duration after which a reused stdio session is verified with a bounded `ping`.
 const STDIO_IDLE_PING_AFTER: Duration = Duration::from_mins(1);
 
 /// Cooperative cancellation signal shared across an in-flight MCP invocation.
@@ -305,7 +305,7 @@ pub(super) fn is_reused_process_death(err: &BistreError) -> bool {
     )
 }
 
-/// Default deadline for stdio `ping` liveness checks (`A-133`).
+/// Default deadline for stdio `ping` liveness checks.
 const STDIO_PING_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) fn is_transport_idle(transport: &StdioTransport) -> bool {

@@ -24,7 +24,7 @@ pub(crate) fn parse_http_url_without_credentials(
 
 /// Returns `true` for Windows UNC shares, mixed-slash network paths, and NT device/object-manager
 /// prefixes (`\\server\share`, `//server/share`, `/\server\share`, `\??\`, `\\?\`, `\\.\`,
-/// `GLOBALROOT`, `Global\UNC`, case-insensitive) (`A-130`).
+/// `GLOBALROOT`, `Global\UNC`, case-insensitive).
 pub fn is_windows_unc_path(raw: &str) -> bool {
     let normalized = raw.trim().replace('\\', "/").to_ascii_lowercase();
     if normalized.starts_with("/??/")

@@ -30,7 +30,7 @@ pub(crate) struct PendingApproval {
 }
 
 /// Returns `true` when `key` affects trust preset, tool permissions, workspace roots, or MCP
-/// configuration so cached permits and chat grants must be invalidated (`A-055`).
+/// configuration so cached permits and chat grants must be invalidated.
 pub(crate) fn is_policy_meta_key(key: &str) -> bool {
     const KEYS: &[&str] = &[
         "agent.workspace_root",
@@ -45,7 +45,7 @@ pub(crate) fn is_policy_meta_key(key: &str) -> bool {
 }
 
 /// Invalidates both active permits and remembered chat grants when policy or workspace roots
-/// change (`A-055`).
+/// change.
 pub(crate) fn invalidate_all_approvals(
     broker: &crate::approval::ToolApprovalBroker,
     approvals: &ThreadAutoApprovals,
@@ -54,7 +54,7 @@ pub(crate) fn invalidate_all_approvals(
     lock_or_recover(approvals, "approval_memory").clear_all_grants();
 }
 
-/// Invalidates permits and chat grants when `key` mutates workspace or tool policy (`A-055`).
+/// Invalidates permits and chat grants when `key` mutates workspace or tool policy.
 pub(crate) fn invalidate_policy_and_approvals(
     broker: &crate::approval::ToolApprovalBroker,
     approvals: &ThreadAutoApprovals,
@@ -65,7 +65,7 @@ pub(crate) fn invalidate_policy_and_approvals(
     }
 }
 
-/// Returns `true` when any configured workspace root has a `.bistre/hooks.json` file (`A-129`).
+/// Returns `true` when any configured workspace root has a `.bistre/hooks.json` file.
 pub(crate) fn has_any_workspace_hooks(roots: &[PathBuf]) -> bool {
     roots
         .iter()
@@ -73,7 +73,7 @@ pub(crate) fn has_any_workspace_hooks(roots: &[PathBuf]) -> bool {
 }
 
 /// Returns the ordered distinct workspace roots whose hooks apply to `(tool_name, args)`:
-/// primary workspace root first, then the resolved target secondary root if distinct (`A-178`).
+/// primary workspace root first, then the resolved target secondary root if distinct.
 pub(crate) fn resolve_hook_roots_for_call(
     roots: &[PathBuf],
     tool_name: &str,
@@ -284,7 +284,7 @@ impl ApprovalMemory {
         });
     }
 
-    /// Clears every remembered chat grant across all threads (on trust/policy/workspace change) (`A-055`).
+    /// Clears every remembered chat grant across all threads (on trust/policy/workspace change).
     pub(crate) fn clear_all_grants(&mut self) {
         self.grants.clear();
     }

@@ -1,4 +1,4 @@
-//! MCP OAuth 2.1 resource normalization and challenge header helpers (`D2-5`, `A-001`):
+//! MCP OAuth 2.1 resource normalization and challenge header helpers (`D2-5`):
 //! - RFC 8707 canonical Resource Indicator normalization
 //! - RFC 9728 `WWW-Authenticate: Bearer` challenge hint parsing
 

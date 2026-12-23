@@ -1,5 +1,5 @@
 //! Hardened skill archive parser, slug validator, and atomic staging/promotion helpers
-//! (`D2-08`, `A-126`, `A-132`).
+//! (`D2-08`).
 
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
@@ -153,7 +153,7 @@ fn is_git_or_secret_rel(rel: &Path) -> bool {
 }
 
 /// Parses and validates a skill ZIP archive with strict entry-count, symlink, zip-slip,
-/// reserved-device-name, secret-path, and streaming total-uncompressed-byte caps (`D2-08`, `A-132`).
+/// reserved-device-name, secret-path, and streaming total-uncompressed-byte caps (`D2-08`).
 pub fn parse_skill_zip(bytes: &[u8], subdir: Option<&Path>) -> BistreResult<SkillFiles> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
         .map_err(|_| invalid("skill_zip_unreadable"))?;
@@ -243,7 +243,7 @@ fn extract_skill_zip_entries(
 }
 
 /// RAII staged skill directory inside `<data_dir>/skills/.tmp-<uuid>` promoted only after SQLite
-/// commit succeeds (`A-126`). Unpromoted stages are removed automatically on drop.
+/// commit succeeds. Unpromoted stages are removed automatically on drop.
 pub(crate) struct StagedSkill {
     staging: PathBuf,
     dest: PathBuf,
@@ -260,7 +260,7 @@ impl Drop for StagedSkill {
 }
 
 /// Validates and stages one portable `SKILL.md` into `<data_dir>/skills/.tmp-<uuid>` without
-/// touching any installed skill folder (`A-126`).
+/// touching any installed skill folder.
 pub(crate) fn stage_skill_markdown(
     data_dir: &Path,
     fallback_name: &str,
@@ -289,7 +289,7 @@ pub(crate) fn stage_skill_markdown(
     })
 }
 
-/// Atomically swaps a staged skill directory into place after SQLite commit succeeds (`A-126`).
+/// Atomically swaps a staged skill directory into place after SQLite commit succeeds.
 pub(crate) fn promote_staged_skill(mut staged: StagedSkill) -> BistreResult<()> {
     let old = staged.root.join(format!(".old-{}", Uuid::now_v7()));
     let had_old = match std::fs::rename(&staged.dest, &old) {

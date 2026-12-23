@@ -37,7 +37,7 @@ fn next_daemon_epoch() -> u64 {
     now_ms.max(prev.saturating_add(1))
 }
 
-/// How many apps hold an event subscription plus recent unary RPC activity (`A-147`).
+/// How many apps hold an event subscription plus recent unary RPC activity.
 /// An app is attached while its stream is open; unary RPCs always refresh `last_activity_ms`
 /// and wake state-transition waiters via `notify_waiters()` when no app is attached.
 /// Also carries the daemon instance's monotonic `daemon_epoch`.
@@ -77,12 +77,12 @@ impl AttachedApps {
         self.count.load(Ordering::SeqCst) > 0
     }
 
-    /// Timestamp (Unix ms) of the latest attach, detach, or unary RPC activity (`A-147`).
+    /// Timestamp (Unix ms) of the latest attach, detach, or unary RPC activity.
     pub fn last_activity_ms(&self) -> i64 {
         self.last_activity_ms.load(Ordering::Acquire)
     }
 
-    /// Records unary RPC activity and wakes state-transition waiters when no app is attached (`A-147`).
+    /// Records unary RPC activity and wakes state-transition waiters when no app is attached.
     pub fn touch_activity(&self) {
         self.last_activity_ms
             .store(crate::turn_context::utc_now_unix_ms(), Ordering::Release);
@@ -127,7 +127,7 @@ where
 }
 
 /// Same as [`serve_ipc_connection`], additionally wiring authenticated [`DAEMON_SHUTDOWN`] RPCs
-/// and graceful shutdown interruption for open event streams (`D5-5`, `A-082`).
+/// and graceful shutdown interruption for open event streams (`D5-5`).
 pub async fn serve_ipc_connection_with_shutdown<S>(
     engine: &dyn EngineClient,
     mut stream: S,
@@ -183,7 +183,7 @@ fn spawn_unary_future<'a>(
     apps: &'a AttachedApps,
 ) -> InflightRpc<'a> {
     // Passive liveness probes (`health`) must not reset the active-scoped idle timer; real app
-    // unary RPCs touch activity and wake all waiters (`A-147`).
+    // unary RPCs touch activity and wake all waiters.
     if request.method != "health" {
         apps.touch_activity();
     }

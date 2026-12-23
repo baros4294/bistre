@@ -9,7 +9,7 @@ use crate::framing::{MAX_IPC_CHUNKS, MAX_RETAINED_FRAME_BUF_BYTES, decode_frame_
 
 /// Cancel-safe length-prefixed JSON frame reader safe for direct use inside `tokio::select!`.
 /// Supports inline frames (`<= 4 MiB`) and bounded chunked payloads (`<= 64 MiB`), releasing
-/// oversized buffers back to the allocator after each frame (`A-085`).
+/// oversized buffers back to the allocator after each frame.
 #[derive(Debug, Default)]
 pub struct PersistentFrameReader {
     len_buf: [u8; 4],

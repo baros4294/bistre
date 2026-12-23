@@ -21,7 +21,7 @@ import java.util.UUID
 /**
  * Bounded Storage Access Framework (SAF) workspace mirror with explicit SHA-256 baseline
  * conflict-checked sync-back, shared Rust secret-path filtering, symlink rejection, and
- * Termux-accessible external staging (`3C-P0-1`, `A-016`).
+ * Termux-accessible external staging (`3C-P0-1`).
  */
 object SafWorkspaceMirror {
     private val mirrorWriteLock = Any()
@@ -620,7 +620,7 @@ object SafWorkspaceMirror {
     fun findMirrorForTreeUri(context: Context, treeUri: String): String? =
         loadAllMirrorStates(context).firstOrNull { it.treeUri == treeUri }?.mirrorPath
 
-    /** Deletes orphaned Termux staging folders older than [maxAgeMs] (`A-016`). */
+    /** Deletes orphaned Termux staging folders older than [maxAgeMs]. */
     fun pruneStaleTermuxStaging(context: Context, maxAgeMs: Long = 6L * 60L * 60L * 1000L) {
         val base = context.getExternalFilesDir(TERMUX_STAGING_DIR) ?: return
         if (!base.isDirectory) return
@@ -634,7 +634,7 @@ object SafWorkspaceMirror {
 
     /**
      * Stages a private app workspace (such as a SAF mirror in `filesDir`) into a Termux-accessible
-     * external staging directory (`A-016`), excluding secret paths, heavy trees, and symlinks.
+     * external staging directory, excluding secret paths, heavy trees, and symlinks.
      */
     fun stageForTermux(
         context: Context,
@@ -676,7 +676,7 @@ object SafWorkspaceMirror {
     /**
      * Copies Termux mutations from [session.stagedDir] back into [session.sourceDir] with
      * SHA-256 baseline conflict checks, secret-path exclusion, symlink rejection, and optional
-     * SAF mirror sync-back, always deleting the transient staging folder afterwards (`A-016`).
+     * SAF mirror sync-back, always deleting the transient staging folder afterwards.
      */
     fun syncBackFromTermux(
         context: Context,

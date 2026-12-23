@@ -209,7 +209,7 @@ fn non_linux_vault_key_unavailable() -> BistreResult<VaultKey> {
     Err(vault_err("no_vault_key"))
 }
 
-/// Canonical lookup path for Secret Service keyring attributes (`A-069`).
+/// Canonical lookup path for Secret Service keyring attributes.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn canonical_vault_dir_key(data_dir: &Path) -> String {
     crate::ipc_client::canonical_data_dir(data_dir)
@@ -252,7 +252,7 @@ async fn delete_vault_key_for_dir(
 }
 
 /// Deletes any stored Secret Service vault key for `data_dir` (both canonical and legacy raw paths)
-/// during data wipe (`A-026`, `A-069`).
+/// during data wipe.
 #[cfg(target_os = "linux")]
 pub(crate) async fn delete_vault_key(data_dir: &Path) {
     let deadline = tokio::time::Instant::now() + SECRET_SERVICE_TOTAL_TIMEOUT;
@@ -307,7 +307,7 @@ where
     }
 }
 
-/// Removes the Linux Secret Service key from synchronous wipe paths (`A-026`, `A-069`).
+/// Removes the Linux Secret Service key from synchronous wipe paths.
 #[cfg(target_os = "linux")]
 pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
     let dir = data_dir.to_path_buf();

@@ -37,7 +37,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 
-/** Thrown when `rustls-platform-verifier` Android JNI initialization fails (`A-110` fail-closed). */
+/** Thrown when `rustls-platform-verifier` Android JNI initialization fails ( fail-closed). */
 class TlsVerifierInitException(
     message: String,
     cause: Throwable? = null,
@@ -1150,7 +1150,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         /**
-         * Initializes `rustls-platform-verifier` fail-closed (`A-110`): throws
+         * Initializes `rustls-platform-verifier` fail-closed: throws
          * [TlsVerifierInitException] if loading `bistre_ffi` or JNI verifier init fails.
          */
         internal fun ensureTlsVerifierInitialized(context: Context) {

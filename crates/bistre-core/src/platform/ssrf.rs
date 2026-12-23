@@ -22,7 +22,7 @@ use reqwest::{Method, StatusCode, Url};
 
 /// Maximum manually followed redirects.
 pub(crate) const MAX_REDIRECT_HOPS: usize = 6;
-/// Global hard ceiling on post-decompression bytes read by `PublicWebTransport` (`A-135`).
+/// Global hard ceiling on post-decompression bytes read by `PublicWebTransport`.
 pub(crate) const MAX_PUBLIC_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
 
 /// Request body payload sent through [`PublicWebTransport::send_strict`].
@@ -103,7 +103,7 @@ impl PublicWebTransport {
 
     /// `GET` with explicit request headers, manual redirect validation, and a streamed
     /// `max_bytes` body cap. Cross-origin redirects forward ONLY a minimal safe header allowlist
-    /// (`accept`, `accept-language`, `user-agent`), stripping credentials and custom headers (`A-145`).
+    /// (`accept`, `accept-language`, `user-agent`), stripping credentials and custom headers.
     pub(crate) async fn get_with_headers(
         &self,
         url: &str,
@@ -159,7 +159,7 @@ impl PublicWebTransport {
     }
 
     /// Sends an empty, JSON, or form-encoded request with redirects disabled and a strict
-    /// post-decompression body cap (`A-135`), failing closed on truncation.
+    /// post-decompression body cap, failing closed on truncation.
     pub(crate) async fn send_strict(
         &self,
         method: Method,
@@ -228,7 +228,7 @@ pub(crate) fn encode_form_urlencoded(pairs: &[(String, String)]) -> String {
 }
 
 /// Streams post-decompression bytes from `resp` up to `min(max_bytes, MAX_PUBLIC_DECOMPRESSED_BYTES)`.
-/// When `fail_on_truncate` is true, overflow fails closed with `response_too_large` (`A-135`).
+/// When `fail_on_truncate` is true, overflow fails closed with `response_too_large`.
 pub(crate) async fn read_capped_mode(
     mut resp: reqwest::Response,
     final_url: &str,
@@ -306,7 +306,7 @@ pub(crate) fn validate_public_url(raw: &str) -> BistreResult<Url> {
 }
 
 /// Returns a filtered copy of `headers` keeping ONLY the minimal safe non-sensitive header
-/// allowlist for cross-origin redirects (`accept`, `accept-language`, `user-agent`) (`A-145`).
+/// allowlist for cross-origin redirects (`accept`, `accept-language`, `user-agent`).
 pub fn filter_cross_origin_redirect_headers(
     headers: &reqwest::header::HeaderMap,
 ) -> reqwest::header::HeaderMap {
@@ -324,7 +324,7 @@ pub fn filter_cross_origin_redirect_headers(
 }
 
 /// Returns `true` only for globally routable unicast addresses (unmapping IPv4-mapped IPv6
-/// `::ffff:0:0/96` BEFORE policy evaluation [`A-145`]).
+/// `::ffff:0:0/96` BEFORE policy evaluation).
 pub fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_public_v4(v4),

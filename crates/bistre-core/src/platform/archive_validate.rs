@@ -23,7 +23,7 @@ const MAX_IMPORT_THREADS: usize = 10_000;
 const MAX_IMPORT_TOTAL_NODES: usize = 250_000;
 
 /// Validates `chats.json` schema, thread/node budgets, and attachment paths BEFORE extracting any
-/// attachment blobs from a chat archive ZIP (`A-126`), returning the set of referenced blob paths.
+/// attachment blobs from a chat archive ZIP, returning the set of referenced blob paths.
 pub(crate) fn validate_chats_archive_schema(
     archive: &serde_json::Value,
     data_dir: &Path,
@@ -113,7 +113,7 @@ fn validate_single_attachment_rel_path(data_dir: Option<&Path>, raw_rel: &str) -
 }
 
 /// Stages only `referenced` `attachments/*` entries from `zip` into `stage_dir`, enforcing
-/// symlink rejection, per-file/cumulative byte caps, and `blake3` integrity (`A-126`).
+/// symlink rejection, per-file/cumulative byte caps, and `blake3` integrity.
 pub(crate) fn stage_referenced_zip_attachments(
     zip: &mut zip::ZipArchive<std::fs::File>,
     referenced: &HashSet<String>,
@@ -169,7 +169,7 @@ pub(crate) fn stage_referenced_zip_attachments(
 }
 
 /// Promotes staged content-addressed attachments into `<data_dir>/attachments/` after SQLite
-/// commit succeeds (`A-126`).
+/// commit succeeds.
 pub(crate) fn promote_staged_attachments(
     data_dir: &Path,
     staged: Vec<(PathBuf, String)>,

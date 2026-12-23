@@ -181,7 +181,7 @@ fn query_token_info(
     Ok(buf)
 }
 
-/// Whether `token` belongs to a sandboxed `AppContainer` (`A-032`).
+/// Whether `token` belongs to a sandboxed `AppContainer`.
 #[cfg(windows)]
 #[expect(
     unsafe_code,
@@ -209,7 +209,7 @@ fn token_is_app_container(token: windows_sys::Win32::Foundation::HANDLE) -> Bist
     Ok(is_app_container != 0)
 }
 
-/// Extracts the Mandatory Integrity Level RID (`SECURITY_MANDATORY_*_RID`) from `token` (`A-032`).
+/// Extracts the Mandatory Integrity Level RID (`SECURITY_MANDATORY_*_RID`) from `token`.
 #[cfg(windows)]
 #[expect(
     unsafe_code,
@@ -298,7 +298,7 @@ fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
 }
 
 /// Whether the process serving `pipe` runs as the current user at Medium or higher integrity
-/// (allowing same-user Medium-vs-High elevation pairs) and is NOT an `AppContainer` (`A-032`).
+/// (allowing same-user Medium-vs-High elevation pairs) and is NOT an `AppContainer`.
 ///
 /// Fails closed: any lookup error is an `Err`, which the caller treats as "do not talk".
 #[cfg(windows)]
@@ -346,7 +346,7 @@ pub fn pipe_client_is_current_user(
 }
 
 /// Enforces owner-only permissions (`0o700`/`0o600` on Unix, protected DACL on Windows),
-/// rejecting symlinks and NTFS reparse points (`A-049`, `R2-E2`).
+/// rejecting symlinks and NTFS reparse points.
 pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
     #[cfg(windows)]
     {

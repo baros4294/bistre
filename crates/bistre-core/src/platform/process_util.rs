@@ -113,14 +113,14 @@ fn build_contained_command(program: impl AsRef<OsStr>, desktop_host_env: bool) -
 }
 
 /// The ONLY constructor for untrusted child processes (agent shell, hooks, MCP, subagents):
-/// clears inherited env to the minimal OS baseline allowlist (`A-021`) and starts suspended on
-/// Windows so [`spawn_contained`] assigns the Job Object before child code runs (`A-131`).
+/// clears inherited env to the minimal OS baseline allowlist and starts suspended on
+/// Windows so [`spawn_contained`] assigns the Job Object before child code runs.
 pub fn no_window_command(program: impl AsRef<OsStr>) -> Command {
     build_contained_command(program, false)
 }
 
 /// Constructor for OS desktop-host helpers (`xdg-open`, `zenity`, `notify-send`, `pkexec`, audio
-/// players): retains GUI/session variables while scrubbing Bistre and provider secrets (`A-021`).
+/// players): retains GUI/session variables while scrubbing Bistre and provider secrets.
 pub fn desktop_host_command(program: impl AsRef<OsStr>) -> Command {
     build_contained_command(program, true)
 }
@@ -273,7 +273,7 @@ pub fn decode_clixml(stderr: &str) -> String {
 }
 
 /// Per-stream capture cap for [`run_bounded`]; output beyond it is drained and discarded so a
-/// chatty child can never block on a full pipe or grow Bistre's memory without bound (`A-132`).
+/// chatty child can never block on a full pipe or grow Bistre's memory without bound.
 pub const MAX_CAPTURE_BYTES: u64 = 8 * 1024 * 1024;
 
 async fn capture_pipe<R: tokio::io::AsyncRead + Unpin>(
@@ -366,7 +366,7 @@ pub const BLOCKED_OPEN_EXTENSIONS: &[&str] = &[
 ];
 
 /// Returns `true` when `path` must never be opened by the OS (executables, scripts, shortcuts,
-/// NTFS ADS, reserved DOS device names, or NT/UNC network paths) (`D1-06`, `A-130`).
+/// NTFS ADS, reserved DOS device names, or NT/UNC network paths) (`D1-06`).
 pub fn is_blocked_open_path(path: &str) -> bool {
     crate::platform::path_policy::is_blocked_open_path_with(path, BLOCKED_OPEN_EXTENSIONS)
 }

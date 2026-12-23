@@ -115,7 +115,7 @@ struct ManagerState {
     active_subagents: HashMap<String, usize>,
 }
 
-/// RAII guard for one active async subagent on `thread_id` (`A-037`).
+/// RAII guard for one active async subagent on `thread_id`.
 /// Decrements `active_subagents` automatically on drop even if the spawned task panics or is aborted.
 pub(crate) struct AsyncSubagentGuard {
     state: Arc<Mutex<ManagerState>>,
@@ -268,7 +268,7 @@ impl BackgroundTaskManager {
     }
 
     /// Tracks one async subagent starting on `thread_id`, registering the wakeup notifier BEFORE
-    /// spawning (`R2-S3`) and returning an RAII drop guard (`A-037`).
+    /// spawning and returning an RAII drop guard.
     #[must_use]
     pub(crate) fn track_async_subagent_start(&self, thread_id: &str) -> AsyncSubagentGuard {
         {
@@ -453,7 +453,7 @@ impl BackgroundTaskManager {
 
         {
             let mut guard = lock_or_recover(&self.state, "bg_tasks_insert");
-            // R2-S3: register wakeup notifier BEFORE persisting task state or spawning supervisor.
+            // register wakeup notifier BEFORE persisting task state or spawning supervisor.
             guard
                 .notifiers
                 .entry(thread_id.to_owned())
@@ -522,7 +522,7 @@ impl BackgroundTaskManager {
         if cancel_flag.load(Ordering::SeqCst) {
             return Err(BistreError::new(DiagnosticKey::RunInterrupted));
         }
-        // R2-S3: coordinate promotion with `finalize_supervised_task` under `self.state` so a task
+        // coordinate promotion with `finalize_supervised_task` under `self.state` so a task
         // that finishes right after the select! timeout cannot lose its completion/wakeup.
         let live_rec = {
             let _state_guard = lock_or_recover(&self.state, "bg_task_promote_handoff");
@@ -537,7 +537,7 @@ impl BackgroundTaskManager {
         Ok(None)
     }
 
-    /// Sends UTF-8 input only when `task_id` is owned by `thread_id` (fail closed on mismatch, `A-053`).
+    /// Sends UTF-8 input only when `task_id` is owned by `thread_id` (fail closed on mismatch).
     pub async fn send_input_for_thread(
         &self,
         thread_id: &str,
@@ -570,7 +570,7 @@ impl BackgroundTaskManager {
         kill_tx.is_some_and(|tx| tx.send(()).is_ok())
     }
 
-    /// Terminates a running task only when owned by `thread_id` (`A-053`).
+    /// Terminates a running task only when owned by `thread_id`.
     pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
         let kill_tx = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill_owned");
@@ -646,7 +646,7 @@ impl BackgroundTaskManager {
         Ok(records)
     }
 
-    /// Reads one task's latest metadata and captured output tail (confined strictly to `task_logs`, `A-053`).
+    /// Reads one task's latest metadata and captured output tail (confined strictly to `task_logs`).
     pub(crate) fn read_task_output(
         &self,
         task_id: &str,
@@ -674,7 +674,7 @@ impl BackgroundTaskManager {
         Ok(Some(rec))
     }
 
-    /// Reads one task only when owned by `thread_id` (fail closed on cross-thread access, `A-053`).
+    /// Reads one task only when owned by `thread_id` (fail closed on cross-thread access).
     pub fn read_task_output_for_thread(
         &self,
         thread_id: &str,
@@ -736,7 +736,7 @@ struct SupervisorContext {
 fn finalize_supervised_task(ctx: &SupervisorContext, result: SupervisedResult) {
     let finished_at_ms = utc_now_unix_ms();
     let duration_ms = i64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    // R2-S3: acquire `ctx.state` BEFORE updating `snapshot` and reading `promoted` so the
+    // acquire `ctx.state` BEFORE updating `snapshot` and reading `promoted` so the
     // handoff with `wait_for_sync_window` is atomic and never loses a promotion or wakeup.
     let (final_record, was_promoted, notify) = {
         let mut guard = lock_or_recover(&ctx.state, "bg_task_remove");
