@@ -23,7 +23,7 @@ final RegExp _kArgCommandRe = RegExp(
 );
 
 /// Verifies an async composer insertion (`/skill`, `/draft`, clipboard paste) still targets
-/// the same active thread and draft epoch before mutating [textController] (`A-095`).
+/// the same active thread and draft epoch before mutating [textController].
 bool canApplyAsyncComposerInsert(
   FolioController ctrl,
   TextEditingController textController,

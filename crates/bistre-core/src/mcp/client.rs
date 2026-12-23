@@ -52,7 +52,7 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     pub url: String,
     pub enabled: bool,
-    /// Legacy inline environment overlay; new writes seal values into `LocalSecretVault` (`A-001`).
+    /// Legacy inline environment overlay; new writes seal values into `LocalSecretVault`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub env: std::collections::BTreeMap<String, String>,
     /// Environment variable key names resolved from `LocalSecretVault` (`mcp_env:{id}:{key}`).

@@ -1,4 +1,4 @@
-//! Runtime lifecycle, non-poisonable `parking_lot::RwLock` engine state (`A-084`),
+//! Runtime lifecycle, non-poisonable `parking_lot::RwLock` engine state,
 //! and cancellation-tracked event stream access shared by `bistre-ffi`'s FRB boundary.
 
 use std::sync::{Arc, LazyLock};
@@ -267,7 +267,7 @@ struct EngineState {
     subscriber_gen: u64,
     subscriber_cancel_tx: Option<watch::Sender<u64>>,
     /// Pre-attached event receiver captured at `install_engine` to close the startup gap
-    /// before Flutter invokes `subscribe_events` (`A-085`).
+    /// before Flutter invokes `subscribe_events`.
     initial_rx: Option<EventReceiver>,
 }
 

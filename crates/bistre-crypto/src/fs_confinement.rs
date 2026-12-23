@@ -1,4 +1,4 @@
-//! Audited OS filesystem confinement shims (`ADR-0010`, `A-050`, `A-051`, `A-054`, `A-177`).
+//! Audited OS filesystem confinement shims (`ADR-0010`).
 //!
 //! `bistre-core` forbids `unsafe`, so handle-level kernel confinement lives here:
 //! - **Unix**: component-by-component `openat(..., O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)` traversal,
@@ -32,7 +32,7 @@ fn invalid(msg: &'static str) -> io::Error {
     io_err(io::ErrorKind::InvalidInput, msg)
 }
 
-/// Generates `byte_len` cryptographically random bytes encoded as lowercase hex (`A-051`).
+/// Generates `byte_len` cryptographically random bytes encoded as lowercase hex.
 pub fn random_hex(byte_len: usize) -> io::Result<String> {
     let mut buf = vec![0_u8; byte_len];
     getrandom::fill(&mut buf).map_err(|err| io::Error::other(format!("getrandom:{err}")))?;
@@ -58,7 +58,7 @@ pub fn is_path_reparse_or_symlink(path: &Path) -> io::Result<bool> {
     }
 }
 
-/// Returns the number of hard links pointing to `file`'s underlying inode / file index (`A-054`).
+/// Returns the number of hard links pointing to `file`'s underlying inode / file index.
 pub fn file_link_count(file: &File) -> io::Result<u64> {
     #[cfg(unix)]
     {
@@ -154,7 +154,7 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
 }
 
 /// Unlinks one regular non-symlink file strictly inside `root` without crossing any symlink or
-/// Windows junction directory component (`A-050`).
+/// Windows junction directory component.
 pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
@@ -168,7 +168,7 @@ pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
     }
 }
 
-/// Atomically renames `src` to `dst` without overwriting an existing `dst` (`A-177`).
+/// Atomically renames `src` to `dst` without overwriting an existing `dst`.
 pub fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {

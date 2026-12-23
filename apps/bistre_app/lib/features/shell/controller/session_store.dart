@@ -52,7 +52,7 @@ final class BackgroundTurnBuffer {
   }
 }
 
-/// Per-thread retry backoff state (`A-095`).
+/// Per-thread retry backoff state.
 final class ThreadBackoffState {
   const ThreadBackoffState({this.retryAt, this.attempt, this.reasonDetail});
 
@@ -61,7 +61,7 @@ final class ThreadBackoffState {
   final String? reasonDetail;
 }
 
-/// Per-thread (or global pre-boot) diagnostic banner state (`A-095`).
+/// Per-thread (or global pre-boot) diagnostic banner state.
 final class ThreadDiagnosticState {
   const ThreadDiagnosticState({required this.key, this.detail, this.reason});
 
@@ -192,12 +192,12 @@ class SessionStore extends ChangeNotifier {
   StreamSubscription<BistreEvent>? eventSub;
   Timer? eventReconnectTimer;
 
-  /// Monotonic IPC event watermark per daemon epoch (`A-039`).
+  /// Monotonic IPC event watermark per daemon epoch.
   int? daemonEpoch;
   int lastAppliedEventSeq = -1;
   final Set<String> resolvedApprovalKeys = <String>{};
 
-  /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated (`A-095`).
+  /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated.
   String? activeThreadId;
 
   String? pendingCrashReport;
@@ -245,7 +245,7 @@ class SessionStore extends ChangeNotifier {
   subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
   int _subagentRev = 0;
 
-  // --- A-039: Monotonic Event Watermark & Dead-Approval Guard ---
+  // ---: Monotonic Event Watermark & Dead-Approval Guard ---
 
   /// Returns false for stale/duplicate sequenced events within the same daemon epoch.
   bool acceptEventWatermark(BistreEvent event) {
@@ -368,7 +368,7 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  // --- A-095: Per-Thread Backoff, Diagnostics & Steering Isolation ---
+  // ---: Per-Thread Backoff, Diagnostics & Steering Isolation ---
 
   ThreadBackoffState? backoffFor(String? threadId) =>
       threadId == null ? null : backoffByThread[threadId];
@@ -484,7 +484,7 @@ class SessionStore extends ChangeNotifier {
         chatState.backgroundTasks,
       );
 
-  /// Removes all per-thread transient maps when [threadId] is deleted or cleared (`A-040`).
+  /// Removes all per-thread transient maps when [threadId] is deleted or cleared.
   void clearThreadData(String threadId) {
     markThreadApprovalsResolved(threadId);
     liveRuns.remove(threadId);
