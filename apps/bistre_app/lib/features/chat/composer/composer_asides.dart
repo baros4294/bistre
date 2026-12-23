@@ -179,6 +179,7 @@ Widget buildComposerQuoteBanner(
   required VoidCallback onClear,
 }) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
   return _composerBanner(
     theme.bgSurface.withValues(alpha: 0.55),
     Row(
@@ -186,7 +187,7 @@ Widget buildComposerQuoteBanner(
       children: [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(
-          l10n.t(L10nKey.chatReplyingTo, {'excerpt': quote}),
+          l10n.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
           color: theme.inkSecondary,
           singleLine: true,
         ).exp,

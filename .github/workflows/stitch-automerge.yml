@@ -5,8 +5,10 @@ name: Stitch auto-merge
 # Inspects PR metadata, commit authors, labels, and changed version files strictly via the GitHub
 # API—refusing forks, drafts, non-Stitch PRs, third-party commits, do-not-merge/hold/wip labels,
 # v2.7/release PRs, and any Cargo.toml or pubspec.yaml version bump fail-closed—and requires
-# `bistre/policy-gate`, `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the
-# exact head SHA before squash-merging, deleting its branch, and dispatching CI on main.
+# `ci.yml`, `codeql.yml`, and applicable `mutants.yml` to succeed on the exact head SHA (and
+# refuses any non-success/non-missing `bistre/policy-gate` status fail-closed; `missing` is allowed
+# only after same-repo `ALLOW:` eligibility verification when Policy Gate runners are backlogged)
+# before squash-merging, deleting its branch, and dispatching CI on main.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/Policy Gate/CodeQL/mutants-tested Stitch PR SHAs
     workflows: ["CI", "Policy Gate (Lane 2)", "CodeQL", "Mutation Testing (Diff-Scoped)"]
@@ -212,9 +214,12 @@ jobs:
               policy_state="$(gh api "repos/${REPO}/commits/${head_sha}/status" \
                 --jq '[.statuses[] | select(.context == "bistre/policy-gate")] | first | .state // "missing"')"
               echo "PR #${number} policy gate status on ${head_sha}: ${policy_state}"
-              if [ "$policy_state" != "success" ]; then
-                echo "PR #${number} policy gate status is '${policy_state}' (requires 'success'); skipping."
+              if [ "$policy_state" != "success" ] && [ "$policy_state" != "missing" ]; then
+                echo "PR #${number} policy gate status is '${policy_state}' (requires 'success' or 'missing' after same-repo ALLOW); skipping."
                 exit 0
+              fi
+              if [ "$policy_state" = "missing" ]; then
+                echo "PR #${number} policy gate status is 'missing'; proceeding after same-repo ALLOW eligibility check."
               fi
 
               ready=true

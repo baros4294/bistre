@@ -33,10 +33,9 @@ class PinnedRepliesModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final pinned = controller.pinnedNodes;
-    final media = MediaQuery.sizeOf(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final pinned = controller.pinnedNodes, media = MediaQuery.sizeOf(context);
     return BistreModalDialog(
       title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
       closeLabel: l10n.t(L10nKey.shellClose),
@@ -170,12 +169,12 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     // The sources core parsed from the provider's response, not URLs scraped from text.
-    final sources = widget.controller.groundingFor(widget.node.id);
-    final pretty = _prettyMeta();
-    final media = MediaQuery.sizeOf(context);
+    final sources = widget.controller.groundingFor(widget.node.id),
+        pretty = _prettyMeta(),
+        media = MediaQuery.sizeOf(context);
     return _overlayModalFrame(
       theme,
       l10n,
@@ -369,8 +368,6 @@ class AttachmentViewerModal extends StatefulWidget {
 const int kMaxViewerTextBytes = 256 * 1024;
 
 class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
-  final BistreSelectionControls _selection = BistreSelectionControls();
-
   /// The shown text and whether the file was longer; null while loading or not text.
   Future<(String, bool)?>? _text;
 
@@ -387,9 +384,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   @override
   void initState() {
     super.initState();
-    if (!_skipTextProbe && widget.attachment.path.isNotEmpty) {
+    if (!_skipTextProbe && widget.attachment.path.isNotEmpty)
       _text = _readTextIfUtf8(widget.attachment.path);
-    }
   }
 
   @override
@@ -404,9 +400,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
     try {
       final total = await file.length();
       final bytes = await file.read(kMaxViewerTextBytes);
-      for (final b in bytes) {
-        if (b == 0) return null;
-      }
+      if (bytes.contains(0)) return null;
       return (utf8.decode(bytes, allowMalformed: true), total > bytes.length);
     } finally {
       await file.close();
@@ -415,10 +409,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final media = MediaQuery.sizeOf(context);
-    final att = widget.attachment;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final media = MediaQuery.sizeOf(context), att = widget.attachment;
     final actions = <ViewerAction>[
       for (final (k, i, cb) in [
         (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
@@ -528,9 +521,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
             fadeColor: theme.bgElevated,
             child: FolioSurface(
               borderRadius: 8,
-              child: SelectableRegion(
-                selectionControls: _selection,
-                contextMenuBuilder: buildBistreSelectableContextMenu,
+              child: BistreSelectableRegion(
                 child: InkText(text, role: InkTextRole.codeBlock),
               ),
             ),
@@ -612,7 +603,7 @@ Widget _overlayModalFrame(
           ),
           const FolioDivider(),
           body.flexible,
-          if (footer case final footerWidget?) footerWidget,
+          ?footer,
         ],
       ),
     ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),

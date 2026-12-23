@@ -15,7 +15,7 @@ import 'subagent_overlay_coordinator.dart';
 /// Subagent Inspector UI (`4A-3`): renders active & completed `sub_run_id` trees,
 /// lifecycle states, `held_by` attribution badges, `spawn_depth`, elapsed time,
 /// per-subagent cost rolled up against the Wallet Shield ceiling, scoped Tier-2
-/// approvals with `Semantics(liveRegion: true)`, 1-click `Stop`/`Continue`,
+/// approvals with sibling `BistreLiveStatus.announcer`, 1-click `Stop`/`Continue`,
 /// Live Child Drawer launcher, and 3-Way Conflict Preview Sheet launcher.
 class SubagentInspectorSection extends StatefulWidget {
   const SubagentInspectorSection({
@@ -41,8 +41,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final tree = buildSubagentTree(widget.subagents);
     final ceilingMicros =
         widget.controller.settings.walletDailyCeilingMicros ?? 0;

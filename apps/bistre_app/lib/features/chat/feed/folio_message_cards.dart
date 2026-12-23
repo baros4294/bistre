@@ -21,7 +21,10 @@ import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 
 export 'earlier_messages_button.dart'
-    show buildPassageBranchPager, buildPassageMenuEntries;
+    show
+        buildPassageBranchPager,
+        buildPassageMenuEntries,
+        buildPassageSpeakButton;
 
 Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
@@ -118,11 +121,11 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.ctrl;
-    final idle = !ctrl.isStreaming;
-    final canSave = idle && !_saving && _text.text.trim().isNotEmpty;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.ctrl,
+        idle = !ctrl.isStreaming,
+        canSave = idle && !_saving && _text.text.trim().isNotEmpty;
     Widget btn(L10nKey key, VoidCallback? onTap, {bool primary = false}) =>
         EngravedButton(
           label: l10n.t(key),
@@ -261,9 +264,9 @@ class StreamingPassageCard extends StatelessWidget {
       valueListenable: controller.liveTurn,
       child: staticHeaderRow,
       builder: (context, turn, cachedHeaderRow) {
-        final hasText = turn?.hasText ?? false;
-        final hasLiveThinking =
-            prefs.showThinkingCards && (turn?.hasThinking ?? false);
+        final hasText = turn?.hasText ?? false,
+            hasLiveThinking =
+                prefs.showThinkingCards && (turn?.hasThinking ?? false);
         final liveThinkingRope = hasLiveThinking ? turn!.thinkingRope : null;
         final liveThinking = hasLiveThinking && liveThinkingRope == null
             ? turn!.thinking
@@ -384,19 +387,17 @@ String middleEllipsis(String name, {int max = 28}) {
 
 /// The icon for a sent file's kind.
 BistreUiIcon attachmentIconFor(String mimeType, String name) {
-  final m = mimeType.toLowerCase();
-  final n = name.toLowerCase();
+  final m = mimeType.toLowerCase(), n = name.toLowerCase();
   if (m.startsWith('audio/')) return BistreUiIcon.audioLines;
   if (m.contains('csv') || m.contains('spreadsheet') || n.endsWith('.xlsx')) {
     return BistreUiIcon.tableGrid;
   }
   if (m.contains('json') ||
       m.contains('javascript') ||
-      m.contains('x-') && m.startsWith('text/')) {
+      (m.contains('x-') && m.startsWith('text/'))) {
     return BistreUiIcon.code;
   }
-  if (m.startsWith('image/')) return BistreUiIcon.eye;
-  return BistreUiIcon.document;
+  return m.startsWith('image/') ? BistreUiIcon.eye : BistreUiIcon.document;
 }
 
 /// A work check core sent while the chat's goal was open: a quiet line, not a message.
@@ -417,15 +418,14 @@ class BackgroundTaskWakeupNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctrl = node == null ? null : SubagentActionsScope.maybeOf(context);
-    if (ctrl != null) {
-      final sub = buildSubagentWakeupNote(context, ctrl, node!);
-      if (sub != null) return sub;
-    }
-    return _feedSystemNote(
-      context,
-      BistreUiIcon.terminal,
-      L10nKey.chatBgTaskWakeupNote,
-    );
+    return (ctrl == null
+            ? null
+            : buildSubagentWakeupNote(context, ctrl, node!)) ??
+        _feedSystemNote(
+          context,
+          BistreUiIcon.terminal,
+          L10nKey.chatBgTaskWakeupNote,
+        );
   }
 }
 

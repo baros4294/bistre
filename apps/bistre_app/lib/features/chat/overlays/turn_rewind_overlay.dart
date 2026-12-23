@@ -8,6 +8,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -160,12 +161,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   }
 
   Widget _padB(double b, Widget c) => BistreSpacing.only(b: b).pad(c);
-  Widget _body(String s, Color c, {bool ellip = false}) => InkText.compact(
-    s,
-    color: c,
-    maxLines: ellip ? 1 : null,
-    overflow: ellip ? TextOverflow.ellipsis : null,
-  );
+  Widget _body(String s, Color c, {bool ellip = false}) =>
+      InkText.compact(s, color: c, singleLine: ellip);
   Widget _meta(String s, Color c) => InkText.caption(s, color: c);
   Widget _btn(
     String lbl,
@@ -183,6 +180,21 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     onPressed: fn,
   );
 
+  String _statusAnnouncement(
+    BistreLocalizationController l,
+    bool blocked,
+    int fileCount,
+  ) {
+    final preview = _loading
+        ? l.t(L10nKey.asyncPanelLoading)
+        : fileCount == 0
+        ? l.t(L10nKey.rewindNoFileChanges)
+        : l.t(L10nKey.rewindFilesCount, {'count': '$fileCount'});
+    return blocked
+        ? l.joinMeta([l.t(L10nKey.rewindActiveRunWarning), preview])
+        : preview;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
@@ -190,9 +202,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final turns = _isCheckpointMode ? const <EngineNode>[] : _userTurns();
     final blocked = ctrl.isStreaming || (_preview?.activeRunBlocking ?? false);
     final files = _preview?.files ?? const <EngineRewindFilePreview>[];
-    const sep = Column(
-      children: [SizedBox(height: 12), FolioDivider(), SizedBox(height: 12)],
-    );
+    final sep = BistreSpacing.symV(12).pad(const FolioDivider());
 
     return BistreModalDialog(
       key: const ValueKey<String>('turn_rewind_modal'),
@@ -207,6 +217,9 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          BistreLiveStatus.announcer(
+            announcement: _statusAnnouncement(l, blocked, files.length),
+          ),
           if (blocked)
             _padB(
               12,

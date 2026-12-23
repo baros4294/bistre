@@ -64,19 +64,19 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final effectivePreset = ctrl.effectiveTrustPreset;
-    final toolsOff = effectivePreset == 'off';
-    final webSearch = ctrl.effectiveWebSearchEndpoint;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller,
+        effectivePreset = ctrl.effectiveTrustPreset,
+        toolsOff = effectivePreset == 'off',
+        webSearch = ctrl.effectiveWebSearchEndpoint,
+        label = l10n.t(L10nKey.chatToolsButton);
     final hasActiveTool =
         (!toolsOff &&
             (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
         ctrl.activeThreadMode == 'plan' ||
         !ctrl.isPersistentMode;
-    final label = l10n.t(L10nKey.chatToolsButton);
 
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -115,15 +115,16 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context), tr = l10n.t;
-    final ctrl = widget.controller;
-    final workspace = ctrl.workspaceRootPath;
-    final effectivePreset = ctrl.effectiveTrustPreset;
-    final toolsOff = effectivePreset == 'off';
-    final webSearch = ctrl.effectiveWebSearchEndpoint;
-    final asst = ctrl.activeAssistant;
-    final hasOverride = ctrl.activeAssistantHasToolOverrides;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        tr = l10n.t;
+    final ctrl = widget.controller,
+        workspace = ctrl.workspaceRootPath,
+        effectivePreset = ctrl.effectiveTrustPreset,
+        toolsOff = effectivePreset == 'off',
+        webSearch = ctrl.effectiveWebSearchEndpoint,
+        asst = ctrl.activeAssistant,
+        hasOverride = ctrl.activeAssistantHasToolOverrides;
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
     const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];

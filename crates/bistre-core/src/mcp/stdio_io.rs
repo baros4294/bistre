@@ -117,10 +117,7 @@ impl StdioTransport {
     ) -> BistreResult<Arc<Self>> {
         let cmd_str = server.command.trim();
         if cmd_str.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "mcp_stdio_command_empty",
-            ));
+            return Err(crate::tool_spill::err_invalid("mcp_stdio_command_empty"));
         }
         crate::mcp_stdio::check_and_record_stdio_start(&server.id, Instant::now())?;
         let mut cmd = no_window_command(cmd_str);

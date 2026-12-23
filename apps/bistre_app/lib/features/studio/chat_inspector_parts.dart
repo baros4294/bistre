@@ -277,12 +277,12 @@ Widget buildInspectorProjectDropdown(
       InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
       BistreDropdown<String>(
         options: [
-          BistreDropdownOption<String>(
+          BistreDropdownOption(
             value: '',
             label: l10n.t(L10nKey.chatInspectorNoProject),
           ),
           for (final p in ctrl.projects)
-            BistreDropdownOption<String>(
+            BistreDropdownOption(
               value: p.id,
               label: p.name,
               leading: BistreUiIcon.folder.glyph(
