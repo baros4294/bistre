@@ -67,12 +67,10 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final effectivePreset = ctrl.effectiveTrustPreset;
-    final toolsOff = effectivePreset == 'off';
-    final webSearch = ctrl.effectiveWebSearchEndpoint;
     final hasActiveTool =
-        (!toolsOff &&
-            (ctrl.workspaceRootPath.isNotEmpty || webSearch.isNotEmpty)) ||
+        (ctrl.effectiveTrustPreset != 'off' &&
+            (ctrl.workspaceRootPath.isNotEmpty ||
+                ctrl.effectiveWebSearchEndpoint.isNotEmpty)) ||
         ctrl.replyPrefill.isNotEmpty ||
         !ctrl.isPersistentMode;
     final label = l10n.t(L10nKey.chatToolsButton);
