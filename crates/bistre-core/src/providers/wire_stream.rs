@@ -29,7 +29,7 @@ use crate::tools::sanitize_tool_call_id;
     reason = "Independent stream lifecycle and usage presence flags."
 )]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct StreamOutcome {
+pub struct StreamOutcome {
     pub full_text: String,
     pub thinking_text: String,
     pub thinking_duration_ms: i64,

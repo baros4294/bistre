@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use bistre_protocol::{EngineEvent, NodeRole, ProviderDialect, ThreadMode, TrustPreset};
+use bistre_protocol::{EngineEvent, NodeRole, ProviderDialect, RunStatus, ThreadMode, TrustPreset};
 use tokio::sync::broadcast;
 
 use super::*;

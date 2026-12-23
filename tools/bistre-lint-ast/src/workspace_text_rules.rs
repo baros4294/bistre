@@ -212,14 +212,28 @@ pub(crate) fn check_prose_text(rel: &str, text: &str, findings: &mut Vec<Finding
                 "Use plain concrete wording.",
             ));
         }
-        if has_non_ascii && !line.is_ascii() && line.chars().any(is_emoji) {
-            findings.push(Finding::error(
-                rel,
-                idx + 1,
-                "writing",
-                format!("[writing] {rel}:{} has an emoji; use words.", idx + 1),
-                "Replace emoji with plain text.",
-            ));
+        if has_non_ascii && !line.is_ascii() {
+            if line.chars().any(is_emoji) {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "writing",
+                    format!("[writing] {rel}:{} has an emoji; use words.", idx + 1),
+                    "Replace emoji with plain text.",
+                ));
+            }
+            if line.contains('\u{2014}') {
+                findings.push(Finding::error(
+                    rel,
+                    idx + 1,
+                    "writing",
+                    format!(
+                        "[writing] {rel}:{} uses an em dash (U+2014); use commas, colons, parentheses, periods, or hyphens instead.",
+                        idx + 1
+                    ),
+                    "Replace the em dash with plain punctuation.",
+                ));
+            }
         }
     }
 }

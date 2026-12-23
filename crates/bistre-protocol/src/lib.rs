@@ -37,6 +37,7 @@ pub mod export_format;
 pub use export_format::{
     format_exported_thread_json, format_thread_export, sanitize_portable_meta,
 };
+pub mod finish;
 mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
@@ -51,6 +52,8 @@ mod queries;
 mod records;
 mod rewind;
 mod rpc_meta;
+pub mod run_machine;
+pub use run_machine::{replay_types, stream_stitch};
 mod search_filter;
 pub mod semver;
 mod settings;

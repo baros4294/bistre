@@ -25,7 +25,7 @@ Summary intro.
 1. SQLite WAL mode is enabled.
 
 ### Dismissed / Working-as-Intended
-- Retry on HTTP 400 — ruled out; malformed tool calls fail closed.
+- Retry on HTTP 400: ruled out; malformed tool calls fail closed.
 - N/A
 
 [provenance: covered=4 msgs (a..d)]
@@ -40,7 +40,7 @@ Summary intro.
     );
     assert_eq!(
         parsed.dismissed,
-        vec!["Retry on HTTP 400 — ruled out; malformed tool calls fail closed."]
+        vec!["Retry on HTTP 400: ruled out; malformed tool calls fail closed."]
     );
 }
 
