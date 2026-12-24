@@ -6537,14 +6537,18 @@ sys.exit(0)
             guard_job.index("name: Install pinned Rust toolchain"),
         )
         self.assertIn(
-            "if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'",
+            "if: steps.ast-bin-cache.outputs.cache-hit != 'true'",
             guard_job,
         )
+        self.assertNotIn("|| needs.plan.outputs.rust_linux == 'true'", guard_job)
         self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
-        self.assertIn("RUST_LINUX: ${{ needs.plan.outputs.rust_linux }}", guard_job)
-        self.assertIn('if [ "$RUST_LINUX" = "true" ]; then', guard_job)
+        self.assertNotIn("cargo fmt --all -- --check", guard_job)
         self.assertIn("bistre-guard-bin-v1-", guard_job)
         self.assertIn("needs.plan.outputs.dart_guard == 'true'", guard_job)
+        self.assertIn('run_par_gate "actionlint"', guard_job)
+        self.assertIn('run_par_gate "zizmor"', guard_job)
+        self.assertIn('run_par_gate "ci_scripts"', guard_job)
+        self.assertIn('run_par_gate "mutants_manifest"', guard_job)
 
         rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
         self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
@@ -6552,6 +6556,7 @@ sys.exit(0)
         self.assertIn("id: guard-bin-cache", rust_lint_job)
         self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
+        self.assertIn("cargo fmt --all -- --check", rust_lint_job)
 
         rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
         self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
@@ -6560,7 +6565,14 @@ sys.exit(0)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)
-        self.assertIn("flutter test --no-pub -j 2 --exclude-tags ffi test/shards/", flutter_job)
+        self.assertIn("shard: [0, 1]", flutter_job)
+        self.assertIn('SHARD_TOTAL: "2"', flutter_job)
+        self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", flutter_job)
+        self.assertIn(
+            'flutter test --no-pub -j 2 --exclude-tags ffi "${shard_files[@]}" --reporter json',
+            flutter_job,
+        )
+        self.assertIn('check-test-runtimes "$report_json"', flutter_job)
         self.assertNotIn("test/gallery_test.dart", flutter_job)
 
         goldens_job = ci_yml.split("  flutter-goldens:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
@@ -6697,6 +6709,65 @@ sys.exit(0)
             )
             self.assertEqual(multi_push["rust_windows"], "true")
             self.assertEqual(multi_push["android"], "true")
+
+    def test_flutter_two_shard_matrix_partitions_all_shards_and_aligns_guard_cache_key(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        expected_guard_key = (
+            "bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-"
+            "${{ hashFiles('tools/bistre_guard/bin/**', 'tools/bistre_guard/lib/**', "
+            "'tools/bistre_guard/pubspec.yaml', 'tools/bistre_i18n/lib/**', "
+            "'tools/bistre_i18n/pubspec.yaml', 'pubspec.lock') }}"
+        )
+        guard_keys = re.findall(r"key:\s*(bistre-guard-bin-v1-[^\n]+)", ci_yml)
+        self.assertEqual(len(guard_keys), 5)
+        for key in guard_keys:
+            self.assertEqual(key.strip(), expected_guard_key)
+            self.assertNotIn("tools/bistre_guard/**", key)
+            self.assertNotIn("tools/bistre_i18n/**", key)
+
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
+        self.assertIn("fail-fast: false", flutter_job)
+        self.assertIn("shard: [0, 1]", flutter_job)
+        gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
+        self.assertIn("- flutter-test", gate_job)
+        self.assertIn('optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"', gate_job)
+
+        shard_dir = REPO_ROOT / "apps" / "bistre_app" / "test" / "shards"
+        all_shards = sorted(p.name for p in shard_dir.glob("*_test.dart"))
+        self.assertEqual(len(all_shards), 4)
+
+        assigned: dict[int, list[str]] = {}
+        for shard_idx in (0, 1):
+            proc = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    (
+                        "set -euo pipefail; "
+                        "mapfile -t all_shards < <(find test/shards -maxdepth 1 -type f -name '*_test.dart' | LC_ALL=C sort); "
+                        "for idx in \"${!all_shards[@]}\"; do "
+                        "  if [ $((idx % SHARD_TOTAL)) -eq \"$SHARD_INDEX\" ]; then "
+                        "    printf '%s\\n' \"${all_shards[$idx]}\"; "
+                        "  fi; "
+                        "done"
+                    ),
+                ],
+                cwd=REPO_ROOT / "apps" / "bistre_app",
+                env={**os.environ, "SHARD_INDEX": str(shard_idx), "SHARD_TOTAL": "2"},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            assigned[shard_idx] = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+        self.assertEqual(len(assigned[0]), 2)
+        self.assertEqual(len(assigned[1]), 2)
+        self.assertEqual(set(assigned[0]) & set(assigned[1]), set())
+        self.assertEqual(
+            sorted(pathlib.Path(p).name for p in assigned[0] + assigned[1]),
+            all_shards,
+        )
 
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,
@@ -7450,6 +7521,47 @@ class PruneCachesTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", prune_job)
         self.assertIn("sparse-checkout: .github/scripts", prune_job)
         self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+
+    def test_dedup_tie_break_and_non_main_branch_eviction_before_main(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        gib = 1024 * 1024 * 1024
+        caches = [
+            {
+                "id": 10,
+                "ref": "refs/heads/main",
+                "key": "bistre-desktop-rust-bin-v1-Linux-1.100.0-aaa",
+                "size_in_bytes": 50_000_000,
+                "created_at": "2026-12-24T10:00:00Z",
+                "last_accessed_at": "2026-12-24T10:00:00Z",
+            },
+            {
+                "id": 12,
+                "ref": "refs/heads/main",
+                "key": "bistre-desktop-rust-bin-v1-Linux-1.100.0-bbb",
+                "size_in_bytes": 50_000_000,
+                "created_at": "2026-12-24T10:00:00Z",
+                "last_accessed_at": "2026-12-24T10:00:00Z",
+            },
+            {
+                "id": 20,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-111",
+                "size_in_bytes": 7 * gib,
+                "created_at": "2026-12-24T09:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 30,
+                "ref": "refs/tags/v2.8.0",
+                "key": "flutter-pub-Linux-tag-entry",
+                "size_in_bytes": 1 * gib,
+                "created_at": "2026-12-24T11:00:00Z",
+                "last_accessed_at": "2026-12-24T11:00:00Z",
+            },
+        ]
+        plan = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan["delete_ids"], [10, 30])
+        self.assertLessEqual(plan["total_after"], prune_caches.CAP_BYTES)
 
 
 class TestWorkflowRunBlockSize(unittest.TestCase):
