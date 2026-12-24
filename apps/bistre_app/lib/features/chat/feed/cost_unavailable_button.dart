@@ -59,31 +59,27 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
       preferAbove: true,
       borderRadius: BistreRadius.r10,
       verticalGap: 6,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BistrePanelHeader(title: l10n.t(L10nKey.chatCostUnavailableTitle)),
-          const SizedBox(height: 4),
-          InkText.compact(
-            l10n.t(L10nKey.chatCostUnavailableBody),
-            color: theme.inkSecondary,
+      child: bistreColumn([
+        BistrePanelHeader(title: l10n.t(L10nKey.chatCostUnavailableTitle)),
+        const SizedBox(height: 4),
+        InkText.compact(
+          l10n.t(L10nKey.chatCostUnavailableBody),
+          color: theme.inkSecondary,
+        ),
+        if (usage.modelId.isNotEmpty || usage.hasTokens) ...[
+          const SizedBox(height: BistreSpacing.s8),
+          InkText.caption(
+            l10n.joinMeta(<String>[
+              if (usage.modelId.isNotEmpty) usage.modelId,
+              if (usage.hasTokens)
+                l10n.t(L10nKey.chatTokensMeta, {
+                  'input': usage.inputTokens,
+                  'output': usage.outputTokens,
+                }),
+            ]),
           ),
-          if (usage.modelId.isNotEmpty || usage.hasTokens) ...[
-            const SizedBox(height: BistreSpacing.s8),
-            InkText.caption(
-              l10n.joinMeta(<String>[
-                if (usage.modelId.isNotEmpty) usage.modelId,
-                if (usage.hasTokens)
-                  l10n.t(L10nKey.chatTokensMeta, {
-                    'input': usage.inputTokens,
-                    'output': usage.outputTokens,
-                  }),
-              ]),
-            ),
-          ],
         ],
-      ),
+      ], start: true),
     );
   }
 }

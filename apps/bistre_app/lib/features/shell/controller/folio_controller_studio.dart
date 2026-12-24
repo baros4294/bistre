@@ -358,57 +358,6 @@ mixin FolioStudioMixin on FolioControllerBase {
     threadId: threadId,
   );
 
-  Future<void> _mutateCatalog(
-    Future<void> Function() action, {
-    bool cron = false,
-    L10nKey? toast,
-  }) => guardVoid(() async {
-    await action();
-    if (cron) {
-      catalog.cronJobs = catalog.pendingDeletes.filterCron(
-        await gateway.listCronJobs(),
-      );
-    } else {
-      catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-        await gateway.listMemoryEntries(),
-      );
-    }
-    if (toast != null) showToast(toast);
-    invalidateContextUsage();
-    notify(StoreMask.catalog);
-  });
-
-  Future<void> addMemoryEntry({
-    required String content,
-    String scope = 'global',
-  }) async {
-    final clean = content.trim();
-    if (clean.isEmpty) return;
-    await _mutateCatalog(
-      () => gateway.upsertMemoryEntry(
-        scope: scope,
-        scopeId: 'default',
-        key: 'note_${DateTime.now().millisecondsSinceEpoch}',
-        content: clean,
-      ),
-      toast: L10nKey.toastSettingsSaved,
-    );
-  }
-
-  Future<void> toggleMemoryPinned(EngineMemoryEntry e) => _mutateCatalog(
-    () => gateway.upsertMemoryEntry(
-      id: e.id,
-      scope: e.scope,
-      scopeId: e.scopeId,
-      key: e.key,
-      content: e.content,
-      pinned: !e.pinned,
-    ),
-  );
-
-  Future<void> deleteMemoryEntry(String id) async =>
-      catalog.pendingDeletes.deleteMemoryEntry(this, id);
-
   Future<String> loadSkillBody(String p) =>
       threadStore.workspaceRootPath.isEmpty
       ? Future<String>.value('')
@@ -418,46 +367,52 @@ mixin FolioStudioMixin on FolioControllerBase {
           '',
         );
 
+  Future<void> _upsertCron(EngineCronJob job, {L10nKey? toast}) =>
+      guardVoid(() async {
+        await gateway.upsertCronJob(job);
+        catalog.cronJobs = catalog.pendingDeletes.filterCron(
+          await gateway.listCronJobs(),
+        );
+        if (toast != null) showToast(toast);
+        invalidateContextUsage();
+        notify(StoreMask.catalog);
+      });
+
   Future<void> createCronJob({
     required String name,
     required String scheduleExpr,
     required String prompt,
-  }) => _mutateCatalog(
-    () => gateway.upsertCronJob(
-      EngineCronJob(
-        name: name.trim(),
-        scheduleExpr: scheduleExpr.trim(),
-        prompt: prompt.trim(),
-        assistantId: activeAssistantId,
-        unattendedPolicy: prefs.settings.unattendedPolicy,
-        // Sandbox auto approves only inside the run's own worktree, so its jobs get one.
-        useWorktree: prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
-      ),
+    String workspaceId = 'default',
+  }) => _upsertCron(
+    EngineCronJob(
+      name: name.trim(),
+      workspaceId: workspaceId,
+      scheduleExpr: scheduleExpr.trim(),
+      prompt: prompt.trim(),
+      assistantId: activeAssistantId,
+      unattendedPolicy: prefs.settings.unattendedPolicy,
+      useWorktree: prefs.settings.unattendedPolicy == 'sandbox_worktree_auto',
     ),
-    cron: true,
     toast: L10nKey.toastSettingsSaved,
   );
 
   Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
-      _mutateCatalog(
-        () => gateway.upsertCronJob(
-          EngineCronJob(
-            id: job.id,
-            name: job.name,
-            workspaceId: job.workspaceId,
-            assistantId: job.assistantId,
-            scheduleExpr: job.scheduleExpr,
-            prompt: job.prompt,
-            mode: job.mode,
-            unattendedPolicy: job.unattendedPolicy,
-            useWorktree: job.useWorktree,
-            enabled: enabled,
-            nextRunMs: job.nextRunMs,
-            lastRunId: job.lastRunId,
-            lastStatus: job.lastStatus,
-          ),
+      _upsertCron(
+        EngineCronJob(
+          id: job.id,
+          name: job.name,
+          workspaceId: job.workspaceId,
+          assistantId: job.assistantId,
+          scheduleExpr: job.scheduleExpr,
+          prompt: job.prompt,
+          mode: job.mode,
+          unattendedPolicy: job.unattendedPolicy,
+          useWorktree: job.useWorktree,
+          enabled: enabled,
+          nextRunMs: job.nextRunMs,
+          lastRunId: job.lastRunId,
+          lastStatus: job.lastStatus,
         ),
-        cron: true,
       );
 
   Future<void> deleteCronJob(String jobId) async =>

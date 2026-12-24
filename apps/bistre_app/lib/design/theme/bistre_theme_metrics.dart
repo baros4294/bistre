@@ -404,10 +404,20 @@ Widget bistreDot(
   ),
 );
 
-/// Shorthand for a tight stretched [Column] (`MainAxisSize.min`, `CrossAxisAlignment.stretch`).
-Widget bistreColumn(List<Widget> children, {double spacing = 0}) => Column(
+/// Shorthand for a tight [Column] (`MainAxisSize.min`), stretched or start-aligned.
+Widget bistreColumn(
+  List<Widget> children, {
+  double spacing = 0,
+  bool start = false,
+}) => Column(
   mainAxisSize: MainAxisSize.min,
-  crossAxisAlignment: CrossAxisAlignment.stretch,
+  crossAxisAlignment: start
+      ? CrossAxisAlignment.start
+      : CrossAxisAlignment.stretch,
   spacing: spacing,
   children: children,
 );
+
+/// Shorthand for a tight [Row] (`MainAxisSize.min`).
+Widget bistreRow(List<Widget> children, {double spacing = 0}) =>
+    Row(mainAxisSize: MainAxisSize.min, spacing: spacing, children: children);

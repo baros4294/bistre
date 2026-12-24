@@ -131,20 +131,15 @@ class SettingsEntityTile extends StatelessWidget {
       children: [
         leading,
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText(
-              label,
-              role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-              color: muted ? theme.inkMuted : theme.inkPrimary,
-              singleLine: true,
-            ),
-            if (subtitle.isNotEmpty)
-              InkText.caption(subtitle, singleLine: true),
-          ],
-        ).exp,
+        bistreColumn([
+          InkText(
+            label,
+            role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+            color: muted ? theme.inkMuted : theme.inkPrimary,
+            singleLine: true,
+          ),
+          if (subtitle.isNotEmpty) InkText.caption(subtitle, singleLine: true),
+        ], start: true).exp,
         if (trailing case final trailing?) ...[
           const SizedBox(width: 8),
           trailing,

@@ -199,54 +199,50 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     }
 
     return BistreSpacing.xy(16, 12).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          wrap(spread: true, [
-            wrap([
-              for (final r in SpendBreakdownRange.values)
-                chip(
-                  r.keyName,
-                  r.labelKey,
-                  _range == r,
-                  () => _selectRange(r),
-                  true,
-                ),
-            ]),
-            WaxSealBadge(
-              key: const ValueKey('spend_breakdown_total_badge'),
-              label: totalLabel,
-              status: badgeStatus,
-              tabularFigures: true,
-            ),
+      bistreColumn([
+        wrap(spread: true, [
+          wrap([
+            for (final r in SpendBreakdownRange.values)
+              chip(
+                r.keyName,
+                r.labelKey,
+                _range == r,
+                () => _selectRange(r),
+                true,
+              ),
           ]),
-          wrap(spread: true, [
-            wrap([
-              for (final g in SpendBreakdownGrouping.values)
-                chip(
-                  g.keyName,
-                  g.labelKey,
-                  _group == g,
-                  () => setState(() => _group = g),
-                  false,
-                ),
-            ]),
-            wrap([
-              for (final (fmt, lbl) in const [
-                ('csv', L10nKey.settingsBudgetExportCsv),
-                ('json', L10nKey.settingsBudgetExportJson),
-              ])
-                EngravedButton(
-                  key: ValueKey<String>('spend_export_$fmt'),
-                  label: _l.t(lbl),
-                  compact: true,
-                  onPressed: () => unawaited(_exportLedger(fmt)),
-                ),
-            ]),
+          WaxSealBadge(
+            key: const ValueKey('spend_breakdown_total_badge'),
+            label: totalLabel,
+            status: badgeStatus,
+            tabularFigures: true,
+          ),
+        ]),
+        wrap(spread: true, [
+          wrap([
+            for (final g in SpendBreakdownGrouping.values)
+              chip(
+                g.keyName,
+                g.labelKey,
+                _group == g,
+                () => setState(() => _group = g),
+                false,
+              ),
           ]),
-        ],
-      ),
+          wrap([
+            for (final (fmt, lbl) in const [
+              ('csv', L10nKey.settingsBudgetExportCsv),
+              ('json', L10nKey.settingsBudgetExportJson),
+            ])
+              EngravedButton(
+                key: ValueKey<String>('spend_export_$fmt'),
+                label: _l.t(lbl),
+                compact: true,
+                onPressed: () => unawaited(_exportLedger(fmt)),
+              ),
+          ]),
+        ]),
+      ], spacing: 8),
     );
   }
 
@@ -407,45 +403,37 @@ class BudgetTodaySpendCard extends StatelessWidget {
       padding: const EdgeInsetsDirectional.all(20),
       borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.shield),
-                  SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                    role: InkTextRole.titleMedium,
-                  ).flexible,
-                ],
-              ),
-              WaxSealBadge(
-                label: spendBadgeLabel,
-                status: isUnlimited || !warn
-                    ? WaxSealStatus.ok
-                    : WaxSealStatus.error,
-                tabularFigures: true,
-              ),
-            ],
-          ),
-          if (!isUnlimited)
-            FolioProgressBar(
-              progress: ratio,
-              height: 6,
-              color: warn ? theme.statusErr : theme.accentBrass,
-              reduceMotionOverride: reduceMotionOverride,
+      child: bistreColumn([
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            bistreRow([
+              const BistreIcon.accent(BistreUiIcon.shield),
+              SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                role: InkTextRole.titleMedium,
+              ).flexible,
+            ], spacing: 8),
+            WaxSealBadge(
+              label: spendBadgeLabel,
+              status: isUnlimited || !warn
+                  ? WaxSealStatus.ok
+                  : WaxSealStatus.error,
+              tabularFigures: true,
             ),
-        ],
-      ),
+          ],
+        ),
+        if (!isUnlimited)
+          FolioProgressBar(
+            progress: ratio,
+            height: 6,
+            color: warn ? theme.statusErr : theme.accentBrass,
+            reduceMotionOverride: reduceMotionOverride,
+          ),
+      ], spacing: 12),
     );
   }
 }

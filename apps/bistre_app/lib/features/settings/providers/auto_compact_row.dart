@@ -86,29 +86,25 @@ class _AutoCompactRowState extends State<AutoCompactRow> {
     return BistreSettingRow(
       anchorKey: 'providers.auto_compact',
       label: label,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: BistreSpacing.s4,
-        children: [
-          SizedBox(
-            width: textScaledWidth(context, 68),
-            child: QuillInput(
-              controller: _box,
-              focusNode: _focus,
-              placeholder: '',
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              semanticsLabel: label,
-              onSubmitted: _applyBox,
-            ),
+      trailing: bistreRow([
+        SizedBox(
+          width: textScaledWidth(context, 68),
+          child: QuillInput(
+            controller: _box,
+            focusNode: _focus,
+            placeholder: '',
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            semanticsLabel: label,
+            onSubmitted: _applyBox,
           ),
-          InkText.caption(
-            l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
-            color: theme.inkSecondary,
-          ),
-        ],
-      ),
+        ),
+        InkText.caption(
+          l10n.t(L10nKey.settingsDefaultModelsAutoCompactUnit),
+          color: theme.inkSecondary,
+        ),
+      ], spacing: BistreSpacing.s4),
       bottom: BistreSlider(
         value: shown.toDouble(),
         min: kAutoCompactMinPercent.toDouble(),

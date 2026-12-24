@@ -165,48 +165,45 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
       subtitle: l10n.t(L10nKey.providerMultiKeyHint),
       children: [
         const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (storedKeys.isNotEmpty) ...[
-                for (var i = 0; i < storedKeys.length; i++) ...[
-                  _buildStoredKeyRow(l10n, i),
-                  const SizedBox(height: 6),
-                ],
+          bistreColumn([
+            if (storedKeys.isNotEmpty) ...[
+              for (var i = 0; i < storedKeys.length; i++) ...[
+                _buildStoredKeyRow(l10n, i),
                 const SizedBox(height: 6),
               ],
-              QuillInput(
-                key: const Key('provider_api_key_input'),
-                controller: apiKeyCtrl,
-                focusNode: apiKeyFocus,
-                placeholder: l10n.t(
-                  storedKeys.isEmpty
-                      ? L10nKey.providerFieldApiKeyPlaceholder
-                      : L10nKey.providerKeyAddPlaceholder,
-                ),
-                semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
-                maxLines: showKey ? 3 : 1,
-                obscureText: !showKey,
-                submitOnEnter: false,
-                textDirection: TextDirection.ltr,
-                onSubmitted: () {},
-                trailing: BistreIconButton(
-                  icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                  size: 16,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(
-                    showKey
-                        ? L10nKey.providerActionHideKey
-                        : L10nKey.providerActionShowKey,
-                  ),
-                  onPressed: onToggleShowKey,
-                ),
-              ),
-              const SizedBox(height: 10),
-              // Wraps: both labels side by side do not fit a phone at 200% text.
-              _buildActions(l10n),
+              const SizedBox(height: 6),
             ],
-          ),
+            QuillInput(
+              key: const Key('provider_api_key_input'),
+              controller: apiKeyCtrl,
+              focusNode: apiKeyFocus,
+              placeholder: l10n.t(
+                storedKeys.isEmpty
+                    ? L10nKey.providerFieldApiKeyPlaceholder
+                    : L10nKey.providerKeyAddPlaceholder,
+              ),
+              semanticsLabel: l10n.t(L10nKey.providerFieldApiKey),
+              maxLines: showKey ? 3 : 1,
+              obscureText: !showKey,
+              submitOnEnter: false,
+              textDirection: TextDirection.ltr,
+              onSubmitted: () {},
+              trailing: BistreIconButton(
+                icon: showKey ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 16,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  showKey
+                      ? L10nKey.providerActionHideKey
+                      : L10nKey.providerActionShowKey,
+                ),
+                onPressed: onToggleShowKey,
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Wraps: both labels side by side do not fit a phone at 200% text.
+            _buildActions(l10n),
+          ]),
         ),
       ],
     );

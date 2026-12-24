@@ -227,49 +227,43 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
 
     return FolioSurface(
       padding: EdgeInsetsDirectional.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SelectionContainer.disabled(
-            child: BistreInteractive(
-              semanticsLabel: label,
-              expanded: _open,
-              pressScale: 1.0,
-              focusBorderRadius: 0,
-              onTap: _toggle,
-              builder: (_, hovered, _) => bistrePanel(
-                hovered ? theme.hoverTint : null,
-                padding: BistreSpacing.steb(12, 8, 12, 8),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                        .glyph(13, theme.inkSecondary),
-                    InlineRichText(
-                      text: label,
-                      baseStyle: BistreTypography.labelStrong(
-                        theme.inkPrimary,
-                        config: theme.typography,
-                      ),
-                    ).exp,
-                  ],
-                ),
+      child: bistreColumn([
+        SelectionContainer.disabled(
+          child: BistreInteractive(
+            semanticsLabel: label,
+            expanded: _open,
+            pressScale: 1.0,
+            focusBorderRadius: 0,
+            onTap: _toggle,
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              padding: BistreSpacing.steb(12, 8, 12, 8),
+              child: Row(
+                spacing: 8,
+                children: [
+                  (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                      .glyph(13, theme.inkSecondary),
+                  InlineRichText(
+                    text: label,
+                    baseStyle: BistreTypography.labelStrong(
+                      theme.inkPrimary,
+                      config: theme.typography,
+                    ),
+                  ).exp,
+                ],
               ),
             ),
           ),
-          DisclosureReveal(
-            open: _open,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const FolioDivider(),
-                (const EdgeInsetsDirectional.all(BistreSpacing.s12))
-                    .pad(widget.child),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+        DisclosureReveal(
+          open: _open,
+          child: bistreColumn([
+            const FolioDivider(),
+            (const EdgeInsetsDirectional.all(BistreSpacing.s12))
+                .pad(widget.child),
+          ]),
+        ),
+      ]),
     );
   }
 }

@@ -97,19 +97,16 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
           )
         : null;
     if (!hasExtend) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          dot,
-          const SizedBox(width: 9),
-          text,
-          if (action != null) ...[
-            const SizedBox(width: BistreSpacing.s8),
-            action,
-          ],
-          if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
+      return bistreRow([
+        dot,
+        const SizedBox(width: 9),
+        text,
+        if (action != null) ...[
+          const SizedBox(width: BistreSpacing.s8),
+          action,
         ],
-      );
+        if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
+      ]);
     }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,

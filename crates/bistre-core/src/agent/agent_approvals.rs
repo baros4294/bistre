@@ -33,16 +33,16 @@ pub(crate) struct PendingApproval {
 /// Returns `true` when `key` affects trust preset, tool permissions, workspace roots, or MCP
 /// configuration so cached permits and chat grants must be invalidated.
 pub(crate) fn is_policy_meta_key(key: &str) -> bool {
-    const KEYS: &[&str] = &[
-        "agent.workspace_root",
-        "agent.workspace_folders",
-        "agent.web_search",
-        "agent.tool_permissions",
-        "agent.shell_prefix_allowlist",
-        "agent.mcp_servers",
-        "settings.ui_prefs",
-    ];
-    KEYS.contains(&key) || key.starts_with("assistant.tools:")
+    matches!(
+        key,
+        "agent.workspace_root"
+            | "agent.workspace_folders"
+            | "agent.web_search"
+            | "agent.tool_permissions"
+            | "agent.shell_prefix_allowlist"
+            | "agent.mcp_servers"
+            | "settings.ui_prefs"
+    ) || key.starts_with("assistant.tools:")
 }
 
 /// Invalidates both active permits and remembered chat grants when policy or workspace roots
@@ -133,21 +133,17 @@ pub(crate) struct ApprovalMemory {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum ChatGrant {
-    ExactCall {
-        thread_id: String,
-        tool: String,
-        args_digest: String,
-    },
-    Scoped {
-        thread_id: String,
-        tool: String,
-        scope: String,
-    },
-    AnyArguments {
-        thread_id: String,
-        tool: String,
-    },
+enum GrantKind {
+    ExactCall(String),
+    Scoped(String),
+    AnyArguments,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ChatGrant {
+    thread_id: String,
+    tool: String,
+    kind: GrantKind,
 }
 
 /// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
@@ -177,10 +173,16 @@ fn grant_scope(tool: &str, args: &Value, workspace_root: Option<&Path>) -> Optio
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct RunDenial {
-    run_id: String,
-    tool: String,
-    args_digest: String,
+struct RunDenial(String, String, String);
+
+impl RunDenial {
+    fn new(run_id: &str, tool: &str, args: &Value) -> Self {
+        Self(
+            run_id.to_owned(),
+            tool.to_owned(),
+            crate::approval::args_digest(args),
+        )
+    }
 }
 
 impl ApprovalMemory {
@@ -201,25 +203,18 @@ impl ApprovalMemory {
         if self.is_full() {
             return false;
         }
-        let grant = if let Some(scope) = grant_scope(tool, args, workspace_root) {
-            ChatGrant::Scoped {
-                thread_id: thread_id.to_owned(),
-                tool: tool.to_owned(),
-                scope,
-            }
+        let kind = if let Some(scope) = grant_scope(tool, args, workspace_root) {
+            GrantKind::Scoped(scope)
         } else if risk == ToolRiskTier::Tier0ReadOnly {
-            ChatGrant::AnyArguments {
-                thread_id: thread_id.to_owned(),
-                tool: tool.to_owned(),
-            }
+            GrantKind::AnyArguments
         } else {
-            ChatGrant::ExactCall {
-                thread_id: thread_id.to_owned(),
-                tool: tool.to_owned(),
-                args_digest: crate::approval::args_digest(args),
-            }
+            GrantKind::ExactCall(crate::approval::args_digest(args))
         };
-        self.grants.insert(grant);
+        self.grants.insert(ChatGrant {
+            thread_id: thread_id.to_owned(),
+            tool: tool.to_owned(),
+            kind,
+        });
         true
     }
 
@@ -231,58 +226,38 @@ impl ApprovalMemory {
         args: &Value,
         workspace_root: Option<&Path>,
     ) -> bool {
-        let scoped_hit = grant_scope(tool, args, workspace_root).is_some_and(|scope| {
-            self.grants.contains(&ChatGrant::Scoped {
+        let has = |kind| {
+            self.grants.contains(&ChatGrant {
                 thread_id: thread_id.to_owned(),
                 tool: tool.to_owned(),
-                scope,
+                kind,
             })
-        });
-        scoped_hit
-            || self.grants.contains(&ChatGrant::AnyArguments {
-                thread_id: thread_id.to_owned(),
-                tool: tool.to_owned(),
-            })
-            || self.grants.contains(&ChatGrant::ExactCall {
-                thread_id: thread_id.to_owned(),
-                tool: tool.to_owned(),
-                args_digest: crate::approval::args_digest(args),
-            })
+        };
+        grant_scope(tool, args, workspace_root).is_some_and(|s| has(GrantKind::Scoped(s)))
+            || has(GrantKind::AnyArguments)
+            || has(GrantKind::ExactCall(crate::approval::args_digest(args)))
     }
 
     /// Remembers a denial of this exact call for the rest of `run_id`.
     pub(crate) fn deny(&mut self, run_id: &str, tool: &str, args: &Value) {
-        if self.is_full() {
-            return;
+        if !self.is_full() {
+            self.denials.insert(RunDenial::new(run_id, tool, args));
         }
-        self.denials.insert(RunDenial {
-            run_id: run_id.to_owned(),
-            tool: tool.to_owned(),
-            args_digest: crate::approval::args_digest(args),
-        });
     }
 
     /// Whether this exact call was already denied in `run_id`.
     pub(crate) fn was_denied(&self, run_id: &str, tool: &str, args: &Value) -> bool {
-        self.denials.contains(&RunDenial {
-            run_id: run_id.to_owned(),
-            tool: tool.to_owned(),
-            args_digest: crate::approval::args_digest(args),
-        })
+        self.denials.contains(&RunDenial::new(run_id, tool, args))
     }
 
     /// Forgets the denials of a finished run.
     pub(crate) fn end_run(&mut self, run_id: &str) {
-        self.denials.retain(|d| d.run_id != run_id);
+        self.denials.retain(|d| d.0 != run_id);
     }
 
     /// Forgets every grant of a deleted chat.
     pub(crate) fn forget_thread(&mut self, thread_id: &str) {
-        self.grants.retain(|g| match g {
-            ChatGrant::ExactCall { thread_id: t, .. }
-            | ChatGrant::Scoped { thread_id: t, .. }
-            | ChatGrant::AnyArguments { thread_id: t, .. } => t != thread_id,
-        });
+        self.grants.retain(|g| g.thread_id != thread_id);
     }
 
     /// Clears every remembered chat grant across all threads (on trust/policy/workspace change).
@@ -322,6 +297,16 @@ fn approved_hooks_digest(storage: &StorageHandle, ws: &Path) -> BistreResult<Opt
     storage.get_kv_meta(&crate::hooks::hooks_approval_key(ws))
 }
 
+fn emit_hooks_approval_required(events_tx: &broadcast::Sender<EngineEvent>) {
+    emit(
+        events_tx,
+        EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::HooksApprovalRequired,
+            detail_code: None,
+        },
+    );
+}
+
 /// Runs the pre-tool hooks for `tool` and returns why the call must not run, if it must not.
 pub(crate) async fn pre_tool_hook_verdict(
     storage: &StorageHandle,
@@ -348,13 +333,7 @@ pub(crate) async fn pre_tool_hook_verdict(
     {
         Ok(crate::hooks::HookRun::None) => None,
         Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
+            emit_hooks_approval_required(events_tx);
             Some(
                 "Workspace hooks in .bistre/hooks.json are not approved yet, so this call was not run."
                     .to_owned(),
@@ -453,15 +432,7 @@ pub(crate) async fn run_end_hooks_for_thread(
     };
     match crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await {
         Ok(crate::hooks::HookRun::None) => {}
-        Ok(crate::hooks::HookRun::NotApproved) => {
-            emit(
-                events_tx,
-                EngineEvent::DiagnosticRaised {
-                    key: DiagnosticKey::HooksApprovalRequired,
-                    detail_code: None,
-                },
-            );
-        }
+        Ok(crate::hooks::HookRun::NotApproved) => emit_hooks_approval_required(events_tx),
         Ok(crate::hooks::HookRun::Ran(results)) => {
             for r in results.iter().filter(|r| !r.ok) {
                 tracing::warn!(
@@ -511,18 +482,17 @@ mod tests {
 
     #[test]
     fn grant_scope_blocks_interpreters_metachars_and_mutating_subcommands() {
-        assert_eq!(
-            grant_scope(
-                "shell",
-                &json!({"command": "cargo test -p bistre-core"}),
-                None
-            ),
-            Some("cargo test".to_owned())
-        );
-        assert_eq!(
-            grant_scope("shell", &json!({"command": "git status"}), None),
-            Some("git status".to_owned())
-        );
+        for (cmd, expected) in [
+            ("cargo test -p bistre-core", "cargo test"),
+            ("git status", "git status"),
+            ("git branch -a", "git branch"),
+            ("git tag -l v1.0.0", "git tag"),
+        ] {
+            assert_eq!(
+                grant_scope("shell", &json!({"command": cmd}), None),
+                Some(expected.to_owned())
+            );
+        }
         for cmd in [
             "python -c 'print(1)'",
             "powershell -c whoami",
@@ -533,6 +503,17 @@ mod tests {
             "./git status",
             "git diff --output=/tmp/pwn",
             "cargo test --config net.offline=true",
+            "git branch -D test-branch",
+            "git branch -d test-branch",
+            "git branch -f main HEAD",
+            "git branch -m main other",
+            "git branch new-branch",
+            "git branch --delete test-branch",
+            "git branch --set-upstream-to=origin/main",
+            "git tag -d v0.0.1-test",
+            "git tag -f v0.0.1-test",
+            "git tag -a v0.0.2",
+            "git tag new-tag",
         ] {
             assert_eq!(grant_scope("shell", &json!({"command": cmd}), None), None);
         }
@@ -564,5 +545,35 @@ mod tests {
                 None
             )
         );
+    }
+
+    #[test]
+    fn approval_memory_end_run_and_forget_thread_isolate_targets() {
+        let mut memory = ApprovalMemory::default();
+        let args = json!({"command": "git status"});
+
+        memory.deny("run-1", "shell", &args);
+        memory.deny("run-2", "shell", &args);
+        memory.end_run("run-1");
+        assert!(!memory.was_denied("run-1", "shell", &args));
+        assert!(memory.was_denied("run-2", "shell", &args));
+
+        assert!(memory.grant(
+            "thread-1",
+            "shell",
+            &args,
+            ToolRiskTier::Tier0ReadOnly,
+            None
+        ));
+        assert!(memory.grant(
+            "thread-2",
+            "shell",
+            &args,
+            ToolRiskTier::Tier0ReadOnly,
+            None
+        ));
+        memory.forget_thread("thread-1");
+        assert!(!memory.is_granted("thread-1", "shell", &args, None));
+        assert!(memory.is_granted("thread-2", "shell", &args, None));
     }
 }

@@ -47,57 +47,53 @@ Widget buildSubagentDrawerHeader(
   required VoidCallback onClose,
   VoidCallback? onOpenConflict,
 }) => BistreSpacing.only(s: 14, t: 12, e: 10, b: 10).pad(
-  Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
-      BistrePanelHeader(
-        title: l10n.t(L10nKey.subagentDrawerTitle),
-        badge: buildSubagentControlButton(
-          l10n,
-          run,
-          busy: sendingControl,
-          onPressed: () =>
-              unawaited(onControl(run.isActive ? 'stop' : 'continue')),
-        ),
-        badgeGap: 6,
-        trailing: bistreCloseButton(
-          l10n.t(L10nKey.subagentDrawerClose),
-          onClose,
-          size: 14,
-          dimension: 32,
-        ),
-        trailingGap: 6,
+  bistreColumn([
+    BistrePanelHeader(
+      title: l10n.t(L10nKey.subagentDrawerTitle),
+      badge: buildSubagentControlButton(
+        l10n,
+        run,
+        busy: sendingControl,
+        onPressed: () =>
+            unawaited(onControl(run.isActive ? 'stop' : 'continue')),
       ),
-      Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final (k, c) in [
-            (subagentProfileKey(run), theme.inkSecondary),
-            (
-              subagentStatusKey(run.status),
-              subagentStatusColor(theme, run.status),
-            ),
-            if (subagentHeldByKey(run.heldBy) case final h?)
-              (h, theme.accentBrass),
-          ])
-            InkText.caption(l10n.t(k), color: c),
-          if (run.hasPendingWorktreeReview && onOpenConflict != null)
-            EngravedButton(
-              label: l10n.t(
-                run.isReviewPending
-                    ? L10nKey.subagentReviewOpen
-                    : L10nKey.subagentConflictOpen,
-              ),
-              compact: true,
-              onPressed: onOpenConflict,
-            ),
-        ],
+      badgeGap: 6,
+      trailing: bistreCloseButton(
+        l10n.t(L10nKey.subagentDrawerClose),
+        onClose,
+        size: 14,
+        dimension: 32,
       ),
-    ],
-  ),
+      trailingGap: 6,
+    ),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (k, c) in [
+          (subagentProfileKey(run), theme.inkSecondary),
+          (
+            subagentStatusKey(run.status),
+            subagentStatusColor(theme, run.status),
+          ),
+          if (subagentHeldByKey(run.heldBy) case final h?)
+            (h, theme.accentBrass),
+        ])
+          InkText.caption(l10n.t(k), color: c),
+        if (run.hasPendingWorktreeReview && onOpenConflict != null)
+          EngravedButton(
+            label: l10n.t(
+              run.isReviewPending
+                  ? L10nKey.subagentReviewOpen
+                  : L10nKey.subagentConflictOpen,
+            ),
+            compact: true,
+            onPressed: onOpenConflict,
+          ),
+      ],
+    ),
+  ], spacing: 6),
 );
 
 /// Pinned inline error banner pairing a geometric [BistreStatusMark], localized
@@ -185,41 +181,38 @@ class SubagentStepRow extends StatelessWidget {
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
     return BistreSpacing.only(b: 8).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: PressableArea(
-              label: l.joinMeta([stepTitle, sub, sLabel]),
-              expanded: open,
-              onPressed: onToggle,
-              child: Row(
-                spacing: 8,
-                children: [
-                  BistreStatusMark(
-                    shape: BistreStatusShape.dot,
-                    color: sColor,
-                    size: 7,
-                  ),
-                  InkText.compact(
-                    l.joinMeta([stepTitle, sub]),
-                    singleLine: true,
-                  ).exp,
-                  InkText.caption(sLabel, color: sColor, singleLine: true),
-                  BistreIcon(
-                    open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                    size: 12,
-                    color: t.inkMuted,
-                  ),
-                ],
-              ).constrain(minHeight: 36),
-            ),
+      bistreColumn([
+        PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: PressableArea(
+            label: l.joinMeta([stepTitle, sub, sLabel]),
+            expanded: open,
+            onPressed: onToggle,
+            child: Row(
+              spacing: 8,
+              children: [
+                BistreStatusMark(
+                  shape: BistreStatusShape.dot,
+                  color: sColor,
+                  size: 7,
+                ),
+                InkText.compact(
+                  l.joinMeta([stepTitle, sub]),
+                  singleLine: true,
+                ).exp,
+                InkText.caption(sLabel, color: sColor, singleLine: true),
+                BistreIcon(
+                  open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                  size: 12,
+                  color: t.inkMuted,
+                ),
+              ],
+            ).constrain(minHeight: 36),
           ),
-          DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
-        ],
-      ),
+        ),
+        DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
+      ]),
     );
   }
 
@@ -227,26 +220,22 @@ class SubagentStepRow extends StatelessWidget {
     BistreThemeData t,
     BistreLocalizationController l,
   ) => BistreSpacing.only(s: 15, t: 4).pad(
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
-        if (loading)
-          BistreLiveStatus(
-            announcement: l.t(L10nKey.asyncPanelLoading),
-            child: const FolioSkeletonRows(rowCount: 2),
-          )
-        else if (errorMessage case final err? when err.isNotEmpty)
-          SubagentInlineErrorBanner(message: err, onRetry: onRetry)
-        else if (entries == null)
-          InkText.caption(
-            l.t(L10nKey.subagentDrawerExpandStep),
-            color: t.inkMuted,
-          )
-        else
-          for (final entry in entries!) _buildEntrySlice(t, l, entry),
-      ],
-    ),
+    bistreColumn([
+      if (loading)
+        BistreLiveStatus(
+          announcement: l.t(L10nKey.asyncPanelLoading),
+          child: const FolioSkeletonRows(rowCount: 2),
+        )
+      else if (errorMessage case final err? when err.isNotEmpty)
+        SubagentInlineErrorBanner(message: err, onRetry: onRetry)
+      else if (entries == null)
+        InkText.caption(
+          l.t(L10nKey.subagentDrawerExpandStep),
+          color: t.inkMuted,
+        )
+      else
+        for (final entry in entries!) _buildEntrySlice(t, l, entry),
+    ], spacing: 6),
   );
 
   Widget _buildEntrySlice(
@@ -261,10 +250,8 @@ class SubagentStepRow extends StatelessWidget {
     };
     return subagentSurfaceBox(
       t,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
+      child: bistreColumn(
+        [
           if (actorBadge != null)
             InkText.caption(actorBadge, color: t.accentBrass),
           InkText(
@@ -280,6 +267,8 @@ class SubagentStepRow extends StatelessWidget {
               color: t.inkMuted,
             ),
         ],
+        spacing: 4,
+        start: true,
       ),
     );
   }
@@ -311,45 +300,41 @@ class SubagentDirectComposer extends StatelessWidget {
           : L10nKey.subagentComposerPlaceholderStopped,
     );
     return const EdgeInsetsDirectional.all(12).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          QuillInput(
-            controller: controller,
-            focusNode: focusNode,
-            placeholder: hint,
-            semanticsLabel: hint,
-            onSubmitted: onSubmit,
-            maxLines: 3,
-            compact: true,
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            children: [
-              for (final (k, pri, fn) in [
-                if (run.isActive) ...[
-                  (L10nKey.subagentActionSteer, false, onSubmit),
-                  (
-                    L10nKey.subagentActionInterruptContinue,
-                    true,
-                    () => onSubmit(interrupt: true),
-                  ),
-                ] else
-                  (L10nKey.subagentActionRedirect, true, onSubmit),
-              ])
-                EngravedButton(
-                  label: l10n.t(k),
-                  compact: true,
-                  primary: pri,
-                  onPressed: sendingControl ? null : fn,
+      bistreColumn([
+        QuillInput(
+          controller: controller,
+          focusNode: focusNode,
+          placeholder: hint,
+          semanticsLabel: hint,
+          onSubmitted: onSubmit,
+          maxLines: 3,
+          compact: true,
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.end,
+          children: [
+            for (final (k, pri, fn) in [
+              if (run.isActive) ...[
+                (L10nKey.subagentActionSteer, false, onSubmit),
+                (
+                  L10nKey.subagentActionInterruptContinue,
+                  true,
+                  () => onSubmit(interrupt: true),
                 ),
-            ],
-          ),
-        ],
-      ),
+              ] else
+                (L10nKey.subagentActionRedirect, true, onSubmit),
+            ])
+              EngravedButton(
+                label: l10n.t(k),
+                compact: true,
+                primary: pri,
+                onPressed: sendingControl ? null : fn,
+              ),
+          ],
+        ),
+      ], spacing: 8),
     );
   }
 }

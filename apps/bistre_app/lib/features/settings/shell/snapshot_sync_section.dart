@@ -203,96 +203,87 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
     final isS3 = _backend == 's3';
     final savedHint = _l.t(L10nKey.settingsSyncSecretSavedHint);
     return BistreSpacing.steb(16, 16, 16, 6).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      bistreColumn([
+        _field(
+          'sync.endpoint',
+          L10nKey.settingsSyncEndpoint,
+          _SyncField.endpoint,
+          placeholder: _l.t(L10nKey.settingsSyncEndpointPlaceholder),
+        ),
+        if (isS3) ...[
           _field(
-            'sync.endpoint',
-            L10nKey.settingsSyncEndpoint,
-            _SyncField.endpoint,
-            placeholder: _l.t(L10nKey.settingsSyncEndpointPlaceholder),
-          ),
-          if (isS3) ...[
-            _field(
-              'sync.bucket',
-              L10nKey.settingsSyncBucket,
-              _SyncField.bucket,
-              placeholder: 'my-bistre-snapshots',
-            ),
-            _field(
-              'sync.region',
-              L10nKey.settingsSyncRegion,
-              _SyncField.region,
-              placeholder: 'us-east-1',
-            ),
-          ],
-          _field(
-            'sync.prefix',
-            L10nKey.settingsSyncPrefix,
-            _SyncField.prefix,
-            placeholder: _l.t(L10nKey.settingsSyncPrefixPlaceholder),
+            'sync.bucket',
+            L10nKey.settingsSyncBucket,
+            _SyncField.bucket,
+            placeholder: 'my-bistre-snapshots',
           ),
           _field(
-            'sync.username',
-            isS3 ? L10nKey.settingsSyncAccessKey : L10nKey.settingsSyncUsername,
-            _SyncField.username,
-          ),
-          _field(
-            'sync.secret',
-            isS3 ? L10nKey.settingsSyncSecretKey : L10nKey.settingsSyncPassword,
-            _SyncField.secret,
-            placeholder: cfg.hasCredentials ? savedHint : '',
-            obscure: true,
-          ),
-          _field(
-            'sync.passphrase',
-            L10nKey.settingsSyncPassphrase,
-            _SyncField.passphrase,
-            placeholder: cfg.hasCachedPassphrase
-                ? savedHint
-                : _l.t(L10nKey.settingsSyncPassphrasePlaceholder),
-            obscure: true,
+            'sync.region',
+            L10nKey.settingsSyncRegion,
+            _SyncField.region,
+            placeholder: 'us-east-1',
           ),
         ],
-      ),
+        _field(
+          'sync.prefix',
+          L10nKey.settingsSyncPrefix,
+          _SyncField.prefix,
+          placeholder: _l.t(L10nKey.settingsSyncPrefixPlaceholder),
+        ),
+        _field(
+          'sync.username',
+          isS3 ? L10nKey.settingsSyncAccessKey : L10nKey.settingsSyncUsername,
+          _SyncField.username,
+        ),
+        _field(
+          'sync.secret',
+          isS3 ? L10nKey.settingsSyncSecretKey : L10nKey.settingsSyncPassword,
+          _SyncField.secret,
+          placeholder: cfg.hasCredentials ? savedHint : '',
+          obscure: true,
+        ),
+        _field(
+          'sync.passphrase',
+          L10nKey.settingsSyncPassphrase,
+          _SyncField.passphrase,
+          placeholder: cfg.hasCachedPassphrase
+              ? savedHint
+              : _l.t(L10nKey.settingsSyncPassphrasePlaceholder),
+          obscure: true,
+        ),
+      ]),
     );
   }
 
   Widget _buildConflictBanner(EngineRemoteSyncManifest conflict) => ColoredBox(
     color: _t.bgSurface.withValues(alpha: 0.55),
     child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          InkText.caption(
-            _l.t(L10nKey.settingsSyncConflictBanner, {
-              'rev': conflict.revision,
-              'device': conflict.deviceId,
-            }),
-            color: _t.statusWarn,
+      bistreColumn([
+        InkText.caption(
+          _l.t(L10nKey.settingsSyncConflictBanner, {
+            'rev': conflict.revision,
+            'device': conflict.deviceId,
+          }),
+          color: _t.statusWarn,
+        ),
+        BistreActionBar(
+          primary: _btn(
+            'sync.conflict.pull',
+            L10nKey.settingsSyncPull,
+            _sync.busy || widget.controller.hasAnyActiveRun
+                ? null
+                : () => unawaited(_pull()),
+            primary: true,
           ),
-          BistreActionBar(
-            primary: _btn(
-              'sync.conflict.pull',
-              L10nKey.settingsSyncPull,
-              _sync.busy || widget.controller.hasAnyActiveRun
-                  ? null
-                  : () => unawaited(_pull()),
-              primary: true,
+          secondary: [
+            _btn(
+              'sync.conflict.force',
+              L10nKey.settingsSyncForceOverwrite,
+              _sync.busy ? null : () => unawaited(_push(forceOverwrite: true)),
             ),
-            secondary: [
-              _btn(
-                'sync.conflict.force',
-                L10nKey.settingsSyncForceOverwrite,
-                _sync.busy
-                    ? null
-                    : () => unawaited(_push(forceOverwrite: true)),
-              ),
-            ],
-          ),
-        ],
-      ),
+          ],
+        ),
+      ], spacing: 10),
     ),
   );
 

@@ -163,36 +163,32 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     return BistreSpacing.symV(10).pad(
       FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.chatCompactedTitle),
-              titleColor: theme.accentBrass,
-              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+        child: bistreColumn([
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatCompactedTitle),
+            titleColor: theme.accentBrass,
+            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          ),
+          if (editing)
+            QuillInput(
+              controller: editCtrl,
+              focusNode: editFocus,
+              placeholder: l10n.t(L10nKey.chatCompactedTitle),
+              semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
+              maxLines: 12,
+              submitOnEnter: false,
+              onSubmitted: canSave ? () => unawaited(_save()) : () {},
+            )
+          else
+            InkText.compact(widget.node.content, color: theme.inkSecondary),
+          if (actions.isNotEmpty)
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: actions,
             ),
-            if (editing)
-              QuillInput(
-                controller: editCtrl,
-                focusNode: editFocus,
-                placeholder: l10n.t(L10nKey.chatCompactedTitle),
-                semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
-                maxLines: 12,
-                submitOnEnter: false,
-                onSubmitted: canSave ? () => unawaited(_save()) : () {},
-              )
-            else
-              InkText.compact(widget.node.content, color: theme.inkSecondary),
-            if (actions.isNotEmpty)
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: actions,
-              ),
-          ],
-        ),
+        ], spacing: 8),
       ),
     );
   }
@@ -226,19 +222,15 @@ Widget buildStreamingPassageCard(
         ToolTimelineStep(entry: e),
   ];
   final phone = isPhoneWidth(context);
-  final staticHeaderPrefix = Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: BistreSpacing.s8,
-    children: [
-      providerLabIcon(provider, modelId: modelId, size: 15),
-      InkText.label(
-        assistantName,
-        color: theme.inkPrimary,
-        singleLine: true,
-      ).flexible,
-      FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-    ],
-  );
+  final staticHeaderPrefix = bistreRow([
+    providerLabIcon(provider, modelId: modelId, size: 15),
+    InkText.label(
+      assistantName,
+      color: theme.inkPrimary,
+      singleLine: true,
+    ).flexible,
+    FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
+  ], spacing: BistreSpacing.s8);
   final staticHeaderRow = Row(
     spacing: BistreSpacing.s12,
     children: [
@@ -329,11 +321,10 @@ Widget buildStreamingPassageCard(
       return BistreSpacing.symV(
         isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
       ).pad(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: isBubbles ? BistreSpacing.s8 : 10,
-          children: [headerRow, ?body],
-        ),
+        bistreColumn([
+          headerRow,
+          ?body,
+        ], spacing: isBubbles ? BistreSpacing.s8 : 10),
       );
     },
   );

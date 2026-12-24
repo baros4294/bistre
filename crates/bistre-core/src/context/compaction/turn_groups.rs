@@ -1,54 +1,11 @@
 //! Atomic turn-group partitioning, KV-cache suffix floor policy, and role-alternation merging
 //! for context compaction (`D4-3`, `D4-4`).
 
+use bistre_protocol::compaction::CompactionPolicy;
 use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::{Value, json};
 
 use super::{estimate_tokens_for_text, parse_meta_json, replayed_meta_tokens};
-
-/// Default minimum atomic turn groups preserved verbatim at the tail during compaction.
-pub(crate) const DEFAULT_MIN_RECENT_TURN_GROUPS: usize = 4;
-
-/// Policy protecting live working context and KV-cache prefix stability during compaction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CompactionPolicy {
-    pub(crate) keep_recent_tokens: u64,
-    pub(crate) min_recent_turn_groups: usize,
-    pub(crate) cache_ratio_permille: u64,
-}
-
-impl CompactionPolicy {
-    #[must_use]
-    pub(crate) const fn for_cache_ratio(
-        keep_recent_tokens: u64,
-        min_recent_turn_groups: usize,
-        cache_ratio_permille: u64,
-    ) -> Self {
-        Self {
-            keep_recent_tokens,
-            min_recent_turn_groups,
-            cache_ratio_permille,
-        }
-    }
-
-    /// Computes the protected recent-turn suffix floor honoring `cache_ratio_permille`.
-    #[must_use]
-    pub(crate) const fn effective_turn_group_floor(self) -> usize {
-        let bonus = if self.cache_ratio_permille <= 150 {
-            2
-        } else if self.cache_ratio_permille <= 250 {
-            1
-        } else {
-            0
-        };
-        let base = if self.min_recent_turn_groups == 0 {
-            1
-        } else {
-            self.min_recent_turn_groups
-        };
-        base.saturating_add(bonus)
-    }
-}
 
 /// Replay role used for alternation checks (`CompactionSummary` is replayed as a user turn).
 const fn replay_role(role: NodeRole) -> Option<bool> {
@@ -167,28 +124,7 @@ fn coalesce_same_side(prev: &mut NodeRecord, node: &NodeRecord) {
 /// with `tool_calls` is NEVER separated from its immediately following `NodeRole::Tool` results.
 #[must_use]
 pub(crate) fn partition_atomic_turn_groups(regular: &[&NodeRecord]) -> Vec<(usize, usize)> {
-    let mut groups: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0_usize;
-    while let Some(&node) = regular.get(i) {
-        if node.role == NodeRole::Tool {
-            if let Some((_, end)) = groups.last_mut() {
-                *end = i.saturating_add(1);
-            } else {
-                groups.push((i, i.saturating_add(1)));
-            }
-            i += 1;
-            continue;
-        }
-        let start = i;
-        i += 1;
-        if assistant_has_tool_calls(node) {
-            while regular.get(i).is_some_and(|n| n.role == NodeRole::Tool) {
-                i += 1;
-            }
-        }
-        groups.push((start, i));
-    }
-    groups
+    bistre_protocol::compaction::partition_atomic_turn_groups(regular, assistant_has_tool_calls)
 }
 
 /// Finds the atomic-group split index in `regular` preserving BOTH `policy.keep_recent_tokens`
@@ -199,33 +135,7 @@ pub(crate) fn split_branch_with_policy(
     policy: CompactionPolicy,
 ) -> Option<usize> {
     let groups = partition_atomic_turn_groups(regular);
-    let min_groups = policy.effective_turn_group_floor();
-    if groups.len() <= min_groups {
-        return None;
-    }
-    let mut kept_tokens = 0_u64;
-    let mut kept_groups = 0_usize;
-    let mut split_group = groups.len();
-    for (g_idx, &(start, end)) in groups.iter().enumerate().rev() {
-        let group_tokens =
-            regular
-                .get(start..end)
-                .unwrap_or_default()
-                .iter()
-                .fold(0_u64, |sum, &n| {
-                    sum.saturating_add(estimate_tokens_for_text(&n.content))
-                        .saturating_add(replayed_meta_tokens(n))
-                });
-        if kept_groups >= min_groups
-            && kept_tokens.saturating_add(group_tokens) > policy.keep_recent_tokens
-        {
-            break;
-        }
-        kept_tokens = kept_tokens.saturating_add(group_tokens);
-        kept_groups = kept_groups.saturating_add(1);
-        split_group = g_idx;
-    }
-    (split_group > 0)
-        .then(|| groups.get(split_group).map_or(0, |&(s, _)| s))
-        .filter(|&idx| idx > 0 && idx < regular.len())
+    bistre_protocol::compaction::split_branch_with_policy(regular, &groups, policy, |n| {
+        estimate_tokens_for_text(&n.content).saturating_add(replayed_meta_tokens(n))
+    })
 }

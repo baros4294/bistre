@@ -8,7 +8,8 @@ use zeroize::Zeroizing;
 
 use crate::sync::archive::sync_err;
 use crate::sync::backend::{
-    SyncBackend, append_path_segments, check_sync_put_response, join_remote_key,
+    PutOutcome, PutPrecondition, RemoteObject, SyncBackend, append_path_segments,
+    check_sync_conditional_put_response, check_sync_put_response, join_remote_key,
     map_sync_http_status, normalize_remote_prefix, read_sync_get_response, validate_sync_endpoint,
 };
 use crate::{BoxFuture, http_clients::sync_client};
@@ -143,7 +144,7 @@ impl SyncBackend for WebDavBackend {
         &self,
         rel_key: &str,
         max_bytes: usize,
-    ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
+    ) -> BoxFuture<'_, BistreResult<Option<RemoteObject>>> {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             let url = self.object_url(&rel_key)?;
@@ -161,22 +162,28 @@ impl SyncBackend for WebDavBackend {
         rel_key: &str,
         bytes: Vec<u8>,
         content_type: &'static str,
-    ) -> BoxFuture<'_, BistreResult<()>> {
+        precondition: PutPrecondition,
+    ) -> BoxFuture<'_, BistreResult<PutOutcome>> {
         let rel_key = rel_key.to_owned();
         Box::pin(async move {
             self.ensure_parent_collections(&rel_key).await?;
             let url = self.object_url(&rel_key)?;
-            let req = self.apply_auth(
-                self.client
-                    .put(url)
-                    .header(CONTENT_TYPE, content_type)
-                    .body(bytes),
-            )?;
+            let mut builder = self
+                .client
+                .put(url)
+                .header(CONTENT_TYPE, content_type)
+                .body(bytes);
+            if let Some((name, val)) = precondition.header_pair() {
+                let header_val = HeaderValue::from_str(val)
+                    .map_err(|_| crate::tool_spill::err_invalid("sync_precondition_invalid"))?;
+                builder = builder.header(name, header_val);
+            }
+            let req = self.apply_auth(builder)?;
             let resp = req
                 .send()
                 .await
                 .map_err(|_| sync_err("webdav_put_network"))?;
-            check_sync_put_response(resp.status(), "webdav_put")
+            check_sync_conditional_put_response(resp.status(), "webdav_put", &precondition, false)
         })
     }
 }

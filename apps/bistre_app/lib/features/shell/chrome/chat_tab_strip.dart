@@ -153,46 +153,38 @@ Widget _buildChatTab(
               : (selected ? theme.borderControl : null),
           borderWidth: hasFocusWithin ? 2 : 1,
           padding: BistreSpacing.steb(10, 2, 2, 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              BistreInteractive(
-                focusNode: focusNode,
-                selected: selected,
-                showDefaultFocusRing: false,
-                semanticsLabel: streaming
-                    ? '${thread.title}, ${l10n.t(L10nKey.sidebarRunRunning)}'
-                    : thread.title,
-                onTap: onSelect,
-                builder: (_, _, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    if (streaming)
-                      StreamingPulseDot(
-                        color: theme.accentBrass,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                    OwnDirection(
-                      text: thread.title,
-                      child: InkText.caption(
-                        thread.title,
-                        color: selected ? theme.inkPrimary : theme.inkSecondary,
-                        singleLine: true,
-                      ),
-                    ).constrain(maxWidth: 200),
-                  ],
-                ).constrain(minHeight: 24),
-              ),
-              bistreCloseButton(
-                l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
-                onClose,
-                size: 11,
-                dimension: 24,
-              ),
-            ],
-          ),
+          child: bistreRow([
+            BistreInteractive(
+              focusNode: focusNode,
+              selected: selected,
+              showDefaultFocusRing: false,
+              semanticsLabel: streaming
+                  ? '${thread.title}, ${l10n.t(L10nKey.sidebarRunRunning)}'
+                  : thread.title,
+              onTap: onSelect,
+              builder: (_, _, _) => bistreRow([
+                if (streaming)
+                  StreamingPulseDot(
+                    color: theme.accentBrass,
+                    reduceMotionOverride: reduceMotionOverride,
+                  ),
+                OwnDirection(
+                  text: thread.title,
+                  child: InkText.caption(
+                    thread.title,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    singleLine: true,
+                  ),
+                ).constrain(maxWidth: 200),
+              ], spacing: 6).constrain(minHeight: 24),
+            ),
+            bistreCloseButton(
+              l10n.t(L10nKey.shellCloseTabNamed, {'title': thread.title}),
+              onClose,
+              size: 11,
+              dimension: 24,
+            ),
+          ], spacing: 4),
         ),
       ),
     ),

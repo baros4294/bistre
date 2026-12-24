@@ -425,9 +425,11 @@ mixin FolioSessionMixin on FolioControllerBase {
     if (target == null) return;
     if (threadStore.activeThread?.id != target.id)
       session.chatState.dictationSeq++;
+    final closedHub = prefs.activeProjectWorkspaceId != null;
+    if (closedHub) prefs.activeProjectWorkspaceId = null;
     await guardVoid(() async {
       await activateThread(target);
-      notify(StoreMask.threadSwitch);
+      notify(StoreMask.threadSwitch | (closedHub ? StoreMask.prefs : 0));
     });
   }
 
@@ -447,6 +449,8 @@ mixin FolioSessionMixin on FolioControllerBase {
       projectId: projectId,
     );
     if (session.disposed) return;
+    final closedHub = prefs.activeProjectWorkspaceId != null;
+    if (closedHub) prefs.activeProjectWorkspaceId = null;
     threadStore.upsertThread(created, reorder: true);
     final (_, health, stats) = await (
       activateThread(created),
@@ -456,7 +460,11 @@ mixin FolioSessionMixin on FolioControllerBase {
     if (session.disposed) return;
     session.health = health;
     catalog.storageStats = stats;
-    notify(StoreMask.threadSwitch | StoreMask.catalog);
+    notify(
+      StoreMask.threadSwitch |
+          StoreMask.catalog |
+          (closedHub ? StoreMask.prefs : 0),
+    );
   });
 
   Future<void> togglePinThread(String threadId) async {

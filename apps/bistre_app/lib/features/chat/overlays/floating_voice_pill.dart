@@ -66,124 +66,121 @@ class FloatingVoicePill extends StatelessWidget {
       borderRadius: BistreRadius.pill,
       padding: BistreSpacing.steb(12, 5, 6, 5),
       boxShadow: theme.floatingShadow,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (isActivelyListening)
-            StreamingPulseDot(
-              color: theme.accentWax,
-              size: 7,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-            )
-          else
-            bistreDot(hasError ? theme.statusErr : theme.inkMuted, 7),
+      child: bistreRow([
+        if (isActivelyListening)
+          StreamingPulseDot(
+            color: theme.accentWax,
+            size: 7,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+          )
+        else
+          bistreDot(hasError ? theme.statusErr : theme.inkMuted, 7),
+        const SizedBox(width: BistreSpacing.s8),
+        Flexible(
+          flex: 2,
+          child: ValueListenableBuilder<int>(
+            valueListenable: ctrl.liveVoiceTranscriptNotifier,
+            builder: (_, _, _) => BistreLiveStatus.text(
+              !hasError && isLive && ctrl.liveVoiceTranscript.isNotEmpty
+                  ? l10n.t(L10nKey.composerLiveVoiceLine, {
+                      'speaker': l10n.t(
+                        ctrl.liveVoiceTranscriptIsUser
+                            ? L10nKey.shellRoleUser
+                            : L10nKey.shellRoleAssistant,
+                      ),
+                      'text': l10n.isolate(ctrl.liveVoiceTranscript),
+                    })
+                  : fallbackStatusText,
+              color: hasError ? theme.statusErr : theme.inkPrimary,
+              singleLine: true,
+              debounce: hasError
+                  ? Duration.zero
+                  : BistreLiveStatus.defaultDebounce,
+            ),
+          ),
+        ),
+        if (showHandsFreeSeal) ...[
           const SizedBox(width: BistreSpacing.s8),
+          WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
+        ],
+        const SizedBox(width: BistreSpacing.s8),
+        Container(width: 1, height: 18, color: theme.borderHairline),
+        const SizedBox(width: BistreSpacing.s4),
+        if (!isLive) ...[
           Flexible(
-            flex: 2,
-            child: ValueListenableBuilder<int>(
-              valueListenable: ctrl.liveVoiceTranscriptNotifier,
-              builder: (_, _, _) => BistreLiveStatus.text(
-                !hasError && isLive && ctrl.liveVoiceTranscript.isNotEmpty
-                    ? l10n.t(L10nKey.composerLiveVoiceLine, {
-                        'speaker': l10n.t(
-                          ctrl.liveVoiceTranscriptIsUser
-                              ? L10nKey.shellRoleUser
-                              : L10nKey.shellRoleAssistant,
-                        ),
-                        'text': l10n.isolate(ctrl.liveVoiceTranscript),
-                      })
-                    : fallbackStatusText,
-                color: hasError ? theme.statusErr : theme.inkPrimary,
-                singleLine: true,
-                debounce: hasError
-                    ? Duration.zero
-                    : BistreLiveStatus.defaultDebounce,
+            flex: 3,
+            child: _pillTextAction(
+              theme,
+              l10n.t(
+                ctrl.dictationPaused
+                    ? L10nKey.voicePillResumeMic
+                    : L10nKey.voicePillPauseMic,
+              ),
+              () => unawaited(
+                ctrl.dictationPaused
+                    ? ctrl.resumeDictation()
+                    : ctrl.pauseDictation(),
               ),
             ),
           ),
-          if (showHandsFreeSeal) ...[
-            const SizedBox(width: BistreSpacing.s8),
-            WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
-          ],
-          const SizedBox(width: BistreSpacing.s8),
-          Container(width: 1, height: 18, color: theme.borderHairline),
-          const SizedBox(width: BistreSpacing.s4),
-          if (!isLive) ...[
+          const SizedBox(width: 2),
+          _pillIconBtn(
+            theme,
+            BistreUiIcon.audioLines,
+            theme.accentWax,
+            l10n.t(L10nKey.voicePillStartLive),
+            () => unawaited(ctrl.escalateDictationToLiveVoice()),
+          ),
+          const SizedBox(width: 2),
+          _pillIconBtn(
+            theme,
+            ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
+            theme.inkPrimary,
+            l10n.t(L10nKey.voicePillStop),
+            () => unawaited(ctrl.stopDictation()),
+            circled: true,
+          ),
+        ] else ...[
+          if (hasError) ...[
             Flexible(
-              flex: 3,
               child: _pillTextAction(
                 theme,
-                l10n.t(
-                  ctrl.dictationPaused
-                      ? L10nKey.voicePillResumeMic
-                      : L10nKey.voicePillPauseMic,
-                ),
-                () => unawaited(
-                  ctrl.dictationPaused
-                      ? ctrl.resumeDictation()
-                      : ctrl.pauseDictation(),
-                ),
+                l10n.t(L10nKey.commonRetry),
+                () => unawaited(ctrl.toggleLiveVoiceSession()),
               ),
             ),
             const SizedBox(width: 2),
             _pillIconBtn(
               theme,
-              BistreUiIcon.audioLines,
+              BistreUiIcon.settings,
+              theme.inkSecondary,
+              l10n.t(L10nKey.sidebarSettings),
+              () {
+                unawaited(ctrl.stopLiveVoice());
+                ctrl.openSettings(SettingsTab.providers);
+              },
+            ),
+            const SizedBox(width: 2),
+          ] else if (ctrl.liveVoiceHandsFree) ...[
+            _pillIconBtn(
+              theme,
+              BistreUiIcon.mic,
               theme.accentWax,
-              l10n.t(L10nKey.voicePillStartLive),
-              () => unawaited(ctrl.escalateDictationToLiveVoice()),
+              l10n.t(L10nKey.voicePillContinue),
+              () => unawaited(ctrl.runHandsFreeVoiceTurn()),
             ),
             const SizedBox(width: 2),
-            _pillIconBtn(
-              theme,
-              ctrl.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
-              theme.inkPrimary,
-              l10n.t(L10nKey.voicePillStop),
-              () => unawaited(ctrl.stopDictation()),
-              circled: true,
-            ),
-          ] else ...[
-            if (hasError) ...[
-              Flexible(
-                child: _pillTextAction(
-                  theme,
-                  l10n.t(L10nKey.commonRetry),
-                  () => unawaited(ctrl.toggleLiveVoiceSession()),
-                ),
-              ),
-              const SizedBox(width: 2),
-              _pillIconBtn(
-                theme,
-                BistreUiIcon.settings,
-                theme.inkSecondary,
-                l10n.t(L10nKey.sidebarSettings),
-                () {
-                  unawaited(ctrl.stopLiveVoice());
-                  ctrl.openSettings(SettingsTab.providers);
-                },
-              ),
-              const SizedBox(width: 2),
-            ] else if (ctrl.liveVoiceHandsFree) ...[
-              _pillIconBtn(
-                theme,
-                BistreUiIcon.mic,
-                theme.accentWax,
-                l10n.t(L10nKey.voicePillContinue),
-                () => unawaited(ctrl.runHandsFreeVoiceTurn()),
-              ),
-              const SizedBox(width: 2),
-            ],
-            _pillIconBtn(
-              theme,
-              BistreUiIcon.stop,
-              theme.statusErr,
-              l10n.t(L10nKey.voicePillEndLive),
-              () => unawaited(ctrl.stopLiveVoice()),
-              circled: true,
-            ),
           ],
+          _pillIconBtn(
+            theme,
+            BistreUiIcon.stop,
+            theme.statusErr,
+            l10n.t(L10nKey.voicePillEndLive),
+            () => unawaited(ctrl.stopLiveVoice()),
+            circled: true,
+          ),
         ],
-      ),
+      ]),
     ).constrain(maxWidth: (mediaWidth - 32).clamp(220.0, 480.0));
   }
 
