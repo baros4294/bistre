@@ -225,9 +225,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: BistreSpacing.s8,
         children: [
-          Row(
-            spacing: BistreSpacing.s8,
-            children: [
+          bistreRow(
+            [
               QuillInput(
                 key: const Key('composer_prompts_search_input'),
                 controller: _searchCtrl,
@@ -242,6 +241,8 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               ).exp,
               _compactBtn(l10n, 'new', L10nKey.composerPromptsNew, _openEditor),
             ],
+            spacing: BistreSpacing.s8,
+            max: true,
           ),
           if (tags.isNotEmpty || hasHidden)
             _buildTagBar(l10n, tags, activeTag, hasHidden),
@@ -267,30 +268,26 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     List<String> tags,
     String? activeTag,
     bool hasHidden,
-  ) => Wrap(
-    spacing: BistreSpacing.s4,
-    runSpacing: BistreSpacing.s4,
-    children: [
+  ) => bistreWrap([
+    InkChip(
+      label: l10n.t(L10nKey.composerPromptsAllTags),
+      selected: activeTag == null,
+      onSelected: () => _setFilter(() => _selectedTag = null),
+    ),
+    for (final tag in tags)
       InkChip(
-        label: l10n.t(L10nKey.composerPromptsAllTags),
-        selected: activeTag == null,
-        onSelected: () => _setFilter(() => _selectedTag = null),
+        label: tag,
+        selected: activeTag == tag,
+        onSelected: () =>
+            _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
       ),
-      for (final tag in tags)
-        InkChip(
-          label: tag,
-          selected: activeTag == tag,
-          onSelected: () =>
-              _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
-        ),
-      if (hasHidden)
-        InkChip(
-          label: l10n.t(L10nKey.composerPromptsShowHidden),
-          selected: _showHidden,
-          onSelected: () => _setFilter(() => _showHidden = !_showHidden),
-        ),
-    ],
-  );
+    if (hasHidden)
+      InkChip(
+        label: l10n.t(L10nKey.composerPromptsShowHidden),
+        selected: _showHidden,
+        onSelected: () => _setFilter(() => _showHidden = !_showHidden),
+      ),
+  ], spacing: BistreSpacing.s4);
 
   Widget _buildFooter(BistreLocalizationController l10n, String draft) {
     final busy = _busy.contains(_kTransferKey);
@@ -299,16 +296,15 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final saveFn = draft.isEmpty ? null : () => _openEditor(initialBody: draft);
     final impFn = busy ? null : () => unawaited(_importJson());
     final expFn = busy ? null : () => unawaited(_exportJson());
-    return Wrap(
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    return bistreWrap(
+      [
         btn('save_draft', L10nKey.composerPromptsSaveDraft, saveFn),
         btn('import', L10nKey.composerPromptsImport, impFn),
         btn('export', L10nKey.composerPromptsExport, expFn),
       ],
+      spacing: BistreSpacing.s8,
+      alignment: WrapAlignment.spaceBetween,
+      center: true,
     );
   }
 
@@ -377,30 +373,24 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
               border: highlighted ? BorderDirectional(start: bar) : null,
             ),
             child: BistreSpacing.sym(8, 6).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      InkText.label(p.title, color: tc, singleLine: true).exp,
-                      if (badge != null)
-                        InkText.caption(badge, color: theme.accentBrass),
-                    ],
-                  ),
-                  if (sub.isNotEmpty)
-                    InkText.caption(sub, color: muted, singleLine: true),
-                ],
-              ),
+              bistreColumn([
+                bistreRow(
+                  [
+                    InkText.label(p.title, color: tc, singleLine: true).exp,
+                    if (badge != null)
+                      InkText.caption(badge, color: theme.accentBrass),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
+                if (sub.isNotEmpty)
+                  InkText.caption(sub, color: muted, singleLine: true),
+              ], start: true),
             ),
           ),
         ),
       ),
-      control: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: _rowActions(l10n, p),
-      ),
+      control: bistreWrap(_rowActions(l10n, p), center: true),
     );
   }
 

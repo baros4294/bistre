@@ -109,11 +109,8 @@ class ThinkingLevelsChecklist extends StatelessWidget {
         BistreSpacing.xy(0, 8).pad(
           LabelControlLayout(
             key: ValueKey('thinking_level_row_$level'),
-            label: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
+            label: bistreColumn(
+              [
                 InkText.compact(
                   l10n.t(labelKey),
                   color: controller.disabledThinkingLevels.contains(level)
@@ -122,6 +119,8 @@ class ThinkingLevelsChecklist extends StatelessWidget {
                 ),
                 InkText.caption(l10n.t(_descriptionKey(level))),
               ],
+              spacing: 2,
+              start: true,
             ),
             control: BistreSwitch(
               value: !controller.disabledThinkingLevels.contains(level),
@@ -133,6 +132,6 @@ class ThinkingLevelsChecklist extends StatelessWidget {
           ),
         ),
       ],
-    ], max: true);
+    ]);
   }
 }

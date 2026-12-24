@@ -101,7 +101,7 @@ Widget buildProviderSidebarList({
           onTap: () => onSelectProvider(p),
         ),
       ),
-  ], max: true);
+  ]);
 }
 
 /// Renders the filterable loaded-models section inside provider detail settings.
@@ -164,7 +164,7 @@ class ProviderModelsList extends StatelessWidget {
           ),
         ),
       ),
-    ], max: true);
+    ]);
   }
 }
 
@@ -333,7 +333,7 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
               )
             else
               InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
-          ], max: true),
+          ]),
         ),
       ],
     );

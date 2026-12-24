@@ -323,11 +323,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.font_size',
             label: tr(L10nKey.settingsAppearanceFontSize),
-            trailing: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
+            trailing: bistreWrap(
+              [
                 SizedBox(
                   width: textScaledWidth(context, 72),
                   child: QuillInput(
@@ -347,6 +344,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                     onPressed: () => _commitFontSizePx(15),
                   ),
               ],
+              spacing: 8,
+              runSpacing: 6,
+              center: true,
             ),
             bottom: BistreSlider(
               value: s.fontSizePx.clamp(12, 28).toDouble(),
@@ -434,82 +434,69 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
-            bottom: bistreColumn(
-              [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final opt in BistreAccentOption.presets)
-                      AccentSwatchPill(
-                        label: appearanceAccentLabel(l10n, opt.id),
-                        swatch: theme.isDark
-                            ? opt.nightPrimary
-                            : opt.dayPrimary,
-                        selected: s.accentPreset == opt.id,
-                        onTap: () =>
-                            _patchSettings(s.copyWith(accentPreset: opt.id)),
-                      ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: _hexInvalid
-                      ? WrapCrossAlignment.start
-                      : WrapCrossAlignment.center,
-                  children: [
-                    BistreColorPickerButton(
-                      key: const ValueKey('appearance_accent_picker_toggle'),
-                      color:
-                          BistreAccentOption.tryParseHex(
-                            _fields.ctrls[0].text,
-                          ) ??
-                          theme.accentWax,
-                      semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
-                      contrastAgainst: theme.bgCanvas,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onChanged: (hex) {
-                        _clearHexInvalid();
-                        if (!_fields.focus[0].hasFocus &&
-                            !isImeComposing(_fields.ctrls[0].value)) {
-                          _fields.ctrls[0].text = hex;
-                        }
-                        _patchSettings(
-                          s.copyWith(
-                            accentPreset: 'custom',
-                            customAccentHex: hex,
-                          ),
-                        );
-                      },
+            bottom: bistreColumn([
+              bistreWrap([
+                for (final opt in BistreAccentOption.presets)
+                  AccentSwatchPill(
+                    label: appearanceAccentLabel(l10n, opt.id),
+                    swatch: theme.isDark ? opt.nightPrimary : opt.dayPrimary,
+                    selected: s.accentPreset == opt.id,
+                    onTap: () =>
+                        _patchSettings(s.copyWith(accentPreset: opt.id)),
+                  ),
+              ], spacing: 8),
+              bistreWrap(
+                [
+                  BistreColorPickerButton(
+                    key: const ValueKey('appearance_accent_picker_toggle'),
+                    color:
+                        BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                        theme.accentWax,
+                    semanticsLabel: tr(L10nKey.settingsAppearancePickColor),
+                    contrastAgainst: theme.bgCanvas,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onChanged: (hex) {
+                      _clearHexInvalid();
+                      if (!_fields.focus[0].hasFocus &&
+                          !isImeComposing(_fields.ctrls[0].value)) {
+                        _fields.ctrls[0].text = hex;
+                      }
+                      _patchSettings(
+                        s.copyWith(
+                          accentPreset: 'custom',
+                          customAccentHex: hex,
+                        ),
+                      );
+                    },
+                  ),
+                  QuillInput(
+                    controller: _fields.ctrls[0],
+                    focusNode: _fields.focus[0],
+                    placeholder: tr(L10nKey.placeholderHexColor),
+                    semanticsLabel: tr(
+                      L10nKey.settingsAppearanceCustomAccentHex,
                     ),
-                    QuillInput(
-                      controller: _fields.ctrls[0],
-                      focusNode: _fields.focus[0],
-                      placeholder: tr(L10nKey.placeholderHexColor),
-                      semanticsLabel: tr(
-                        L10nKey.settingsAppearanceCustomAccentHex,
-                      ),
-                      errorText: _hexInvalid
-                          ? tr(L10nKey.settingsAppearanceInvalidHexColor)
-                          : null,
-                      maxLines: 1,
-                      submitOnEnter: false,
-                      textDirection: TextDirection.ltr,
-                      onChanged: (_) => _clearHexInvalid(),
-                      onSubmitted: _applyCustomHex,
-                    ).constrain(maxWidth: textScaledWidth(context, 148)),
-                    EngravedButton(
-                      label: tr(L10nKey.settingsBudgetApplyAmount),
-                      compact: true,
-                      onPressed: _applyCustomHex,
-                    ),
-                  ],
-                ),
-              ],
-              spacing: 12,
-              max: true,
-            ),
+                    errorText: _hexInvalid
+                        ? tr(L10nKey.settingsAppearanceInvalidHexColor)
+                        : null,
+                    maxLines: 1,
+                    submitOnEnter: false,
+                    textDirection: TextDirection.ltr,
+                    onChanged: (_) => _clearHexInvalid(),
+                    onSubmitted: _applyCustomHex,
+                  ).constrain(maxWidth: textScaledWidth(context, 148)),
+                  EngravedButton(
+                    label: tr(L10nKey.settingsBudgetApplyAmount),
+                    compact: true,
+                    onPressed: _applyCustomHex,
+                  ),
+                ],
+                spacing: 8,
+                crossAxisAlignment: _hexInvalid
+                    ? WrapCrossAlignment.start
+                    : WrapCrossAlignment.center,
+              ),
+            ], spacing: 12),
           ),
           AppearanceThemeCustomizer(controller: ctrl),
           settingsDropdownRow<String>(
@@ -628,11 +615,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             anchorKey: 'appearance.profile_avatar',
             label: tr(L10nKey.settingsProfileAvatar),
             description: avatar.isNotEmpty ? avatar : null,
-            trailing: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
+            trailing: bistreWrap(
+              [
                 UserAvatarThumb(path: avatar, size: 34),
                 EngravedButton(
                   label: tr(L10nKey.settingsProfileAvatarChoose),
@@ -646,6 +630,9 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                     onPressed: () => unawaited(ctrl.setProfileAvatarPath('')),
                   ),
               ],
+              spacing: 8,
+              runSpacing: 6,
+              center: true,
             ),
           ),
         ],

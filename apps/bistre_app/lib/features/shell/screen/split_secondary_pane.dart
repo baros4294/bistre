@@ -135,9 +135,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   ) {
     final canSplit = maxWidth / textScaleOf(context) >= kSplitDiffMinWidth;
     return BistreSpacing.steb(14, 10, 10, 10).pad(
-      Row(
-        spacing: 8,
-        children: [
+      bistreRow(
+        [
           const BistreIcon.accent(BistreUiIcon.document, size: 14),
           InkText.label(
             target.filePath,
@@ -171,6 +170,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
             ),
           bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
         ],
+        spacing: 8,
+        max: true,
       ),
     );
   }
@@ -186,37 +187,35 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         BistreDropdownOption(value: t.id, label: t.title),
     ];
     return BistreSpacing.steb(14, 10, 10, 10).pad(
-      Row(
-        children: [
-          const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
-          const SizedBox(width: 8),
-          (options.isEmpty
-                  ? InkText.label(
-                      l10n.t(L10nKey.paletteSplitView),
-                      singleLine: true,
-                      isHeader: true,
-                    )
-                  : BistreDropdown(
-                      options: options,
-                      selected: thread?.id ?? options.first.value,
-                      alignStart: true,
-                      semanticsLabel: l10n.t(L10nKey.threadSelectSplitView),
-                      onSelected: (id) =>
-                          ctrl.toggleSplitView(secondaryThreadId: id),
-                    ).align(AlignmentDirectional.centerStart))
-              .exp,
+      bistreRow([
+        const BistreIcon.accent(BistreUiIcon.sidebar, size: 14),
+        const SizedBox(width: 8),
+        (options.isEmpty
+                ? InkText.label(
+                    l10n.t(L10nKey.paletteSplitView),
+                    singleLine: true,
+                    isHeader: true,
+                  )
+                : BistreDropdown(
+                    options: options,
+                    selected: thread?.id ?? options.first.value,
+                    alignStart: true,
+                    semanticsLabel: l10n.t(L10nKey.threadSelectSplitView),
+                    onSelected: (id) =>
+                        ctrl.toggleSplitView(secondaryThreadId: id),
+                  ).align(AlignmentDirectional.centerStart))
+            .exp,
+        const SizedBox(width: 6),
+        if (thread != null && thread.id != ctrl.activeThread?.id) ...[
+          EngravedButton(
+            label: l10n.t(L10nKey.chatOpenHere),
+            compact: true,
+            onPressed: () => unawaited(ctrl.selectThread(thread.id)),
+          ),
           const SizedBox(width: 6),
-          if (thread != null && thread.id != ctrl.activeThread?.id) ...[
-            EngravedButton(
-              label: l10n.t(L10nKey.chatOpenHere),
-              compact: true,
-              onPressed: () => unawaited(ctrl.selectThread(thread.id)),
-            ),
-            const SizedBox(width: 6),
-          ],
-          bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
         ],
-      ),
+        bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
+      ], max: true),
     );
   }
 
@@ -253,23 +252,24 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
       return const EdgeInsetsDirectional.only(bottom: 10).pad(
         FolioSurface(
           tone: FolioTone.elevated,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
-              Row(
-                spacing: 6,
-                children: [
+          child: bistreColumn(
+            [
+              bistreRow(
+                [
                   BistreUiIcon.document.glyph(13, theme.accentBrass),
                   InkText.caption(
                     l10n.t(L10nKey.chatCompactedTitle),
                     color: theme.accentBrass,
                   ).exp,
                 ],
+                spacing: 6,
+                max: true,
               ),
               if (node.content.trim().isNotEmpty)
                 _buildMarkdown(ctrl, node.content),
             ],
+            spacing: 6,
+            max: true,
           ),
         ),
       );
@@ -285,19 +285,15 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     return const EdgeInsetsDirectional.only(bottom: 10).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
-            InkText.caption(
-              isUser
-                  ? l10n.t(L10nKey.shellRoleUser)
-                  : l10n.t(L10nKey.shellRoleAssistant),
-              color: isUser ? theme.accentBrass : theme.inkMuted,
-            ),
-            body,
-          ],
-        ),
+        child: bistreColumn([
+          InkText.caption(
+            isUser
+                ? l10n.t(L10nKey.shellRoleUser)
+                : l10n.t(L10nKey.shellRoleAssistant),
+            color: isUser ? theme.accentBrass : theme.inkMuted,
+          ),
+          body,
+        ], spacing: 4),
       ),
     );
   }
@@ -313,10 +309,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     return const EdgeInsetsDirectional.only(bottom: 10).pad(
       FolioSurface(
         tone: FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 6,
-          children: [
+        child: bistreColumn(
+          [
             InkText.caption(
               l10n.t(L10nKey.shellRoleAssistant),
               color: theme.inkMuted,
@@ -334,6 +328,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
               ),
             if (hasProse) _buildMarkdown(ctrl, group.anchorNode.content),
           ],
+          spacing: 6,
+          max: true,
         ),
       ),
     );
@@ -368,27 +364,24 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     FolioController ctrl,
     SplitDiffTarget target,
   ) => LayoutBuilder(
-    builder: (context, constraints) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildDiffHeader(
-          context,
-          theme,
-          l10n,
-          ctrl,
-          target,
-          constraints.maxWidth,
-        ),
-        const FolioDivider(),
-        ToolDiffViewer(
-          diffText: target.diffText,
-          callId: target.callId,
-          fillHeight: true,
-          splitMode: _diffSplitMode,
-          showModeToggle: false,
-        ).exp,
-      ],
-    ),
+    builder: (context, constraints) => bistreColumn([
+      _buildDiffHeader(
+        context,
+        theme,
+        l10n,
+        ctrl,
+        target,
+        constraints.maxWidth,
+      ),
+      const FolioDivider(),
+      ToolDiffViewer(
+        diffText: target.diffText,
+        callId: target.callId,
+        fillHeight: true,
+        splitMode: _diffSplitMode,
+        showModeToggle: false,
+      ).exp,
+    ], max: true),
   );
 
   @override
@@ -409,55 +402,52 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(theme, l10n, ctrl, thread),
-          const FolioDivider(),
-          (entries.isEmpty
-                  ? InkText.compact(
-                      l10n.t(L10nKey.chatEmptyIntro),
-                      color: theme.inkMuted,
-                    ).centered
-                  : LayoutBuilder(
-                      builder: (context, constraints) => CodeWrapScope(
-                        wrapByDefault: ctrl.codeWrapFor(
-                          constraints.maxWidth,
-                          textScale: textScaleOf(context),
-                        ),
-                        overrides: _codeWrapOverrides,
-                        child: BistreSelectableRegion(
-                          onQuoteSelection: widget.onQuoteSelection,
-                          child: ScrollEdgeFade(
-                            fadeColor: theme.bgCanvas,
-                            child: ListView.builder(
-                              padding: const EdgeInsetsDirectional.all(16),
-                              itemCount: entries.length,
-                              itemBuilder: (context, index) =>
-                                  switch (entries[index]) {
-                                    SingleNodeFeedEntry(:final node) =>
-                                      _buildSingleNodeCard(
-                                        theme,
-                                        l10n,
-                                        ctrl,
-                                        node,
-                                      ),
-                                    AssistantTurnFeedEntry(:final group) =>
-                                      _buildAssistantTurnCard(
-                                        theme,
-                                        l10n,
-                                        ctrl,
-                                        group,
-                                      ),
-                                  },
-                            ),
+      child: bistreColumn([
+        _buildHeader(theme, l10n, ctrl, thread),
+        const FolioDivider(),
+        (entries.isEmpty
+                ? InkText.compact(
+                    l10n.t(L10nKey.chatEmptyIntro),
+                    color: theme.inkMuted,
+                  ).centered
+                : LayoutBuilder(
+                    builder: (context, constraints) => CodeWrapScope(
+                      wrapByDefault: ctrl.codeWrapFor(
+                        constraints.maxWidth,
+                        textScale: textScaleOf(context),
+                      ),
+                      overrides: _codeWrapOverrides,
+                      child: BistreSelectableRegion(
+                        onQuoteSelection: widget.onQuoteSelection,
+                        child: ScrollEdgeFade(
+                          fadeColor: theme.bgCanvas,
+                          child: ListView.builder(
+                            padding: const EdgeInsetsDirectional.all(16),
+                            itemCount: entries.length,
+                            itemBuilder: (context, index) =>
+                                switch (entries[index]) {
+                                  SingleNodeFeedEntry(:final node) =>
+                                    _buildSingleNodeCard(
+                                      theme,
+                                      l10n,
+                                      ctrl,
+                                      node,
+                                    ),
+                                  AssistantTurnFeedEntry(:final group) =>
+                                    _buildAssistantTurnCard(
+                                      theme,
+                                      l10n,
+                                      ctrl,
+                                      group,
+                                    ),
+                                },
                           ),
                         ),
                       ),
-                    ))
-              .exp,
-        ],
-      ),
+                    ),
+                  ))
+            .exp,
+      ], max: true),
     );
   }
 }

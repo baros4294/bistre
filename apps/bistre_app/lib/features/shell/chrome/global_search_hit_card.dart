@@ -45,24 +45,22 @@ class PaletteModalFrame extends StatelessWidget {
   final List<Widget> children;
 
   Widget _buildSearchHeader() => BistreSpacing.steb(16, 12, 10, 12).pad(
-    Row(
-      children: [
-        const BistreIcon.accent(BistreUiIcon.search),
-        const SizedBox(width: BistreSpacing.s12),
-        QuillInput(
-          controller: queryController,
-          focusNode: queryFocus,
-          placeholder: placeholder,
-          semanticsLabel: semanticsLabel,
-          maxLines: 1,
-          submitOnEnter: false,
-          frameless: true,
-          onSubmitted: onSubmitted,
-          onChanged: onChanged,
-        ).exp,
-        ?trailing,
-      ],
-    ),
+    bistreRow([
+      const BistreIcon.accent(BistreUiIcon.search),
+      const SizedBox(width: BistreSpacing.s12),
+      QuillInput(
+        controller: queryController,
+        focusNode: queryFocus,
+        placeholder: placeholder,
+        semanticsLabel: semanticsLabel,
+        maxLines: 1,
+        submitOnEnter: false,
+        frameless: true,
+        onSubmitted: onSubmitted,
+        onChanged: onChanged,
+      ).exp,
+      ?trailing,
+    ], max: true),
   );
 
   @override
@@ -83,11 +81,10 @@ class PaletteModalFrame extends StatelessWidget {
               canRequestFocus: false,
               skipTraversal: true,
               onKeyEvent: onKeyEvent,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BistreRadius.surface,
-                  boxShadow: theme.floatingShadow,
-                ),
+              child: bistrePanel(
+                null,
+                radius: BistreRadius.surface,
+                boxShadow: theme.floatingShadow,
                 child: ClipRRect(
                   borderRadius: BistreRadius.surface,
                   child: FolioSurface(
@@ -103,14 +100,15 @@ class PaletteModalFrame extends StatelessWidget {
                         ColoredBox(
                           color: theme.bgSurface,
                           child: BistreSpacing.xy(14, 7).pad(
-                            Row(
-                              spacing: 10,
-                              children: [
+                            bistreRow(
+                              [
                                 buildPaletteKeycaps(theme, '↑+↓'),
                                 buildPaletteKeycaps(theme, 'Enter'),
                                 const Spacer(),
                                 buildPaletteKeycaps(theme, 'Esc'),
                               ],
+                              spacing: 10,
+                              max: true,
                             ),
                           ),
                         ),
@@ -215,13 +213,10 @@ class GlobalSearchHitCard extends StatelessWidget {
         onHoverEnter: onHoverEnter,
         onTap: onTap,
         padding: BistreSpacing.xy(10, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Row(
-              spacing: 8,
-              children: [
+        child: bistreColumn(
+          [
+            bistreRow(
+              [
                 BistreUiIcon.chat.glyph(
                   13,
                   isSelected ? theme.accentBrass : theme.inkSecondary,
@@ -238,6 +233,8 @@ class GlobalSearchHitCard extends StatelessWidget {
                 if (timestamp.isNotEmpty)
                   InkText.caption(timestamp, color: theme.inkMuted),
               ],
+              spacing: 8,
+              max: true,
             ),
             InkText.compact(
               hit.snippet,
@@ -246,6 +243,8 @@ class GlobalSearchHitCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ],
+          spacing: 4,
+          start: true,
         ),
       ),
     );

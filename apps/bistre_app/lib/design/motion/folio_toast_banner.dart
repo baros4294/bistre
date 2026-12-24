@@ -108,11 +108,8 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
       ]);
     }
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s4,
-      children: [
+    return bistreWrap(
+      [
         bistreRow([dot, text], spacing: 9),
         if (action != null) action,
         EngravedButton(
@@ -123,6 +120,9 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
         ),
         if (dismiss != null) dismiss,
       ],
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s4,
+      center: true,
     );
   }
 

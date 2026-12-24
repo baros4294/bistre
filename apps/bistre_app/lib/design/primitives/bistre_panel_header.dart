@@ -40,22 +40,16 @@ class BistrePanelHeader extends StatelessWidget {
     );
     final Widget heading = subtitle == null
         ? t
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [t, InkText.caption(subtitle!)],
-          );
+        : bistreColumn([t, InkText.caption(subtitle!)], start: true);
     if (leading == null && badge == null && trailing == null) return heading;
-    return Row(
-      children: [
-        ?leading,
-        if (leading != null) const SizedBox(width: BistreSpacing.s8),
-        heading.exp,
-        if (badge != null && badgeGap > 0) SizedBox(width: badgeGap),
-        ?badge,
-        if (trailing != null && trailingGap > 0) SizedBox(width: trailingGap),
-        ?trailing,
-      ],
-    );
+    return bistreRow([
+      ?leading,
+      if (leading != null) const SizedBox(width: BistreSpacing.s8),
+      heading.exp,
+      if (badge != null && badgeGap > 0) SizedBox(width: badgeGap),
+      ?badge,
+      if (trailing != null && trailingGap > 0) SizedBox(width: trailingGap),
+      ?trailing,
+    ], max: true);
   }
 }

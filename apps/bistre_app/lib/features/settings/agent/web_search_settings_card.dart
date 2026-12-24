@@ -119,10 +119,8 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
         boxShadow: theme.cardShadow,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
+        child: bistreColumn(
+          [
             LabelControlLayout(
               label: bistreRow([
                 const BistreIcon.accent(BistreUiIcon.globe),
@@ -163,6 +161,8 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 onSubmit: () => unawaited(_saveCurrentUrl()),
               ),
           ],
+          spacing: 10,
+          start: true,
         ),
       ),
     );

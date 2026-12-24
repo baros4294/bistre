@@ -33,9 +33,8 @@ export 'earlier_messages_button.dart'
 Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return BistreSpacing.only(t: 4, b: 6).pad(
-    Row(
-      spacing: 6,
-      children: [
+    bistreRow(
+      [
         const Expanded(child: FolioDivider()),
         const BistreIcon.accent(BistreUiIcon.pinFilled, size: 12),
         InkText.caption(
@@ -50,6 +49,8 @@ Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
         ),
         const Expanded(child: FolioDivider()),
       ],
+      spacing: 6,
+      max: true,
     ),
   );
 }
@@ -163,36 +164,27 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     return BistreSpacing.symV(10).pad(
       FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
-        child: bistreColumn(
-          [
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.chatCompactedTitle),
-              titleColor: theme.accentBrass,
-              leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
-            ),
-            if (editing)
-              QuillInput(
-                controller: editCtrl,
-                focusNode: editFocus,
-                placeholder: l10n.t(L10nKey.chatCompactedTitle),
-                semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
-                maxLines: 12,
-                submitOnEnter: false,
-                onSubmitted: canSave ? () => unawaited(_save()) : () {},
-              )
-            else
-              InkText.compact(widget.node.content, color: theme.inkSecondary),
-            if (actions.isNotEmpty)
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: actions,
-              ),
-          ],
-          spacing: 8,
-          max: true,
-        ),
+        child: bistreColumn([
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.chatCompactedTitle),
+            titleColor: theme.accentBrass,
+            leading: const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          ),
+          if (editing)
+            QuillInput(
+              controller: editCtrl,
+              focusNode: editFocus,
+              placeholder: l10n.t(L10nKey.chatCompactedTitle),
+              semanticsLabel: l10n.t(L10nKey.chatCompactedTitle),
+              maxLines: 12,
+              submitOnEnter: false,
+              onSubmitted: canSave ? () => unawaited(_save()) : () {},
+            )
+          else
+            InkText.compact(widget.node.content, color: theme.inkSecondary),
+          if (actions.isNotEmpty)
+            bistreWrap(actions, spacing: 8, alignment: WrapAlignment.end),
+        ], spacing: 8),
       ),
     );
   }
@@ -235,12 +227,13 @@ Widget buildStreamingPassageCard(
     ).flexible,
     FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
   ], spacing: BistreSpacing.s8);
-  final staticHeaderRow = Row(
-    spacing: BistreSpacing.s12,
-    children: [
+  final staticHeaderRow = bistreRow(
+    [
       Flexible(flex: 0, child: staticHeaderPrefix),
       InlineLiveRunStatus(controller: controller).exp,
     ],
+    spacing: BistreSpacing.s12,
+    max: true,
   );
   final liveStatusWidget = InlineLiveRunStatus(
     controller: controller,
@@ -321,11 +314,10 @@ Widget buildStreamingPassageCard(
       return BistreSpacing.symV(
         isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
       ).pad(
-        bistreColumn(
-          [headerRow, ?body],
-          spacing: isBubbles ? BistreSpacing.s8 : 10,
-          max: true,
-        ),
+        bistreColumn([
+          headerRow,
+          ?body,
+        ], spacing: isBubbles ? BistreSpacing.s8 : 10),
       );
     },
   );
@@ -414,12 +406,13 @@ Widget _feedSystemNote(
   BistreUiIcon icon,
   L10nKey labelKey,
 ) => BistreSpacing.symV(BistreSpacing.s8).pad(
-  Row(
-    spacing: BistreSpacing.s8,
-    children: [
+  bistreRow(
+    [
       icon.glyph(12, BistreTheme.of(context).inkMuted),
       InkText.caption(BistreLocalizations.of(context).t(labelKey)).exp,
     ],
+    spacing: BistreSpacing.s8,
+    max: true,
   ),
 );
 

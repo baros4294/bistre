@@ -251,45 +251,39 @@ class _SnapshotSyncSectionState extends State<SnapshotSyncSection> {
               : _l.t(L10nKey.settingsSyncPassphrasePlaceholder),
           obscure: true,
         ),
-      ], max: true),
+      ]),
     );
   }
 
   Widget _buildConflictBanner(EngineRemoteSyncManifest conflict) => ColoredBox(
     color: _t.bgSurface.withValues(alpha: 0.55),
     child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-      bistreColumn(
-        [
-          InkText.caption(
-            _l.t(L10nKey.settingsSyncConflictBanner, {
-              'rev': conflict.revision,
-              'device': conflict.deviceId,
-            }),
-            color: _t.statusWarn,
+      bistreColumn([
+        InkText.caption(
+          _l.t(L10nKey.settingsSyncConflictBanner, {
+            'rev': conflict.revision,
+            'device': conflict.deviceId,
+          }),
+          color: _t.statusWarn,
+        ),
+        BistreActionBar(
+          primary: _btn(
+            'sync.conflict.pull',
+            L10nKey.settingsSyncPull,
+            _sync.busy || widget.controller.hasAnyActiveRun
+                ? null
+                : () => unawaited(_pull()),
+            primary: true,
           ),
-          BistreActionBar(
-            primary: _btn(
-              'sync.conflict.pull',
-              L10nKey.settingsSyncPull,
-              _sync.busy || widget.controller.hasAnyActiveRun
-                  ? null
-                  : () => unawaited(_pull()),
-              primary: true,
+          secondary: [
+            _btn(
+              'sync.conflict.force',
+              L10nKey.settingsSyncForceOverwrite,
+              _sync.busy ? null : () => unawaited(_push(forceOverwrite: true)),
             ),
-            secondary: [
-              _btn(
-                'sync.conflict.force',
-                L10nKey.settingsSyncForceOverwrite,
-                _sync.busy
-                    ? null
-                    : () => unawaited(_push(forceOverwrite: true)),
-              ),
-            ],
-          ),
-        ],
-        spacing: 10,
-        max: true,
-      ),
+          ],
+        ),
+      ], spacing: 10),
     ),
   );
 

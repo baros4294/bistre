@@ -315,35 +315,30 @@ class SettingsDirtyBar extends StatelessWidget {
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       FolioSurface(
         padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
-        child: Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        child: bistreWrap(
+          [
             WaxSealBadge(
               label: l10n.t(L10nKey.settingsUnsavedChanges),
               status: WaxSealStatus.warn,
             ),
-            Wrap(
-              spacing: BistreSpacing.s8,
-              runSpacing: BistreSpacing.s8,
-              children: [
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsDiscardChanges),
-                  compact: true,
-                  onPressed: onDiscard,
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.threadSave),
-                  primary: true,
-                  compact: true,
-                  icon: BistreUiIcon.check,
-                  onPressed: onSave,
-                ),
-              ],
-            ),
+            bistreWrap([
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsDiscardChanges),
+                compact: true,
+                onPressed: onDiscard,
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.threadSave),
+                primary: true,
+                compact: true,
+                icon: BistreUiIcon.check,
+                onPressed: onSave,
+              ),
+            ], spacing: BistreSpacing.s8),
           ],
+          spacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
         ),
       ),
     );

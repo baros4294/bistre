@@ -21,28 +21,21 @@ Widget buildAgentRemovableListRow(
   required String removeLabel,
   required VoidCallback onRemove,
 }) => (const EdgeInsetsDirectional.only(bottom: 6)).pad(
-  Row(
-    children: [
-      BistreIcon.accent(icon, size: 13),
-      const SizedBox(width: 8),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (s, r, c) in [
-            (title, InkTextRole.codeBlock, null),
-            if (subtitle != null)
-              (subtitle, InkTextRole.captionMeta, t.inkMuted),
-          ])
-            OwnDirection(
-              text: s,
-              child: InkText(s, role: r, color: c, singleLine: true),
-            ),
-        ],
-      ).exp,
-      bistreCloseButton(removeLabel, onRemove, size: 12),
-    ],
-  ),
+  bistreRow([
+    BistreIcon.accent(icon, size: 13),
+    const SizedBox(width: 8),
+    bistreColumn([
+      for (final (s, r, c) in [
+        (title, InkTextRole.codeBlock, null),
+        if (subtitle != null) (subtitle, InkTextRole.captionMeta, t.inkMuted),
+      ])
+        OwnDirection(
+          text: s,
+          child: InkText(s, role: r, color: c, singleLine: true),
+        ),
+    ], start: true).exp,
+    bistreCloseButton(removeLabel, onRemove, size: 12),
+  ], max: true),
 );
 
 /// Settings card listing locally saved workspace-scoped shell command prefixes.
@@ -81,23 +74,19 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
                   l.t(L10nKey.settingsAgentShellAllowlistEmpty),
                   color: t.inkMuted,
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ...rows,
-                    const SizedBox(height: 4),
-                    BistreTwoPressConfirmButton.labeled(
-                      key: const Key('shell_allowlist_clear_all'),
-                      label: l.t(L10nKey.settingsAgentShellAllowlistClear),
-                      confirmLabel: l.t(
-                        L10nKey.settingsAgentShellAllowlistClearConfirm,
-                      ),
-                      icon: BistreUiIcon.trash,
-                      onConfirmed: () =>
-                          unawaited(c.clearShellPrefixAllowlist()),
+              : bistreColumn([
+                  ...rows,
+                  const SizedBox(height: 4),
+                  BistreTwoPressConfirmButton.labeled(
+                    key: const Key('shell_allowlist_clear_all'),
+                    label: l.t(L10nKey.settingsAgentShellAllowlistClear),
+                    confirmLabel: l.t(
+                      L10nKey.settingsAgentShellAllowlistClearConfirm,
                     ),
-                  ],
-                ),
+                    icon: BistreUiIcon.trash,
+                    onConfirmed: () => unawaited(c.clearShellPrefixAllowlist()),
+                  ),
+                ], start: true),
         ),
       ],
     );

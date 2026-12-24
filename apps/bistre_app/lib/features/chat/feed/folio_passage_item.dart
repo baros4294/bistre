@@ -244,9 +244,8 @@ class _PassageItemState extends State<PassageItem>
               ),
             if (isAssistant && widget.node.isIncomplete)
               BistreSpacing.only(t: 8).pad(
-                Row(
-                  spacing: 6,
-                  children: [
+                bistreRow(
+                  [
                     BistreUiIcon.info.glyph(13, theme.statusWarn),
                     InkText.caption(
                       l10n.t(
@@ -264,6 +263,8 @@ class _PassageItemState extends State<PassageItem>
                         onPressed: onContinue,
                       ),
                   ],
+                  spacing: 6,
+                  max: true,
                 ),
               ),
             // The files sent with this message, each opening its preview. A reply's
@@ -271,10 +272,8 @@ class _PassageItemState extends State<PassageItem>
             if (widget.node.attachments.isNotEmpty &&
                 (isAssistant || widget.prefs.showSentFiles))
               BistreSpacing.only(t: 8).pad(
-                Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  children: [
+                bistreWrap(
+                  [
                     // A picture as a thumbnail; any other file as a type icon,
                     // the name shortened in the middle so its extension stays,
                     // and the size.
@@ -303,6 +302,8 @@ class _PassageItemState extends State<PassageItem>
                           onPressed: () => widget.onOpenAttachment(a),
                         ),
                   ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
                 ),
               ),
             if (isAssistant &&
@@ -319,26 +320,22 @@ class _PassageItemState extends State<PassageItem>
                 onOpenLink: widget.onOpenLink ?? _noopLink,
                 onCopyLink: widget.onCopyCode,
               ),
-          ], max: true);
+          ]);
     // A left-out message stays readable, muted via theme tokens (zero `Opacity` saveLayer).
     final contentBody = widget.isExcluded && !editing
-        ? bistreColumn(
-            [
-              InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: theme.borderHairline, width: 2),
-                  ),
-                ),
-                child: BistreSpacing.only(s: 10).pad(
-                  BistreTheme(data: excludedMutedTheme(theme), child: readBody),
+        ? bistreColumn([
+            InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.borderHairline, width: 2),
                 ),
               ),
-            ],
-            spacing: BistreSpacing.s4,
-            max: true,
-          )
+              child: BistreSpacing.only(s: 10).pad(
+                BistreTheme(data: excludedMutedTheme(theme), child: readBody),
+              ),
+            ),
+          ], spacing: BistreSpacing.s4)
         : readBody;
 
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
@@ -355,28 +352,24 @@ class _PassageItemState extends State<PassageItem>
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
         inner = BistreSpacing.symV(6).pad(
-          bistreColumn(
-            [
-              BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
-              FolioSurface(
-                tone: FolioTone.elevated,
-                padding: phone
-                    ? BistreSpacing.steb(12, 10, 12, 12)
-                    : BistreSpacing.steb(16, 12, 16, 14),
-                borderRadius: BistreRadius.r14,
-                boxShadow: theme.cardShadow,
-                child: contentBody,
+          bistreColumn([
+            BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
+            FolioSurface(
+              tone: FolioTone.elevated,
+              padding: phone
+                  ? BistreSpacing.steb(12, 10, 12, 12)
+                  : BistreSpacing.steb(16, 12, 16, 14),
+              borderRadius: BistreRadius.r14,
+              boxShadow: theme.cardShadow,
+              child: contentBody,
+            ),
+            if (phone)
+              _phoneBar(
+                actionBar,
+                pad: BistreSpacing.steb(4, 0, 4, 0),
+                alignStart: true,
               ),
-              if (phone)
-                _phoneBar(
-                  actionBar,
-                  pad: BistreSpacing.steb(4, 0, 4, 0),
-                  alignStart: true,
-                ),
-            ],
-            spacing: 4,
-            max: true,
-          ),
+          ], spacing: 4),
         );
       } else {
         inner = BistreSpacing.only(t: 6, b: 6, s: phone ? 28 : 48)
@@ -385,27 +378,22 @@ class _PassageItemState extends State<PassageItem>
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IntrinsicWidth(
-                    child: bistreColumn(
-                      [
-                        BistreSpacing.xy(4, 0).pad(speakerHeader),
-                        FolioSurface(
-                          padding: BistreSpacing.xy(
-                            phone ? 12 : 15,
-                            phone ? 9 : 10,
-                          ),
-                          customBorderRadius:
-                              const BorderRadiusDirectional.only(
-                                topStart: Radius.circular(16),
-                                topEnd: Radius.circular(4),
-                                bottomStart: Radius.circular(16),
-                                bottomEnd: Radius.circular(16),
-                              ),
-                          child: contentBody,
+                    child: bistreColumn([
+                      BistreSpacing.xy(4, 0).pad(speakerHeader),
+                      FolioSurface(
+                        padding: BistreSpacing.xy(
+                          phone ? 12 : 15,
+                          phone ? 9 : 10,
                         ),
-                      ],
-                      spacing: 4,
-                      max: true,
-                    ),
+                        customBorderRadius: const BorderRadiusDirectional.only(
+                          topStart: Radius.circular(16),
+                          topEnd: Radius.circular(4),
+                          bottomStart: Radius.circular(16),
+                          bottomEnd: Radius.circular(16),
+                        ),
+                        child: contentBody,
+                      ),
+                    ], spacing: 4),
                   ),
                   if (phone)
                     _phoneBar(
@@ -424,32 +412,29 @@ class _PassageItemState extends State<PassageItem>
           padding: phone
               ? BistreSpacing.steb(12, 10, 12, 12)
               : BistreSpacing.steb(16, 12, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
+          child: bistreColumn(
+            [
               speakerHeader,
               contentBody,
               if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
             ],
+            spacing: 6,
+            start: true,
           ),
         ),
       );
     } else {
       inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            speakerHeader,
-            const SizedBox(height: 10),
-            contentBody,
-            if (phone) _phoneBar(actionBar),
-            if (widget.showBottomDivider) ...[
-              const SizedBox(height: BistreSpacing.s24),
-              const FolioDivider(),
-            ],
+        bistreColumn([
+          speakerHeader,
+          const SizedBox(height: 10),
+          contentBody,
+          if (phone) _phoneBar(actionBar),
+          if (widget.showBottomDivider) ...[
+            const SizedBox(height: BistreSpacing.s24),
+            const FolioDivider(),
           ],
-        ),
+        ], start: true),
       );
     }
 
@@ -479,44 +464,39 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) => bistreColumn(
-    [
-      QuillInput(
-        controller: editCtrl,
-        focusNode: editFocus,
-        placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
-        maxLines: 6,
-        submitOnEnter: false,
-        onSubmitted: () => unawaited(_submitEdit()),
-      ),
-      // Wraps so a long save label at phone width or 200% text moves to its own line.
-      Wrap(
-        alignment: WrapAlignment.end,
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
-            compact: true,
-            onPressed: () => setEditing(false),
+  ) => bistreColumn([
+    QuillInput(
+      controller: editCtrl,
+      focusNode: editFocus,
+      placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
+      semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
+      maxLines: 6,
+      submitOnEnter: false,
+      onSubmitted: () => unawaited(_submitEdit()),
+    ),
+    // Wraps so a long save label at phone width or 200% text moves to its own line.
+    bistreWrap(
+      [
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          compact: true,
+          onPressed: () => setEditing(false),
+        ),
+        EngravedButton(
+          label: l10n.t(
+            isAssistant
+                ? L10nKey.chatActionSaveVersion
+                : L10nKey.chatActionSaveResend,
           ),
-          EngravedButton(
-            label: l10n.t(
-              isAssistant
-                  ? L10nKey.chatActionSaveVersion
-                  : L10nKey.chatActionSaveResend,
-            ),
-            primary: true,
-            compact: true,
-            onPressed: saving ? null : () => unawaited(_submitEdit()),
-          ),
-        ],
-      ),
-    ],
-    spacing: 8,
-    max: true,
-  );
+          primary: true,
+          compact: true,
+          onPressed: saving ? null : () => unawaited(_submitEdit()),
+        ),
+      ],
+      spacing: 8,
+      alignment: WrapAlignment.end,
+    ),
+  ], spacing: 8);
 
   Widget _buildMetricsFooter(
     BistreThemeData theme,
@@ -545,19 +525,17 @@ class _PassageItemState extends State<PassageItem>
       args,
     );
 
-    return Row(
-      children: [
-        UsageDetailsPill(
-          usage: usage,
-          turnUsage: widget.turnGroup?.turnUsage,
-          summaryText: summary,
-          spokenLabel: spoken,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        ).align(AlignmentDirectional.centerStart).exp,
-        if (!usage.costKnown && usage.hasTokens)
-          CostUnavailableButton(usage: usage),
-      ],
-    );
+    return bistreRow([
+      UsageDetailsPill(
+        usage: usage,
+        turnUsage: widget.turnGroup?.turnUsage,
+        summaryText: summary,
+        spokenLabel: spoken,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ).align(AlignmentDirectional.centerStart).exp,
+      if (!usage.costKnown && usage.hasTokens)
+        CostUnavailableButton(usage: usage),
+    ], max: true);
   }
 
   /// The reply's model (and provider) under Settings > Appearance, or null when hidden.
@@ -599,9 +577,8 @@ class _PassageItemState extends State<PassageItem>
     );
     const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
-    return Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    return bistreRow(
+      [
         if (showLeadingIcon)
           if (isAssistant)
             LabIcon(
@@ -662,6 +639,8 @@ class _PassageItemState extends State<PassageItem>
           ),
         ).exp,
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     );
   }
 
@@ -680,10 +659,8 @@ class _PassageItemState extends State<PassageItem>
     }
     final height = MediaQuery.textScalerOf(context)
         .scale(kCollapsedMessageHeight);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: BistreSpacing.s4,
-      children: [
+    return bistreColumn(
+      [
         if (_longOpen)
           message
         else
@@ -702,6 +679,8 @@ class _PassageItemState extends State<PassageItem>
           onPressed: () => setState(() => _longOpen = !_longOpen),
         ),
       ],
+      spacing: BistreSpacing.s4,
+      start: true,
     );
   }
 
@@ -740,10 +719,8 @@ class _PassageItemState extends State<PassageItem>
       },
       // The actions wrap onto a second line when they are wider than the row (a phone at
       // 200% text with every action open).
-      child: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      child: bistreWrap(
+        [
           if (branch != null && widget.onBranchDelta != null) ...[
             buildPassageBranchPager(
               theme,
@@ -823,6 +800,8 @@ class _PassageItemState extends State<PassageItem>
             expanded: _moreActionsOpen,
           ),
         ],
+        alignment: WrapAlignment.end,
+        center: true,
       ),
     );
     return BistreLiveStatus(

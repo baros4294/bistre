@@ -53,14 +53,13 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         border: sel ? t.accentBrass : t.borderControl,
         borderWidth: sel ? 1.8 : 1,
         child: BistreSpacing.xy(10, 8).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 2,
-            children: [
+          bistreColumn(
+            [
               InkText.label(title, color: t.inkPrimary, singleLine: true),
               InkText.caption(sub, color: t.inkMuted, singleLine: true),
             ],
+            spacing: 2,
+            start: true,
           ),
         ),
       ),
@@ -83,9 +82,8 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       hov ? t.hoverTint : null,
       radius: BistreRadius.chip,
       child: BistreSpacing.xy(4, 6).pad(
-        Row(
-          spacing: BistreSpacing.s8,
-          children: [
+        bistreRow(
+          [
             SizedBox.square(
               dimension: 18,
               child: bistrePanel(
@@ -99,25 +97,23 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
             ),
             InkText(label, color: t.inkPrimary).exp,
           ],
+          spacing: BistreSpacing.s8,
+          max: true,
         ),
       ),
     ).constrain(minHeight: 36),
   );
 
   Widget _sec(String title, List<Widget> kids, [double gap = 8]) =>
-      bistreColumn(
-        [InkText.caption(title, isHeader: true), ...kids],
-        spacing: gap,
-        max: true,
-      );
+      bistreColumn([
+        InkText.caption(title, isHeader: true),
+        ...kids,
+      ], spacing: gap);
 
   Widget _buildFooter(BistreLocalizationController l10n) => bistreColumn([
     const FolioDivider(),
-    Wrap(
-      alignment: WrapAlignment.end,
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s8,
-      children: [
+    bistreWrap(
+      [
         EngravedButton(
           label: l10n.t(L10nKey.threadCancel),
           onPressed: widget.onClose,
@@ -138,6 +134,8 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           },
         ),
       ],
+      spacing: BistreSpacing.s8,
+      alignment: WrapAlignment.end,
     ),
   ], spacing: BistreSpacing.s12);
 

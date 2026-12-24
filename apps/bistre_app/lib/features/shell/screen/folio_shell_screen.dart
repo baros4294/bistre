@@ -15,6 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
+import '../../projects/project_workspace_view.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../../studio/runs_dock_panel.dart';
@@ -179,6 +180,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         return true;
       }
       if (ctrl.dismissActiveModal()) return true;
+      if (ctrl.activeProjectWorkspaceId != null) {
+        ctrl.closeProjectWorkspace();
+        return true;
+      }
       for (final (open, dismiss) in [
         (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
         (ctrl.workbenchOpen, ctrl.closeWorkbench),
@@ -382,19 +387,32 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
     );
 
-    final panes = ListenableSelector<(bool, bool, bool)>(
+    final panes = ListenableSelector<(bool, bool, bool, String?)>(
       listenable: ctrl.prefs,
       selector: () => (
         ctrl.workbenchOpen,
         canDockInspector && ctrl.splitViewOpen,
         ctrl.reduceMotionOverride,
+        ctrl.activeProjectWorkspaceId,
       ),
       child: workspace,
       builder: (context, d, ws) {
-        final (workbenchOpen, splitDocked, reduceMotion) = d;
-        final chatPanes = Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        final (workbenchOpen, splitDocked, reduceMotion, projId) = d;
+        if (projId != null && ctrl.activeProjectWorkspace != null) {
+          return ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) {
+              final activeProject = ctrl.activeProjectWorkspace;
+              if (activeProject == null) return ws!;
+              return ProjectWorkspaceView(
+                controller: ctrl,
+                project: activeProject,
+              );
+            },
+          );
+        }
+        final chatPanes = bistreRow(
+          [
             ws!.exp,
             if (splitDocked) ...[
               const FolioDivider(vertical: true),
@@ -408,6 +426,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
               ).exp,
             ],
           ],
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
         );
         if (!canDockInspector) return chatPanes;
         return _trailingDock(
@@ -432,21 +452,17 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       footer: const SizedBox.shrink(),
     );
 
-    final desktopSidebar = Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListenableBuilder(
-          listenable: ctrl.stores.sidebar,
-          builder: (context, _) => FolioSidebar(
-            controller: ctrl,
-            onSelectThreadComplete: () {},
-            canSplitView: canDockInspector,
-          ),
+    final desktopSidebar = bistreRow([
+      ListenableBuilder(
+        listenable: ctrl.stores.sidebar,
+        builder: (context, _) => FolioSidebar(
+          controller: ctrl,
+          onSelectThreadComplete: () {},
+          canSplitView: canDockInspector,
         ),
-        const FolioDivider(vertical: true),
-      ],
-    );
+      ),
+      const FolioDivider(vertical: true),
+    ], crossAxisAlignment: CrossAxisAlignment.stretch);
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: isWide
@@ -556,17 +572,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     reduceMotionOverride: reduceMotionOverride,
     minDockedContentWidth: 420,
     onDismissOverlay: onDismiss,
-    sidebarBuilder: (ctx) => Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const FolioDivider(vertical: true),
-        ListenableBuilder(
-          listenable: widget.controller,
-          builder: (c, _) => paneBuilder(c),
-        ),
-      ],
-    ),
+    sidebarBuilder: (ctx) => bistreRow([
+      const FolioDivider(vertical: true),
+      ListenableBuilder(
+        listenable: widget.controller,
+        builder: (c, _) => paneBuilder(c),
+      ),
+    ], crossAxisAlignment: CrossAxisAlignment.stretch),
     child: child,
   );
 
@@ -596,6 +608,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         onPressed: _toggleSidebarAdaptive,
       ),
     );
+    if (ctrl.activeProjectWorkspace case final project?) {
+      return ProjectWorkspaceHeader(
+        project: project,
+        controller: ctrl,
+        sidebarButton: sidebarBtn,
+      );
+    }
     Widget modelTrigger(bool stack) => anchoredPopoverTrigger(
       targetKey: _providerPillKey,
       controller: _providerPopoverCtrl,
@@ -626,22 +645,19 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                     scale >= kHeaderStackTextScale && c.maxWidth / scale < 600;
             final leadingRow = SidebarDockSlideFollower(
               leadingFactor: 1.0,
-              child: Row(
+              child: bistreRow(
+                [
+                  sidebarBtn,
+                  bistreColumn([
+                    HeaderTitleRow(active: active, controller: ctrl),
+                    if (modelSubtitle != null) modelTrigger(stack),
+                  ], start: true).exp,
+                ],
+                spacing: 8,
+                max: true,
                 crossAxisAlignment: stack
                     ? CrossAxisAlignment.start
                     : CrossAxisAlignment.center,
-                spacing: 8,
-                children: [
-                  sidebarBtn,
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HeaderTitleRow(active: active, controller: ctrl),
-                      if (modelSubtitle != null) modelTrigger(stack),
-                    ],
-                  ).exp,
-                ],
               ),
             );
             return ValueListenableBuilder(

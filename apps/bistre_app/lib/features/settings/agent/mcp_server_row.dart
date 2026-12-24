@@ -103,20 +103,13 @@ class _McpServerRowState extends State<McpServerRow> {
       isError: true,
       child: LabelControlLayout(
         gap: BistreSpacing.s8,
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.caption(msg, color: theme.statusErr),
-            if (reason != null && reason.isNotEmpty)
-              InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
-          ],
-        ),
-        control: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
+        label: bistreColumn([
+          InkText.caption(msg, color: theme.statusErr),
+          if (reason != null && reason.isNotEmpty)
+            InkText.caption(l10n.isolate(reason), color: theme.inkSecondary),
+        ], start: true),
+        control: bistreWrap(
+          [
             EngravedButton(
               label: l10n.t(L10nKey.settingsAgentMcpRetry),
               compact: true,
@@ -131,6 +124,8 @@ class _McpServerRowState extends State<McpServerRow> {
               onPressed: () => unawaited(_copyFailureDetails(err)),
             ),
           ],
+          spacing: 6,
+          center: true,
         ),
       ),
     );
@@ -168,10 +163,8 @@ class _McpServerRowState extends State<McpServerRow> {
   Widget _buildHeader(BistreLocalizationController l10n, int count) {
     final s = widget.server;
     return LabelControlLayout(
-      label: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 2,
-        children: [
+      label: bistreColumn(
+        [
           InkText(s.name, role: InkTextRole.labelStrong),
           InkText.caption(
             l10n.joinMeta([
@@ -185,12 +178,11 @@ class _McpServerRowState extends State<McpServerRow> {
             singleLine: true,
           ),
         ],
+        spacing: 2,
+        start: true,
       ),
-      control: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 6,
-        children: [
+      control: bistreWrap(
+        [
           BistreSwitch(
             key: ValueKey('mcp_enabled_${s.id}'),
             value: s.enabled,
@@ -213,6 +205,9 @@ class _McpServerRowState extends State<McpServerRow> {
                 unawaited(widget.controller.removeMcpServer(s.id)),
           ),
         ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
       ),
     );
   }
@@ -255,10 +250,10 @@ class _McpServerRowState extends State<McpServerRow> {
                   isTool: true,
                 ),
               ),
-          ], max: true),
+          ]),
         ),
       ),
-    ], max: true);
+    ]);
   }
 
   @override
@@ -301,7 +296,7 @@ class _McpServerRowState extends State<McpServerRow> {
             authMode: s.authMode,
             onAuthModeChanged: (m) => _updateServer(s.copyWith(authMode: m)),
           ),
-      ], max: true),
+      ]),
     );
   }
 }

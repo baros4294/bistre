@@ -317,9 +317,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
           border: menuFocusBorder(theme, focused: showFocusBorder || focused),
         ),
         child: BistreSpacing.xy(10, 8).pad(
-          Row(
-            spacing: 8,
-            children: [
+          bistreRow(
+            [
               if (option.leading != null) option.leading!,
               InkText(
                 option.label,
@@ -331,6 +330,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               ).exp,
               if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
             ],
+            spacing: 8,
+            max: true,
           ),
         ),
       ).constrain(minHeight: minTapTarget),

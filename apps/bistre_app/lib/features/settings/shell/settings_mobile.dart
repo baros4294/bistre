@@ -171,10 +171,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       compact: true,
       onPressed: ctrl.closeSettings,
     );
-    final rootHeading = Row(
-      mainAxisSize: stackTitle ? MainAxisSize.min : MainAxisSize.max,
-      spacing: BistreSpacing.s8,
-      children: [
+    final rootHeading = bistreRow(
+      [
         const BistreIcon.accent(BistreUiIcon.settings, size: 17),
         SettingsPageHeader(
           title: l10n.t(L10nKey.settingsTitle),
@@ -184,6 +182,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           focusNode: _mobileRootHeaderFocus,
         ).flexible,
       ],
+      spacing: BistreSpacing.s8,
+      max: !stackTitle,
     );
 
     final header = ColoredBox(
@@ -191,46 +191,39 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
-          bistreColumn(
-            [
-              if (stackTitle)
-                Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (pageEntry != null) backButton else rootHeading,
-                    chatButton,
-                  ],
-                )
-              else
-                Row(
-                  children: [
-                    if (pageEntry != null) ...[
-                      backButton,
-                      const SizedBox(width: BistreSpacing.s8),
-                      _pageTitle(theme, l10n, pageEntry).exp,
-                    ] else
-                      rootHeading.exp,
-                    const SizedBox(width: BistreSpacing.s8),
-                    chatButton,
-                  ],
-                ),
-              if (pageEntry != null && stackTitle)
-                _pageTitle(theme, l10n, pageEntry),
-              if (page == null)
-                buildSettingsSearchField(
-                  l10n,
-                  controller: _mobileQuery,
-                  focusNode: _mobileQueryFocus,
-                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  onChanged: () => setState(_expandedMobileSearchTabs.clear),
-                ),
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
-          ),
+          bistreColumn([
+            if (stackTitle)
+              bistreWrap(
+                [
+                  if (pageEntry != null) backButton else rootHeading,
+                  chatButton,
+                ],
+                spacing: BistreSpacing.s8,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              )
+            else
+              bistreRow([
+                if (pageEntry != null) ...[
+                  backButton,
+                  const SizedBox(width: BistreSpacing.s8),
+                  _pageTitle(theme, l10n, pageEntry).exp,
+                ] else
+                  rootHeading.exp,
+                const SizedBox(width: BistreSpacing.s8),
+                chatButton,
+              ], max: true),
+            if (pageEntry != null && stackTitle)
+              _pageTitle(theme, l10n, pageEntry),
+            if (page == null)
+              buildSettingsSearchField(
+                l10n,
+                controller: _mobileQuery,
+                focusNode: _mobileQueryFocus,
+                placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                onChanged: () => setState(_expandedMobileSearchTabs.clear),
+              ),
+          ], spacing: BistreSpacing.s8),
         ),
       ),
     );
@@ -347,9 +340,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     (SettingsTab, L10nKey, BistreUiIcon) entry,
-  ) => Row(
-    spacing: BistreSpacing.s8,
-    children: [
+  ) => bistreRow(
+    [
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       SettingsPageHeader(
         title: l10n.t(entry.$2),
@@ -359,6 +351,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         focusNode: _mobilePageHeaderFocus,
       ).exp,
     ],
+    spacing: BistreSpacing.s8,
+    max: true,
   );
 
   Widget buildAnchorScope(

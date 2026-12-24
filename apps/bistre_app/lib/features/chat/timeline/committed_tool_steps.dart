@@ -316,9 +316,8 @@ class PlanApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     return _standaloneCard([
-      Row(
-        spacing: 8,
-        children: [
+      bistreRow(
+        [
           BistreUiIcon.document.glyph(14, t.accentBrass),
           InkText.label(
             plan.title ?? l.t(L10nKey.planApprovalTitle),
@@ -329,25 +328,23 @@ class PlanApprovalCard extends StatelessWidget {
             status: WaxSealStatus.neutral,
           ),
         ],
+        spacing: 8,
+        max: true,
       ),
       InkText(plan.summary, color: t.inkPrimary),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          _cardBtn(
-            l.t(L10nKey.planApprovalApprove),
-            onApprove,
-            key: const ValueKey('plan_approval_approve'),
-            primary: true,
-          ),
-          _cardBtn(
-            l.t(L10nKey.planApprovalRevise),
-            onRevise,
-            key: const ValueKey('plan_approval_revise'),
-          ),
-        ],
-      ),
+      bistreWrap([
+        _cardBtn(
+          l.t(L10nKey.planApprovalApprove),
+          onApprove,
+          key: const ValueKey('plan_approval_approve'),
+          primary: true,
+        ),
+        _cardBtn(
+          l.t(L10nKey.planApprovalRevise),
+          onRevise,
+          key: const ValueKey('plan_approval_revise'),
+        ),
+      ], spacing: 8),
     ]);
   }
 }
@@ -363,13 +360,9 @@ class AskUserCard extends StatelessWidget {
   Widget build(BuildContext context) => _standaloneCard([
     InkText(question.question, color: BistreTheme.of(context).inkPrimary),
     if (question.options.isNotEmpty)
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final o in question.options)
-            _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
-        ],
-      ),
+      bistreWrap([
+        for (final o in question.options)
+          _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
+      ], spacing: 8),
   ]);
 }

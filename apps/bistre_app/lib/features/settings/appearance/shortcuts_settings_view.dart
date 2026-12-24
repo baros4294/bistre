@@ -201,18 +201,11 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     required Widget trailing,
     bool flexTrailing = false,
   }) => stacked
-      ? Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [leading, trailing],
-        )
-      : Row(
+      ? bistreColumn([leading, trailing], spacing: 6, start: true)
+      : bistreRow(
+          [leading.exp, if (flexTrailing) trailing.flexible else trailing],
           spacing: 12,
-          children: [
-            leading.exp,
-            if (flexTrailing) trailing.flexible else trailing,
-          ],
+          max: true,
         );
 
   @override
@@ -263,58 +256,50 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             stackAll ||
             (rowInnerWidth - _cachedQuickKeycap - 12 < minLabelWidth);
 
-        return bistreColumn(
-          [
-            BistreSettingsSection(
-              anchorKey: 'appearance.shortcuts',
-              title: l10n.t(L10nKey.settingsTabShortcuts),
-              children: [
-                for (final spec in ShortcutActionSpec.defaults)
-                  _shortcutRow(
-                    theme,
-                    key: ValueKey('shortcut_row_${spec.id}'),
-                    label: l10n.t(spec.labelKey),
-                    combo: ctrl.shortcutFor(spec.id),
-                    recording: _recordingActionId == spec.id,
-                    recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-                    stacked: stackAll,
-                    onTap: () => _startRecording(spec.id),
-                  ),
-                Padding(
-                  key: const ValueKey('shortcut_row_escape'),
-                  padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-                  // The muted row says why it cannot be recorded.
-                  child: _pairLayout(
-                    stacked: stackAll,
-                    leading: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkText.compact(
-                          l10n.t(L10nKey.shortcutEscape),
-                          color: theme.inkSecondary,
-                        ),
-                        InkText.caption(l10n.t(L10nKey.shortcutsEscapeFixed)),
-                      ],
-                    ),
-                    trailing: _keycapStrip(theme, _kEscCombo),
-                  ),
+        return bistreColumn([
+          BistreSettingsSection(
+            anchorKey: 'appearance.shortcuts',
+            title: l10n.t(L10nKey.settingsTabShortcuts),
+            children: [
+              for (final spec in ShortcutActionSpec.defaults)
+                _shortcutRow(
+                  theme,
+                  key: ValueKey('shortcut_row_${spec.id}'),
+                  label: l10n.t(spec.labelKey),
+                  combo: ctrl.shortcutFor(spec.id),
+                  recording: _recordingActionId == spec.id,
+                  recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+                  stacked: stackAll,
+                  onTap: () => _startRecording(spec.id),
                 ),
-              ],
-            ),
-            if (_showQuickEntry)
-              _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
-            EngravedButton(
-              label: l10n.t(L10nKey.shortcutsResetDefaults),
-              onPressed: () {
-                _cancelRecording();
-                unawaited(ctrl.resetShortcuts());
-              },
-            ).align(AlignmentDirectional.centerStart),
-          ],
-          spacing: BistreSpacing.s16,
-          max: true,
-        );
+              Padding(
+                key: const ValueKey('shortcut_row_escape'),
+                padding: BistreSpacing.xy(BistreSpacing.s16, 14),
+                // The muted row says why it cannot be recorded.
+                child: _pairLayout(
+                  stacked: stackAll,
+                  leading: bistreColumn([
+                    InkText.compact(
+                      l10n.t(L10nKey.shortcutEscape),
+                      color: theme.inkSecondary,
+                    ),
+                    InkText.caption(l10n.t(L10nKey.shortcutsEscapeFixed)),
+                  ], start: true),
+                  trailing: _keycapStrip(theme, _kEscCombo),
+                ),
+              ),
+            ],
+          ),
+          if (_showQuickEntry)
+            _buildQuickEntry(theme, l10n, ctrl, stacked: stackQuickEntry),
+          EngravedButton(
+            label: l10n.t(L10nKey.shortcutsResetDefaults),
+            onPressed: () {
+              _cancelRecording();
+              unawaited(ctrl.resetShortcuts());
+            },
+          ).align(AlignmentDirectional.centerStart),
+        ], spacing: BistreSpacing.s16);
       },
     );
     return Focus(
@@ -356,26 +341,23 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             onTap: () => _startRecording(_kQuickEntryId),
           ),
           BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
-                buildQuickEntryNoticeText(theme, l10n, combo),
-                if (combo.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.shortcutsTurnOff),
-                    compact: true,
-                    onPressed: () {
-                      _cancelRecording();
-                      unawaited(ctrl.setQuickEntryShortcut(''));
-                    },
-                  ),
-                ],
+            bistreColumn([
+              InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
+              buildQuickEntryNoticeText(theme, l10n, combo),
+              if (combo.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                EngravedButton(
+                  label: l10n.t(L10nKey.shortcutsTurnOff),
+                  compact: true,
+                  onPressed: () {
+                    _cancelRecording();
+                    unawaited(ctrl.setQuickEntryShortcut(''));
+                  },
+                ),
               ],
-            ),
+            ], start: true),
           ),
-        ], max: true),
+        ]),
       ],
     );
   }
@@ -425,11 +407,8 @@ Widget _shortcutRow(
 
 Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
   textDirection: TextDirection.ltr,
-  child: Wrap(
-    spacing: 4,
-    runSpacing: 4,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
+  child: bistreWrap(
+    [
       for (final key in combo.split('+'))
         bistrePanel(
           theme.bgSurface,
@@ -443,5 +422,7 @@ Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
           ),
         ),
     ],
+    spacing: 4,
+    center: true,
   ),
 );

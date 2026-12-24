@@ -196,14 +196,11 @@ Widget _treeNodeRow(
       border: focused || onActivePath ? theme.accentBrass : theme.borderControl,
       borderWidth: focused ? 1.5 : 1,
       padding: BistreSpacing.xy(10, 8),
-      child: Row(
-        spacing: 9,
-        children: [
+      child: bistreRow(
+        [
           bistreDot(onActivePath ? theme.accentBrass : theme.inkMuted, 7),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2,
-            children: [
+          bistreColumn(
+            [
               InkText.caption(
                 roleLabel,
                 color: onActivePath ? theme.accentBrass : theme.inkMuted,
@@ -215,6 +212,8 @@ Widget _treeNodeRow(
                 overflow: TextOverflow.ellipsis,
               ),
             ],
+            spacing: 2,
+            start: true,
           ).exp,
           if (onFork != null)
             BistreIconButton(
@@ -226,6 +225,8 @@ Widget _treeNodeRow(
               onPressed: onFork,
             ),
         ],
+        spacing: 9,
+        max: true,
       ),
     ),
   ),

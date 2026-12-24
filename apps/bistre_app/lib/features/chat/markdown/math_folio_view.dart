@@ -101,9 +101,8 @@ class _MathFolioViewState extends State<MathFolioView> {
       radius: BistreRadius.card,
       border: theme.borderHairline,
       child: BistreSpacing.steb(14, 12, 10, 12).pad(
-        Row(
-          spacing: 8,
-          children: [
+        bistreRow(
+          [
             FocusableHorizontalScroller(
               child: BistreSpacing.symV(4).pad(rendered),
             ).exp,
@@ -114,6 +113,8 @@ class _MathFolioViewState extends State<MathFolioView> {
               onCopy: () => widget.onCopyLatex(widget.latex),
             ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );
@@ -162,22 +163,18 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
     ]),
     MathScriptNode(:final base, :final sup, :final sub) => bistreRow([
       _buildMathNode(base, style, hairlineColor),
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (sup != null)
-            Transform.translate(
-              offset: Offset(0, -fontSize * 0.18),
-              child: child(sup, 0.68),
-            ),
-          if (sub != null)
-            Transform.translate(
-              offset: Offset(0, fontSize * 0.14),
-              child: child(sub, 0.68),
-            ),
-        ],
-      ),
+      bistreColumn([
+        if (sup != null)
+          Transform.translate(
+            offset: Offset(0, -fontSize * 0.18),
+            child: child(sup, 0.68),
+          ),
+        if (sub != null)
+          Transform.translate(
+            offset: Offset(0, fontSize * 0.14),
+            child: child(sub, 0.68),
+          ),
+      ], start: true),
     ]),
     MathMatrixNode(:final rows) => bistreRow([
       glyph('[', 1.45),

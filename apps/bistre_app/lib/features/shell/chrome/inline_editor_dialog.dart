@@ -70,38 +70,30 @@ Widget buildProjectFolderRow({
   anchorKey: 'projects.folder',
   label: l10n.t(L10nKey.settingsProjectsFolder),
   description: l10n.t(L10nKey.settingsProjectsFolderHint),
-  bottom: bistreColumn(
-    [
-      if (folder.isNotEmpty)
-        OwnDirection(
-          text: folder,
-          child: InkText(
-            folder,
-            role: InkTextRole.codeBlock,
-            color: theme.inkPrimary,
-          ),
+  bottom: bistreColumn([
+    if (folder.isNotEmpty)
+      OwnDirection(
+        text: folder,
+        child: InkText(
+          folder,
+          role: InkTextRole.codeBlock,
+          color: theme.inkPrimary,
         ),
-      Wrap(
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.settingsProjectsChooseFolder),
-            compact: true,
-            icon: BistreUiIcon.folder,
-            iconColor: theme.accentBrass,
-            onPressed: onChoose,
-          ),
-          if (folder.isNotEmpty)
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsProjectsClearFolder),
-              compact: true,
-              onPressed: onClear,
-            ),
-        ],
       ),
-    ],
-    spacing: BistreSpacing.s8,
-    max: true,
-  ),
+    bistreWrap([
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsProjectsChooseFolder),
+        compact: true,
+        icon: BistreUiIcon.folder,
+        iconColor: theme.accentBrass,
+        onPressed: onChoose,
+      ),
+      if (folder.isNotEmpty)
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsProjectsClearFolder),
+          compact: true,
+          onPressed: onClear,
+        ),
+    ], spacing: BistreSpacing.s8),
+  ], spacing: BistreSpacing.s8),
 );

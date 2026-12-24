@@ -313,31 +313,26 @@ class ContextMenuRow extends StatelessWidget {
         ),
         child: BistreSpacing.xy(10, 4)
             .pad(
-              Row(
-                children: [
-                  BistreIcon(icon, size: 14, color: color),
-                  const SizedBox(width: 10),
-                  InkText.compact(
-                    label,
-                    color: color,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ).exp,
-                  if (trailing != null) ...[
-                    const SizedBox(width: 8),
-                    trailing!,
-                  ],
-                  if (shortcut.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    InkText.caption(
-                      shortcut,
-                      color: theme.inkMuted,
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
-                  ],
+              bistreRow([
+                BistreIcon(icon, size: 14, color: color),
+                const SizedBox(width: 10),
+                InkText.compact(
+                  label,
+                  color: color,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ).exp,
+                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+                if (shortcut.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  InkText.caption(
+                    shortcut,
+                    color: theme.inkMuted,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
                 ],
-              ),
+              ], max: true),
             )
             .constrain(minHeight: minTapTarget),
       ),

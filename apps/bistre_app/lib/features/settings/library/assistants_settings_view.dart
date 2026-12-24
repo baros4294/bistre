@@ -449,7 +449,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
           );
         },
       ),
-  ], max: true);
+  ]);
 
   Widget _buildEditor(BistreLocalizationController l10n, FolioController ctrl) {
     return bistreColumn([
@@ -561,7 +561,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
                   selected: _defaultProviderId == p.id,
                   onTap: () => setState(() => _defaultProviderId = p.id),
                 ),
-            ], max: true),
+            ]),
           ),
           BistreSettingRow(
             label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
@@ -625,7 +625,7 @@ class _AssistantsSettingsViewState extends State<AssistantsSettingsView>
         ),
         BistreSpacing.only(b: 8).pad(_buildActionBar(l10n, ctrl)),
       ],
-    ], max: true);
+    ]);
   }
 
   Widget _buildActionBar(

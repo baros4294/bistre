@@ -887,7 +887,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                   : (d) => _selectBranchAndClamp(ctrl, branchInfo.parentKey, d),
             ),
           ),
-        ], max: true),
+        ]),
       ),
     );
   }

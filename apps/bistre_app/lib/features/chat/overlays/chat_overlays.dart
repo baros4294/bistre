@@ -71,64 +71,51 @@ class PinnedRepliesModal extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineNode node,
   ) => FolioSurface(
-    child: bistreColumn(
-      [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: BistreSpacing.s4,
-          runSpacing: BistreSpacing.s4,
-          children: [
-            InkText.label(
-              l10n.t(
-                node.role == 'user'
-                    ? L10nKey.shellRoleUser
-                    : L10nKey.shellRoleAssistant,
-              ),
-              color: t.accentBrass,
+    child: bistreColumn([
+      bistreWrap(
+        [
+          InkText.label(
+            l10n.t(
+              node.role == 'user'
+                  ? L10nKey.shellRoleUser
+                  : L10nKey.shellRoleAssistant,
             ),
-            Wrap(
-              spacing: BistreSpacing.s4,
-              runSpacing: BistreSpacing.s4,
-              children: [
-                for (final (k, fn) in [
-                  (
-                    L10nKey.chatPinnedShow,
-                    () {
-                      onClose();
-                      unawaited(controller.revealNode(node.threadId, node.id));
-                    },
-                  ),
-                  (
-                    L10nKey.chatActionCopy,
-                    () => unawaited(controller.copyText(node.content)),
-                  ),
-                  (
-                    L10nKey.chatUnpinReply,
-                    () => unawaited(controller.togglePinNode(node.id)),
-                  ),
-                ])
-                  EngravedButton(
-                    label: l10n.t(k),
-                    compact: true,
-                    onPressed: fn,
-                  ),
-              ],
-            ),
-          ],
-        ),
-        OwnDirection(
-          text: node.content.trim(),
-          child: InkText.compact(
-            node.content.trim(),
-            maxLines: 4,
-            overflow: TextOverflow.ellipsis,
+            color: t.accentBrass,
           ),
+          bistreWrap([
+            for (final (k, fn) in [
+              (
+                L10nKey.chatPinnedShow,
+                () {
+                  onClose();
+                  unawaited(controller.revealNode(node.threadId, node.id));
+                },
+              ),
+              (
+                L10nKey.chatActionCopy,
+                () => unawaited(controller.copyText(node.content)),
+              ),
+              (
+                L10nKey.chatUnpinReply,
+                () => unawaited(controller.togglePinNode(node.id)),
+              ),
+            ])
+              EngravedButton(label: l10n.t(k), compact: true, onPressed: fn),
+          ], spacing: BistreSpacing.s4),
+        ],
+        spacing: BistreSpacing.s4,
+        alignment: WrapAlignment.spaceBetween,
+        center: true,
+      ),
+      OwnDirection(
+        text: node.content.trim(),
+        child: InkText.compact(
+          node.content.trim(),
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
         ),
-      ],
-      spacing: BistreSpacing.s4,
-      max: true,
-    ),
+      ),
+    ], spacing: BistreSpacing.s4),
   );
 }
 
@@ -198,54 +185,50 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       closeIconSize: 15,
       child: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
-        child: bistreColumn(
-          [
-            // The plain summary first: model, tokens, time, cost.
-            if (widget.node.usageMeta case final usage?) ...[
-              InkText.label(
-                usage.providerName.isEmpty
-                    ? _l.isolate(usage.modelId)
-                    : _l.t(L10nKey.shellModelOnProvider, {
-                        'model': _l.isolate(usage.modelId),
-                        'provider': _l.isolate(usage.providerName),
-                      }),
-                isHeader: true,
-              ),
-              buildUsageBreakdownRows(context, usage),
-            ],
-            if (sources.isNotEmpty) ...[
-              InkText.label(
-                _l.t(L10nKey.chatTurnSources, {'count': sources.length}),
-                color: theme.accentBrass,
-                isHeader: true,
-              ),
-              for (final source in sources)
-                buildGroundingSourceRow(
-                  theme,
-                  _l,
-                  source: source,
-                  onOpenLink: () => c.openLink(source.url),
-                  onCopyLink: () => unawaited(c.copyText(source.url)),
-                ),
-            ],
-            _foldableCodeBlock(
-              L10nKey.chatTurnRawMetadata,
-              pretty,
-              _showRaw,
-              () => setState(() => _showRaw = !_showRaw),
+        child: bistreColumn([
+          // The plain summary first: model, tokens, time, cost.
+          if (widget.node.usageMeta case final usage?) ...[
+            InkText.label(
+              usage.providerName.isEmpty
+                  ? _l.isolate(usage.modelId)
+                  : _l.t(L10nKey.shellModelOnProvider, {
+                      'model': _l.isolate(usage.modelId),
+                      'provider': _l.isolate(usage.providerName),
+                    }),
+              isHeader: true,
             ),
-            if (_exchange case final exchange?)
-              FutureBuilder<EngineRawExchange?>(
-                future: exchange,
-                builder: (context, snap) => _buildRawExchange(
-                  snap.connectionState != ConnectionState.done,
-                  snap.data,
-                ),
+            buildUsageBreakdownRows(context, usage),
+          ],
+          if (sources.isNotEmpty) ...[
+            InkText.label(
+              _l.t(L10nKey.chatTurnSources, {'count': sources.length}),
+              color: theme.accentBrass,
+              isHeader: true,
+            ),
+            for (final source in sources)
+              buildGroundingSourceRow(
+                theme,
+                _l,
+                source: source,
+                onOpenLink: () => c.openLink(source.url),
+                onCopyLink: () => unawaited(c.copyText(source.url)),
               ),
           ],
-          spacing: BistreSpacing.s8,
-          max: true,
-        ),
+          _foldableCodeBlock(
+            L10nKey.chatTurnRawMetadata,
+            pretty,
+            _showRaw,
+            () => setState(() => _showRaw = !_showRaw),
+          ),
+          if (_exchange case final exchange?)
+            FutureBuilder<EngineRawExchange?>(
+              future: exchange,
+              builder: (context, snap) => _buildRawExchange(
+                snap.connectionState != ConnectionState.done,
+                snap.data,
+              ),
+            ),
+        ], spacing: BistreSpacing.s8),
       ),
     );
   }
@@ -256,28 +239,24 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     return BistreSpacing.only(t: 12).pad(
       exchange == null
           ? InkText.caption(_l.t(L10nKey.chatTurnRawGone))
-          : bistreColumn(
-              [
-                _foldableCodeBlock(
-                  L10nKey.chatTurnRawRequest,
-                  '${exchange.url}\n\n${exchange.requestBody}',
-                  _requestOpen,
-                  () => setState(() => _requestOpen = !_requestOpen),
-                  onCopy: copy,
-                ),
-                _foldableCodeBlock(
-                  L10nKey.chatTurnRawResponse,
-                  exchange.response,
-                  _responseOpen,
-                  () => setState(() => _responseOpen = !_responseOpen),
-                  onCopy: copy,
-                ),
-                if (exchange.truncated)
-                  InkText.caption(_l.t(L10nKey.chatTurnRawTruncated)),
-              ],
-              spacing: 8,
-              max: true,
-            ),
+          : bistreColumn([
+              _foldableCodeBlock(
+                L10nKey.chatTurnRawRequest,
+                '${exchange.url}\n\n${exchange.requestBody}',
+                _requestOpen,
+                () => setState(() => _requestOpen = !_requestOpen),
+                onCopy: copy,
+              ),
+              _foldableCodeBlock(
+                L10nKey.chatTurnRawResponse,
+                exchange.response,
+                _responseOpen,
+                () => setState(() => _responseOpen = !_responseOpen),
+                onCopy: copy,
+              ),
+              if (exchange.truncated)
+                InkText.caption(_l.t(L10nKey.chatTurnRawTruncated)),
+            ], spacing: 8),
     );
   }
 
@@ -315,7 +294,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
         ),
       ),
     ),
-  ], max: true);
+  ]);
 }
 
 /// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
@@ -428,9 +407,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
       maxWidth: (media.width * 0.92).clamp(280.0, 720.0),
       maxHeight: media.height * 0.82,
       closeIconSize: 15,
-      footer: btns.isEmpty
-          ? null
-          : Wrap(spacing: 8, runSpacing: 8, children: btns),
+      footer: btns.isEmpty ? null : bistreWrap(btns, spacing: 8),
       child: _body(),
     );
   }

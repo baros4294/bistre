@@ -26,29 +26,27 @@ class StorageFileManagerRow extends StatelessWidget {
     FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 5, 6, 5),
-      child: Row(
-        children: [
-          InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
-          const SizedBox(width: 8),
-          InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
-          if (f.deletable) ...[
-            const SizedBox(width: 6),
-            BistreTwoPressConfirmButton.icon(
-              key: ValueKey('storage_delete_${f.relPath}'),
-              iconSize: 12,
-              semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
-                'name': f.relPath,
-              }),
-              confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
-              confirmSemanticsLabel: l10n.t(
-                L10nKey.settingsStorageDeleteFileConfirm,
-              ),
-              onConfirmed: () =>
-                  unawaited(controller.deleteStorageFile(f.relPath)),
+      child: bistreRow([
+        InkText(f.relPath, role: InkTextRole.codeBlock, singleLine: true).exp,
+        const SizedBox(width: 8),
+        InkText.caption(l10n.fileSize(f.sizeBytes), color: theme.inkMuted),
+        if (f.deletable) ...[
+          const SizedBox(width: 6),
+          BistreTwoPressConfirmButton.icon(
+            key: ValueKey('storage_delete_${f.relPath}'),
+            iconSize: 12,
+            semanticsLabel: l10n.t(L10nKey.settingsStorageDeleteFile, {
+              'name': f.relPath,
+            }),
+            confirmLabel: l10n.t(L10nKey.threadConfirmDelete),
+            confirmSemanticsLabel: l10n.t(
+              L10nKey.settingsStorageDeleteFileConfirm,
             ),
-          ],
+            onConfirmed: () =>
+                unawaited(controller.deleteStorageFile(f.relPath)),
+          ),
         ],
-      ),
+      ], max: true),
     ),
   );
 

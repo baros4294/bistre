@@ -53,19 +53,17 @@ Widget buildSettingsOptionTile(
       selected || highlighted || hovered ? theme.hoverTint : null,
       radius: BistreRadius.control,
       child: (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7)).pad(
-        Row(
-          children: [
-            if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
-            InkText(
-              label,
-              role: compact ? InkTextRole.captionMeta : InkTextRole.bodyCompact,
-              color: selected ? theme.inkPrimary : theme.inkSecondary,
-              maxLines: compact ? 1 : null,
-              overflow: compact ? TextOverflow.ellipsis : null,
-            ).exp,
-            if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
-          ],
-        ),
+        bistreRow([
+          if (leading case final lead?) ...[lead, const SizedBox(width: 8)],
+          InkText(
+            label,
+            role: compact ? InkTextRole.captionMeta : InkTextRole.bodyCompact,
+            color: selected ? theme.inkPrimary : theme.inkSecondary,
+            maxLines: compact ? 1 : null,
+            overflow: compact ? TextOverflow.ellipsis : null,
+          ).exp,
+          if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
+        ], max: true),
       ),
     ).constrain(minHeight: minHeight ?? minTapTarget),
   );
@@ -127,34 +125,27 @@ class SettingsEntityTile extends StatelessWidget {
 
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
-    return Row(
-      children: [
-        leading,
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText(
-              label,
-              role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-              color: muted ? theme.inkMuted : theme.inkPrimary,
-              singleLine: true,
-            ),
-            if (subtitle.isNotEmpty)
-              InkText.caption(subtitle, singleLine: true),
-          ],
-        ).exp,
-        if (trailing case final trailing?) ...[
-          const SizedBox(width: 8),
-          trailing,
-        ],
-        if (cardRow) ...[
-          const SizedBox(width: 8),
-          BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
-        ],
+    return bistreRow([
+      leading,
+      const SizedBox(width: 10),
+      bistreColumn([
+        InkText(
+          label,
+          role: strong ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+          color: muted ? theme.inkMuted : theme.inkPrimary,
+          singleLine: true,
+        ),
+        if (subtitle.isNotEmpty) InkText.caption(subtitle, singleLine: true),
+      ], start: true).exp,
+      if (trailing case final trailing?) ...[
+        const SizedBox(width: 8),
+        trailing,
       ],
-    );
+      if (cardRow) ...[
+        const SizedBox(width: 8),
+        BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
+      ],
+    ], max: true);
   }
 
   @override
@@ -345,9 +336,8 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           ),
         );
         if (wide) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          return bistreRow(
+            [
               SizedBox(
                 width: textScaledWidth(context, widget.desktopRailWidth),
                 child: master,
@@ -355,6 +345,8 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
               const FolioDivider(vertical: true),
               detail.exp,
             ],
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
           );
         }
         return Stack(

@@ -76,10 +76,8 @@ Widget buildStudioRunCard(
   final canOpen = run.threadId.isNotEmpty;
   final card = FolioSurface(
     tone: FolioTone.elevated,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
+    child: bistreColumn(
+      [
         BistrePanelHeader(
           title: runTitle,
           titleColor: theme.inkPrimary,
@@ -89,25 +87,28 @@ Widget buildStudioRunCard(
         InkText.caption(meta, color: theme.inkMuted),
         if (run.status == 'indeterminate_halt')
           BistreSpacing.only(t: 4).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
+            bistreColumn(
+              [
                 InkText.caption(
                   l10n.t(L10nKey.diagRunIndeterminateHalt),
                   color: theme.statusErr,
                 ),
-                Row(
-                  spacing: 6,
-                  children: [
+                bistreRow(
+                  [
                     btn(L10nKey.studioConfirmCompleted, true),
                     btn(L10nKey.studioRetryStep, false),
                   ],
+                  spacing: 6,
+                  max: true,
                 ),
               ],
+              spacing: 8,
+              start: true,
             ),
           ),
       ],
+      spacing: 4,
+      start: true,
     ),
   );
   if (!canOpen) return card;
@@ -142,55 +143,53 @@ Widget buildGroundingSourceRow(
     tone: FolioTone.elevated,
     borderRadius: BistreRadius.r8,
     padding: BistreSpacing.steb(10, 8, 4, 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    child: bistreRow(
+      [
         BistreSpacing.only(t: 2).pad(
           citationIndex != null
               ? InkText.caption('[$citationIndex]', color: theme.accentBrass)
               : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
         ),
         const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            OwnDirection(
-              text: title,
-              child: InkText.label(
-                title,
-                maxLines: 2,
+        bistreColumn([
+          OwnDirection(
+            text: title,
+            child: InkText.label(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          bistreRow(
+            [
+              InkText.caption(
+                source.host,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ).flexible,
+              if (turnNumber != null)
+                InkText.caption(
+                  l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
+                ),
+            ],
+            spacing: 6,
+            max: true,
+          ),
+          if (cited != null && cited.isNotEmpty)
+            BistreSpacing.only(t: 4).pad(
+              InkText.compact(
+                cited,
+                color: theme.inkSecondary,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Row(
-              spacing: 6,
-              children: [
-                InkText.caption(
-                  source.host,
-                  singleLine: true,
-                  textDirection: TextDirection.ltr,
-                ).flexible,
-                if (turnNumber != null)
-                  InkText.caption(
-                    l10n.t(L10nKey.chatSourcesTurnLabel, {'turn': turnNumber}),
-                  ),
-              ],
-            ),
-            if (cited != null && cited.isNotEmpty)
-              BistreSpacing.only(t: 4).pad(
-                InkText.compact(
-                  cited,
-                  color: theme.inkSecondary,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-          ],
-        ).exp,
+        ], start: true).exp,
         btn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
         btn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
     ),
   );
 }

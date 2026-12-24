@@ -62,11 +62,10 @@ Widget buildSettingsModalDialog(
       ...body,
       if (actions.isNotEmpty) ...[
         const SizedBox(height: BistreSpacing.s16),
-        Wrap(
-          alignment: WrapAlignment.end,
+        bistreWrap(
+          actions,
           spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: actions,
+          alignment: WrapAlignment.end,
         ),
       ],
     ]),
@@ -210,29 +209,23 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            bistreColumn(
-              [
-                WaxSealBadge(
-                  label: l10n.t(badgeKey),
-                  status: st.installed && st.permissionGranted
-                      ? WaxSealStatus.ok
-                      : WaxSealStatus.neutral,
-                ).align(AlignmentDirectional.centerStart),
-                InkText.compact(
-                  l10n.t(L10nKey.settingsAgentTermuxDesc),
-                  color: theme.inkSecondary,
-                ),
-                if (note case (final key, final color))
-                  FolioSurface(
-                    child: InkText.caption(l10n.t(key), color: color),
-                  ),
-                FolioSurface(
-                  child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
-                ),
-              ],
-              spacing: BistreSpacing.s12,
-              max: true,
-            ),
+            bistreColumn([
+              WaxSealBadge(
+                label: l10n.t(badgeKey),
+                status: st.installed && st.permissionGranted
+                    ? WaxSealStatus.ok
+                    : WaxSealStatus.neutral,
+              ).align(AlignmentDirectional.centerStart),
+              InkText.compact(
+                l10n.t(L10nKey.settingsAgentTermuxDesc),
+                color: theme.inkSecondary,
+              ),
+              if (note case (final key, final color))
+                FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
+              FolioSurface(
+                child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
+              ),
+            ], spacing: BistreSpacing.s12),
           ],
           actions: [
             _modalBtn(

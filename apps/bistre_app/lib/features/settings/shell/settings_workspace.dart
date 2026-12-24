@@ -129,9 +129,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             return bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
               const FolioDivider(),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+              bistreRow(
+                [
                   SizedBox(
                     width: textScaledWidth(context, 256),
                     child: ColoredBox(
@@ -184,6 +183,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                     ),
                   ).exp,
                 ],
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
               ).exp,
             ], max: true);
           },
@@ -201,9 +202,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
     child: BistreSafeArea(
       bottom: false,
       child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-        Row(
-          spacing: 14,
-          children: [
+        bistreRow(
+          [
             EngravedButton(
               label: l10n.t(L10nKey.settingsBackToChat),
               compact: true,
@@ -224,6 +224,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               overflow: TextOverflow.ellipsis,
             ).exp,
           ],
+          spacing: 14,
+          max: true,
         ),
       ),
     ),
@@ -396,19 +398,17 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       border: selected ? theme.borderHairline : null,
       boxShadow: selected ? theme.cardShadow : null,
       padding: BistreSpacing.xy(11, 9),
-      child: Row(
-        children: [
-          if (selected) const RubricMark.bar(height: 16),
-          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 10),
-          InkText(
-            label,
-            role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-            color: selected ? theme.inkPrimary : theme.inkSecondary,
-            singleLine: true,
-          ).exp,
-        ],
-      ),
+      child: bistreRow([
+        if (selected) const RubricMark.bar(height: 16),
+        icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+        const SizedBox(width: 10),
+        InkText(
+          label,
+          role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+          color: selected ? theme.inkPrimary : theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+      ], max: true),
     ),
   );
 }

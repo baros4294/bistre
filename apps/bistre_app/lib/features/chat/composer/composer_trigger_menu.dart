@@ -174,39 +174,33 @@ Widget _triggerRow(
         ? theme.accentBrass
         : theme.accentBrass.withValues(alpha: 0),
     padding: BistreSpacing.xy(10, 7),
-    child: Row(
-      children: [
-        item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkText.label(
-              item.label,
-              color: selected ? theme.accentBrass : theme.inkPrimary,
-              singleLine: true,
-              textDirection: item.labelDirection,
-            ),
-            if (item.description.isNotEmpty)
-              InkText.caption(
-                item.description,
-                singleLine: true,
-                textDirection: item.descriptionDirection,
-              ),
-          ],
-        ).exp,
-        if (item.badge != null && item.badge!.isNotEmpty) ...[
-          const SizedBox(width: 8),
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.chip,
-            border: theme.borderHairline,
-            padding: BistreSpacing.xy(6, 2),
-            child: InkText.caption(item.badge!, color: theme.inkSecondary),
+    child: bistreRow([
+      item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
+      const SizedBox(width: 10),
+      bistreColumn([
+        InkText.label(
+          item.label,
+          color: selected ? theme.accentBrass : theme.inkPrimary,
+          singleLine: true,
+          textDirection: item.labelDirection,
+        ),
+        if (item.description.isNotEmpty)
+          InkText.caption(
+            item.description,
+            singleLine: true,
+            textDirection: item.descriptionDirection,
           ),
-        ],
+      ], start: true).exp,
+      if (item.badge != null && item.badge!.isNotEmpty) ...[
+        const SizedBox(width: 8),
+        bistrePanel(
+          theme.bgSurface,
+          radius: BistreRadius.chip,
+          border: theme.borderHairline,
+          padding: BistreSpacing.xy(6, 2),
+          child: InkText.caption(item.badge!, color: theme.inkSecondary),
+        ),
       ],
-    ),
+    ], max: true),
   ),
 );

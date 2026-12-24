@@ -64,47 +64,45 @@ Widget _goalStrip(
   final (statusKey, statusBadge) = goalStatusPresentation(goal.status);
   return FolioSurface(
     padding: BistreSpacing.steb(BistreSpacing.s12, 6, 6, 6),
-    child: Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    child: bistreRow(
+      [
         (completed ? BistreUiIcon.check : BistreUiIcon.think).glyph(
           13,
           completed ? theme.statusOk : theme.accentBrass,
         ),
         Semantics(
           liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                spacing: 6,
-                children: [
-                  InkText.compact(
-                    l10n.t(
-                      completed
-                          ? L10nKey.composerGoalDone
-                          : L10nKey.composerGoalOpen,
-                      {'goal': goal.objective},
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ).exp,
-                  WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-                ],
-              ),
-              if (completed && goal.summary.isNotEmpty)
-                InkText.caption(
-                  goal.summary,
-                  color: theme.inkSecondary,
-                  maxLines: 3,
+          child: bistreColumn([
+            bistreRow(
+              [
+                InkText.compact(
+                  l10n.t(
+                    completed
+                        ? L10nKey.composerGoalDone
+                        : L10nKey.composerGoalOpen,
+                    {'goal': goal.objective},
+                  ),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
+                ).exp,
+                WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+              ],
+              spacing: 6,
+              max: true,
+            ),
+            if (completed && goal.summary.isNotEmpty)
+              InkText.caption(
+                goal.summary,
+                color: theme.inkSecondary,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ], start: true),
         ).exp,
         bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     ),
   );
 }
@@ -137,10 +135,8 @@ Widget buildComposerSteeringBanner(
       for (final (i, item) in items.indexed) ...[
         if (i > 0) const FolioDivider(),
         bistreColumn([
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
+          bistreRow(
+            [
               WaxSealBadge(
                 key: ValueKey('steering_lane_${item.id}'),
                 label: l.t(
@@ -159,13 +155,12 @@ Widget buildComposerSteeringBanner(
                 overflow: TextOverflow.ellipsis,
               ).exp,
             ],
+            spacing: 6,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
           ),
-          Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 4,
-            runSpacing: 4,
-            children: [
+          bistreWrap(
+            [
               EngravedButton(
                 key: ValueKey('steering_edit_${item.id}'),
                 label: l.t(L10nKey.chatActionEdit),
@@ -187,6 +182,9 @@ Widget buildComposerSteeringBanner(
                 dimension: 22,
               ),
             ],
+            spacing: 4,
+            alignment: WrapAlignment.end,
+            center: true,
           ),
         ], spacing: 4),
       ],
@@ -203,9 +201,8 @@ Widget buildComposerQuoteBanner(
   final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.55),
-    Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    bistreRow(
+      [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(
           l.t(L10nKey.chatReplyingTo, {'excerpt': preview}),
@@ -214,6 +211,8 @@ Widget buildComposerQuoteBanner(
         ).exp,
         bistreCloseButton(l.t(L10nKey.chatReplyClear), onClear, dimension: 24),
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     ),
   );
 }
@@ -324,19 +323,15 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
   final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
   return bistreColumn([
     BistreSpacing.steb(12, 8, 12, 6).pad(
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final att in ctrl.attachments)
-            buildComposerAttachmentChip(
-              theme,
-              l10n,
-              ctrl,
-              att,
-            ).constrain(maxWidth: maxW),
-        ],
-      ),
+      bistreWrap([
+        for (final att in ctrl.attachments)
+          buildComposerAttachmentChip(
+            theme,
+            l10n,
+            ctrl,
+            att,
+          ).constrain(maxWidth: maxW),
+      ], spacing: 6),
     ),
     const FolioDivider(),
   ]);

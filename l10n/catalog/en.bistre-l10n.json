@@ -4845,6 +4845,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "memory.edit": {
+      "message": "Edit memory: {content}",
+      "context": "Accessible label for editing a saved memory row",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "content": {
+          "type": "string",
+          "example": "Run check-fast"
+        }
+      }
+    },
     "memory.empty": {
       "message": "No saved memory yet. Add facts or preferences you want remembered across chats.",
       "context": "Empty state for cross-chat memory",
@@ -5073,6 +5085,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "palette.section.projects": {
+      "message": "Projects",
+      "context": "Command menu project list heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "palette.split_view": {
       "message": "Toggle split view",
       "context": "Command palette action to toggle side-by-side split view",
@@ -5163,6 +5182,91 @@
       "tone": "calm_editorial",
       "max_chars": 40,
       "placeholders": {}
+    },
+    "project.workspace.add_schedule": {
+      "message": "Add schedule",
+      "context": "Disclosure button to open the new scheduled task form in a project workspace",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "project.workspace.chats": {
+      "message": "Project chats",
+      "context": "Section heading for chats belonging to the open project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.chats_empty": {
+      "message": "No chats in this project yet. Start a new chat to use this folder and its instructions.",
+      "context": "Empty state for the chats section in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "project.workspace.instructions_set": {
+      "message": "Instructions set",
+      "context": "Status badge showing that the project has custom instructions configured",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.memories": {
+      "message": "Project memories",
+      "context": "Section heading for project-scoped memories in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.memories_empty": {
+      "message": "No project memories yet. Add a note above so every chat in this project recalls it.",
+      "context": "Empty state for the memories section in a project workspace",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "project.workspace.memory_count": {
+      "message": "{count, plural, =0{0 items} one{1 item} other{{count} items}}",
+      "context": "Count of saved memories in the project workspace header",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
+    },
+    "project.workspace.memory_placeholder": {
+      "message": "Add a memory for {name}...",
+      "context": "Placeholder in the project memory input field",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "bistre"
+        }
+      }
+    },
+    "project.workspace.settings": {
+      "message": "Project settings",
+      "context": "Collapsible section heading for project folder, instructions, and hooks",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "project.workspace.thread_count": {
+      "message": "{count, plural, =0{0 chats} one{1 chat} other{{count} chats}}",
+      "context": "Count of chats in the project workspace header",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "2"
+        }
+      }
     },
     "provider.action.clear_key": {
       "message": "Remove key",
@@ -11403,6 +11507,18 @@
       "context": "Sidebar: label of the settings button on a project's row",
       "tone": "concise_action",
       "max_chars": 23,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Novel"
+        }
+      }
+    },
+    "sidebar.project.toggle_collapse": {
+      "message": "Toggle {name} chats",
+      "context": "Sidebar: accessible label for the chevron button that expands or collapses a project's chats",
+      "tone": "concise_action",
+      "max_chars": 40,
       "placeholders": {
         "name": {
           "type": "string",

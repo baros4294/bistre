@@ -35,9 +35,8 @@ Widget buildInspectorDisclosure(
         hovered ? theme.hoverTint : null,
         radius: BistreRadius.control,
         padding: BistreSpacing.xy(4, 8),
-        child: Row(
-          spacing: 6,
-          children: [
+        child: bistreRow(
+          [
             InkText.label(
               label,
               color: theme.inkPrimary,
@@ -56,6 +55,8 @@ Widget buildInspectorDisclosure(
               theme.inkMuted,
             ),
           ],
+          spacing: 6,
+          max: true,
         ),
       ),
     ),
@@ -65,7 +66,7 @@ Widget buildInspectorDisclosure(
     reduceMotionOverride: reduceMotionOverride,
     child: BistreSpacing.only(t: 10, b: 6).pad(child),
   ),
-], max: true);
+]);
 
 Widget _buildUsageReadout(
   BistreThemeData theme,
@@ -75,10 +76,8 @@ Widget _buildUsageReadout(
   tone: FolioTone.canvas,
   padding: const EdgeInsetsDirectional.all(10),
   borderRadius: BistreRadius.r8,
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 2,
-    children: [
+  child: bistreColumn(
+    [
       InkText.caption(
         l10n.t(L10nKey.chatTokensMeta, {'input': u.$1, 'output': u.$2}),
         color: theme.inkSecondary,
@@ -91,6 +90,8 @@ Widget _buildUsageReadout(
           tabularFigures: true,
         ),
     ],
+    spacing: 2,
+    start: true,
   ),
 );
 
@@ -119,13 +120,8 @@ Widget buildInspectorUsageSpend(
   ),
   const SizedBox(height: 6),
   LayoutBuilder(
-    builder: (_, constraints) => Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: limitInvalid
-          ? WrapCrossAlignment.start
-          : WrapCrossAlignment.center,
-      children: [
+    builder: (_, constraints) => bistreWrap(
+      [
         SizedBox(
           width: math.min(constraints.maxWidth, hasActiveLimit ? 112.0 : 164.0),
           child: QuillInput(
@@ -155,9 +151,13 @@ Widget buildInspectorUsageSpend(
             onPressed: onRemoveLimit,
           ),
       ],
+      spacing: 6,
+      crossAxisAlignment: limitInvalid
+          ? WrapCrossAlignment.start
+          : WrapCrossAlignment.center,
     ),
   ),
-], max: true);
+]);
 
 /// Maintenance actions grouped inside the collapsible `Conversation actions` disclosure.
 Widget buildInspectorActions(
@@ -173,33 +173,29 @@ Widget buildInspectorActions(
     leading: icon.glyph(13, theme.inkSecondary),
     onPressed: fn,
   );
-  return bistreColumn(
-    [
-      act(
-        L10nKey.chatCompactAction,
-        BistreUiIcon.document,
-        !controller.isStreaming && controller.visibleBranchNodes.length > 4
-            ? () => unawaited(controller.compactActiveThread())
-            : null,
-      ),
-      act(
-        L10nKey.chatInspectorSummarizeNewChat,
-        BistreUiIcon.newChat,
-        canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
-      ),
-      BistreTwoPressConfirmButton.labeled(
-        key: ValueKey<String?>(controller.activeThread?.id),
-        label: l10n.t(L10nKey.chatInspectorClearMessages),
-        confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
-        icon: BistreUiIcon.trash,
-        iconSize: 13,
-        enabled: canMutate,
-        onConfirmed: () => unawaited(controller.clearActiveMessages()),
-      ),
-    ],
-    spacing: 8,
-    max: true,
-  );
+  return bistreColumn([
+    act(
+      L10nKey.chatCompactAction,
+      BistreUiIcon.document,
+      !controller.isStreaming && controller.visibleBranchNodes.length > 4
+          ? () => unawaited(controller.compactActiveThread())
+          : null,
+    ),
+    act(
+      L10nKey.chatInspectorSummarizeNewChat,
+      BistreUiIcon.newChat,
+      canMutate ? () => unawaited(controller.summarizeIntoNewChat()) : null,
+    ),
+    BistreTwoPressConfirmButton.labeled(
+      key: ValueKey<String?>(controller.activeThread?.id),
+      label: l10n.t(L10nKey.chatInspectorClearMessages),
+      confirmLabel: l10n.t(L10nKey.chatInspectorClearConfirm),
+      icon: BistreUiIcon.trash,
+      iconSize: 13,
+      enabled: canMutate,
+      onConfirmed: () => unawaited(controller.clearActiveMessages()),
+    ),
+  ], spacing: 8);
 }
 
 /// Project assignment dropdown shown in [ChatInspectorDrawer].
@@ -210,38 +206,34 @@ Widget buildInspectorProjectDropdown(
   EngineThread thread,
 ) {
   final selectedId = ctrl.projectOf(thread)?.id ?? '';
-  return bistreColumn(
-    [
-      InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
-      BistreDropdown<String>(
-        options: [
-          BistreDropdownOption(
-            value: '',
-            label: l10n.t(L10nKey.chatInspectorNoProject),
-          ),
-          for (final p in ctrl.projects)
-            BistreDropdownOption(
-              value: p.id,
-              label: p.name,
-              leading: BistreUiIcon.folder.glyph(
-                13,
-                selectedId == p.id ? theme.accentBrass : theme.inkMuted,
-              ),
-            ),
-        ],
-        selected: selectedId,
-        semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
-        alignStart: true,
-        expand: true,
-        minMenuWidth: 240,
-        onSelected: (id) => unawaited(
-          ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
+  return bistreColumn([
+    InkText.caption(l10n.t(L10nKey.chatInspectorProject), isHeader: true),
+    BistreDropdown<String>(
+      options: [
+        BistreDropdownOption(
+          value: '',
+          label: l10n.t(L10nKey.chatInspectorNoProject),
         ),
+        for (final p in ctrl.projects)
+          BistreDropdownOption(
+            value: p.id,
+            label: p.name,
+            leading: BistreUiIcon.folder.glyph(
+              13,
+              selectedId == p.id ? theme.accentBrass : theme.inkMuted,
+            ),
+          ),
+      ],
+      selected: selectedId,
+      semanticsLabel: l10n.t(L10nKey.chatInspectorProject),
+      alignStart: true,
+      expand: true,
+      minMenuWidth: 240,
+      onSelected: (id) => unawaited(
+        ctrl.moveThreadToProject(thread.id, id.isEmpty ? null : id),
       ),
-    ],
-    spacing: 6,
-    max: true,
-  );
+    ),
+  ], spacing: 6);
 }
 
 /// Per-chat reply prefill input and Persistent continuation switch inside [ChatInspectorDrawer].
@@ -270,9 +262,8 @@ Widget buildInspectorReplyBehavior(
   ),
   if (hasThread)
     BistreSpacing.only(t: 6).pad(
-      Row(
-        spacing: 8,
-        children: [
+      bistreRow(
+        [
           bistreColumn([
             InkText.caption(
               l10n.t(L10nKey.chatPersistentMode),
@@ -287,6 +278,8 @@ Widget buildInspectorReplyBehavior(
             onChanged: (v) => unawaited(ctrl.setThreadPersistentMode(v)),
           ),
         ],
+        spacing: 8,
+        max: true,
       ),
     ),
 ], spacing: 6);

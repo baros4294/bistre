@@ -120,7 +120,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             compact: true,
             onPressed: _loading ? null : () => unawaited(_load(more: true)),
           ).align(AlignmentDirectional.centerStart),
-      ], max: true),
+      ]),
     );
   }
 }
@@ -138,13 +138,10 @@ Widget _registryRow(
       ? s.url
       : <String>[s.command, ...s.args].join(' ');
   return FolioSurface(
-    child: Row(
-      spacing: BistreSpacing.s8,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
+    child: bistreRow(
+      [
+        bistreColumn(
+          [
             InkText.label(s.name),
             if (entry.description.isNotEmpty)
               InkText.caption(
@@ -155,6 +152,8 @@ Widget _registryRow(
               ),
             InkText.caption(l10n.isolate(target), singleLine: true),
           ],
+          spacing: 2,
+          start: true,
         ).exp,
         EngravedButton(
           label: l10n.t(
@@ -166,6 +165,8 @@ Widget _registryRow(
           onPressed: added ? null : onAdd,
         ),
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     ),
   );
 }

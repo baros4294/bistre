@@ -257,40 +257,36 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final label = l10n.t(labelKey);
-    return bistreColumn(
-      [
-        InkText.label(label, color: theme.inkPrimary),
-        QuillInput(
-          key: Key(keyName),
-          controller: _ctrls[i],
-          focusNode: _focus[i],
-          placeholder: ph,
-          semanticsLabel: label,
-          errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
-          obscureText: revealed == false,
-          maxLines: 1,
-          textDirection: TextDirection.ltr,
-          onChanged: (_) => _clearFieldError(i),
-          onSubmitted: () => unawaited(_submit()),
-          trailing: onToggle == null
-              ? null
-              : BistreIconButton(
-                  key: Key(toggleKey!),
-                  icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                  size: 16,
-                  dimension: 28,
-                  semanticsLabel: l10n.t(
-                    revealed
-                        ? L10nKey.providerActionHideKey
-                        : L10nKey.providerActionShowKey,
-                  ),
-                  onPressed: onToggle,
+    return bistreColumn([
+      InkText.label(label, color: theme.inkPrimary),
+      QuillInput(
+        key: Key(keyName),
+        controller: _ctrls[i],
+        focusNode: _focus[i],
+        placeholder: ph,
+        semanticsLabel: label,
+        errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
+        obscureText: revealed == false,
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+        onChanged: (_) => _clearFieldError(i),
+        onSubmitted: () => unawaited(_submit()),
+        trailing: onToggle == null
+            ? null
+            : BistreIconButton(
+                key: Key(toggleKey!),
+                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+                size: 16,
+                dimension: 28,
+                semanticsLabel: l10n.t(
+                  revealed
+                      ? L10nKey.providerActionHideKey
+                      : L10nKey.providerActionShowKey,
                 ),
-        ),
-      ],
-      spacing: BistreSpacing.s8,
-      max: true,
-    );
+                onPressed: onToggle,
+              ),
+      ),
+    ], spacing: BistreSpacing.s8);
   }
 
   List<Widget> _buildFields(
@@ -358,17 +354,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   Widget _buildFooter(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Wrap(
-    alignment: WrapAlignment.spaceBetween,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: BistreSpacing.s16,
-    runSpacing: BistreSpacing.s12,
-    children: [
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: BistreSpacing.s12,
-        runSpacing: BistreSpacing.s8,
-        children: [
+  ) => bistreWrap(
+    [
+      bistreWrap(
+        [
           EngravedButton(
             key: const Key('quick_setup_submit'),
             label: _saving
@@ -385,6 +374,9 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               _saving ? null : () => unawaited(_submit(verify: false)),
             ),
         ],
+        spacing: BistreSpacing.s12,
+        runSpacing: BistreSpacing.s8,
+        center: true,
       ),
       buildQuickSetupFooterLink(
         theme,
@@ -393,6 +385,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         widget.onOpenProviders,
       ),
     ],
+    spacing: BistreSpacing.s16,
+    runSpacing: BistreSpacing.s12,
+    alignment: WrapAlignment.spaceBetween,
+    center: true,
   );
 
   @override
@@ -435,7 +431,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         buildQuickSetupErrorBanner(theme, _errorMessage),
         const SizedBox(height: BistreSpacing.s12),
         _buildFooter(theme, l10n),
-      ], max: true),
+      ]),
     );
   }
 }

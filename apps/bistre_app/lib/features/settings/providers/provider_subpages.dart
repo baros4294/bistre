@@ -299,24 +299,20 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
           BistreSpacing.xy(BistreSpacing.s16, 14).pad(
-            bistreColumn(
-              [
-                if (isExplicitThinkingValue(_cfg.defaultThinkingEffort))
-                  InkText.caption(
-                    thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
-                    color: theme.accentBrass,
-                  ).align(AlignmentDirectional.centerEnd),
-                ThinkingEffortPicker(
-                  value: _cfg.defaultThinkingEffort,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  disabledLevels: ctrl.disabledThinkingLevels,
-                  onChanged: (effort) =>
-                      _patch(_cfg.copyWith(defaultThinkingEffort: effort)),
-                ),
-              ],
-              spacing: 6,
-              max: true,
-            ),
+            bistreColumn([
+              if (isExplicitThinkingValue(_cfg.defaultThinkingEffort))
+                InkText.caption(
+                  thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
+                  color: theme.accentBrass,
+                ).align(AlignmentDirectional.centerEnd),
+              ThinkingEffortPicker(
+                value: _cfg.defaultThinkingEffort,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                disabledLevels: ctrl.disabledThinkingLevels,
+                onChanged: (effort) =>
+                    _patch(_cfg.copyWith(defaultThinkingEffort: effort)),
+              ),
+            ], spacing: 6),
           ),
           SettingsInputRow(
             label: l10n.t(L10nKey.providerHeadersLabel),
@@ -368,7 +364,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           child: bistreColumn(sections, max: true),
         ),
       ),
-    ], max: true);
+    ]);
   }
 }
 
@@ -571,66 +567,62 @@ class _ProviderModelConfigSubpageState
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
 
-    return bistreColumn(
-      [
-        SettingsSubpageHeader(
-          onBack: widget.onBack,
-          title: widget.modelId,
-          trailing: EngravedButton(
-            label: l10n.t(L10nKey.settingsModelFillCatalog),
-            compact: true,
-            onPressed: _fillingCatalog
-                ? null
-                : () => unawaited(_fillFromCatalog()),
+    return bistreColumn([
+      SettingsSubpageHeader(
+        onBack: widget.onBack,
+        title: widget.modelId,
+        trailing: EngravedButton(
+          label: l10n.t(L10nKey.settingsModelFillCatalog),
+          compact: true,
+          onPressed: _fillingCatalog
+              ? null
+              : () => unawaited(_fillFromCatalog()),
+        ),
+      ),
+      BistreSettingsSection(
+        title: l10n.t(L10nKey.settingsModelLimitsHeading),
+        children: [
+          _fieldRow(
+            l10n,
+            0,
+            L10nKey.settingsModelContextLimit,
+            L10nKey.placeholderNumberTokens,
           ),
-        ),
-        BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsModelLimitsHeading),
-          children: [
+          _fieldRow(
+            l10n,
+            1,
+            L10nKey.settingsModelReplyLimit,
+            L10nKey.placeholderNumberTokens,
+          ),
+          settingsDropdownRow(
+            dropdownKey: const ValueKey('model_output_kind_dropdown'),
+            label: l10n.t(L10nKey.settingsModelOutputKind),
+            selected: _outputKind,
+            onSelected: (v) => setState(() => _outputKind = v),
+            options: settingsDropdownOptions(l10n, _outputKinds),
+          ),
+        ],
+      ),
+      BistreSettingsSection(
+        title: l10n.t(L10nKey.settingsModelPricingHeading),
+        children: [
+          for (var i = 0; i < _priceLabels.length; i++)
             _fieldRow(
               l10n,
-              0,
-              L10nKey.settingsModelContextLimit,
-              L10nKey.placeholderNumberTokens,
+              i + 2,
+              _priceLabels[i],
+              L10nKey.placeholderPricePerMillion,
             ),
-            _fieldRow(
-              l10n,
-              1,
-              L10nKey.settingsModelReplyLimit,
-              L10nKey.placeholderNumberTokens,
-            ),
-            settingsDropdownRow(
-              dropdownKey: const ValueKey('model_output_kind_dropdown'),
-              label: l10n.t(L10nKey.settingsModelOutputKind),
-              selected: _outputKind,
-              onSelected: (v) => setState(() => _outputKind = v),
-              options: settingsDropdownOptions(l10n, _outputKinds),
-            ),
-          ],
-        ),
-        BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsModelPricingHeading),
-          children: [
-            for (var i = 0; i < _priceLabels.length; i++)
-              _fieldRow(
-                l10n,
-                i + 2,
-                _priceLabels[i],
-                L10nKey.placeholderPricePerMillion,
-              ),
-            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-              EngravedButton(
-                label: l10n.t(L10nKey.threadSave),
-                primary: true,
-                compact: true,
-                onPressed: widget.configLoaded ? _save : null,
-              ).align(AlignmentDirectional.centerEnd),
-            ),
-          ],
-        ),
-      ],
-      spacing: BistreSpacing.s16,
-      max: true,
-    );
+          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            EngravedButton(
+              label: l10n.t(L10nKey.threadSave),
+              primary: true,
+              compact: true,
+              onPressed: widget.configLoaded ? _save : null,
+            ).align(AlignmentDirectional.centerEnd),
+          ),
+        ],
+      ),
+    ], spacing: BistreSpacing.s16);
   }
 }

@@ -386,21 +386,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
     Widget buildRightPane() {
       if (_subpage == 'import') {
-        return bistreColumn(
-          [
-            SettingsSubpageHeader(
-              onBack: () => setState(() => _subpage = 'main'),
-            ),
-            ProviderShareImportCard(
-              controller: ctrl,
-              autofocus: true,
-              onImported: (created) =>
-                  setState(() => _loadProviderIntoForm(created)),
-            ),
-          ],
-          spacing: BistreSpacing.s16,
-          max: true,
-        );
+        return bistreColumn([
+          SettingsSubpageHeader(
+            onBack: () => setState(() => _subpage = 'main'),
+          ),
+          ProviderShareImportCard(
+            controller: ctrl,
+            autofocus: true,
+            onImported: (created) =>
+                setState(() => _loadProviderIntoForm(created)),
+          ),
+        ], spacing: BistreSpacing.s16);
       }
       if (_creating) {
         return ProviderCreatePanel(
@@ -567,19 +563,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         boxShadow: theme.cardShadow,
         child: LayoutBuilder(
           builder: (context, cardBox) {
-            final identityHeader = Row(
-              spacing: 14,
-              children: [
+            final identityHeader = bistreRow(
+              [
                 providerLabIcon(p, size: 24, framed: true),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
+                bistreColumn(
+                  [
+                    bistreWrap(
+                      [
                         SettingsPageHeader(
                           title: p.name,
                           role: InkTextRole.titleMedium,
@@ -598,6 +588,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                               : WaxSealStatus.warn,
                         ),
                       ],
+                      spacing: 8,
+                      runSpacing: 4,
+                      center: true,
                     ),
                     InkText.caption(
                       p.baseUrl,
@@ -605,8 +598,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
+                  spacing: 2,
+                  start: true,
                 ).exp,
               ],
+              spacing: 14,
+              max: true,
             );
             final actions = <Widget>[
               // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
@@ -641,22 +638,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                 ),
             ];
             if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
-              return bistreColumn(
-                [identityHeader, BistreActionBar(secondary: actions)],
-                spacing: BistreSpacing.s12,
-                max: true,
-              );
+              return bistreColumn([
+                identityHeader,
+                BistreActionBar(secondary: actions),
+              ], spacing: BistreSpacing.s12);
             }
             return LabelControlLayout(
               minLabelWidth: 220,
               stackGap: BistreSpacing.s12,
               label: identityHeader,
-              control: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
-              ),
+              control: bistreWrap(actions, spacing: 6, center: true),
             );
           },
         ),
@@ -797,6 +788,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           ),
         ],
       ),
-    ], max: true);
+    ]);
   }
 }

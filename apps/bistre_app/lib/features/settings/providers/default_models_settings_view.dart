@@ -278,11 +278,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               focusNode: _node(_DmSlot.titlePrompt),
               placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
               maxLines: 3,
-              bottomExtra: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              bottomExtra: bistreWrap(
+                [
                   EngravedButton(
                     label: t(L10nKey.settingsAppearanceFontReset),
                     compact: true,
@@ -301,6 +298,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     ),
                   ),
                 ],
+                spacing: 8,
+                alignment: WrapAlignment.end,
               ),
             ),
           ],
@@ -387,7 +386,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               dm.copyWith(sttProviderId: pid, sttModelId: mid),
         ),
         UsageByPurposeSection(controller: ctrl),
-      ], max: true),
+      ]),
     );
   }
 }

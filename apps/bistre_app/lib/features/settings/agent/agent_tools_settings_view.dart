@@ -241,27 +241,23 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           controller: subTabScroll,
           padding: settingsPagePadding(context, top: 22, bottom: 32),
           children: [
-            bistreColumn(
-              [
-                buildSettingsSubTabBar<AgentSubTab>(
-                  context,
-                  keyPrefix: 'agent',
-                  options: kAgentSubTabs,
-                  selected: subTab,
-                  onSelected: selectSubTab,
-                  semanticsLabel: _l.t(L10nKey.settingsTabAgent),
+            bistreColumn([
+              buildSettingsSubTabBar<AgentSubTab>(
+                context,
+                keyPrefix: 'agent',
+                options: kAgentSubTabs,
+                selected: subTab,
+                onSelected: selectSubTab,
+                semanticsLabel: _l.t(L10nKey.settingsTabAgent),
+              ),
+              if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
+              if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
+              if (subTab == AgentSubTab.memory)
+                MemorySkillsSettingsView(
+                  controller: widget.controller,
+                  embedded: true,
                 ),
-                if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
-                if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
-                if (subTab == AgentSubTab.memory)
-                  MemorySkillsSettingsView(
-                    controller: widget.controller,
-                    embedded: true,
-                  ),
-              ],
-              spacing: BistreSpacing.s16,
-              max: true,
-            ),
+            ], spacing: BistreSpacing.s16),
           ],
         ),
       ),
@@ -289,61 +285,57 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
           const EdgeInsetsDirectional.all(16).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (ctrl.activeGitBranch.isNotEmpty) ...[
-                  WaxSealBadge(label: ctrl.activeGitBranch),
-                  const SizedBox(height: 8),
-                ],
-                if (ctrl.workspaceFolders.isEmpty)
-                  InkText.compact(
-                    tr(L10nKey.settingsAgentNoFolders),
-                    color: _t.inkMuted,
-                  )
-                else
-                  for (final folder in ctrl.workspaceFolders)
-                    buildAgentRemovableListRow(
-                      _t,
-                      BistreUiIcon.folder,
-                      folder,
-                      removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
-                        'folder': folder,
-                      }),
-                      onRemove: () =>
-                          unawaited(ctrl.removeWorkspaceFolder(folder)),
-                    ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    EngravedButton(
-                      label: ctrl.workspaceFolders.isEmpty
-                          ? tr(L10nKey.settingsAgentChooseFolder)
-                          : tr(L10nKey.settingsAgentAddFolder),
-                      compact: true,
-                      icon: BistreUiIcon.folder,
-                      onPressed: () async {
-                        final picked = await BistreDesktopHost.pickLocalFolder(
-                          title: tr(L10nKey.settingsAgentWorkspaceDir),
-                        );
-                        if (picked != null && picked.isNotEmpty) {
-                          await ctrl.addWorkspaceFolder(picked);
-                        }
-                      },
-                    ),
-                    if (ctrl.workspaceFolders.isNotEmpty)
-                      EngravedButton(
-                        label: tr(L10nKey.settingsProfileAvatarClear),
-                        compact: true,
-                        onPressed: () =>
-                            unawaited(ctrl.clearWorkspaceFolders()),
-                      ),
-                  ],
-                ),
+            bistreColumn([
+              if (ctrl.activeGitBranch.isNotEmpty) ...[
+                WaxSealBadge(label: ctrl.activeGitBranch),
+                const SizedBox(height: 8),
               ],
-            ),
+              if (ctrl.workspaceFolders.isEmpty)
+                InkText.compact(
+                  tr(L10nKey.settingsAgentNoFolders),
+                  color: _t.inkMuted,
+                )
+              else
+                for (final folder in ctrl.workspaceFolders)
+                  buildAgentRemovableListRow(
+                    _t,
+                    BistreUiIcon.folder,
+                    folder,
+                    removeLabel: tr(L10nKey.settingsAgentRemoveFolder, {
+                      'folder': folder,
+                    }),
+                    onRemove: () =>
+                        unawaited(ctrl.removeWorkspaceFolder(folder)),
+                  ),
+              const SizedBox(height: 10),
+              bistreWrap(
+                [
+                  EngravedButton(
+                    label: ctrl.workspaceFolders.isEmpty
+                        ? tr(L10nKey.settingsAgentChooseFolder)
+                        : tr(L10nKey.settingsAgentAddFolder),
+                    compact: true,
+                    icon: BistreUiIcon.folder,
+                    onPressed: () async {
+                      final picked = await BistreDesktopHost.pickLocalFolder(
+                        title: tr(L10nKey.settingsAgentWorkspaceDir),
+                      );
+                      if (picked != null && picked.isNotEmpty) {
+                        await ctrl.addWorkspaceFolder(picked);
+                      }
+                    },
+                  ),
+                  if (ctrl.workspaceFolders.isNotEmpty)
+                    EngravedButton(
+                      label: tr(L10nKey.settingsProfileAvatarClear),
+                      compact: true,
+                      onPressed: () => unawaited(ctrl.clearWorkspaceFolders()),
+                    ),
+                ],
+                spacing: 8,
+                runSpacing: 6,
+              ),
+            ], start: true),
           ),
         ],
       ),
@@ -482,17 +474,17 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     : L10nKey.placeholderMcpCommand,
               );
               return bistreColumn([
-                Row(
-                  spacing: 8,
-                  children: [
+                bistreRow(
+                  [
                     const BistreIcon.accent(BistreUiIcon.server),
                     SettingsPageHeader(
                       title: tr(L10nKey.settingsAgentMcpTitle),
                       role: InkTextRole.titleMedium,
                     ).exp,
-                    if (!narrow)
-                      Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                    if (!narrow) bistreWrap(secondary, spacing: 6),
                   ],
+                  spacing: 8,
+                  max: true,
                 ),
                 const SizedBox(height: 12),
                 if (servers.isNotEmpty) ...[
@@ -532,13 +524,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   const SizedBox(height: 8),
                   targetF,
                 ] else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: [
+                  bistreRow(
+                    [
                       Expanded(flex: 2, child: nameF),
                       Expanded(flex: 3, child: targetF),
                     ],
+                    spacing: 8,
+                    max: true,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                   ),
                 const SizedBox(height: 10),
                 EngravedButton(
@@ -558,7 +551,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                         ),
                       ),
                 ),
-              ], max: true);
+              ]);
             },
           ),
         ),

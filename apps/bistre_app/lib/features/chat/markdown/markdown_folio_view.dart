@@ -284,7 +284,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           ),
         resolveBlock(i),
       ],
-    ], max: true);
+    ]);
   }
 
   double _gapBetween(
@@ -495,7 +495,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               listDepth: listDepth,
               tight: true,
             ),
-        ], max: true),
+        ]),
       ),
     );
   }
@@ -516,23 +516,19 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       _ => '▪',
     };
     return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
-      bistreColumn(
-        [
-          for (final item in list.items)
-            _buildListItem(
-              context,
-              theme,
-              item,
-              ordered: list.ordered,
-              bulletGlyph: bulletGlyph,
-              inQuote: inQuote,
-              listDepth: listDepth,
-              tight: list.tight,
-            ),
-        ],
-        spacing: itemGap,
-        max: true,
-      ),
+      bistreColumn([
+        for (final item in list.items)
+          _buildListItem(
+            context,
+            theme,
+            item,
+            ordered: list.ordered,
+            bulletGlyph: bulletGlyph,
+            inQuote: inQuote,
+            listDepth: listDepth,
+            tight: list.tight,
+          ),
+      ], spacing: itemGap),
     );
   }
 
@@ -560,9 +556,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               )
               .constrain(minWidth: widget.compact ? 16 : 20);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return bistreRow(
+      [
         markerWidget,
         _buildBlockColumn(
           context,
@@ -573,6 +568,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
           tight: tight,
         ).exp,
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
     );
   }
 

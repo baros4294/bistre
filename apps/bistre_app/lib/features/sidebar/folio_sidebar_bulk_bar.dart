@@ -129,71 +129,63 @@ class SidebarBulkActionBar extends StatelessWidget {
   Widget _buildHeaderRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Row(
-    children: [
-      BistreLiveStatus.text(
-        l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
-        role: InkTextRole.labelStrong,
-        color: theme.inkPrimary,
-        singleLine: true,
-      ).exp,
-      if (hasVisibleThreads)
-        _bulkChipButton(
-          theme,
-          label: l10n.t(
-            allVisibleSelected
-                ? L10nKey.sidebarBulkDeselectAll
-                : L10nKey.sidebarBulkSelectAll,
-          ),
-          onTap: onToggleSelectAll,
+  ) => bistreRow([
+    BistreLiveStatus.text(
+      l10n.t(L10nKey.sidebarBulkSelectedCount, {'count': selectedCount}),
+      role: InkTextRole.labelStrong,
+      color: theme.inkPrimary,
+      singleLine: true,
+    ).exp,
+    if (hasVisibleThreads)
+      _bulkChipButton(
+        theme,
+        label: l10n.t(
+          allVisibleSelected
+              ? L10nKey.sidebarBulkDeselectAll
+              : L10nKey.sidebarBulkSelectAll,
         ),
-      const SizedBox(width: 4),
-      bistreCloseButton(l10n.t(L10nKey.threadCancel), onCancel, dimension: 24),
-    ],
-  );
+        onTap: onToggleSelectAll,
+      ),
+    const SizedBox(width: 4),
+    bistreCloseButton(l10n.t(L10nKey.threadCancel), onCancel, dimension: 24),
+  ], max: true);
 
   Widget _buildActionsWrap(
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
     final hasSelection = selectedCount > 0;
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        _bulkChipButton(
-          theme,
-          icon: BistreUiIcon.folder,
-          label: l10n.t(L10nKey.sidebarBulkMove),
-          enabled: hasSelection,
-          onTap: onMove,
+    return bistreWrap([
+      _bulkChipButton(
+        theme,
+        icon: BistreUiIcon.folder,
+        label: l10n.t(L10nKey.sidebarBulkMove),
+        enabled: hasSelection,
+        onTap: onMove,
+      ),
+      _bulkChipButton(
+        theme,
+        icon: allSelectedPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        label: l10n.t(
+          allSelectedPinned ? L10nKey.sidebarBulkUnpin : L10nKey.sidebarBulkPin,
         ),
-        _bulkChipButton(
-          theme,
-          icon: allSelectedPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-          label: l10n.t(
-            allSelectedPinned
-                ? L10nKey.sidebarBulkUnpin
-                : L10nKey.sidebarBulkPin,
-          ),
-          enabled: hasSelection,
-          onTap: onTogglePin,
+        enabled: hasSelection,
+        onTap: onTogglePin,
+      ),
+      _bulkChipButton(
+        theme,
+        icon: BistreUiIcon.trash,
+        label: l10n.t(
+          isConfirmingDelete
+              ? L10nKey.threadConfirmDelete
+              : L10nKey.sidebarBulkDelete,
         ),
-        _bulkChipButton(
-          theme,
-          icon: BistreUiIcon.trash,
-          label: l10n.t(
-            isConfirmingDelete
-                ? L10nKey.threadConfirmDelete
-                : L10nKey.sidebarBulkDelete,
-          ),
-          enabled: hasSelection,
-          destructive: true,
-          emphasized: isConfirmingDelete,
-          onTap: onDelete,
-        ),
-      ],
-    );
+        enabled: hasSelection,
+        destructive: true,
+        emphasized: isConfirmingDelete,
+        onTap: onDelete,
+      ),
+    ], spacing: 6);
   }
 }
 
@@ -318,9 +310,8 @@ Widget _projectPickerRow(
       borderWidth: focused ? 1.4 : 1,
       child: BistreSpacing.xy(10, 6)
           .pad(
-            Row(
-              spacing: 8,
-              children: [
+            bistreRow(
+              [
                 icon.glyph(
                   14,
                   selected ? theme.accentBrass : theme.inkSecondary,
@@ -336,6 +327,8 @@ Widget _projectPickerRow(
                 if (selected)
                   const BistreIcon.accent(BistreUiIcon.check, size: 13),
               ],
+              spacing: 8,
+              max: true,
             ),
           )
           .constrain(minHeight: minTapTarget),

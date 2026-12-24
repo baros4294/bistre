@@ -58,11 +58,8 @@ Widget buildContextMcpPage(
 }) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   return bistreColumn([
-    Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    bistreWrap(
+      [
         EngravedButton(
           label: l10n.t(L10nKey.chatContextBack),
           compact: true,
@@ -72,6 +69,9 @@ Widget buildContextMcpPage(
         ),
         BistrePanelHeader(title: l10n.t(L10nKey.chatContextMcpPageTitle)),
       ],
+      spacing: 8,
+      runSpacing: 6,
+      center: true,
     ),
     ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
@@ -103,7 +103,7 @@ Widget buildContextMcpPage(
         if (breakdown.mcpTruncated)
           BistreSpacing.only(t: 6)
               .pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
-      ], max: true),
+      ]),
     ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
   ], spacing: BistreSpacing.s8);
 }

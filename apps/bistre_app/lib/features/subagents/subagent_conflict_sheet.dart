@@ -107,25 +107,21 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         ScrollEdgeFade.singleChild(
           fadeColor: t.bgElevated,
           padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-          child: bistreColumn(
-            [
-              _metaBlock(t, l, files),
-              if (diff.isEmpty)
-                InkText.compact(
-                  l.t(L10nKey.subagentConflictNoDiff),
-                  color: t.inkMuted,
-                )
-              else
-                ToolDiffViewer(
-                  diffText: diff,
-                  callId: 'wt_${widget.details.subRunId}',
-                  maxHeight: 340,
-                  horizontalScroll: true,
-                ),
-            ],
-            spacing: 12,
-            max: true,
-          ),
+          child: bistreColumn([
+            _metaBlock(t, l, files),
+            if (diff.isEmpty)
+              InkText.compact(
+                l.t(L10nKey.subagentConflictNoDiff),
+                color: t.inkMuted,
+              )
+            else
+              ToolDiffViewer(
+                diffText: diff,
+                callId: 'wt_${widget.details.subRunId}',
+                maxHeight: 340,
+                horizontalScroll: true,
+              ),
+          ], spacing: 12),
         ).flexible,
         if (err.isNotEmpty)
           SubagentInlineErrorBanner(
@@ -153,12 +149,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           primary: pri,
           onPressed: _busy ? null : fn,
         );
-    return Wrap(
-      spacing: 12,
-      runSpacing: 8,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
+    return bistreWrap(
+      [
         BistreTwoPressConfirmButton.labeled(
           key: const Key('subagent_conflict_discard'),
           label: l.t(L10nKey.subagentConflictDiscard),
@@ -167,11 +159,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           enabled: !_busy,
           onConfirmed: () => _act(widget.onDiscardAndGc, true),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.end,
-          children: [
+        bistreWrap(
+          [
             btn(L10nKey.subagentActionInspect, widget.onInspect),
             btn(
               L10nKey.subagentConflictContinueResolve,
@@ -183,8 +172,14 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
               pri: true,
             ),
           ],
+          spacing: 8,
+          alignment: WrapAlignment.end,
         ),
       ],
+      spacing: 12,
+      runSpacing: 8,
+      alignment: WrapAlignment.spaceBetween,
+      center: true,
     );
   }
 
@@ -197,17 +192,15 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
     InkText meta(L10nKey k, String p, Object v) =>
         InkText.caption(l.t(k, {p: v}), color: t.inkSecondary);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 4,
-          children: [
+    return bistreColumn(
+      [
+        bistreWrap(
+          [
             meta(L10nKey.subagentConflictTestStatus, 'status', status),
             meta(L10nKey.subagentConflictFilesChanged, 'count', files.length),
           ],
+          spacing: 12,
+          runSpacing: 4,
         ),
         if (wt.isNotEmpty)
           InkText.caption(
@@ -215,10 +208,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             color: t.inkMuted,
           ),
         if (files.isNotEmpty)
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
+          bistreWrap(
+            [
               for (final f in files)
                 subagentSurfaceBox(
                   t,
@@ -230,8 +221,12 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                   ),
                 ),
             ],
+            spacing: 6,
+            runSpacing: 4,
           ),
       ],
+      spacing: 6,
+      start: true,
     );
   }
 }

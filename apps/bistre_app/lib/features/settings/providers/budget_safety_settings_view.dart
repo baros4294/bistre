@@ -86,13 +86,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget _buildDailyLimitInput(
     BuildContext context,
     BistreLocalizationController l10n,
-  ) => Wrap(
-    spacing: 8,
-    runSpacing: 6,
-    crossAxisAlignment: _customAmountInvalid
-        ? WrapCrossAlignment.start
-        : WrapCrossAlignment.center,
-    children: [
+  ) => bistreWrap(
+    [
       SizedBox(
         width: math.min(
           math.max(120.0, MediaQuery.sizeOf(context).width - 64.0),
@@ -123,6 +118,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         onPressed: _applyCustomAmount,
       ),
     ],
+    spacing: 8,
+    runSpacing: 6,
+    crossAxisAlignment: _customAmountInvalid
+        ? WrapCrossAlignment.start
+        : WrapCrossAlignment.center,
   );
 
   @override
@@ -162,177 +162,157 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       child: SingleChildScrollView(
         controller: _scrollCtrl,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: bistreColumn(
-          [
-            BudgetTodaySpendCard(
-              spendBadgeLabel: spendBadgeLabel,
-              isUnlimited: isUnlimited,
-              ratio: ratio,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-            ),
-            SpendBreakdownSection(controller: ctrl),
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsTrustCeilingHeading),
-              children: [
-                settingsToggleRow(
-                  anchorKey: 'trust.unlimited',
-                  label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
-                  value: isUnlimited,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (unlimited) {
-                    setState(() => _customAmountInvalid = false);
-                    if (unlimited) {
-                      unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(setWalletUnlimited: true),
-                        ),
-                      );
-                    } else {
-                      final parsed =
-                          FolioController.parseUsdToMicros(
-                            _customAmountCtrl.text,
-                          ) ??
-                          10000000;
-                      final safeCap = parsed > 0 ? parsed : 10000000;
-                      _customAmountCtrl.text = formatMicrosUsd(
-                        safeCap,
-                        includeSymbol: false,
-                      );
-                      unawaited(
-                        ctrl.updateSettings(
-                          s.copyWith(walletDailyCeilingMicros: safeCap),
-                        ),
-                      );
-                    }
-                  },
-                ),
-                if (!isUnlimited)
-                  BistreSettingRow(
-                    anchorKey: 'trust.custom_amount',
-                    label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    bottom: bistreColumn(
-                      [
-                        _buildDailyLimitInput(context, l10n),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final preset in _quickCaps)
-                              InkChip(
-                                label: rtl
-                                    ? l10n.isolateLtr(preset.$2)
-                                    : preset.$2,
-                                tooltip: l10n.t(
-                                  L10nKey.settingsBudgetQuickCapHint,
-                                  {
-                                    'amount': rtl
-                                        ? l10n.isolateLtr(preset.$2)
-                                        : preset.$2,
-                                  },
-                                ),
-                                selected: capMicros == preset.$1,
-                                onSelected: () {
-                                  setState(() => _customAmountInvalid = false);
-                                  _customAmountCtrl.text = preset.$2
-                                      .replaceFirst(r'$', '');
-                                  unawaited(
-                                    ctrl.updateSettings(
-                                      s.copyWith(
-                                        walletDailyCeilingMicros: preset.$1,
-                                      ),
-                                    ),
-                                  );
-                                },
+        child: bistreColumn([
+          BudgetTodaySpendCard(
+            spendBadgeLabel: spendBadgeLabel,
+            isUnlimited: isUnlimited,
+            ratio: ratio,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+          ),
+          SpendBreakdownSection(controller: ctrl),
+          BistreSettingsSection(
+            title: l10n.t(L10nKey.settingsTrustCeilingHeading),
+            children: [
+              settingsToggleRow(
+                anchorKey: 'trust.unlimited',
+                label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
+                value: isUnlimited,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (unlimited) {
+                  setState(() => _customAmountInvalid = false);
+                  if (unlimited) {
+                    unawaited(
+                      ctrl.updateSettings(s.copyWith(setWalletUnlimited: true)),
+                    );
+                  } else {
+                    final parsed =
+                        FolioController.parseUsdToMicros(
+                          _customAmountCtrl.text,
+                        ) ??
+                        10000000;
+                    final safeCap = parsed > 0 ? parsed : 10000000;
+                    _customAmountCtrl.text = formatMicrosUsd(
+                      safeCap,
+                      includeSymbol: false,
+                    );
+                    unawaited(
+                      ctrl.updateSettings(
+                        s.copyWith(walletDailyCeilingMicros: safeCap),
+                      ),
+                    );
+                  }
+                },
+              ),
+              if (!isUnlimited)
+                BistreSettingRow(
+                  anchorKey: 'trust.custom_amount',
+                  label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                  bottom: bistreColumn([
+                    _buildDailyLimitInput(context, l10n),
+                    bistreWrap([
+                      for (final preset in _quickCaps)
+                        InkChip(
+                          label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                          tooltip: l10n.t(L10nKey.settingsBudgetQuickCapHint, {
+                            'amount': rtl
+                                ? l10n.isolateLtr(preset.$2)
+                                : preset.$2,
+                          }),
+                          selected: capMicros == preset.$1,
+                          onSelected: () {
+                            setState(() => _customAmountInvalid = false);
+                            _customAmountCtrl.text = preset.$2.replaceFirst(
+                              r'$',
+                              '',
+                            );
+                            unawaited(
+                              ctrl.updateSettings(
+                                s.copyWith(walletDailyCeilingMicros: preset.$1),
                               ),
-                          ],
+                            );
+                          },
                         ),
-                      ],
-                      spacing: 10,
-                      max: true,
+                    ], spacing: 6),
+                  ], spacing: 10),
+                ),
+            ],
+          ),
+          BistreSettingsSection(
+            anchorKey: 'trust.prices',
+            title: l10n.t(L10nKey.settingsPricesHeading),
+            children: [
+              settingsToggleRow(
+                anchorKey: 'trust.prices_auto_refresh',
+                label: l10n.t(L10nKey.settingsPricesAutoRefresh),
+                description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
+                value: s.pricingAutoRefresh,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (on) => unawaited(
+                  ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
+                ),
+                bottom: EngravedButton(
+                  label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                  compact: true,
+                  onPressed: () => unawaited(ctrl.refreshPrices()),
+                ).align(AlignmentDirectional.centerStart),
+              ),
+            ],
+          ),
+          BistreSettingsSection(
+            title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
+            children: [
+              for (final (anchorKey, labelKey, hintKey, val, patch)
+                  in <
+                    (
+                      String,
+                      L10nKey,
+                      L10nKey,
+                      bool,
+                      EngineSettings Function(bool),
+                    )
+                  >[
+                    (
+                      'trust.stateless',
+                      L10nKey.settingsTrustStateless,
+                      L10nKey.settingsTrustStatelessHint,
+                      s.providerStatelessDefault,
+                      (v) => s.copyWith(providerStatelessDefault: v),
                     ),
-                  ),
-              ],
-            ),
-            BistreSettingsSection(
-              anchorKey: 'trust.prices',
-              title: l10n.t(L10nKey.settingsPricesHeading),
-              children: [
+                    (
+                      'trust.mask_titles',
+                      L10nKey.settingsTrustMaskTitles,
+                      L10nKey.settingsTrustMaskTitlesHint,
+                      s.maskWindowTitleAndNotifications,
+                      (v) => s.copyWith(maskWindowTitleAndNotifications: v),
+                    ),
+                  ])
                 settingsToggleRow(
-                  anchorKey: 'trust.prices_auto_refresh',
-                  label: l10n.t(L10nKey.settingsPricesAutoRefresh),
-                  description: l10n.t(L10nKey.settingsPricesAutoRefreshHint),
-                  value: s.pricingAutoRefresh,
+                  anchorKey: anchorKey,
+                  label: l10n.t(labelKey),
+                  description: l10n.t(hintKey),
+                  value: val,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onChanged: (on) => unawaited(
-                    ctrl.updateSettings(s.copyWith(pricingAutoRefresh: on)),
-                  ),
-                  bottom: EngravedButton(
-                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                    compact: true,
-                    onPressed: () => unawaited(ctrl.refreshPrices()),
-                  ).align(AlignmentDirectional.centerStart),
+                  onChanged: (v) =>
+                      unawaited(ctrl.updateSettings(patch(v), quiet: true)),
                 ),
-              ],
-            ),
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsTrustPrivacyHeading),
-              children: [
-                for (final (anchorKey, labelKey, hintKey, val, patch)
-                    in <
-                      (
-                        String,
-                        L10nKey,
-                        L10nKey,
-                        bool,
-                        EngineSettings Function(bool),
-                      )
-                    >[
-                      (
-                        'trust.stateless',
-                        L10nKey.settingsTrustStateless,
-                        L10nKey.settingsTrustStatelessHint,
-                        s.providerStatelessDefault,
-                        (v) => s.copyWith(providerStatelessDefault: v),
-                      ),
-                      (
-                        'trust.mask_titles',
-                        L10nKey.settingsTrustMaskTitles,
-                        L10nKey.settingsTrustMaskTitlesHint,
-                        s.maskWindowTitleAndNotifications,
-                        (v) => s.copyWith(maskWindowTitleAndNotifications: v),
-                      ),
-                    ])
-                  settingsToggleRow(
-                    anchorKey: anchorKey,
-                    label: l10n.t(labelKey),
-                    description: l10n.t(hintKey),
-                    value: val,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (v) =>
-                        unawaited(ctrl.updateSettings(patch(v), quiet: true)),
-                  ),
-              ],
-            ),
-            BistreSettingsSection(
-              title: l10n.t(L10nKey.settingsTrustPresetHeading),
-              children: [
-                settingsDropdownRow(
-                  anchorKey: 'trust.preset',
-                  dropdownKey: const ValueKey('safety_tool_access_dropdown'),
-                  label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
-                  description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
-                  selected: normalizeTrustPreset(s.trustPreset),
-                  onSelected: (v) => unawaited(
-                    ctrl.updateSettings(s.copyWith(trustPreset: v)),
-                  ),
-                  options: trustPresetOptions(l10n),
-                ),
-              ],
-            ),
-          ],
-          spacing: BistreSpacing.s24,
-          max: true,
-        ),
+            ],
+          ),
+          BistreSettingsSection(
+            title: l10n.t(L10nKey.settingsTrustPresetHeading),
+            children: [
+              settingsDropdownRow(
+                anchorKey: 'trust.preset',
+                dropdownKey: const ValueKey('safety_tool_access_dropdown'),
+                label: l10n.t(L10nKey.settingsTrustPresetRowLabel),
+                description: l10n.t(trustPresetDescriptionKey(s.trustPreset)),
+                selected: normalizeTrustPreset(s.trustPreset),
+                onSelected: (v) =>
+                    unawaited(ctrl.updateSettings(s.copyWith(trustPreset: v))),
+                options: trustPresetOptions(l10n),
+              ),
+            ],
+          ),
+        ], spacing: BistreSpacing.s24),
       ),
     );
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);

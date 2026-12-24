@@ -59,56 +59,54 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     return FolioSurface(
       borderRadius: BistreRadius.r8,
       padding: BistreSpacing.steb(10, 6, 6, 6),
-      child: Row(
-        children: [
-          WaxSealBadge(
-            label: keyLabel,
-            status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+      child: bistreRow([
+        WaxSealBadge(
+          label: keyLabel,
+          status: index == 0 ? WaxSealStatus.ok : WaxSealStatus.neutral,
+        ),
+        const SizedBox(width: 8),
+        InkText(
+          revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
+          role: InkTextRole.codeBlock,
+          singleLine: true,
+        ).exp,
+        const SizedBox(width: 4),
+        BistreIconButton(
+          icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(
+            revealed
+                ? L10nKey.providerKeyHideItem
+                : L10nKey.providerKeyShowItem,
+            keyArgs,
           ),
-          const SizedBox(width: 8),
-          InkText(
-            revealed ? storedKeys[index] : _maskKey(storedKeys[index]),
-            role: InkTextRole.codeBlock,
-            singleLine: true,
-          ).exp,
-          const SizedBox(width: 4),
-          BistreIconButton(
-            icon: revealed ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(
-              revealed
-                  ? L10nKey.providerKeyHideItem
-                  : L10nKey.providerKeyShowItem,
-              keyArgs,
-            ),
-            onPressed: () => onToggleRevealIndex(index),
-          ),
-          if (index > 0) ...[
-            const SizedBox(width: 2),
-            EngravedButton(
-              label: l10n.t(L10nKey.providerKeyMakePrimary),
-              compact: true,
-              onPressed: () async {
-                onClearRevealed();
-                await controller.promoteProviderApiKey(provider.id, index);
-                await onReloadStoredKeys();
-              },
-            ),
-          ],
-          BistreIconButton(
-            icon: BistreUiIcon.trash,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+          onPressed: () => onToggleRevealIndex(index),
+        ),
+        if (index > 0) ...[
+          const SizedBox(width: 2),
+          EngravedButton(
+            label: l10n.t(L10nKey.providerKeyMakePrimary),
+            compact: true,
             onPressed: () async {
               onClearRevealed();
-              await controller.removeProviderApiKeyAt(provider.id, index);
+              await controller.promoteProviderApiKey(provider.id, index);
               await onReloadStoredKeys();
             },
           ),
         ],
-      ),
+        BistreIconButton(
+          icon: BistreUiIcon.trash,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l10n.t(L10nKey.providerKeyRemove, keyArgs),
+          onPressed: () async {
+            onClearRevealed();
+            await controller.removeProviderApiKeyAt(provider.id, index);
+            await onReloadStoredKeys();
+          },
+        ),
+      ], max: true),
     );
   }
 
@@ -128,32 +126,28 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     }
   }
 
-  Widget _buildActions(BistreLocalizationController l10n) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      EngravedButton(
-        label: l10n.t(
-          storedKeys.isEmpty
-              ? L10nKey.providerActionSaveKey
-              : L10nKey.providerKeyAddAction,
-        ),
-        primary: storedKeys.isEmpty,
-        compact: true,
-        onPressed: () => unawaited(_saveOrAddKey()),
+  Widget _buildActions(BistreLocalizationController l10n) => bistreWrap([
+    EngravedButton(
+      label: l10n.t(
+        storedKeys.isEmpty
+            ? L10nKey.providerActionSaveKey
+            : L10nKey.providerKeyAddAction,
       ),
-      if (provider.hasApiKey)
-        EngravedButton(
-          label: l10n.t(L10nKey.providerActionClearKey),
-          compact: true,
-          onPressed: () async {
-            onClearRevealed();
-            await controller.clearProviderApiKey(provider.id);
-            await onReloadStoredKeys();
-          },
-        ),
-    ],
-  );
+      primary: storedKeys.isEmpty,
+      compact: true,
+      onPressed: () => unawaited(_saveOrAddKey()),
+    ),
+    if (provider.hasApiKey)
+      EngravedButton(
+        label: l10n.t(L10nKey.providerActionClearKey),
+        compact: true,
+        onPressed: () async {
+          onClearRevealed();
+          await controller.clearProviderApiKey(provider.id);
+          await onReloadStoredKeys();
+        },
+      ),
+  ], spacing: 8);
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +197,7 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
             const SizedBox(height: 10),
             // Wraps: both labels side by side do not fit a phone at 200% text.
             _buildActions(l10n),
-          ], max: true),
+          ]),
         ),
       ],
     );

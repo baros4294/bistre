@@ -6,7 +6,7 @@ use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::compaction::{self, TurnToolCompactionPolicy};
+use crate::compaction;
 
 /// Whether `history_open` is permitted by `catalog` (independent of whether the current branch
 /// opens with a compaction summary).
@@ -16,31 +16,7 @@ pub(crate) fn history_open_permitted(catalog: &ActiveToolCatalog) -> bool {
         && catalog.permissions.get(crate::history_recall::OPEN) != Some(&ToolPermission::Off)
 }
 
-/// Projection options controlling continuation-aware tool compaction and recall-hint gating.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TurnHistoryOptions {
-    pub(crate) keep_assistant_tail: bool,
-    pub(crate) is_continuing: bool,
-    pub(crate) ctx_window: Option<u64>,
-    pub(crate) base_tokens: u64,
-    pub(crate) cache_ratio_permille: u64,
-    pub(crate) history_open_available: Option<bool>,
-    pub(crate) history_open_permitted: Option<bool>,
-}
-
-impl Default for TurnHistoryOptions {
-    fn default() -> Self {
-        Self {
-            keep_assistant_tail: false,
-            is_continuing: false,
-            ctx_window: None,
-            base_tokens: 0,
-            cache_ratio_permille: 100,
-            history_open_available: None,
-            history_open_permitted: None,
-        }
-    }
-}
+pub(crate) use bistre_protocol::compaction::TurnHistoryOptions;
 
 /// Resolves the active tool catalog, failing cleanly on storage errors instead of silently
 /// substituting an empty catalog (`flatten_tool_history = true`).
@@ -231,13 +207,66 @@ pub(crate) fn project_turn_history_with_mode(
     mode: ThreadMode,
     opts: TurnHistoryOptions,
 ) -> BistreResult<Vec<NodeRecord>> {
-    // Only this branch is read, not every node of the thread.
-    let raw_history = storage.list_branch(thread_id, leaf_id)?;
-    let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
-    let projected = crate::context_exclusion::apply(
-        compaction::project_effective_history(&raw_history, pinned_start.as_deref()),
-        &crate::context_exclusion::load(storage, thread_id)?,
+    let mut ephemeral_frontier = None;
+    project_turn_history_with_frontier(
+        storage,
+        thread_id,
+        leaf_id,
+        mode,
+        opts,
+        &mut ephemeral_frontier,
+    )
+}
+
+fn sync_frontier_slot(
+    storage: &StorageHandle,
+    thread_id: &str,
+    effective: Vec<NodeRecord>,
+    policy_hash: u64,
+    history_open_available: bool,
+    frontier_slot: &mut Option<compaction::CompactionFrontier>,
+) -> bool {
+    if let Some(frontier) = frontier_slot.as_mut()
+        && let Some(offset) = frontier.incremental_append_offset(&effective, policy_hash)
+    {
+        let mut dirty = false;
+        for node in effective.into_iter().skip(offset) {
+            frontier.push_node(std::sync::Arc::new(node));
+            dirty = true;
+        }
+        return dirty;
+    }
+    let cp = compaction::CompactionFrontier::load_checkpoint(storage, thread_id);
+    let built = compaction::CompactionFrontier::from_effective_nodes(
+        effective,
+        policy_hash,
+        1_200,
+        history_open_available,
+        cp.as_ref(),
     );
+    let dirty = cp.as_ref().is_none_or(|c| {
+        c.policy_hash != built.policy_hash()
+            || c.branch_head_id.as_str() != built.branch_head_id().unwrap_or("")
+    });
+    *frontier_slot = Some(built);
+    dirty
+}
+
+/// Projects branch history using the bounded SQLite suffix query and an incremental
+/// [`compaction::CompactionFrontier`] reused across consecutive steps of a run.
+pub(crate) fn project_turn_history_with_frontier(
+    storage: &StorageHandle,
+    thread_id: &str,
+    leaf_id: &str,
+    mode: ThreadMode,
+    opts: TurnHistoryOptions,
+    frontier_slot: &mut Option<compaction::CompactionFrontier>,
+) -> BistreResult<Vec<NodeRecord>> {
+    let pinned_start = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
+    let raw_effective =
+        storage.list_effective_branch(thread_id, leaf_id, pinned_start.as_deref())?;
+    let excluded = crate::context_exclusion::load(storage, thread_id)?;
+    let projected = crate::context_exclusion::apply(raw_effective, &excluded);
     let history_open_available = if let Some(flag) = opts.history_open_available {
         flag
     } else if let Some(permitted) = opts.history_open_permitted {
@@ -248,20 +277,53 @@ pub(crate) fn project_turn_history_with_mode(
         catalog_has_tool(&catalog, crate::history_recall::OPEN)
     };
     let masked_tools = crate::context_prune::load_masked_tools(storage, thread_id)?;
+    let history_limit = crate::history_limit::load(storage);
     let effective = crate::history_limit::apply(
         crate::context_prune::apply_masked_tools(projected, &masked_tools, history_open_available),
-        crate::history_limit::load(storage),
+        history_limit,
     );
-    let tool_policy = TurnToolCompactionPolicy {
-        max_tool_chars: 1_200,
-        ctx_window: opts.ctx_window,
-        base_tokens: opts.base_tokens,
-        cache_ratio_permille: opts.cache_ratio_permille,
-        is_continuing: opts.is_continuing,
+    let policy_hash = compaction::compute_frontier_policy_hash(
+        (1_200, opts.cache_ratio_permille, history_open_available),
+        pinned_start.as_deref(),
+        &excluded,
+        &masked_tools,
+        history_limit,
+    );
+    let checkpoint_dirty = sync_frontier_slot(
+        storage,
+        thread_id,
+        effective,
+        policy_hash,
         history_open_available,
+        frontier_slot,
+    );
+    let Some(frontier) = frontier_slot.as_mut() else {
+        return Ok(Vec::new());
     };
-    let parsed = crate::context::parsed_history::ParsedHistory::from_vec(effective);
-    let compacted = compaction::compact_tool_outputs_for_turn_parsed(parsed, &tool_policy);
+    let prev_upto = frontier.compact_upto_idx();
+    if !opts.is_continuing
+        && let Some(win) = opts.ctx_window.filter(|&w| w > 0)
+        && opts
+            .base_tokens
+            .saturating_add(frontier.total_tokens())
+            .saturating_mul(100)
+            >= win.saturating_mul(60)
+    {
+        frontier.advance_compaction(
+            1_200,
+            opts.cache_ratio_permille,
+            false,
+            history_open_available,
+        );
+    }
+    if (checkpoint_dirty || frontier.compact_upto_idx() != prev_upto)
+        && let Err(err) = frontier.save_checkpoint(storage, thread_id)
+    {
+        crate::events::warn_err(&err, "compaction frontier checkpoint save failed");
+    }
+    let nodes: Vec<NodeRecord> = frontier.nodes().iter().map(|n| (**n).clone()).collect();
+    let compacted =
+        crate::context::parsed_history::ParsedHistory::from_parts(nodes, frontier.metas().to_vec());
     // An assistant turn with no text and no tool call (a stopped reply that only
     // thought) is never sent back: providers reject an empty assistant message.
     let mut sendable = crate::context::parsed_history::answer_dangling_tool_calls_parsed(compacted);
@@ -372,56 +434,6 @@ pub(crate) fn append_ephemeral_goal_reminder(
         crate::goal::is_goal_reminder,
         history,
     );
-}
-
-/// Condenses the branch ending at `parent_id` before the next request and returns the summary
-/// id the run continues from, or `None` when it could not (the request is sent as it is).
-pub(crate) fn compact_before_send(
-    storage: &StorageHandle,
-    events_tx: &crate::broadcast::Sender<crate::EngineEvent>,
-    thread_id: &str,
-    parent_id: &str,
-    ctx_window: Option<u64>,
-    cache_ratio_permille: u64,
-) -> Option<String> {
-    let branch = match storage.list_branch(thread_id, parent_id) {
-        Ok(b) => b,
-        Err(err) => {
-            crate::events::warn_err(&err, "proactive compaction list_nodes failed");
-            return None;
-        }
-    };
-    let keep_recent = scaled_keep_recent_tokens(ctx_window);
-    let policy = compaction::CompactionPolicy::for_cache_ratio(
-        keep_recent,
-        compaction::DEFAULT_MIN_RECENT_TURN_GROUPS,
-        cache_ratio_permille,
-    );
-    let created = compaction::create_hierarchical_compaction_with_policy(
-        storage, thread_id, &branch, policy, None,
-    )
-    .or_else(|_| compaction::create_reversible_compaction(storage, thread_id, &branch, 4, None));
-    let summary = match created {
-        Ok(s) => s,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "proactive compaction skipped");
-            return None;
-        }
-    };
-    let id = summary.id.clone();
-    let ev = crate::EngineEvent::NodeCommitted { node: summary };
-    crate::events::emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-    Some(id)
-}
-
-/// Scales the verbatim tail token budget proportionally to `ctx_window` (12.5% of the window,
-/// clamped to `2_000..=64_000`), falling back to `DEFAULT_KEEP_RECENT_TOKENS` when unknown.
-#[must_use]
-pub(crate) fn scaled_keep_recent_tokens(ctx_window: Option<u64>) -> u64 {
-    match ctx_window.filter(|&w| w > 0) {
-        Some(win) => (win / 8).clamp(2_000, 64_000),
-        None => compaction::DEFAULT_KEEP_RECENT_TOKENS,
-    }
 }
 
 /// Returns `true` when the thread's goal state changed after `last_assistant_created_ms` (or is

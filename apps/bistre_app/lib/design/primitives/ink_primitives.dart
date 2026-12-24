@@ -662,9 +662,10 @@ class _QuillInputState extends State<QuillInput>
     final trailing = widget.trailing;
     Widget surface = trailing == null
         ? editorStack
-        : Row(
+        : bistreRow(
+            [wrapEditor(editorStack).exp, trailing],
             spacing: BistreSpacing.s4,
-            children: [wrapEditor(editorStack).exp, trailing],
+            max: true,
           );
     final err = widget.errorText;
     final hasError = widget.hasError || (err != null && err.isNotEmpty);

@@ -47,10 +47,8 @@ Widget buildDiagnosticBannerSurface(
       border: theme.borderHairline,
       boxShadow: theme.cardShadow,
       padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: BistreSpacing.s8,
-        children: [
+      child: bistreRow(
+        [
           Builder(
             builder: (context) => BistreSpacing.only(
               t: ((14 * 1.44 * textScaleOf(context)) - 6) / 2,
@@ -60,24 +58,15 @@ Widget buildDiagnosticBannerSurface(
             gap: BistreSpacing.s8,
             label: Semantics(
               liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  InkText.compact(message),
-                  if (reason case final r? when r.isNotEmpty)
-                    InkText.caption(r, color: theme.inkSecondary),
-                ],
-              ),
+              child: bistreColumn([
+                InkText.compact(message),
+                if (reason case final r? when r.isNotEmpty)
+                  InkText.caption(r, color: theme.inkSecondary),
+              ], start: true),
             ),
             control: allActions.isEmpty
                 ? const SizedBox.shrink()
-                : Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: allActions,
-                  ),
+                : bistreWrap(allActions, spacing: 6, center: true),
           ).exp,
           if (onDismiss case final dismiss?)
             bistreCloseButton(
@@ -87,6 +76,9 @@ Widget buildDiagnosticBannerSurface(
               dimension: 26,
             ),
         ],
+        spacing: BistreSpacing.s8,
+        max: true,
+        crossAxisAlignment: CrossAxisAlignment.start,
       ),
     ),
   );

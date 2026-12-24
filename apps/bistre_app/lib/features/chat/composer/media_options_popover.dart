@@ -125,15 +125,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   List<T> _orDefault<T>(List<T> values, List<T> fallback) =>
       values.isNotEmpty ? values : fallback;
 
-  Widget _col(List<Widget> children, {double spacing = 0}) =>
-      bistreColumn(children, spacing: spacing);
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hasActive = widget.value.hasActiveFor(widget.info);
     return SingleChildScrollView(
-      child: _col([
+      child: bistreColumn([
         if (hasActive)
           BistreSpacing.only(b: BistreSpacing.s8).pad(
             EngravedButton(
@@ -176,7 +173,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
       (x) => x.copyWith(resolution: c),
       (x) => x.copyWith(resolution: c),
     );
-    return _col([
+    return bistreColumn([
       _chipGroup<String>(
         L10nKey.chatMediaShape,
         _orDefault(
@@ -355,7 +352,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     void emit(AudioMediaOptions next) =>
         widget.onChanged(widget.value.copyWith(audio: next));
 
-    return _col([
+    return bistreColumn([
       _labeledCustomField(
         L10nKey.chatMediaVoice,
         _Field.voice,
@@ -399,7 +396,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ]);
   }
 
-  Widget _moreDisclosure(List<Widget> children) => _col([
+  Widget _moreDisclosure(List<Widget> children) => bistreColumn([
     EngravedButton(
       label: _l10n.t(L10nKey.chatMediaMoreOptions),
       expanded: _moreOpen,
@@ -408,7 +405,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ),
     DisclosureReveal(
       open: _moreOpen,
-      child: BistreSpacing.only(t: BistreSpacing.s12).pad(_col(children)),
+      child: BistreSpacing.only(t: BistreSpacing.s12)
+          .pad(bistreColumn(children)),
     ),
   ]);
 
@@ -459,33 +457,29 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     final optionLabel = _l10n.t(title);
     String fmt(T c) => label != null ? label(c) : '$c';
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
-      _col([
+      bistreColumn([
         InkText.label(optionLabel, isHeader: true),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
+        bistreWrap([
+          InkChip(
+            label: _l10n.t(L10nKey.chatMediaDefault),
+            tooltip: _l10n.t(L10nKey.chatMediaDefaultHint, {
+              'option': optionLabel,
+            }),
+            selected: chosen == null,
+            onSelected: () => onSelect(null),
+          ),
+          for (final c in choices)
             InkChip(
-              label: _l10n.t(L10nKey.chatMediaDefault),
-              tooltip: _l10n.t(L10nKey.chatMediaDefaultHint, {
+              label: fmt(c),
+              tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
                 'option': optionLabel,
+                'value': fmt(c),
               }),
-              selected: chosen == null,
-              onSelected: () => onSelect(null),
+              leading: leading?.call(c),
+              selected: c == chosen,
+              onSelected: () => onSelect(c),
             ),
-            for (final c in choices)
-              InkChip(
-                label: fmt(c),
-                tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
-                  'option': optionLabel,
-                  'value': fmt(c),
-                }),
-                leading: leading?.call(c),
-                selected: c == chosen,
-                onSelected: () => onSelect(c),
-              ),
-          ],
-        ),
+        ], spacing: 6),
         if (customRow != null)
           BistreSpacing.only(t: BistreSpacing.s4).pad(customRow),
       ], spacing: BistreSpacing.s4),
@@ -501,9 +495,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     final (ctrl, focus) = _fields[field]!;
     final hint = _l10n.t(placeholderKey);
     void submit() => onApply(ctrl.text.trim());
-    return Row(
-      spacing: BistreSpacing.s8,
-      children: [
+    return bistreRow(
+      [
         QuillInput(
           controller: ctrl,
           focusNode: focus,
@@ -520,6 +513,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           onPressed: submit,
         ),
       ],
+      spacing: BistreSpacing.s8,
+      max: true,
     );
   }
 
@@ -530,7 +525,7 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     ValueChanged<String> onApply, {
     int maxLines = 1,
   }) => BistreSpacing.only(b: BistreSpacing.s12).pad(
-    _col([
+    bistreColumn([
       InkText.label(_l10n.t(title), isHeader: true),
       _customApplyRow(field, placeholderKey, onApply, maxLines: maxLines),
     ], spacing: BistreSpacing.s4),

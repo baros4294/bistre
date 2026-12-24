@@ -30,28 +30,26 @@ class SettingsSubpageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return Row(
-      children: [
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsBack),
-          compact: true,
-          icon: BistreUiIcon.arrowBack,
-          iconColor: theme.inkPrimary,
-          onPressed: onBack,
-        ),
-        if (title case final heading?) ...[
-          const SizedBox(width: 12),
-          SettingsPageHeader(
-            title: heading,
-            role: InkTextRole.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            focusNode: headingFocusNode,
-          ).exp,
-        ],
-        if (trailing case final extra?) extra,
+    return bistreRow([
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsBack),
+        compact: true,
+        icon: BistreUiIcon.arrowBack,
+        iconColor: theme.inkPrimary,
+        onPressed: onBack,
+      ),
+      if (title case final heading?) ...[
+        const SizedBox(width: 12),
+        SettingsPageHeader(
+          title: heading,
+          role: InkTextRole.titleMedium,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          focusNode: headingFocusNode,
+        ).exp,
       ],
-    );
+      if (trailing case final extra?) extra,
+    ], max: true);
   }
 }
 
@@ -158,28 +156,24 @@ class SettingsLabeledInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return bistreColumn(
-      [
-        InkText.caption(label, color: theme.inkMuted),
-        QuillInput(
-          key: inputKey,
-          controller: controller,
-          focusNode: focusNode,
-          placeholder: placeholder,
-          semanticsLabel: label,
-          maxLines: maxLines,
-          obscureText: obscureText,
-          errorText: errorText,
-          hasError: hasError || (errorText != null && errorText!.isNotEmpty),
-          textDirection: textDirection,
-          technical: technical,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-        ),
-      ],
-      spacing: 4,
-      max: true,
-    );
+    return bistreColumn([
+      InkText.caption(label, color: theme.inkMuted),
+      QuillInput(
+        key: inputKey,
+        controller: controller,
+        focusNode: focusNode,
+        placeholder: placeholder,
+        semanticsLabel: label,
+        maxLines: maxLines,
+        obscureText: obscureText,
+        errorText: errorText,
+        hasError: hasError || (errorText != null && errorText!.isNotEmpty),
+        textDirection: textDirection,
+        technical: technical,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+      ),
+    ], spacing: 4);
   }
 }
 
@@ -249,12 +243,13 @@ class SettingsInputActionBar extends StatelessWidget {
     final hasError = errorText != null && errorText!.isNotEmpty;
     final top = narrow
         ? field
-        : Row(
+        : bistreRow(
+            [field.exp, btn],
+            spacing: BistreSpacing.s8,
+            max: true,
             crossAxisAlignment: hasError
                 ? CrossAxisAlignment.start
                 : CrossAxisAlignment.center,
-            spacing: BistreSpacing.s8,
-            children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
     return bistreColumn([
@@ -265,12 +260,8 @@ class SettingsInputActionBar extends StatelessWidget {
             ? btn.align(AlignmentDirectional.centerStart)
             : BistreActionBar(primary: btn, secondary: extraActions)
       else
-        Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          children: extraActions,
-        ),
-    ], max: true);
+        bistreWrap(extraActions, spacing: BistreSpacing.s8),
+    ]);
   }
 
   @override
@@ -370,11 +361,7 @@ class SettingsInputRow extends StatelessWidget {
       anchorKey: anchorKey,
       bottom: bottomExtra == null
           ? input
-          : bistreColumn(
-              [input, bottomExtra!],
-              spacing: BistreSpacing.s8,
-              max: true,
-            ),
+          : bistreColumn([input, bottomExtra!], spacing: BistreSpacing.s8),
     );
   }
 }

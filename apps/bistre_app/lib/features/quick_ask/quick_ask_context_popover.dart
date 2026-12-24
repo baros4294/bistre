@@ -77,15 +77,13 @@ class QuickAskContextPopover extends StatelessWidget {
             radius: BistreRadius.control,
             border: t.borderHairline,
             padding: BistreSpacing.sym(2),
-            child: Row(
-              children: [
-                for (final (m, k) in const [
-                  ('act', L10nKey.modeAct),
-                  ('plan', L10nKey.modePlan),
-                ])
-                  _modeBtn(t, l.t(k), m, activeMode == m).exp,
-              ],
-            ),
+            child: bistreRow([
+              for (final (m, k) in const [
+                ('act', L10nKey.modeAct),
+                ('plan', L10nKey.modePlan),
+              ])
+                _modeBtn(t, l.t(k), m, activeMode == m).exp,
+            ], max: true),
           ),
           _section(t, l.t(L10nKey.chatInspectorProject), [
             for (final p in controller.projects)
@@ -185,9 +183,8 @@ class QuickAskContextPopover extends StatelessWidget {
       radius: BistreRadius.control,
       border: foc ? t.accentBrass : null,
       padding: BistreSpacing.xy(8, 6),
-      child: Row(
-        spacing: 6,
-        children: [
+      child: bistreRow(
+        [
           InkText.caption(
             label,
             color: sel
@@ -200,6 +197,8 @@ class QuickAskContextPopover extends StatelessWidget {
           ).exp,
           if (sel && accent) BistreUiIcon.check.glyph(14, t.accentBrass),
         ],
+        spacing: 6,
+        max: true,
       ),
     ),
   );
@@ -272,32 +271,29 @@ Widget buildQuickAskQueuedStrip(
   FolioController ctrl,
 ) => SingleChildScrollView(
   scrollDirection: Axis.horizontal,
-  child: Row(
-    spacing: 6,
-    children: [
-      for (final item in ctrl.pendingSteering)
-        bistrePanel(
-          t.bgCanvas.withValues(alpha: 0.7),
-          radius: BistreRadius.control,
-          border: t.borderHairline,
-          padding: BistreSpacing.steb(8, 3, 4, 3),
-          child: bistreRow([
-            bistreDot(t.accentBrass, 6),
-            InkText.caption(
-              l.t(L10nKey.quickAskQueuedItem, {'text': item.content}),
-              color: t.inkSecondary,
-              singleLine: true,
-            ).constrain(maxWidth: 260),
-            bistreCloseButton(
-              l.t(L10nKey.shellRemove),
-              () => unawaited(ctrl.removeSteeringMessage(item.id)),
-              size: 10,
-              dimension: 18,
-            ),
-          ], spacing: 5),
-        ),
-    ],
-  ),
+  child: bistreRow([
+    for (final item in ctrl.pendingSteering)
+      bistrePanel(
+        t.bgCanvas.withValues(alpha: 0.7),
+        radius: BistreRadius.control,
+        border: t.borderHairline,
+        padding: BistreSpacing.steb(8, 3, 4, 3),
+        child: bistreRow([
+          bistreDot(t.accentBrass, 6),
+          InkText.caption(
+            l.t(L10nKey.quickAskQueuedItem, {'text': item.content}),
+            color: t.inkSecondary,
+            singleLine: true,
+          ).constrain(maxWidth: 260),
+          bistreCloseButton(
+            l.t(L10nKey.shellRemove),
+            () => unawaited(ctrl.removeSteeringMessage(item.id)),
+            size: 10,
+            dimension: 18,
+          ),
+        ], spacing: 5),
+      ),
+  ], spacing: 6),
 );
 
 Widget buildQuickAskHeader({
@@ -317,33 +313,31 @@ Widget buildQuickAskHeader({
     color: theme.bgSurface,
     border: Border(bottom: BorderSide(color: theme.borderHairline)),
   ),
-  child: Row(
-    children: [
-      bistreRow([modelPill.flexible, contextPill.flexible], spacing: 6).exp,
-      const SizedBox(width: 6),
-      quickAskIconButton(
-        BistreUiIcon.newChat,
-        l10n.t(L10nKey.sidebarNewFolio),
-        onNewChat,
-      ),
-      quickAskIconButton(
-        pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        l10n.t(pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
-        onTogglePin,
-        active: pinned,
-      ),
-      quickAskIconButton(
-        BistreUiIcon.reply,
-        l10n.t(L10nKey.quickAskSendToMain),
-        onSendToMain,
-      ),
-      quickAskIconButton(
-        BistreUiIcon.exportIcon,
-        l10n.t(L10nKey.quickAskOpenInMain),
-        onOpenInMain,
-      ),
-    ],
-  ),
+  child: bistreRow([
+    bistreRow([modelPill.flexible, contextPill.flexible], spacing: 6).exp,
+    const SizedBox(width: 6),
+    quickAskIconButton(
+      BistreUiIcon.newChat,
+      l10n.t(L10nKey.sidebarNewFolio),
+      onNewChat,
+    ),
+    quickAskIconButton(
+      pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+      l10n.t(pinned ? L10nKey.quickAskUnpin : L10nKey.quickAskPin),
+      onTogglePin,
+      active: pinned,
+    ),
+    quickAskIconButton(
+      BistreUiIcon.reply,
+      l10n.t(L10nKey.quickAskSendToMain),
+      onSendToMain,
+    ),
+    quickAskIconButton(
+      BistreUiIcon.exportIcon,
+      l10n.t(L10nKey.quickAskOpenInMain),
+      onOpenInMain,
+    ),
+  ], max: true),
 );
 
 Widget buildQuickAskToastBanner(
@@ -354,9 +348,9 @@ Widget buildQuickAskToastBanner(
   listenable: ctrl.toast,
   builder: (_, _) => ctrl.toast.value == null
       ? const SizedBox.shrink()
-      : Container(
+      : bistrePanel(
+          t.bgSurface,
           padding: BistreSpacing.xy(12, 6),
-          color: t.bgSurface,
           child: InkText.caption(
             l.t(ctrl.toast.value!.key),
             color: t.inkSecondary,

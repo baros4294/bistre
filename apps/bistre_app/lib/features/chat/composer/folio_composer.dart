@@ -416,9 +416,8 @@ class _FolioComposerState extends State<FolioComposer> {
         limit != null &&
         (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
+    return bistreRow(
+      [
         ComposerTrayToggle(
           open: _trayOpen,
           marked:
@@ -464,6 +463,8 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
         ),
       ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.end,
     );
   }
 
@@ -480,14 +481,10 @@ class _FolioComposerState extends State<FolioComposer> {
         radius: const BorderRadius.vertical(bottom: Radius.circular(15)),
         child: BistreSpacing.sym(10, 7).pad(
           ComposerTrayPillScope(
-            child: Row(
-              spacing: 6,
-              children: [
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+            child: bistreRow(
+              [
+                bistreWrap(
+                  [
                     ..._baseLeadingButtons(l10n),
                     if (BistreDesktopHost.canCaptureMic)
                       ValueListenableBuilder<int>(
@@ -512,9 +509,14 @@ class _FolioComposerState extends State<FolioComposer> {
                       buildComposerPlanModePill(context, ctrl),
                     ...buildComposerModelControls(ctrl, info, compact: true),
                   ],
+                  spacing: 4,
+                  runSpacing: 6,
+                  center: true,
                 ).exp,
                 _gauge(true),
               ],
+              spacing: 6,
+              max: true,
             ),
           ),
         ),

@@ -401,13 +401,10 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         if (attachments.isNotEmpty)
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 6,
-              children: [
-                for (final att in attachments)
-                  buildComposerAttachmentChip(theme, l10n, ctrl, att),
-              ],
-            ),
+            child: bistreRow([
+              for (final att in attachments)
+                buildComposerAttachmentChip(theme, l10n, ctrl, att),
+            ], spacing: 6),
           ),
         QuillInput(
           controller: _textController,

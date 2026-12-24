@@ -75,7 +75,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             semanticsLabel: l10n.t(L10nKey.chatActionReply),
             onPressed: () => widget.onQuote!(widget.text),
           ).align(AlignmentDirectional.centerEnd),
-      ], max: true),
+      ]),
     );
   }
 }
@@ -113,19 +113,15 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkSecondary,
       leadingIcon: widget.icon,
-      child: bistreColumn(
-        [
-          for (final entry in widget.entries)
-            ToolTimelineRow(
-              key: ValueKey(entry.id),
-              entry: entry,
-              onOpenLink: widget.onOpenLink,
-              onRewindCheckpoint: widget.onRewindCheckpoint,
-            ),
-        ],
-        spacing: 4,
-        max: true,
-      ),
+      child: bistreColumn([
+        for (final entry in widget.entries)
+          ToolTimelineRow(
+            key: ValueKey(entry.id),
+            entry: entry,
+            onOpenLink: widget.onOpenLink,
+            onRewindCheckpoint: widget.onRewindCheckpoint,
+          ),
+      ], spacing: 4),
     );
   }
 }
@@ -147,13 +143,14 @@ Widget _disclosureActivityRow(
       expanded: open,
       onPressed: onToggle,
       child: BistreSpacing.symV(2).pad(
-        Row(
-          spacing: 6,
-          children: [
+        bistreRow(
+          [
             leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
             InkText.caption(label, color: color, singleLine: true).exp,
             if (leadingIcon != null) chevron,
           ],
+          spacing: 6,
+          max: true,
         ),
       ),
     ),
@@ -203,16 +200,12 @@ class ToolResultImages extends StatelessWidget {
   final ValueChanged<EngineNodeAttachment>? onOpen;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: BistreSpacing.s8,
-    runSpacing: BistreSpacing.s8,
-    children: [
-      for (final img in images)
-        SentPictureThumb(
-          path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
-          name: img.name,
-          onOpen: () => onOpen?.call(img),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) => bistreWrap([
+    for (final img in images)
+      SentPictureThumb(
+        path: pathResolver != null ? pathResolver!(img) : img.blobRelPath,
+        name: img.name,
+        onOpen: () => onOpen?.call(img),
+      ),
+  ], spacing: BistreSpacing.s8);
 }

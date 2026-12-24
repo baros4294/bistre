@@ -255,9 +255,8 @@ class HeaderTitleRow extends StatelessWidget {
     final titleDir = contentDirection(title);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
-    return Row(
-      spacing: 2,
-      children: [
+    return bistreRow(
+      [
         InlineTitleEditor(
           // One editor per chat (and per Settings visit): switching ends
           // an edit without saving it into the next chat.
@@ -319,6 +318,8 @@ class HeaderTitleRow extends StatelessWidget {
             onPressed: () => unawaited(controller.togglePinThread(thread.id)),
           ),
       ],
+      spacing: 2,
+      max: true,
     );
   }
 }
