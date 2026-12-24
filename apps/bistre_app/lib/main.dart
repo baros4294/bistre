@@ -24,22 +24,22 @@ import 'platform/crash_recorder.dart';
 import 'platform/desktop_host.dart';
 import 'platform/host_memory.dart';
 
+Directory _ensureDir(String path) {
+  final dir = Directory(path);
+  if (!dir.existsSync()) dir.createSync(recursive: true);
+  return dir;
+}
+
 /// Resolves the isolated local data directory for SQLite + encrypted `SecretVault`:
 /// 1. Explicit `BISTRE_DATA_DIR` environment variable override (when set)
 /// 2. Debug / dev builds: `<repo>/.bistre-dev/` (strictly isolated from real user data;
 ///    falls back to `%LOCALAPPDATA%\Bistre-Dev` if launched detached outside repo)
 /// 3. Release / production builds: OS application data directory (`%LOCALAPPDATA%\Bistre` on Windows)
 Future<(Directory, bool)> resolveBistreDataDir() async {
-  Directory ensureDir(String path) {
-    final dir = Directory(path);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    return dir;
-  }
-
   final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
   if (envOverride.isNotEmpty) {
     return (
-      ensureDir(envOverride),
+      _ensureDir(envOverride),
       kDebugMode || envOverride.contains('.bistre-dev'),
     );
   }
@@ -49,7 +49,7 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
         _findRepoRoot(Directory.current) ??
         _findRepoRoot(File(Platform.resolvedExecutable).parent);
     if (repoRoot != null) {
-      return (ensureDir('${repoRoot.path}/.bistre-dev'), true);
+      return (_ensureDir('${repoRoot.path}/.bistre-dev'), true);
     }
   }
 
@@ -57,12 +57,12 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
     final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
     if (localAppData.isNotEmpty) {
       const suffix = kDebugMode ? 'Bistre-Dev' : 'Bistre';
-      return (ensureDir('$localAppData\\$suffix'), kDebugMode);
+      return (_ensureDir('$localAppData\\$suffix'), kDebugMode);
     }
   }
 
   final supportDir = await getApplicationSupportDirectory();
-  return (ensureDir('${supportDir.path}/bistre_data'), kDebugMode);
+  return (_ensureDir('${supportDir.path}/bistre_data'), kDebugMode);
 }
 
 Directory? _findRepoRoot(Directory start) {

@@ -342,8 +342,19 @@ fn build_runners_allow_benign_invocations() {
     for (cmd, expected_scope) in [
         ("make test", "make test"),
         ("make test -j4", "make test"),
+        ("make test -j 4", "make test"),
         ("make test --jobs 4", "make test"),
+        ("make test --jobs=4 -s --no-print-directory", "make test"),
         ("just test", "just test"),
+        ("just test --dry-run -q", "just test"),
+        (
+            "gradle :app:test --info --console=plain",
+            "gradle :app:test",
+        ),
+        (
+            "gradlew :app:testDebugUnitTest --offline",
+            "gradlew :app:testDebugUnitTest",
+        ),
         ("cmake build", "cmake build"),
     ] {
         let unix = parse_direct_invocation_syntax(cmd, false);
@@ -492,6 +503,36 @@ fn git_ref_listings_allow_readonly_flags() -> std::io::Result<()> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn build_runners_reject_extra_positional_targets() {
+    for blocked in [
+        "make test deploy",
+        "make test canary_target",
+        "make test -j4 deploy",
+        "make test --jobs 4 deploy",
+        "make test --jobs 4 canary_target",
+        "make test --jobs deploy",
+        "make test -- deploy",
+        "just test deploy",
+        "just test canary_recipe",
+        "just test -- deploy",
+        "gradle test publish",
+        "gradle test canaryTask",
+        "gradle test -- publish",
+        "gradle test --console=evil",
+        "gradlew :app:test :app:publish",
+        "gradlew :app:test :app:canaryTask",
+    ] {
+        for windows in [false, true] {
+            assert_eq!(
+                parse_direct_invocation_syntax(blocked, windows),
+                None,
+                "{blocked}"
+            );
+        }
+    }
 }
 
 #[test]
