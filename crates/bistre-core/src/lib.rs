@@ -28,7 +28,9 @@ pub use agent::reactive_wakeup::dispatch_task_control;
 pub use agent::{cron, goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
-pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
+pub use daemon::power;
+#[cfg(feature = "desktop-ipc")]
+pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
@@ -51,7 +53,9 @@ pub(crate) use context::{
     continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
     reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
 };
-pub(crate) use daemon::{ipc_pool, ipc_relaunch, off_worker};
+pub(crate) use daemon::off_worker;
+#[cfg(feature = "desktop-ipc")]
+pub(crate) use daemon::{ipc_pool, ipc_relaunch};
 pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_grounding, engine_rpc, engine_runs, events,
     run_commit, wallet,

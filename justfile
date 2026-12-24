@@ -279,7 +279,7 @@ i18n-check *flags: _ensure-ast
 i18n-gen:
   @just _i18n gen
 
-# Build desktop Rust daemon (`--profile release-daemon` on `--release`) and IPC-only FFI library
+# Build desktop Rust daemon (`--profile release-daemon` on `--release`) and IPC-only FFI library (`--profile release-ffi`)
 [group('build')]
 [unix]
 build-desktop-rust *flags:
@@ -288,11 +288,13 @@ build-desktop-rust *flags:
     if [ "$a" = "--release" ]; then is_rel=1; else extra+=("$a"); fi; \
   done; \
   if [ "$is_rel" -eq 1 ]; then \
+    CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE ${CFLAGS:-}" \
     RUSTFLAGS="${RUSTFLAGS:-} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--no-eh-frame-hdr" \
       cargo build --locked --profile release-daemon -p bistre-daemon "${extra[@]}"; \
     mkdir -p target/release; \
     cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon; \
-    cargo build --locked --release -p bistre-ffi "${extra[@]}"; \
+    cargo build --locked --profile release-ffi -p bistre-ffi "${extra[@]}"; \
+    cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so; \
   else \
     cargo build --locked -p bistre-daemon -p bistre-ffi "${args[@]}"; \
   fi
@@ -305,10 +307,15 @@ build-desktop-rust *flags:
   $isRel = $tokens -contains '--release'; \
   if ($isRel) { \
     $extra = @($tokens | Where-Object { $_ -ne '--release' }); \
-    cargo build --locked --profile release-daemon -p bistre-daemon @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    $prevCflags = $env:CFLAGS; \
+    $env:CFLAGS = "/O1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE $prevCflags".Trim(); \
+    try { \
+      cargo build --locked --profile release-daemon -p bistre-daemon @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    } finally { $env:CFLAGS = $prevCflags }; \
     New-Item -ItemType Directory -Force -Path target/release | Out-Null; \
     Copy-Item -Force target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe; \
-    cargo build --locked --release -p bistre-ffi @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    cargo build --locked --profile release-ffi -p bistre-ffi @extra; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
+    Copy-Item -Force target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll; \
   } else { \
     cargo build --locked -p bistre-daemon -p bistre-ffi @tokens; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; \
   }

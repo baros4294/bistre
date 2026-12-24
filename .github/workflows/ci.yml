@@ -863,15 +863,18 @@ jobs:
 
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
-          echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release)"
+          echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release-ffi)"
           set +e
           (
             set -euo pipefail
+            sqlite_omit_flags="-DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE"
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${sqlite_omit_flags} ${CFLAGS:-}" \
               RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" \
                 cargo build --locked --profile release-daemon -p bistre-daemon
             else
-              cargo build --locked --profile release-daemon -p bistre-daemon
+              CFLAGS="/O1 ${sqlite_omit_flags} ${CFLAGS:-}" \
+                cargo build --locked --profile release-daemon -p bistre-daemon
             fi
             mkdir -p target/release
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
@@ -879,7 +882,12 @@ jobs:
             else
               cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
             fi
-            cargo build --locked --release -p bistre-ffi
+            cargo build --locked --profile release-ffi -p bistre-ffi
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
+            else
+              cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
+            fi
           ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
