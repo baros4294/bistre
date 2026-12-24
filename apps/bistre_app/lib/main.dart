@@ -284,8 +284,11 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
       ensureHandler: BistreDesktopHost.ensureChannelHandler,
     );
     unawaited(
-      BistreAndroidHostCallbacks.consumePendingSharedText().then((shared) {
-        if (mounted && shared != null) ctrl.handleSharedText(shared);
+      BistreAndroidHostCallbacks.consumePendingHandoffs().then((handoffs) {
+        if (!mounted) return;
+        for (final handoff in handoffs) {
+          ctrl.enqueueHostHandoff(handoff);
+        }
       }),
     );
   }

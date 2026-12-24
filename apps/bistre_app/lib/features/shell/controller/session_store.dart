@@ -201,7 +201,11 @@ class SessionStore extends ChangeNotifier {
   String? activeThreadId;
 
   String? pendingCrashReport;
-  String? pendingSharedText;
+  final List<HostHandoff> pendingHostHandoffs = <HostHandoff>[];
+  final Set<String> seenHostHandoffIds = <String>{};
+  int localHostHandoffSeq = 0;
+  bool workspaceConfigHydrated = false;
+  void Function()? onFocusComposerRequested;
   AndroidPendingPickerResult? lastRecoveredPickerResult;
   int lastAndroidVoiceFlags = 0;
   ThreadDiagnosticState? globalDiagnostic;

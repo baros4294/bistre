@@ -33,6 +33,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
@@ -49,7 +50,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveDefaultName: String = "bistre-export.bin"
     private val pendingExportUris = ConcurrentHashMap<String, Uri>()
-    private var pendingSharedText: String? = null
+    private val handoffLock = Any()
+    private val pendingHandoffs = ArrayDeque<HostHandoff>()
 
     private var speechDictation: AndroidSpeechDictation? = null
     private var micCapture: AndroidMicCapture? = null
@@ -232,7 +234,14 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SAVE_DEFAULT_NAME, pendingSaveDefaultName)
-        outState.putString(STATE_SHARED_TEXT, pendingSharedText)
+        val serializedHandoffs = synchronized(handoffLock) {
+            ArrayList<String>(pendingHandoffs.size).apply {
+                for (handoff in pendingHandoffs) {
+                    add(handoff.toJsonString())
+                }
+            }
+        }
+        outState.putStringArrayList(STATE_PENDING_HANDOFFS, serializedHandoffs)
         val keys = ArrayList<String>(pendingExportUris.size)
         val uris = ArrayList<String>(pendingExportUris.size)
         for ((k, v) in pendingExportUris) {
@@ -258,7 +267,27 @@ class MainActivity : FlutterFragmentActivity() {
         if (savedInstanceState == null) return
         pendingSaveDefaultName = savedInstanceState.getString(STATE_SAVE_DEFAULT_NAME)
             ?.ifBlank { "bistre-export.bin" } ?: "bistre-export.bin"
-        pendingSharedText = savedInstanceState.getString(STATE_SHARED_TEXT)
+        val savedHandoffs = savedInstanceState.getStringArrayList(STATE_PENDING_HANDOFFS)
+        if (savedHandoffs != null) {
+            synchronized(handoffLock) {
+                pendingHandoffs.clear()
+                for (raw in savedHandoffs) {
+                    val parsed = HostHandoff.fromJsonString(raw) ?: continue
+                    enqueuePendingHandoffLocked(parsed)
+                }
+            }
+        } else {
+            val legacyShared = savedInstanceState.getString(STATE_SHARED_TEXT)?.trim()?.ifEmpty { null }
+            if (legacyShared != null) {
+                enqueuePendingHandoff(
+                    HostHandoff(
+                        id = UUID.randomUUID().toString(),
+                        kind = AndroidHostContract.HANDOFF_KIND_SHARED_TEXT,
+                        payload = mapOf(AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT to legacyShared),
+                    ),
+                )
+            }
+        }
         val keys = savedInstanceState.getStringArrayList(STATE_EXPORT_KEYS)
         val uris = savedInstanceState.getStringArrayList(STATE_EXPORT_URIS)
         if (keys != null && uris != null) {
@@ -266,6 +295,62 @@ class MainActivity : FlutterFragmentActivity() {
             for (i in 0 until n) {
                 runCatching { Uri.parse(uris[i]) }.getOrNull()?.let { uri ->
                     pendingExportUris[keys[i]] = uri
+                }
+            }
+        }
+    }
+
+    private fun enqueuePendingHandoffLocked(handoff: HostHandoff) {
+        while (pendingHandoffs.size >= AndroidHostContract.MAX_PENDING_HANDOFFS) {
+            pendingHandoffs.removeFirst()
+        }
+        pendingHandoffs.addLast(handoff)
+    }
+
+    private fun enqueuePendingHandoff(handoff: HostHandoff) {
+        synchronized(handoffLock) {
+            enqueuePendingHandoffLocked(handoff)
+        }
+    }
+
+    private fun removePendingHandoff(handoffId: String) {
+        synchronized(handoffLock) {
+            pendingHandoffs.removeAll { it.id == handoffId }
+        }
+    }
+
+    private fun pushPendingHandoff(handoff: HostHandoff) {
+        if (lifecycleCoordinator.channel(HOST_CHANNEL) == null || lifecycleCoordinator.isDestroyed) {
+            return
+        }
+        val ack = object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                removePendingHandoff(handoff.id)
+            }
+
+            override fun error(code: String, message: String?, details: Any?) {}
+
+            override fun notImplemented() {}
+        }
+        lifecycleCoordinator.postMain {
+            val ch = lifecycleCoordinator.channel(HOST_CHANNEL) ?: return@postMain
+            when (handoff.kind) {
+                AndroidHostContract.HANDOFF_KIND_SHARED_TEXT -> {
+                    val text = handoff.payload[AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT] ?: return@postMain
+                    ch.invokeMethod(AndroidHostContract.CALLBACK_SHARED_TEXT, text, ack)
+                }
+                AndroidHostContract.HANDOFF_KIND_PICKER_RESULT -> {
+                    val kind = handoff.payload[AndroidHostContract.PICKER_KEY_KIND] ?: return@postMain
+                    val path = handoff.payload[AndroidHostContract.PICKER_KEY_PATH] ?: return@postMain
+                    ch.invokeMethod(
+                        AndroidHostContract.CALLBACK_PENDING_PICKER_RESULT,
+                        mapOf(
+                            AndroidHostContract.PICKER_KEY_KIND to kind,
+                            AndroidHostContract.PICKER_KEY_PATH to path,
+                            AndroidHostContract.HANDOFF_KEY_ID to handoff.id,
+                        ),
+                        ack,
+                    )
                 }
             }
         }
@@ -280,33 +365,38 @@ class MainActivity : FlutterFragmentActivity() {
             ?.take(MAX_SHARED_TEXT_CHARS)
             ?.ifEmpty { null }
             ?: return false
-        pendingSharedText = shared
-        if (lifecycleCoordinator.channel(HOST_CHANNEL) != null && !lifecycleCoordinator.isDestroyed) {
-            lifecycleCoordinator.postMain {
-                lifecycleCoordinator.channel(HOST_CHANNEL)?.invokeMethod(
-                    AndroidHostContract.CALLBACK_SHARED_TEXT,
-                    shared,
-                    object : MethodChannel.Result {
-                        override fun success(result: Any?) {
-                            if (pendingSharedText == shared) {
-                                pendingSharedText = null
-                            }
-                        }
-
-                        override fun error(code: String, message: String?, details: Any?) {}
-
-                        override fun notImplemented() {}
-                    },
-                )
-            }
-        }
+        val handoff = HostHandoff(
+            id = UUID.randomUUID().toString(),
+            kind = AndroidHostContract.HANDOFF_KIND_SHARED_TEXT,
+            payload = mapOf(AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT to shared),
+        )
+        enqueuePendingHandoff(handoff)
+        pushPendingHandoff(handoff)
         return true
     }
 
+    internal fun consumePendingHandoffs(): List<Map<String, Any>> {
+        val drained = synchronized(handoffLock) {
+            if (pendingHandoffs.isEmpty()) {
+                emptyList()
+            } else {
+                val copy = pendingHandoffs.toList()
+                pendingHandoffs.clear()
+                copy
+            }
+        }
+        return drained.map { it.toMap() }
+    }
+
     internal fun consumePendingSharedText(): String? {
-        val pending = pendingSharedText
-        pendingSharedText = null
-        return pending
+        synchronized(handoffLock) {
+            val idx = pendingHandoffs.indexOfFirst {
+                it.kind == AndroidHostContract.HANDOFF_KIND_SHARED_TEXT
+            }
+            if (idx < 0) return null
+            val removed = pendingHandoffs.removeAt(idx)
+            return removed.payload[AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT]
+        }
     }
 
     internal fun setHostChannelForTest(channel: MethodChannel?) {
@@ -340,16 +430,18 @@ class MainActivity : FlutterFragmentActivity() {
             lifecycleCoordinator.deliverSuccess(cb, path)
             return
         }
-        // Activity was recreated while the system picker was open: notify Dart if attached.
+        // Activity was recreated while the system picker was open: buffer and push if attached.
         if (path != null) {
-            lifecycleCoordinator.invokeChannelMethod(
-                HOST_CHANNEL,
-                AndroidHostContract.CALLBACK_PENDING_PICKER_RESULT,
-                mapOf(
+            val handoff = HostHandoff(
+                id = UUID.randomUUID().toString(),
+                kind = AndroidHostContract.HANDOFF_KIND_PICKER_RESULT,
+                payload = mapOf(
                     AndroidHostContract.PICKER_KEY_KIND to kind,
                     AndroidHostContract.PICKER_KEY_PATH to path,
                 ),
             )
+            enqueuePendingHandoff(handoff)
+            pushPendingHandoff(handoff)
         }
     }
 
@@ -747,6 +839,9 @@ class MainActivity : FlutterFragmentActivity() {
                 AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT -> {
                     result.success(consumePendingSharedText())
                 }
+                AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS -> {
+                    result.success(consumePendingHandoffs())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -1088,6 +1183,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         private const val STATE_SAVE_DEFAULT_NAME = "bistre.pendingSaveDefaultName"
         private const val STATE_SHARED_TEXT = "bistre.pendingSharedText"
+        private const val STATE_PENDING_HANDOFFS = "bistre.pendingHandoffs"
         private const val STATE_EXPORT_KEYS = "bistre.pendingExportKeys"
         private const val STATE_EXPORT_URIS = "bistre.pendingExportUris"
 

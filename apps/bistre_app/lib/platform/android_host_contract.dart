@@ -46,8 +46,32 @@ class AndroidHostContract {
     callbackMediaPlaybackFailed,
   };
 
-  // Dart-to-Host cold-start replay method on `bistre/desktop_host`.
+  // Dart-to-Host cold-start replay methods on `bistre/desktop_host`.
   static const methodConsumePendingSharedText = 'consumePendingSharedText';
+  static const methodConsumePendingHandoffs = 'consumePendingHandoffs';
+
+  // Typed `HostHandoff` envelope keys, kinds, and payload keys.
+  static const handoffKeyId = 'id';
+  static const handoffKeyKind = 'kind';
+  static const handoffKeyPayload = 'payload';
+  static const handoffKindSharedText = 'sharedText';
+  static const handoffKindPickerResult = 'pickerResult';
+  static const handoffKindOpenThread = 'openThread';
+  static const handoffPayloadKeyText = 'text';
+  static const handoffPayloadKeyThreadId = 'threadId';
+  static const maxPendingHandoffs = 16;
+
+  static const handoffKeys = <String>{
+    handoffKeyId,
+    handoffKeyKind,
+    handoffKeyPayload,
+  };
+
+  static const handoffKinds = <String>{
+    handoffKindSharedText,
+    handoffKindPickerResult,
+    handoffKindOpenThread,
+  };
 
   // `onPendingPickerResult` payload keys and kinds.
   static const pickerKeyKind = 'kind', pickerKeyPath = 'path';
@@ -83,19 +107,137 @@ class AndroidHostContract {
 String _str(Map<Object?, Object?> m, String key) =>
     (m[key] as String? ?? '').trim();
 
+/// Typed kind for a unified cold-start or live [HostHandoff].
+enum HostHandoffKind {
+  sharedText,
+  pickerResult,
+  openThread;
+
+  String get wireName => switch (this) {
+    HostHandoffKind.sharedText => AndroidHostContract.handoffKindSharedText,
+    HostHandoffKind.pickerResult => AndroidHostContract.handoffKindPickerResult,
+    HostHandoffKind.openThread => AndroidHostContract.handoffKindOpenThread,
+  };
+
+  static HostHandoffKind? tryParse(String raw) => switch (raw) {
+    AndroidHostContract.handoffKindSharedText => HostHandoffKind.sharedText,
+    AndroidHostContract.handoffKindPickerResult => HostHandoffKind.pickerResult,
+    AndroidHostContract.handoffKindOpenThread => HostHandoffKind.openThread,
+    _ => null,
+  };
+}
+
+/// Shared typed native-to-Flutter handoff envelope (`id`, `kind`, `payload`).
+class HostHandoff {
+  const HostHandoff({
+    required this.id,
+    required this.kind,
+    required this.payload,
+  });
+
+  factory HostHandoff.sharedText(String text, {String id = ''}) => HostHandoff(
+    id: id,
+    kind: HostHandoffKind.sharedText,
+    payload: <String, String>{
+      AndroidHostContract.handoffPayloadKeyText: text.trim(),
+    },
+  );
+
+  factory HostHandoff.pickerResult({
+    required String kind,
+    required String path,
+    String id = '',
+  }) => HostHandoff(
+    id: id,
+    kind: HostHandoffKind.pickerResult,
+    payload: <String, String>{
+      AndroidHostContract.pickerKeyKind: kind.trim(),
+      AndroidHostContract.pickerKeyPath: path.trim(),
+    },
+  );
+
+  factory HostHandoff.openThread(String threadId, {String id = ''}) =>
+      HostHandoff(
+        id: id,
+        kind: HostHandoffKind.openThread,
+        payload: <String, String>{
+          AndroidHostContract.handoffPayloadKeyThreadId: threadId.trim(),
+        },
+      );
+
+  final String id;
+  final HostHandoffKind kind;
+  final Map<String, String> payload;
+
+  String get sharedText =>
+      (payload[AndroidHostContract.handoffPayloadKeyText] ?? '').trim();
+
+  AndroidPendingPickerResult? get pickerResult =>
+      kind == HostHandoffKind.pickerResult
+      ? AndroidPendingPickerResult.tryParse(<String, Object?>{
+          ...payload,
+          if (id.isNotEmpty) AndroidHostContract.handoffKeyId: id,
+        })
+      : null;
+
+  String get threadId =>
+      (payload[AndroidHostContract.handoffPayloadKeyThreadId] ?? '').trim();
+
+  static HostHandoff? tryParse(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final id = _str(raw, AndroidHostContract.handoffKeyId);
+    final kind = HostHandoffKind.tryParse(
+      _str(raw, AndroidHostContract.handoffKeyKind),
+    );
+    final rawPayload = raw[AndroidHostContract.handoffKeyPayload];
+    if (id.isEmpty || kind == null || rawPayload is! Map<Object?, Object?>) {
+      return null;
+    }
+    final payload = <String, String>{
+      for (final e in rawPayload.entries)
+        if (e.key is String && e.value is String)
+          e.key! as String: (e.value! as String).trim(),
+    };
+    final handoff = HostHandoff(id: id, kind: kind, payload: payload);
+    return switch (kind) {
+      HostHandoffKind.sharedText => handoff.sharedText.isEmpty ? null : handoff,
+      HostHandoffKind.pickerResult =>
+        handoff.pickerResult == null ? null : handoff,
+      HostHandoffKind.openThread => handoff,
+    };
+  }
+
+  static List<HostHandoff> parseList(Object? raw) => raw is! List<Object?>
+      ? const <HostHandoff>[]
+      : <HostHandoff>[
+          for (final item in raw)
+            if (tryParse(item) case final parsed?) parsed,
+        ];
+}
+
 /// Typed payload for `onPendingPickerResult` after Android activity recreation.
 class AndroidPendingPickerResult {
-  const AndroidPendingPickerResult({required this.kind, required this.path});
+  const AndroidPendingPickerResult({
+    required this.kind,
+    required this.path,
+    this.id,
+  });
 
   final String kind, path;
+  final String? id;
 
   static AndroidPendingPickerResult? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
     final k = _str(raw, AndroidHostContract.pickerKeyKind);
     final p = _str(raw, AndroidHostContract.pickerKeyPath);
+    final id = _str(raw, AndroidHostContract.handoffKeyId);
     return k.isEmpty || p.isEmpty
         ? null
-        : AndroidPendingPickerResult(kind: k, path: p);
+        : AndroidPendingPickerResult(
+            kind: k,
+            path: p,
+            id: id.isEmpty ? null : id,
+          );
   }
 }
 
@@ -229,5 +371,22 @@ class BistreAndroidHostCallbacks {
       null,
     ))?.trim();
     return t == null || t.isEmpty ? null : t;
+  }
+
+  static Future<List<HostHandoff>> consumePendingHandoffs({
+    MethodChannel channel = const MethodChannel(
+      AndroidHostContract.desktopHostChannel,
+    ),
+    bool? isSupportedOverride,
+  }) async {
+    final supported =
+        isSupportedOverride ?? (Platform.isAndroid || Platform.isLinux);
+    if (!supported) return const <HostHandoff>[];
+    final raw = await invokeHostChannel<Object?>(
+      channel,
+      AndroidHostContract.methodConsumePendingHandoffs,
+      null,
+    );
+    return HostHandoff.parseList(raw);
   }
 }

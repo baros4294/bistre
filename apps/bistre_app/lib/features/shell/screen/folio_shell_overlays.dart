@@ -309,25 +309,21 @@ VoidCallback attachShellQuickAskListeners(
     if (isMounted()) composerFocus.requestFocus();
   }
 
-  Future<void> onOpenThread(String threadId) async {
-    ctrl.closeSettings();
-    if (threadId.isNotEmpty) {
-      final threads = await ctrl.gateway.listThreads();
-      if (!isMounted() || ctrl.disposed) return;
-      ctrl.threadStore.threads = threads;
-      final target = threads.where((t) => t.id == threadId).firstOrNull;
-      if (target != null) await ctrl.activateThread(target);
-    }
+  ctrl.session.onFocusComposerRequested = () {
     if (isMounted()) composerFocus.requestFocus();
-  }
+  };
 
   final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
     onQuickEntry,
   );
-  final detachOpen = BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
-    onOpenThread,
+  final detachOpen = BistreQuickAskHost.attachOpenThreadHandoffListener(
+    (handoff) => ctrl.handleOpenThreadFromQuickAsk(
+      handoff.threadId,
+      handoffId: handoff.id.isEmpty ? null : handoff.id,
+    ),
   );
   return () {
+    ctrl.session.onFocusComposerRequested = null;
     detachQuickEntry();
     detachOpen();
   };

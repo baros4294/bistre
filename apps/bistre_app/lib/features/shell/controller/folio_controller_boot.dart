@@ -130,6 +130,7 @@ mixin FolioBootMixin on FolioControllerBase {
     bool restoreMainWindowBounds = true,
   }) async {
     session.bootDataDir = dataDir;
+    session.workspaceConfigHydrated = false;
     session.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
       final sw = Stopwatch()..start();
@@ -224,11 +225,7 @@ mixin FolioBootMixin on FolioControllerBase {
     void run() {
       if (session.disposed) return;
       session.postBootDeferred = false;
-      final pendingShare = session.pendingSharedText;
-      if (pendingShare != null) {
-        session.pendingSharedText = null;
-        insertDraftText(pendingShare);
-      }
+      _drainHostHandoffs(includeWorkspaceFolders: false);
       syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());
@@ -290,6 +287,8 @@ mixin FolioBootMixin on FolioControllerBase {
         if (!session.safeMode) prefs.hydrateCustomFonts(),
       ]);
       if (session.disposed) return;
+      session.workspaceConfigHydrated = true;
+      _drainHostHandoffs(includeWorkspaceFolders: true);
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
       if (prefs.settings.otaAutoCheck && !session.safeMode)
@@ -338,16 +337,70 @@ mixin FolioBootMixin on FolioControllerBase {
   AndroidPendingPickerResult? get lastRecoveredPickerResult =>
       session.lastRecoveredPickerResult;
 
-  void handleSharedText(String text) {
-    final clean = text.trim();
-    if (clean.isEmpty || session.disposed) return;
-    if (session.bootState == BootState.ready) return insertDraftText(clean);
-    final prev = session.pendingSharedText;
-    session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
+  String _nextLocalHandoffId() => 'local_${++session.localHostHandoffSeq}';
+
+  /// Enqueues a typed native-to-Flutter [HostHandoff], deduplicating by [HostHandoff.id]
+  /// and draining immediately when boot and workspace prerequisites are satisfied.
+  void enqueueHostHandoff(HostHandoff handoff) {
+    if (session.disposed) return;
+    final id = handoff.id.trim();
+    if (id.isNotEmpty) {
+      if (session.seenHostHandoffIds.contains(id)) return;
+      if (session.seenHostHandoffIds.length >= 64) {
+        session.seenHostHandoffIds.remove(session.seenHostHandoffIds.first);
+      }
+      session.seenHostHandoffIds.add(id);
+    }
+    while (session.pendingHostHandoffs.length >=
+        AndroidHostContract.maxPendingHandoffs) {
+      session.pendingHostHandoffs.removeAt(0);
+    }
+    session.pendingHostHandoffs.add(handoff);
+    if (session.bootState == BootState.ready) {
+      _drainHostHandoffs(
+        includeWorkspaceFolders: session.workspaceConfigHydrated,
+      );
+    }
   }
 
-  void handlePendingPickerResult(AndroidPendingPickerResult result) {
-    if (session.disposed) return;
+  void _drainHostHandoffs({required bool includeWorkspaceFolders}) {
+    if (session.disposed || session.bootState != BootState.ready) return;
+    if (session.pendingHostHandoffs.isEmpty) return;
+    final toApply = <HostHandoff>[];
+    final remaining = <HostHandoff>[];
+    for (final handoff in session.pendingHostHandoffs) {
+      final isWorkspaceFolder =
+          handoff.kind == HostHandoffKind.pickerResult &&
+          handoff.pickerResult?.kind == AndroidHostContract.pickerKindFolder;
+      if (isWorkspaceFolder && !includeWorkspaceFolders) {
+        remaining.add(handoff);
+      } else {
+        toApply.add(handoff);
+      }
+    }
+    session.pendingHostHandoffs
+      ..clear()
+      ..addAll(remaining);
+    final sharedTexts = <String>[];
+    for (final handoff in toApply) {
+      if (session.disposed) return;
+      switch (handoff.kind) {
+        case HostHandoffKind.sharedText:
+          if (handoff.sharedText.isNotEmpty)
+            sharedTexts.add(handoff.sharedText);
+        case HostHandoffKind.pickerResult:
+          final result = handoff.pickerResult;
+          if (result != null) _applyPickerHandoff(result);
+        case HostHandoffKind.openThread:
+          unawaited(_applyOpenThreadHandoff(handoff.threadId));
+      }
+    }
+    if (sharedTexts.isNotEmpty && !session.disposed) {
+      insertDraftText(sharedTexts.join('\n\n'));
+    }
+  }
+
+  void _applyPickerHandoff(AndroidPendingPickerResult result) {
     session.lastRecoveredPickerResult = result;
     switch (result.kind) {
       case AndroidHostContract.pickerKindFile:
@@ -357,6 +410,49 @@ mixin FolioBootMixin on FolioControllerBase {
       default:
         notify(StoreMask.session);
     }
+  }
+
+  Future<void> _applyOpenThreadHandoff(String threadId) async {
+    if (session.disposed || session.bootState != BootState.ready) return;
+    closeSettings();
+    if (threadId.isNotEmpty) {
+      await nonFatalVoid('open_thread_handoff', () async {
+        final threads = await gateway.listThreads();
+        if (session.disposed) return;
+        threadStore.threads = withoutPendingDeletes(threads);
+        final target = threadStore.threads
+            .where((t) => t.id == threadId)
+            .firstOrNull;
+        if (target != null) await activateThread(target);
+      });
+    }
+    if (!session.disposed) session.onFocusComposerRequested?.call();
+  }
+
+  void handleSharedText(String text, {String? handoffId}) {
+    final clean = text.trim();
+    if (clean.isEmpty || session.disposed) return;
+    enqueueHostHandoff(
+      HostHandoff.sharedText(clean, id: handoffId ?? _nextLocalHandoffId()),
+    );
+  }
+
+  void handlePendingPickerResult(AndroidPendingPickerResult result) {
+    if (session.disposed) return;
+    enqueueHostHandoff(
+      HostHandoff.pickerResult(
+        kind: result.kind,
+        path: result.path,
+        id: result.id ?? _nextLocalHandoffId(),
+      ),
+    );
+  }
+
+  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) {
+    if (session.disposed) return;
+    enqueueHostHandoff(
+      HostHandoff.openThread(threadId, id: handoffId ?? _nextLocalHandoffId()),
+    );
   }
 
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {

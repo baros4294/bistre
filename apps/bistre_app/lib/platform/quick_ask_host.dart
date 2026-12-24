@@ -38,6 +38,7 @@ class BistreQuickAskHost {
   static final _quickAskBoundsListeners =
       <void Function(QuickAskWindowBounds)>{};
   static final _openThreadFromQuickAskListeners = <void Function(String)>{};
+  static final _openThreadHandoffListeners = <void Function(HostHandoff)>{};
 
   @visibleForTesting
   static Future<bool> Function(String method, Map<String, Object?>? args)?
@@ -91,7 +92,14 @@ class BistreQuickAskHost {
       case 'onOpenThreadFromQuickAsk':
         final raw = call.arguments;
         final id = raw is Map ? (raw['threadId'] as String? ?? '') : '';
+        final handoffId = raw is Map
+            ? (raw[AndroidHostContract.handoffKeyId] as String? ?? '').trim()
+            : '';
         _notify(_openThreadFromQuickAskListeners, (cb) => cb(id));
+        if (_openThreadHandoffListeners.isNotEmpty) {
+          final handoff = HostHandoff.openThread(id, id: handoffId);
+          _notify(_openThreadHandoffListeners, (cb) => cb(handoff));
+        }
       default:
         return false;
     }
@@ -108,6 +116,10 @@ class BistreQuickAskHost {
   static VoidCallback attachOpenThreadFromQuickAskListener(
     void Function(String) cb,
   ) => _addListener(_openThreadFromQuickAskListeners, cb);
+
+  static VoidCallback attachOpenThreadHandoffListener(
+    void Function(HostHandoff) cb,
+  ) => _addListener(_openThreadHandoffListeners, cb);
 
   static Future<bool> showQuickAskWindow({String? activationToken}) =>
       _invokeDesktop('showQuickAskWindow', _activationArgs(activationToken));
