@@ -184,6 +184,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
     super.key,
     required this.langLabel,
     required this.completedVersion,
+    required this.resetVersion,
     required this.completedChunks,
     required this.tailVersion,
     required this.tailWidget,
@@ -192,7 +193,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   });
 
   final String langLabel, svgCode;
-  final int completedVersion, tailVersion;
+  final int completedVersion, resetVersion, tailVersion;
   final List<Widget> completedChunks;
   final Widget? tailWidget;
 
@@ -200,6 +201,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
       langLabel != oldWidget.langLabel ||
       completedVersion != oldWidget.completedVersion ||
+      resetVersion != oldWidget.resetVersion ||
       tailVersion != oldWidget.tailVersion ||
       svgCode != oldWidget.svgCode;
 
@@ -211,7 +213,8 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
       (dependencies.contains(CodeBodyAspect.label) &&
           langLabel != oldWidget.langLabel) ||
       (dependencies.contains(CodeBodyAspect.completed) &&
-          completedVersion != oldWidget.completedVersion) ||
+          (completedVersion != oldWidget.completedVersion ||
+              resetVersion != oldWidget.resetVersion)) ||
       (dependencies.contains(CodeBodyAspect.tail) &&
           tailVersion != oldWidget.tailVersion) ||
       (dependencies.contains(CodeBodyAspect.svg) &&
@@ -266,7 +269,7 @@ class _CompletedCodeChunks extends StatefulWidget {
 class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
   final List<Widget> _frozenBuckets = [];
   List<Widget>? _lastCompletedRef;
-  int _lastCompletedLen = 0, _lastCompletedVersion = -1;
+  int _lastCompletedLen = 0, _lastResetVersion = -1;
   TextScaler? _lastScaler;
 
   @override
@@ -277,13 +280,13 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     if (completed.isEmpty ||
         !identical(_lastCompletedRef, completed) ||
         completed.length < _lastCompletedLen ||
-        scope.completedVersion != _lastCompletedVersion ||
+        scope.resetVersion != _lastResetVersion ||
         scaler != _lastScaler) {
       _frozenBuckets.clear();
     }
     _lastCompletedRef = completed;
     _lastCompletedLen = completed.length;
-    _lastCompletedVersion = scope.completedVersion;
+    _lastResetVersion = scope.resetVersion;
     _lastScaler = scaler;
     if (completed.isEmpty) return const SizedBox.shrink();
 

@@ -372,3 +372,61 @@ async fn cli_rejects_invalid_seed_synthetic() -> TestResult {
     }
     Ok(())
 }
+
+/// Unix IPC bind failure when `d.sock` is occupied by a regular file must fail fast with a
+/// non-zero exit code, never log `bistre-daemon ready`, preserve the blocking file, and release
+/// `daemon.lock`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unix_blocked_socket_exits_nonzero() -> TestResult {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt as _;
+
+    let dir = tempfile::tempdir()?;
+    let blocking_path = dir.path().join("d.sock");
+    let mut blocker = std::fs::File::create(&blocking_path)?;
+    blocker.write_all(b"keep-me")?;
+    drop(blocker);
+
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let mut daemon_cmd = desktop_host_command(&exe);
+    daemon_cmd
+        .arg("--data-dir")
+        .arg(dir.path())
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("RUST_LOG", "info")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    let mut stdout_pipe = child.stdout.take().ok_or("missing daemon stdout pipe")?;
+    let mut stderr_pipe = child.stderr.take().ok_or("missing daemon stderr pipe")?;
+    let status = tokio::time::timeout(Duration::from_secs(10), child.wait()).await??;
+    let mut stdout_buf = String::new();
+    let mut stderr_buf = String::new();
+    stdout_pipe.read_to_string(&mut stdout_buf).await?;
+    stderr_pipe.read_to_string(&mut stderr_buf).await?;
+    let combined = format!("{stdout_buf}{stderr_buf}");
+
+    assert!(
+        !status.success(),
+        "daemon must exit non-zero when IPC socket path is blocked; logs: {combined}"
+    );
+    assert!(
+        !combined.contains("bistre-daemon ready"),
+        "daemon must not log ready after IPC bind failure; logs: {combined}"
+    );
+    assert!(
+        combined.contains("ipc_path_not_socket"),
+        "expected ipc_path_not_socket diagnostic in logs: {combined}"
+    );
+    let meta = std::fs::symlink_metadata(&blocking_path)?;
+    assert!(meta.is_file(), "blocking regular file must remain intact");
+    assert_eq!(std::fs::read(&blocking_path)?, b"keep-me");
+    let lock = bistre_core::daemon_launch::WriterLock::try_acquire(dir.path())?;
+    assert!(
+        lock.is_some(),
+        "daemon.lock must be released after startup IPC bind failure"
+    );
+    Ok(())
+}

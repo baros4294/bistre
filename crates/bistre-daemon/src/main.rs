@@ -38,10 +38,9 @@ use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::Atta
 use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
 use housekeeping::{default_data_dir, spawn_housekeeping_task};
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
-use tokio::{
-    sync::watch,
-    task::{JoinHandle, spawn_blocking},
-};
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::time::timeout;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct DaemonCli {
@@ -75,8 +74,9 @@ impl ShutdownBudget {
         Self::with_total(WIN32_ENDSESSION_BUDGET, NORMAL_WAL_RESERVE)
     }
     pub(crate) fn with_total(total: Duration, wal_reserve: Duration) -> Self {
+        let deadline = Instant::now() + total;
         Self {
-            deadline: Instant::now() + total,
+            deadline,
             wal_reserve,
         }
     }
@@ -131,13 +131,10 @@ fn parse_data_dir(val: Option<OsString>) -> Result<PathBuf, String> {
 
 fn parse_seed_count(val: Option<OsString>) -> Result<u32, String> {
     let raw = val.ok_or("option '--seed-synthetic' requires a count")?;
-    if let Some(s) = raw.to_str().filter(|s| !s.starts_with('-'))
-        && let Ok(n) = s.parse::<u32>()
-        && n > 0
-    {
-        return Ok(n.min(1000));
+    match raw.to_str().filter(|s| !s.starts_with('-')).map(str::parse) {
+        Some(Ok(n)) if n > 0 => Ok(u32::min(n, 1000)),
+        _ => Err(bad_arg("--seed-synthetic", &raw)),
     }
-    Err(bad_arg("--seed-synthetic", &raw))
 }
 
 fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOutcome, String> {
@@ -209,10 +206,9 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
             match power_rx.recv().await {
                 Ok(evt) => {
                     let eng = Arc::clone(&engine);
-                    match spawn_blocking(move || eng.reconcile_power_event(evt)).await {
-                        Ok(Ok(_)) => {}
-                        Ok(Err(e)) => tracing::warn!(key = e.key.as_key(), "power event failed"),
-                        Err(e) => tracing::warn!(error = %e, "power event blocking task failed"),
+                    let res = spawn_blocking(move || eng.reconcile_power_event(evt)).await;
+                    if !matches!(res, Ok(Ok(_))) {
+                        tracing::warn!(?res, "power event failed");
                     }
                 }
                 Err(RecvError::Lagged(skipped)) => tracing::warn!(skipped, "power listener lagged"),
@@ -275,11 +271,8 @@ async fn wait_for_os_shutdown_signal() {
         let wait_sig = |kind, name: &'static str| async move {
             match signal(kind) {
                 Ok(mut s) => {
-                    if s.recv().await.is_some() {
-                        tracing::info!("{name} received");
-                    } else {
-                        tracing::debug!("{name} stream ended");
-                    }
+                    let ended = s.recv().await.is_none();
+                    tracing::info!(ended, "{name} received");
                 }
                 Err(err) => {
                     tracing::warn!(error = %err, "failed to install {name} handler");
@@ -338,7 +331,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
         shutdown_and_unlock(&engine, lock).await;
         return Ok(outcome);
     }
-    Ok(run_resident_daemon(cli, lock, engine).await)
+    Ok(run_resident(cli, lock, engine).await)
 }
 
 async fn spawn_resident_tasks(
@@ -346,7 +339,7 @@ async fn spawn_resident_tasks(
     engine: &Arc<InProcessEngine>,
     endpoint: &str,
     shutdown_tx: &Arc<watch::Sender<bool>>,
-) -> ResidentTasks {
+) -> Result<ResidentTasks, ExitCode> {
     let apps = Arc::new(AttachedApps::default());
     // Bind local IPC FIRST so cold-starting apps connect immediately before background tasks run.
     let (ipc_stop_tx, ipc_ready_rx, ipc_task) = spawn_ipc_server_task(
@@ -356,7 +349,9 @@ async fn spawn_resident_tasks(
         Arc::clone(shutdown_tx),
     );
     if ipc_ready_rx.await.is_err() {
-        tracing::debug!("IPC listener exited before signaling readiness");
+        let outcome = ipc_task.await;
+        tracing::error!(?outcome, "IPC listener failed before signaling readiness");
+        return Err(ExitCode::FAILURE);
     }
     let eng_resume = Arc::clone(engine);
     drop(spawn_blocking(move || {
@@ -394,7 +389,7 @@ async fn spawn_resident_tasks(
     #[cfg(target_os = "linux")]
     let sleep_task =
         power_linux::spawn_linux_sleep_watcher(engine.power_coordinator(), shutdown_tx.subscribe());
-    ResidentTasks {
+    Ok(ResidentTasks {
         ipc_stop_tx,
         ipc_task,
         idle_task,
@@ -407,41 +402,36 @@ async fn spawn_resident_tasks(
             ("Linux global hotkey", hotkey_task),
             ("Linux sleep watcher", sleep_task),
         ],
-    }
+    })
 }
 
-async fn run_resident_daemon(
-    cli: DaemonCli,
-    lock: WriterLock,
-    engine: Arc<InProcessEngine>,
-) -> ExitCode {
+async fn run_resident(cli: DaemonCli, lock: WriterLock, engine: Arc<InProcessEngine>) -> ExitCode {
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let tasks = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await;
-    #[cfg(windows)]
-    let (_win32_watcher, _win32_session, drain_done_tx, urgent_budget_rx) = {
-        let w = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
-        let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
-        let (urg_tx, urg_rx) = watch::channel::<Option<ShutdownBudget>>(None);
-        let s = power_win32::Win32SessionShutdownWatcher::spawn(
-            Arc::clone(&shutdown_tx),
-            urg_tx,
-            done_rx,
-        );
-        (w, s, done_tx, urg_rx)
+    let Ok(tasks) = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await else {
+        shutdown_and_unlock(&engine, lock).await;
+        return ExitCode::FAILURE;
     };
+    #[cfg(windows)]
+    let _win32_watcher = power_win32::Win32SuspendWatcher::register(engine.power_coordinator());
+    #[cfg(windows)]
+    let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    #[cfg(windows)]
+    let (urgent_budget_tx, urgent_budget_rx) = watch::channel::<Option<ShutdownBudget>>(None);
+    #[cfg(windows)]
+    let _win32_session = power_win32::Win32SessionShutdownWatcher::spawn(
+        Arc::clone(&shutdown_tx),
+        urgent_budget_tx,
+        drain_done_rx,
+    );
 
     tracing::info!(data_dir = %cli.data_dir.display(), %endpoint, active_scoped = cli.active_scoped, "bistre-daemon ready");
 
     tokio::select! {
         () = wait_for_os_shutdown_signal() => tracing::info!("shutdown signal received"),
-        res = shutdown_rx.wait_for(|&stopped| stopped) => {
-            if res.is_err() {
-                tracing::debug!("shutdown channel closed");
-            }
-            tracing::info!("graceful daemon shutdown requested");
-        }
+        res = shutdown_rx.wait_for(|&stopped| stopped) =>
+            tracing::info!(closed = res.is_err(), "graceful daemon shutdown requested"),
     }
 
     shutdown_tx.send_replace(true);
@@ -452,17 +442,17 @@ async fn run_resident_daemon(
     #[cfg(not(windows))]
     let budget = ShutdownBudget::normal();
 
-    tasks.drain(&engine, lock, budget).await;
+    let exit_code = drain_daemon(tasks, &engine, lock, budget).await;
     #[cfg(windows)]
     if drain_done_tx.try_send(()).is_err() {
         tracing::debug!("win32 session watcher already exited before drain ack");
     }
-    ExitCode::SUCCESS
+    exit_code
 }
 
 struct ResidentTasks {
     ipc_stop_tx: watch::Sender<Option<ShutdownBudget>>,
-    ipc_task: JoinHandle<()>,
+    ipc_task: JoinHandle<BistreResult<()>>,
     idle_task: JoinHandle<()>,
     power_task: JoinHandle<()>,
     #[cfg(unix)]
@@ -471,29 +461,36 @@ struct ResidentTasks {
     linux_tasks: [(&'static str, JoinHandle<()>); 3],
 }
 
-async fn await_within(dur: Duration, task: JoinHandle<()>, label: &str) {
-    if tokio::time::timeout(dur, task).await.is_err() {
-        tracing::warn!("{label} timed out");
-    }
-}
-
-impl ResidentTasks {
-    async fn drain(self, engine: &InProcessEngine, lock: WriterLock, budget: ShutdownBudget) {
-        // Signal listener to stop and drain in-flight RPCs within the active shutdown budget (`D5-5`).
-        self.ipc_stop_tx.send_replace(Some(budget));
-        let ipc_dur = budget.ipc_task_timeout();
-        await_within(ipc_dur, self.ipc_task, "IPC server drain").await;
-
-        #[cfg(target_os = "linux")]
-        for (label, task) in self.linux_tasks {
-            await_within(Duration::from_secs(1), task, label).await;
+async fn drain_daemon(
+    tasks: ResidentTasks,
+    engine: &InProcessEngine,
+    lock: WriterLock,
+    budget: ShutdownBudget,
+) -> ExitCode {
+    // Signal listener to stop and drain in-flight RPCs within the active shutdown budget (`D5-5`).
+    tasks.ipc_stop_tx.send_replace(Some(budget));
+    let mut exit_code = ExitCode::SUCCESS;
+    match timeout(budget.ipc_task_timeout(), tasks.ipc_task).await {
+        Ok(Ok(Ok(()))) => {}
+        Ok(failed) => {
+            tracing::error!(?failed, "IPC server terminated with error");
+            exit_code = ExitCode::FAILURE;
         }
-        self.idle_task.abort();
-        self.power_task.abort();
-        #[cfg(unix)]
-        ipc_server::remove_stale_socket(Path::new(&self.endpoint));
-        shutdown_and_unlock(engine, lock).await;
+        Err(_) => tracing::warn!("IPC server drain exceeded shutdown budget"),
     }
+
+    #[cfg(target_os = "linux")]
+    for (label, task) in tasks.linux_tasks {
+        if timeout(Duration::from_secs(1), task).await.is_err() {
+            tracing::warn!("{label} timed out");
+        }
+    }
+    tasks.idle_task.abort();
+    tasks.power_task.abort();
+    #[cfg(unix)]
+    ipc_server::remove_stale_socket(Path::new(&tasks.endpoint));
+    shutdown_and_unlock(engine, lock).await;
+    exit_code
 }
 
 async fn shutdown_and_unlock(engine: &InProcessEngine, _lock: WriterLock) {
