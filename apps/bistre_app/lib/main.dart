@@ -30,11 +30,18 @@ import 'platform/host_memory.dart';
 ///    falls back to `%LOCALAPPDATA%\Bistre-Dev` if launched detached outside repo)
 /// 3. Release / production builds: OS application data directory (`%LOCALAPPDATA%\Bistre` on Windows)
 Future<(Directory, bool)> resolveBistreDataDir() async {
+  Directory ensureDir(String path) {
+    final dir = Directory(path);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir;
+  }
+
   final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
   if (envOverride.isNotEmpty) {
-    final dir = Directory(envOverride);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    return (dir, kDebugMode || envOverride.contains('.bistre-dev'));
+    return (
+      ensureDir(envOverride),
+      kDebugMode || envOverride.contains('.bistre-dev'),
+    );
   }
 
   if (kDebugMode) {
@@ -42,35 +49,20 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
         _findRepoRoot(Directory.current) ??
         _findRepoRoot(File(Platform.resolvedExecutable).parent);
     if (repoRoot != null) {
-      final devDir = Directory('${repoRoot.path}/.bistre-dev');
-      if (!devDir.existsSync()) devDir.createSync(recursive: true);
-      return (devDir, true);
-    }
-    if (Platform.isWindows) {
-      final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
-      if (localAppData.isNotEmpty) {
-        final devDir = Directory('$localAppData\\Bistre-Dev');
-        if (!devDir.existsSync()) devDir.createSync(recursive: true);
-        return (devDir, true);
-      }
+      return (ensureDir('${repoRoot.path}/.bistre-dev'), true);
     }
   }
 
   if (Platform.isWindows) {
     final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
     if (localAppData.isNotEmpty) {
-      final prodDir = Directory('$localAppData\\Bistre');
-      if (!prodDir.existsSync()) prodDir.createSync(recursive: true);
-      return (prodDir, false);
+      const suffix = kDebugMode ? 'Bistre-Dev' : 'Bistre';
+      return (ensureDir('$localAppData\\$suffix'), kDebugMode);
     }
   }
 
   final supportDir = await getApplicationSupportDirectory();
-  final dataDir = Directory('${supportDir.path}/bistre_data');
-  if (!dataDir.existsSync()) {
-    dataDir.createSync(recursive: true);
-  }
-  return (dataDir, kDebugMode);
+  return (ensureDir('${supportDir.path}/bistre_data'), kDebugMode);
 }
 
 Directory? _findRepoRoot(Directory start) {
