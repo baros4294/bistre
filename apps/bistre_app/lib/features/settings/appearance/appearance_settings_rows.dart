@@ -52,14 +52,7 @@ class AccentSwatchPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 7,
             children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: swatch,
-                  shape: BoxShape.circle,
-                ),
-              ),
+              bistreDot(swatch, 12),
               InkText.caption(
                 label,
                 singleLine: true,
@@ -103,12 +96,11 @@ class AppearancePreviewCard extends StatelessWidget {
             theme.bgSurface,
             radius: BistreRadius.control,
             border: theme.borderHairline,
-            child: BistreSpacing.sym(12, 9).pad(
-              InkText(
-                _kPreviewCode,
-                role: InkTextRole.codeBlock,
-                color: theme.inkPrimary,
-              ),
+            padding: BistreSpacing.sym(12, 9),
+            child: InkText(
+              _kPreviewCode,
+              role: InkTextRole.codeBlock,
+              color: theme.inkPrimary,
             ),
           ),
         ],
@@ -285,60 +277,55 @@ Widget _themePreviewCard(
           badgeInset: 10,
           checkSize: 10,
           padding: const EdgeInsetsDirectional.all(6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              ClipRRect(
-                borderRadius: BistreRadius.chip,
-                child: ColoredBox(
-                  color: preview.bgCanvas,
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: 24,
-                          child: ColoredBox(color: preview.bgSurface),
+          child: bistreColumn([
+            ClipRRect(
+              borderRadius: BistreRadius.chip,
+              child: ColoredBox(
+                color: preview.bgCanvas,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        child: ColoredBox(color: preview.bgSurface),
+                      ),
+                      (const EdgeInsetsDirectional.all(8).pad(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          spacing: 5,
+                          children: [
+                            InkText.label(
+                              sampleAa,
+                              color: preview.inkPrimary,
+                              singleLine: true,
+                            ),
+                            SizedBox(
+                              width: 40,
+                              height: 4,
+                              child: bistrePanel(
+                                preview.accentWax,
+                                radius: BistreRadius.full,
+                              ),
+                            ),
+                          ],
                         ),
-                        (const EdgeInsetsDirectional.all(8).pad(
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            spacing: 5,
-                            children: [
-                              InkText.label(
-                                sampleAa,
-                                color: preview.inkPrimary,
-                                singleLine: true,
-                              ),
-                              SizedBox(
-                                width: 40,
-                                height: 4,
-                                child: bistrePanel(
-                                  preview.accentWax,
-                                  radius: BistreRadius.full,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )).exp,
-                      ],
-                    ),
-                  ).constrain(minHeight: 56),
-                ),
+                      )).exp,
+                    ],
+                  ),
+                ).constrain(minHeight: 56),
               ),
-              BistreSpacing.sym(2).pad(
-                InkText.caption(
-                  label,
-                  color: selected ? theme.accentWax : theme.inkPrimary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+            ),
+            BistreSpacing.sym(2).pad(
+              InkText.caption(
+                label,
+                color: selected ? theme.accentWax : theme.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-            ],
-          ),
+            ),
+          ], spacing: 6),
         ),
       ),
     ),

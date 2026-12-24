@@ -281,14 +281,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         onKeyEvent: _handleMenuKey,
         child: ScrollEdgeFade(
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < widget.options.length; i++)
-                  _buildOptionRow(theme, i),
-              ],
-            ),
+            child: bistreColumn([
+              for (var i = 0; i < widget.options.length; i++)
+                _buildOptionRow(theme, i),
+            ]),
           ),
         ),
       ),

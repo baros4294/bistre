@@ -361,25 +361,21 @@ class _FolioComposerState extends State<FolioComposer> {
         builder: (context, _) {
           final items = _buildTriggerItems(l10n);
           if (items.isEmpty) return const SizedBox.shrink();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ComposerTriggerMenu(
-                title: l10n.t(
-                  _triggerPrefix == '/'
-                      ? L10nKey.composerSlashTitle
-                      : L10nKey.composerMentionTitle,
-                ),
-                items: items,
-                selectedIndex: _triggerSelectedIndex.clamp(0, items.length - 1),
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-                onHoverIndex: (i) => setState(() => _triggerSelectedIndex = i),
-                onSelect: (item) => _applyTriggerOption(item.token),
+          return bistreColumn([
+            ComposerTriggerMenu(
+              title: l10n.t(
+                _triggerPrefix == '/'
+                    ? L10nKey.composerSlashTitle
+                    : L10nKey.composerMentionTitle,
               ),
-              const FolioDivider(),
-            ],
-          );
+              items: items,
+              selectedIndex: _triggerSelectedIndex.clamp(0, items.length - 1),
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+              onHoverIndex: (i) => setState(() => _triggerSelectedIndex = i),
+              onSelect: (item) => _applyTriggerOption(item.token),
+            ),
+            const FolioDivider(),
+          ]);
         },
       );
 
@@ -627,53 +623,49 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
         boxShadow: theme.floatingShadow,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (ctrl.pendingSteering.isNotEmpty)
-            buildComposerSteeringBanner(
-              context,
-              ctrl,
-              (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
-            ),
-          if (quote != null)
-            buildComposerQuoteBanner(
-              context,
-              quote: quote,
-              onClear: ctrl.clearQuote,
-            ),
-          if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
-          if (ctrl.attachments.isNotEmpty)
-            buildComposerAttachments(context, ctrl),
-          BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
-            compact
-                ? _buildCompactRow(context, info, composerField)
-                : composerField,
+      child: bistreColumn([
+        if (ctrl.pendingSteering.isNotEmpty)
+          buildComposerSteeringBanner(
+            context,
+            ctrl,
+            (id) => unawaited(_pullQueuedToComposer(steeringId: id)),
           ),
-          if (compact)
-            _buildCompactTray(context, l10n, info)
-          else
-            BistreSpacing.steb(10, 0, 10, 10).pad(
-              ComposerToolbar(
-                // The model decides which chips show (Thinking, Format). Streaming
-                // stays out of the key so starting a reply never bounces the toolbar
-                // back through form 0 -> 1 -> 2 across the first streaming frames.
-                measureKey: (
-                  scale,
-                  l10n.activeLocale,
-                  ctrl.activeThreadMode == 'plan',
-                  info?.writesText,
-                  info?.reasoning,
-                  info?.hasMediaChoices,
-                ),
-                gauge: _gauge,
-                leading: leadingFor,
-                trailing: trailingFor,
+        if (quote != null)
+          buildComposerQuoteBanner(
+            context,
+            quote: quote,
+            onClear: ctrl.clearQuote,
+          ),
+        if (_triggerPrefix.isNotEmpty) _buildTriggerMenu(l10n),
+        if (ctrl.attachments.isNotEmpty)
+          buildComposerAttachments(context, ctrl),
+        BistreSpacing.steb(hPad, compact ? 8 : 12, hPad, 8).pad(
+          compact
+              ? _buildCompactRow(context, info, composerField)
+              : composerField,
+        ),
+        if (compact)
+          _buildCompactTray(context, l10n, info)
+        else
+          BistreSpacing.steb(10, 0, 10, 10).pad(
+            ComposerToolbar(
+              // The model decides which chips show (Thinking, Format). Streaming
+              // stays out of the key so starting a reply never bounces the toolbar
+              // back through form 0 -> 1 -> 2 across the first streaming frames.
+              measureKey: (
+                scale,
+                l10n.activeLocale,
+                ctrl.activeThreadMode == 'plan',
+                info?.writesText,
+                info?.reasoning,
+                info?.hasMediaChoices,
               ),
+              gauge: _gauge,
+              leading: leadingFor,
+              trailing: trailingFor,
             ),
-        ],
-      ),
+          ),
+      ]),
     );
     final short = isCompactHeight(context);
     return ComposerPromptHost(
@@ -684,25 +676,18 @@ class _FolioComposerState extends State<FolioComposer> {
       onTextInserted: _handleTextChanged,
       child: BistreSpacing.steb(24, short ? 4 : 8, 24, short ? 8 : 16)
           .pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                if (ctrl.backoffRetryAt != null)
-                  ComposerBackoffNotice(
-                    retryAt: ctrl.backoffRetryAt!,
-                    attempt: ctrl.backoffAttempt,
-                    reasonDetail: ctrl.retryReasonDetail,
-                    onRetryNow: () => unawaited(ctrl.retryNow()),
-                  ),
-                if (ComposerAsides.shows(ctrl))
-                  ComposerAsides(controller: ctrl),
-                if (ComposerNotice.shows(ctrl))
-                  ComposerNotice(controller: ctrl),
-                sheet,
-              ],
-            ),
+            bistreColumn([
+              if (ctrl.backoffRetryAt != null)
+                ComposerBackoffNotice(
+                  retryAt: ctrl.backoffRetryAt!,
+                  attempt: ctrl.backoffAttempt,
+                  reasonDetail: ctrl.retryReasonDetail,
+                  onRetryNow: () => unawaited(ctrl.retryNow()),
+                ),
+              if (ComposerAsides.shows(ctrl)) ComposerAsides(controller: ctrl),
+              if (ComposerNotice.shows(ctrl)) ComposerNotice(controller: ctrl),
+              sheet,
+            ], spacing: 8),
           )
           .constrain(maxWidth: readingWidth)
           .centered,

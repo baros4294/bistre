@@ -73,9 +73,7 @@ class BistreFontManager {
     if (cached != null) return cached;
 
     final lower = trimmed.toLowerCase();
-    if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) {
-      return null;
-    }
+    if (!lower.endsWith('.ttf') && !lower.endsWith('.otf')) return null;
 
     final bytes = await readBoundedFontBytes(File(trimmed), maxBytes: maxBytes);
     if (bytes == null) return null;

@@ -14,10 +14,8 @@ Widget _studioCountBadge(
 ) => bistrePanel(
   theme.bgCanvas,
   radius: BistreRadius.full,
-  child: BistreSpacing.xy(
-    horizontalPad,
-    1,
-  ).pad(InkText.caption('$count', color: theme.inkSecondary)),
+  padding: BistreSpacing.xy(horizontalPad, 1),
+  child: InkText.caption('$count', color: theme.inkSecondary),
 );
 
 /// Section header with title and compact count badge for Studio Overview groups.
@@ -38,38 +36,34 @@ Widget buildCollapsibleStudioSection(
   required bool open,
   required VoidCallback onToggle,
   required Widget child,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  mainAxisSize: MainAxisSize.min,
-  children: [
-    PressableArea(
-      expanded: open,
-      onPressed: onToggle,
-      borderRadius: BorderRadius.zero,
-      child: BistreSpacing.steb(14, 10, 12, 10).pad(
-        Row(
-          spacing: 6,
-          children: [
-            BistreSpacing.only(e: 2).pad(
-              (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-                13,
-                theme.inkMuted,
-              ),
+}) => bistreColumn([
+  PressableArea(
+    expanded: open,
+    onPressed: onToggle,
+    borderRadius: BorderRadius.zero,
+    child: BistreSpacing.steb(14, 10, 12, 10).pad(
+      Row(
+        spacing: 6,
+        children: [
+          BistreSpacing.only(e: 2).pad(
+            (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+              13,
+              theme.inkMuted,
             ),
-            InkText.label(
-              title,
-              color: theme.inkPrimary,
-              isHeader: true,
-              singleLine: true,
-            ).flexible,
-            if (count != null && count > 0) _studioCountBadge(theme, count, 7),
-          ],
-        ),
+          ),
+          InkText.label(
+            title,
+            color: theme.inkPrimary,
+            isHeader: true,
+            singleLine: true,
+          ).flexible,
+          if (count != null && count > 0) _studioCountBadge(theme, count, 7),
+        ],
       ),
     ),
-    DisclosureReveal(
-      open: open,
-      child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
-    ),
-  ],
-);
+  ),
+  DisclosureReveal(
+    open: open,
+    child: BistreSpacing.steb(14, 0, 14, 12).pad(child),
+  ),
+]);

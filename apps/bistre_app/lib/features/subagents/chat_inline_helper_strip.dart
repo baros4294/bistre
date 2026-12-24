@@ -48,20 +48,16 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 theme.bgSurface,
                 radius: BistreRadius.card,
                 border: theme.borderHairline,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeader(theme, l10n, runs.length),
-                    if (_open) ...[
-                      const FolioDivider(),
-                      for (var i = 0; i < runs.length; i++) ...[
-                        if (i > 0) const FolioDivider(),
-                        _buildHelperRow(ctx, theme, l10n, runs[i]),
-                      ],
+                child: bistreColumn([
+                  _buildHeader(theme, l10n, runs.length),
+                  if (_open) ...[
+                    const FolioDivider(),
+                    for (var i = 0; i < runs.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      _buildHelperRow(ctx, theme, l10n, runs[i]),
                     ],
                   ],
-                ),
+                ]),
               ),
             ),
           ),
@@ -84,19 +80,16 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
       builder: (_, hovered, _) => bistrePanel(
         hovered ? theme.hoverTint : theme.bgSurface,
         radius: BistreRadius.card,
-        child: BistreSpacing.xy(12, 8).pad(
-          Row(
-            spacing: 8,
-            children: [
-              InkText.label(
-                label,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
-                  .glyph(12, theme.inkMuted),
-            ],
-          ),
+        padding: BistreSpacing.xy(12, 8),
+        child: Row(
+          spacing: 8,
+          children: [
+            InkText.label(label, color: theme.inkPrimary, singleLine: true).exp,
+            (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+              12,
+              theme.inkMuted,
+            ),
+          ],
         ),
       ),
     );
@@ -133,19 +126,16 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 builder: (_, hovered, _) => bistrePanel(
                   hovered ? theme.hoverTint : theme.bgSurface,
                   radius: BistreRadius.tiny,
-                  child: BistreSpacing.xy(2, 2).pad(
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        subagentStatusDot(
-                          subagentStatusColor(theme, run.status),
-                        ),
-                        InkText.label(profile, color: theme.inkPrimary),
-                        InkText.caption(summary, color: theme.inkMuted),
-                      ],
-                    ),
+                  padding: BistreSpacing.xy(2, 2),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      subagentStatusDot(subagentStatusColor(theme, run.status)),
+                      InkText.label(profile, color: theme.inkPrimary),
+                      InkText.caption(summary, color: theme.inkMuted),
+                    ],
                   ),
                 ),
               ),

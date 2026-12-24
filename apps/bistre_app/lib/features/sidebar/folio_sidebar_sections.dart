@@ -137,19 +137,18 @@ Widget _buildPinnedNodeTile(
       radius: BistreRadius.control,
       border: focused ? theme.accentBrass : theme.borderHairline,
       borderWidth: focused ? 1.5 : 1,
-      child: BistreSpacing.steb(10, 7, 10, 7).pad(
-        Row(
-          spacing: 7,
-          children: [
-            const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
-            InkText.caption(
-              node.content.replaceAll('\n', ' ').trim(),
-              color: theme.inkPrimary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ).exp,
-          ],
-        ),
+      padding: BistreSpacing.steb(10, 7, 10, 7),
+      child: Row(
+        spacing: 7,
+        children: [
+          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
+          InkText.caption(
+            node.content.replaceAll('\n', ' ').trim(),
+            color: theme.inkPrimary,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ).exp,
+        ],
       ),
     ),
   ),

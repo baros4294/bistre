@@ -128,33 +128,31 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         .toList(growable: false);
     final at = levels.indexWhere((s) => s.$1 == lower);
     final isAdaptive = norm == 'adaptive';
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
+    return bistreColumn([
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          InkChip(
+            label: l10n.t(L10nKey.chatEffortAdaptive),
+            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+            selected: isAdaptive,
+            onSelected: () => widget.onChanged('adaptive'),
+          ),
+          if (levels.length == 1)
             InkChip(
-              label: l10n.t(L10nKey.chatEffortAdaptive),
-              tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-              selected: isAdaptive,
-              onSelected: () => widget.onChanged('adaptive'),
+              label: l10n.t(levels.single.$2),
+              tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
+                'level': l10n.t(levels.single.$2),
+              }),
+              selected: at == 0,
+              onSelected: () => widget.onChanged(levels.single.$1),
             ),
-            if (levels.length == 1)
-              InkChip(
-                label: l10n.t(levels.single.$2),
-                tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
-                  'level': l10n.t(levels.single.$2),
-                }),
-                selected: at == 0,
-                onSelected: () => widget.onChanged(levels.single.$1),
-              ),
-          ],
-        ),
-        if (levels.length > 1) ...[
-          const SizedBox(height: BistreSpacing.s8),
+        ],
+      ),
+      if (levels.length > 1) ...[
+        const SizedBox(height: BistreSpacing.s8),
+        bistreColumn([
           BistreSlider(
             value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
             min: 0,
@@ -184,31 +182,31 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
               ).exp,
             ],
           ),
-        ],
-        const SizedBox(height: BistreSpacing.s12),
-        InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
-        const SizedBox(height: BistreSpacing.s4),
-        Row(
-          spacing: BistreSpacing.s8,
-          children: [
-            QuillInput(
-              controller: _customCtrl,
-              focusNode: _customFocus,
-              placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-              semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-              maxLines: 1,
-              compact: true,
-              onSubmitted: _applyCustom,
-            ).exp,
-            EngravedButton(
-              label: l10n.t(L10nKey.chatThinkingCustomApply),
-              compact: true,
-              onPressed: _applyCustom,
-            ),
-          ],
-        ),
+        ]),
       ],
-    );
+      const SizedBox(height: BistreSpacing.s12),
+      InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
+      const SizedBox(height: BistreSpacing.s4),
+      Row(
+        spacing: BistreSpacing.s8,
+        children: [
+          QuillInput(
+            controller: _customCtrl,
+            focusNode: _customFocus,
+            placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+            maxLines: 1,
+            compact: true,
+            onSubmitted: _applyCustom,
+          ).exp,
+          EngravedButton(
+            label: l10n.t(L10nKey.chatThinkingCustomApply),
+            compact: true,
+            onPressed: _applyCustom,
+          ),
+        ],
+      ),
+    ]);
   }
 }
 
@@ -281,33 +279,28 @@ class _ThinkingControlState extends State<ThinkingControl> {
       minAboveBeforeFlip: 280,
       reduceMotionOverride: widget.reduceMotionOverride,
       scrollable: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s8,
-        children: [
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.chatReasoningEffort),
-            singleLine: true,
-            badgeGap: 8,
-            badge: explicit
-                ? InkText.caption(
-                    label,
-                    color: theme.accentBrass,
-                    textAlign: TextAlign.end,
-                    singleLine: true,
-                  ).flexible
-                : null,
-          ),
-          ThinkingEffortPicker(
-            value: widget.value,
-            onChanged: widget.onChanged,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            disabledLevels: widget.disabledLevels,
-          ),
-          InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
-        ],
-      ),
+      child: bistreColumn([
+        BistrePanelHeader(
+          title: l10n.t(L10nKey.chatReasoningEffort),
+          singleLine: true,
+          badgeGap: 8,
+          badge: explicit
+              ? InkText.caption(
+                  label,
+                  color: theme.accentBrass,
+                  textAlign: TextAlign.end,
+                  singleLine: true,
+                ).flexible
+              : null,
+        ),
+        ThinkingEffortPicker(
+          value: widget.value,
+          onChanged: widget.onChanged,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          disabledLevels: widget.disabledLevels,
+        ),
+        InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
+      ], spacing: BistreSpacing.s8),
     );
   }
 }

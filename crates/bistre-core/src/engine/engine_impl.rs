@@ -8,7 +8,6 @@ use crate::events::emit;
 use crate::goal::ThreadGoal;
 use crate::mcp_registry::McpRegistryPage;
 use crate::off_worker::off_worker;
-use crate::providers::fetch_models_with_auth;
 use crate::raw_exchange::RawExchange;
 use crate::storage_files;
 use crate::{
@@ -38,12 +37,14 @@ macro_rules! async_methods {
         })*
     };
 }
-pub(super) use async_methods;
+pub(crate) use async_methods;
 
 impl InProcessEngine {
     async_methods! {
         self.get_provider_api_keys(provider_id: String) -> Vec<String> => self.get_provider_api_keys_inner(&provider_id);
         self.lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo> => self.lookup_model_catalog_info_inner(&provider_id, &model_id).await;
+        self.resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo> => self.resolve_provider_model_catalog_inner(&provider_id, &model_ids);
+        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => self.fetch_provider_models_inner(provider_id).await;
         self.delete_provider(provider_id: String) -> () => self.delete_provider_inner(provider_id).await;
         self.list_assistants() -> Vec<AssistantRecord> => self.storage.list_assistants();
         self.create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord => self.storage.create_assistant(&name, &role_subtitle, &system_prompt, default_mode, &badge_code);
@@ -114,12 +115,6 @@ impl InProcessEngine {
             emit(&self.events_tx, EngineEvent::DraftSaved { thread_id, updated_at_ms: draft.updated_at_ms });
             Ok(draft)
         };
-        self.fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo> => {
-            let hydrated = self.require_hydrated_provider(&provider_id)?;
-            let adv = crate::provider_prefs::load_provider_advanced(&self.storage, &provider_id);
-            let (profile, keys, http) = (adv.speaking(&hydrated), self.load_key_ring(&provider_id)?, self.http_client()?);
-            fetch_models_with_auth(&http, &profile, &keys, adv.auth_mode, adv.allow_insecure_http).await
-        };
         self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => {
             let data_dir = self.data_dir.clone();
             off_worker(&self.storage, move |s| {
@@ -180,7 +175,7 @@ impl InProcessEngine {
         };
     }
 
-    fn store_provider_keys(
+    pub(crate) fn store_provider_keys(
         &self,
         id: &str,
         raw_key: &str,

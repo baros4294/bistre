@@ -76,47 +76,43 @@ class SelectableModelRow extends StatelessWidget {
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
-      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected || hovered ? theme.hoverTint : null,
-          borderRadius: BistreRadius.control,
-          border: hasFocusWithin
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
-        ),
-        child: BistreSpacing.xy(10, 6).pad(
-          Row(
-            spacing: 4,
-            children: [
-              BistreInteractive(
-                semanticsLabel: model.id,
-                selected: selected,
-                onTap: onTap,
-                builder: (_, _, _) => Row(
-                  spacing: 4,
-                  children: [
-                    InkText.caption(
-                      model.id,
-                      color: selected ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).exp,
-                    if (selected)
-                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                  ],
-                ),
-              ).exp,
-              iconBtn(
-                BistreUiIcon.settings,
-                L10nKey.providerModelSettingsNamed,
-                onConfigure,
+      builder: (_, hovered, hasFocusWithin) => bistrePanel(
+        selected || hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        border: hasFocusWithin ? theme.accentBrass : null,
+        borderWidth: 1.5,
+        padding: BistreSpacing.xy(10, 6),
+        child: Row(
+          spacing: 4,
+          children: [
+            BistreInteractive(
+              semanticsLabel: model.id,
+              selected: selected,
+              onTap: onTap,
+              builder: (_, _, _) => Row(
+                spacing: 4,
+                children: [
+                  InkText.caption(
+                    model.id,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    singleLine: true,
+                  ).exp,
+                  if (selected)
+                    const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                ],
               ),
-              iconBtn(
-                BistreUiIcon.trash,
-                L10nKey.settingsProviderRemoveModel,
-                onHide,
-              ),
-            ],
-          ),
+            ).exp,
+            iconBtn(
+              BistreUiIcon.settings,
+              L10nKey.providerModelSettingsNamed,
+              onConfigure,
+            ),
+            iconBtn(
+              BistreUiIcon.trash,
+              L10nKey.settingsProviderRemoveModel,
+              onHide,
+            ),
+          ],
         ),
       ),
     );

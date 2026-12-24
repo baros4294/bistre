@@ -79,9 +79,7 @@ void restoreFocusNextFrame(FocusNode? node, {bool onlyIfUnclaimed = false}) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (onlyIfUnclaimed) {
       final current = FocusManager.instance.primaryFocus;
-      if (current != null && current != FocusManager.instance.rootScope) {
-        return;
-      }
+      if (current != null && current != FocusManager.instance.rootScope) return;
     }
     final ctx = node.context;
     if (ctx != null && ctx.mounted && node.canRequestFocus) {
@@ -470,9 +468,7 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
         ),
       ),
     );
-    if (!widget.autofocus) {
-      return Stack(children: [follower]);
-    }
+    if (!widget.autofocus) return Stack(children: [follower]);
     return modalRouteSemantics(
       child: Stack(
         children: [_buildBackdrop(theme, isPhoneWidth(context)), follower],

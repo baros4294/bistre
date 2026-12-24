@@ -195,9 +195,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final rev = widget.controller.catalog.providerKeysRevision;
     if (rev != _lastKeysRevision) {
       _lastKeysRevision = rev;
-      if (_selectedId != null) {
-        unawaited(_reloadStoredKeys(_selectedId!));
-      }
+      if (_selectedId != null) unawaited(_reloadStoredKeys(_selectedId!));
     }
     if (changed) setState(() {});
   }

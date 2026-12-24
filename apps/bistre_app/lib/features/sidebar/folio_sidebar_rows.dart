@@ -330,14 +330,13 @@ Widget quietSidebarAction(
   builder: (_, hovered, _) => bistrePanel(
     selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
     radius: BistreRadius.control,
-    child: BistreSpacing.xy(10, 8).pad(
-      Row(
-        spacing: 9,
-        children: [
-          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
-        ],
-      ),
+    padding: BistreSpacing.xy(10, 8),
+    child: Row(
+      spacing: 9,
+      children: [
+        icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+        InkText.compact(label, color: theme.inkPrimary, singleLine: true).exp,
+      ],
     ),
   ),
 );

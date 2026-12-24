@@ -283,15 +283,14 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
               ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
               : null,
           radius: BistreRadius.control,
-          child: BistreSpacing.xy(8, accent ? 4 : 5).pad(
-            InkText(
-              label,
-              role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
-              color: accent
-                  ? theme.accentBrass
-                  : (active ? theme.inkPrimary : theme.inkSecondary),
-              singleLine: true,
-            ),
+          padding: BistreSpacing.xy(8, accent ? 4 : 5),
+          child: InkText(
+            label,
+            role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
+            color: accent
+                ? theme.accentBrass
+                : (active ? theme.inkPrimary : theme.inkSecondary),
+            singleLine: true,
           ),
         ),
       ),
@@ -394,29 +393,24 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     selected: selected,
     borderRadius: BistreRadius.card,
     onTap: onTap,
-    builder: (_, hovered) => DecoratedBox(
-      decoration: bistreBox(
-        color: selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-        radius: BistreRadius.card,
-        borderColor: selected ? theme.borderHairline : null,
-        boxShadow: selected ? theme.cardShadow : null,
-      ),
-      child: BistreSpacing.xy(11, 9).pad(
-        Row(
-          children: [
-            if (selected) const RubricMark.bar(height: 16),
-            icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-            const SizedBox(width: 10),
-            InkText(
-              label,
-              role: selected
-                  ? InkTextRole.labelStrong
-                  : InkTextRole.bodyCompact,
-              color: selected ? theme.inkPrimary : theme.inkSecondary,
-              singleLine: true,
-            ).exp,
-          ],
-        ),
+    builder: (_, hovered) => bistrePanel(
+      selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+      radius: BistreRadius.card,
+      border: selected ? theme.borderHairline : null,
+      boxShadow: selected ? theme.cardShadow : null,
+      padding: BistreSpacing.xy(11, 9),
+      child: Row(
+        children: [
+          if (selected) const RubricMark.bar(height: 16),
+          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
+          const SizedBox(width: 10),
+          InkText(
+            label,
+            role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
+            color: selected ? theme.inkPrimary : theme.inkSecondary,
+            singleLine: true,
+          ).exp,
+        ],
       ),
     ),
   );

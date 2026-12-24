@@ -1,0 +1,64 @@
+import 'dart:convert';
+
+import 'api.dart' as frb;
+import 'engine_harness_records.dart';
+import 'engine_records.dart';
+
+/// Narrow model-catalog gateway implemented by [EngineCatalogGateway].
+abstract interface class EngineModelCatalogGateway {
+  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
+    String providerId,
+    String modelId,
+  );
+  Future<Map<String, EngineModelCatalogInfo>> resolveProviderModelCatalog(
+    String providerId,
+    List<String> modelIds,
+  );
+  Future<List<EngineProviderModel>> fetchProviderModels(String providerId);
+}
+
+/// Mixin implementing model-catalog RPCs on [FrbBistreEngineGateway].
+mixin FrbModelCatalogRpcMixin {
+  Future<Object?> _catalogRpc(String method, List<Object?> params) async =>
+      jsonDecode(
+        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
+      );
+
+  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
+    String providerId,
+    String modelId,
+  ) async => switch (await _catalogRpc('lookup_model_catalog_info', [
+    providerId,
+    modelId,
+  ])) {
+    final Map<String, Object?> v => EngineModelCatalogInfo.fromJson(v),
+    _ => null,
+  };
+
+  Future<Map<String, EngineModelCatalogInfo>> resolveProviderModelCatalog(
+    String providerId,
+    List<String> modelIds,
+  ) async {
+    final raw = await _catalogRpc('resolve_provider_model_catalog', [
+      providerId,
+      modelIds,
+    ]);
+    if (raw is! Map<Object?, Object?>) return const {};
+    return <String, EngineModelCatalogInfo>{
+      for (final e in raw.entries)
+        if (e.key is String && e.value is Map<Object?, Object?>)
+          e.key! as String: EngineModelCatalogInfo.fromJson(
+            (e.value! as Map<Object?, Object?>).cast<String, Object?>(),
+          ),
+    };
+  }
+
+  Future<List<EngineProviderModel>> fetchProviderModels(
+    String providerId,
+  ) async => [
+    for (final item
+        in (await _catalogRpc('fetch_provider_models', [providerId]))!
+            as List<Object?>)
+      EngineProviderModel.fromJson(item! as Map<String, Object?>),
+  ];
+}

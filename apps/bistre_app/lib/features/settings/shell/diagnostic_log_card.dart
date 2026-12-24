@@ -54,88 +54,84 @@ class MobileSettingsCard extends StatelessWidget {
       theme.bgElevated,
       radius: BistreRadius.surface,
       border: theme.borderHairline,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            hint: summary,
-            child: PressFeedback(
-              pressScale: kRowPressScale,
-              hoverScale: 1,
-              child: PressableArea(
-                label: label,
-                focusNode: focusNode,
-                borderRadius: BistreRadius.surface,
-                onPressed: onTap,
-                child: BistreSpacing.xy(14, 13).pad(
-                  Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 36,
-                        child: bistrePanel(
-                          theme.accentBrass.withValues(alpha: 0.14),
-                          radius: BistreRadius.control,
-                          border: theme.accentBrass.withValues(alpha: 0.45),
-                          child: icon.glyph(18, theme.accentBrass).centered,
-                        ),
-                      ),
-                      const SizedBox(width: BistreSpacing.s12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          InkText.label(label),
-                          InkText.caption(
-                            summary,
-                            color: theme.inkSecondary,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ).exp,
-                      const SizedBox(width: 10),
-                      BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (visibleMatches.isNotEmpty)
-            BistreLiveStatus(
-              excludeSemantics: false,
-              announcement: matches.map((m) => m.label).join(', '),
-              debounce: BistreLiveStatus.defaultDebounce,
-              child: BistreSpacing.steb(14, 0, 14, 12).pad(
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+      child: bistreColumn([
+        Semantics(
+          hint: summary,
+          child: PressFeedback(
+            pressScale: kRowPressScale,
+            hoverScale: 1,
+            child: PressableArea(
+              label: label,
+              focusNode: focusNode,
+              borderRadius: BistreRadius.surface,
+              onPressed: onTap,
+              child: BistreSpacing.xy(14, 13).pad(
+                Row(
                   children: [
-                    for (final match in visibleMatches)
-                      _mobileMatchChip(
-                        theme,
-                        match.label,
-                        () => onMatchTap(match),
+                    SizedBox.square(
+                      dimension: 36,
+                      child: bistrePanel(
+                        theme.accentBrass.withValues(alpha: 0.14),
+                        radius: BistreRadius.control,
+                        border: theme.accentBrass.withValues(alpha: 0.45),
+                        child: icon.glyph(18, theme.accentBrass).centered,
                       ),
-                    if (hasOverflow && onToggleExpanded != null)
-                      _mobileMatchChip(
-                        theme,
-                        settingsSearchOverflowLabel(
-                          l10n,
-                          matches.length,
-                          expanded: expanded,
+                    ),
+                    const SizedBox(width: BistreSpacing.s12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        InkText.label(label),
+                        InkText.caption(
+                          summary,
+                          color: theme.inkSecondary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        onToggleExpanded!,
-                        muted: true,
-                        expanded: expanded,
-                      ),
+                      ],
+                    ).exp,
+                    const SizedBox(width: 10),
+                    BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
                   ],
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+        ),
+        if (visibleMatches.isNotEmpty)
+          BistreLiveStatus(
+            excludeSemantics: false,
+            announcement: matches.map((m) => m.label).join(', '),
+            debounce: BistreLiveStatus.defaultDebounce,
+            child: BistreSpacing.steb(14, 0, 14, 12).pad(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final match in visibleMatches)
+                    _mobileMatchChip(
+                      theme,
+                      match.label,
+                      () => onMatchTap(match),
+                    ),
+                  if (hasOverflow && onToggleExpanded != null)
+                    _mobileMatchChip(
+                      theme,
+                      settingsSearchOverflowLabel(
+                        l10n,
+                        matches.length,
+                        expanded: expanded,
+                      ),
+                      onToggleExpanded!,
+                      muted: true,
+                      expanded: expanded,
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }
@@ -162,12 +158,11 @@ Widget _mobileMatchChip(
       border: muted
           ? theme.borderHairline
           : theme.accentBrass.withValues(alpha: 0.35),
-      child: BistreSpacing.xy(9, 5).pad(
-        InkText.caption(
-          label,
-          color: muted ? theme.inkSecondary : theme.accentBrass,
-          singleLine: true,
-        ),
+      padding: BistreSpacing.xy(9, 5),
+      child: InkText.caption(
+        label,
+        color: muted ? theme.inkSecondary : theme.accentBrass,
+        singleLine: true,
       ),
     ),
   ),
@@ -252,84 +247,75 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     VoidCallback? busyAct(Future<void> Function() fn) =>
         _loading ? null : () => unawaited(fn());
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        BistreSettingRow(
-          anchorKey: 'updates.diagnostic_log',
-          label: l10n.t(L10nKey.settingsStorageAppLogTitle),
-          description: l10n.t(L10nKey.settingsStorageAppLogHint),
-          trailing: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              EngravedButton(
-                label: l10n.t(L10nKey.settingsStorageAppLogCopy),
-                compact: true,
-                icon: BistreUiIcon.copy,
-                onPressed: () => unawaited(_copy()),
+    return bistreColumn([
+      BistreSettingRow(
+        anchorKey: 'updates.diagnostic_log',
+        label: l10n.t(L10nKey.settingsStorageAppLogTitle),
+        description: l10n.t(L10nKey.settingsStorageAppLogHint),
+        trailing: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsStorageAppLogCopy),
+              compact: true,
+              icon: BistreUiIcon.copy,
+              onPressed: () => unawaited(_copy()),
+            ),
+            EngravedButton(
+              label: l10n.t(
+                _expanded
+                    ? L10nKey.settingsStorageAppLogHide
+                    : L10nKey.settingsStorageAppLogShow,
               ),
-              EngravedButton(
-                label: l10n.t(
-                  _expanded
-                      ? L10nKey.settingsStorageAppLogHide
-                      : L10nKey.settingsStorageAppLogShow,
-                ),
-                compact: true,
-                expanded: _expanded,
-                onPressed: () => unawaited(_toggle()),
-              ),
-            ],
-          ),
+              compact: true,
+              expanded: _expanded,
+              onPressed: () => unawaited(_toggle()),
+            ),
+          ],
         ),
-        DisclosureReveal(
-          open: _expanded,
-          child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
-              .pad(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    FolioSurface(
-                      borderRadius: BistreRadius.r8,
-                      padding: const EdgeInsetsDirectional.all(10),
-                      child: SingleChildScrollView(
-                        child: BistreSelectableRegion(
-                          child: InkText(
-                            _logText,
-                            role: InkTextRole.codeBlock,
-                            color: theme.inkSecondary,
-                          ),
-                        ),
-                      ).constrain(maxHeight: 240),
+      ),
+      DisclosureReveal(
+        open: _expanded,
+        child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
+            .pad(
+              bistreColumn([
+                FolioSurface(
+                  borderRadius: BistreRadius.r8,
+                  padding: const EdgeInsetsDirectional.all(10),
+                  child: SingleChildScrollView(
+                    child: BistreSelectableRegion(
+                      child: InkText(
+                        _logText,
+                        role: InkTextRole.codeBlock,
+                        color: theme.inkSecondary,
+                      ),
                     ),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        EngravedButton(
-                          label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                          compact: true,
-                          onPressed: busyAct(_refresh),
-                        ),
-                        BistreSettingAnchor(
-                          anchorKey: 'updates.diagnostic_log_clear',
-                          borderRadius: BistreRadius.control,
-                          child: EngravedButton(
-                            label: l10n.t(L10nKey.settingsStorageAppLogClear),
-                            compact: true,
-                            onPressed: busyAct(_clear),
-                          ),
-                        ),
-                      ],
+                  ).constrain(maxHeight: 240),
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    EngravedButton(
+                      label: l10n.t(L10nKey.settingsStorageRefreshFiles),
+                      compact: true,
+                      onPressed: busyAct(_refresh),
+                    ),
+                    BistreSettingAnchor(
+                      anchorKey: 'updates.diagnostic_log_clear',
+                      borderRadius: BistreRadius.control,
+                      child: EngravedButton(
+                        label: l10n.t(L10nKey.settingsStorageAppLogClear),
+                        compact: true,
+                        onPressed: busyAct(_clear),
+                      ),
                     ),
                   ],
                 ),
-              ),
-        ),
-      ],
-    );
+              ], spacing: 6),
+            ),
+      ),
+    ]);
   }
 }

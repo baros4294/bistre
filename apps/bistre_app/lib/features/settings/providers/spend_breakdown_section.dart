@@ -260,32 +260,28 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
   Widget _buildRows(EngineWalletSpendBreakdown data) {
     final rows = _activeRows(data);
     if (rows.isEmpty && data.byDay.isEmpty) return _buildEmptyNote();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (data.byDay.isNotEmpty) _buildDailyStrip(data.byDay),
-        if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
-        if (rows.isEmpty)
-          _buildEmptyNote()
-        else
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            BistreSettingRow(
-              label: rows[i].$1,
-              description: _l.t(L10nKey.settingsBudgetBreakdownRowMeta, {
-                'requests': rows[i].$2,
-                'tokens': _l.compactCount(rows[i].$3),
-              }),
-              trailing: InkText.compact(
-                formatLocalizedUsd(_l, rows[i].$4),
-                color: _t.inkPrimary,
-                tabularFigures: true,
-              ),
+    return bistreColumn([
+      if (data.byDay.isNotEmpty) _buildDailyStrip(data.byDay),
+      if (data.byDay.isNotEmpty && rows.isNotEmpty) const FolioDivider(),
+      if (rows.isEmpty)
+        _buildEmptyNote()
+      else
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          BistreSettingRow(
+            label: rows[i].$1,
+            description: _l.t(L10nKey.settingsBudgetBreakdownRowMeta, {
+              'requests': rows[i].$2,
+              'tokens': _l.compactCount(rows[i].$3),
+            }),
+            trailing: InkText.compact(
+              formatLocalizedUsd(_l, rows[i].$4),
+              color: _t.inkPrimary,
+              tabularFigures: true,
             ),
-          ],
-      ],
-    );
+          ),
+        ],
+    ]);
   }
 
   @override

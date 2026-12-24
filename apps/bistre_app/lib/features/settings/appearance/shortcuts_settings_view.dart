@@ -208,9 +208,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           children: [leading, trailing],
         )
       : Row(
+          spacing: 12,
           children: [
             leading.exp,
-            const SizedBox(width: 12),
             if (flexTrailing) trailing.flexible else trailing,
           ],
         );
@@ -438,8 +438,11 @@ Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
           theme.bgSurface,
           radius: BistreRadius.chip,
           border: theme.borderHairline,
-          child: BistreSpacing.xy(8, 3).pad(
-            InkText(key, role: InkTextRole.kbdKey, color: theme.inkPrimary),
+          padding: BistreSpacing.xy(8, 3),
+          child: InkText(
+            key,
+            role: InkTextRole.kbdKey,
+            color: theme.inkPrimary,
           ),
         ),
     ],
