@@ -132,16 +132,13 @@ impl Helper<'_> {
         if name == "shell" {
             return self.execute_shell(&args).await;
         }
+        let helper_tid = format!("{}:helper{}", self.thread_id, self.index);
         crate::agent_tools::run_workspace_file_tool_blocking(
             self.storage,
             &self.services.read_ledger,
             self.tools.workspace_roots.clone(),
-            (
-                format!("{}:helper{}", self.thread_id, self.index),
-                self.sub_run_id.map(str::to_owned),
-                None,
-            ),
-            (name.to_owned(), args, Some(self.services.data_dir.clone())),
+            (&helper_tid, self.sub_run_id, None),
+            (name, &args, Some(&self.services.data_dir)),
         )
         .await
     }
@@ -152,14 +149,7 @@ impl Helper<'_> {
             .workspace_root
             .as_deref()
             .ok_or_else(|| err_not_found("no_workspace"))?;
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| err_invalid("missing_command"))?;
-        let timeout = args
-            .get("timeout_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(60);
+        let (cmd, timeout) = crate::agent_tools::parse_shell_args(args)?;
         let _permit = if crate::agent::subagent::AdaptiveScheduler::is_heavy_build_command(cmd) {
             Some(
                 self.services
@@ -170,14 +160,11 @@ impl Helper<'_> {
         } else {
             None
         };
-        let jobs = self
-            .cfg
-            .build_env
-            .as_ref()
-            .map(|b| b.cargo_build_jobs.to_string());
+        let jobs;
         let mut env_pairs: Vec<(&str, &OsStr)> = Vec::new();
-        if let (Some(env), Some(j)) = (self.cfg.build_env.as_ref(), jobs.as_deref()) {
-            env_pairs.push(("CARGO_BUILD_JOBS", OsStr::new(j)));
+        if let Some(env) = self.cfg.build_env.as_ref() {
+            jobs = env.cargo_build_jobs.to_string();
+            env_pairs.push(("CARGO_BUILD_JOBS", OsStr::new(&jobs)));
             env_pairs.push(("CARGO_TARGET_DIR", env.cargo_target_dir.as_os_str()));
         }
         crate::tools::shell_progress::tool_shell_with_progress_and_env(
@@ -270,28 +257,24 @@ impl Helper<'_> {
         args: &Value,
         stop_scope: &ChildStopScope<'_>,
     ) -> BistreResult<()> {
-        let roots = crate::agent_approvals::resolve_hook_roots_for_call(
+        for ws in crate::agent_approvals::resolve_hook_roots_for_call(
             self.tools.effective_hook_roots(),
             tool_name,
             args,
-        );
-        for ws in &roots {
-            let stop_notified = stop_scope.notify.notified();
-            tokio::pin!(stop_notified);
-            let verdict = tokio::select! {
-                biased;
-                () = async {
-                    if !self.is_cancelled(stop_scope) {
-                        tokio::select! {
-                            () = &mut stop_notified => {}
-                            () = crate::providers::until_cancelled(self.ctx.cancel_flag) => {}
-                        }
-                    }
-                } => {
-                    stop_scope.combined.store(true, Ordering::SeqCst);
-                    return Err(cancelled());
+        ) {
+            let verdict = if self.is_cancelled(stop_scope) {
+                None
+            } else {
+                tokio::select! {
+                    biased;
+                    () = stop_scope.notify.notified() => None,
+                    () = crate::providers::until_cancelled(self.ctx.cancel_flag) => None,
+                    v = crate::agent_tools::pre_tool_hook_verdict(self.storage, self.events_tx, &ws, tool_name) => Some(v),
                 }
-                v = crate::agent_tools::pre_tool_hook_verdict(self.storage, self.events_tx, ws, tool_name) => v,
+            };
+            let Some(verdict) = verdict else {
+                stop_scope.combined.store(true, Ordering::SeqCst);
+                return Err(cancelled());
             };
             if let Some(msg) = verdict {
                 tracing::warn!(tool = tool_name, reason = %msg, "subagent tool blocked by pre-tool hook");

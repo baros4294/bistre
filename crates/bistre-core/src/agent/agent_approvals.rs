@@ -133,17 +133,21 @@ pub(crate) struct ApprovalMemory {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum GrantKind {
-    ExactCall(String),
-    Scoped(String),
-    AnyArguments,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct ChatGrant {
-    thread_id: String,
-    tool: String,
-    kind: GrantKind,
+enum ChatGrant {
+    ExactCall {
+        thread_id: String,
+        tool: String,
+        args_digest: String,
+    },
+    Scoped {
+        thread_id: String,
+        tool: String,
+        scope: String,
+    },
+    AnyArguments {
+        thread_id: String,
+        tool: String,
+    },
 }
 
 /// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
@@ -197,18 +201,25 @@ impl ApprovalMemory {
         if self.is_full() {
             return false;
         }
-        let kind = if let Some(scope) = grant_scope(tool, args, workspace_root) {
-            GrantKind::Scoped(scope)
+        let grant = if let Some(scope) = grant_scope(tool, args, workspace_root) {
+            ChatGrant::Scoped {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                scope,
+            }
         } else if risk == ToolRiskTier::Tier0ReadOnly {
-            GrantKind::AnyArguments
+            ChatGrant::AnyArguments {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+            }
         } else {
-            GrantKind::ExactCall(crate::approval::args_digest(args))
+            ChatGrant::ExactCall {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                args_digest: crate::approval::args_digest(args),
+            }
         };
-        self.grants.insert(ChatGrant {
-            thread_id: thread_id.to_owned(),
-            tool: tool.to_owned(),
-            kind,
-        });
+        self.grants.insert(grant);
         true
     }
 
@@ -220,16 +231,23 @@ impl ApprovalMemory {
         args: &Value,
         workspace_root: Option<&Path>,
     ) -> bool {
-        let has = |kind| {
-            self.grants.contains(&ChatGrant {
+        let scoped_hit = grant_scope(tool, args, workspace_root).is_some_and(|scope| {
+            self.grants.contains(&ChatGrant::Scoped {
                 thread_id: thread_id.to_owned(),
                 tool: tool.to_owned(),
-                kind,
+                scope,
             })
-        };
-        grant_scope(tool, args, workspace_root).is_some_and(|s| has(GrantKind::Scoped(s)))
-            || has(GrantKind::AnyArguments)
-            || has(GrantKind::ExactCall(crate::approval::args_digest(args)))
+        });
+        scoped_hit
+            || self.grants.contains(&ChatGrant::AnyArguments {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+            })
+            || self.grants.contains(&ChatGrant::ExactCall {
+                thread_id: thread_id.to_owned(),
+                tool: tool.to_owned(),
+                args_digest: crate::approval::args_digest(args),
+            })
     }
 
     /// Remembers a denial of this exact call for the rest of `run_id`.
@@ -260,7 +278,11 @@ impl ApprovalMemory {
 
     /// Forgets every grant of a deleted chat.
     pub(crate) fn forget_thread(&mut self, thread_id: &str) {
-        self.grants.retain(|g| g.thread_id != thread_id);
+        self.grants.retain(|g| match g {
+            ChatGrant::ExactCall { thread_id: t, .. }
+            | ChatGrant::Scoped { thread_id: t, .. }
+            | ChatGrant::AnyArguments { thread_id: t, .. } => t != thread_id,
+        });
     }
 
     /// Clears every remembered chat grant across all threads (on trust/policy/workspace change).
@@ -352,38 +374,6 @@ pub(crate) async fn pre_tool_hook_verdict(
     }
 }
 
-fn log_hook_outcome(
-    event: HookEventKind,
-    outcome: BistreResult<crate::hooks::HookRun>,
-    events_tx: Option<&broadcast::Sender<EngineEvent>>,
-) {
-    match outcome {
-        Ok(crate::hooks::HookRun::None) => {}
-        Ok(crate::hooks::HookRun::NotApproved) => {
-            if let Some(tx) = events_tx {
-                emit(
-                    tx,
-                    EngineEvent::DiagnosticRaised {
-                        key: DiagnosticKey::HooksApprovalRequired,
-                        detail_code: None,
-                    },
-                );
-            }
-        }
-        Ok(crate::hooks::HookRun::Ran(results)) => {
-            for r in results.iter().filter(|r| !r.ok) {
-                tracing::warn!(?event, exit = r.exit_code, command = %r.command, "lifecycle hook failed");
-            }
-        }
-        Err(err) => tracing::warn!(
-            ?event,
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or_default(),
-            "lifecycle hook could not run"
-        ),
-    }
-}
-
 /// Runs the approved post-tool hooks; failures are logged, never silently dropped.
 pub(crate) async fn run_post_tool_hooks(
     storage: &StorageHandle,
@@ -391,20 +381,34 @@ pub(crate) async fn run_post_tool_hooks(
     tool: &str,
     cancel_flag: &AtomicBool,
 ) {
-    let Ok(approved) = approved_hooks_digest(storage, ws).inspect_err(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            "post-tool hooks skipped: approval unreadable"
-        );
-    }) else {
-        return;
+    let approved = match approved_hooks_digest(storage, ws) {
+        Ok(d) => d,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "post-tool hooks skipped: approval unreadable"
+            );
+            return;
+        }
     };
     let outcome = tokio::select! {
         biased;
         () = crate::providers::until_cancelled(cancel_flag) => return,
         r = crate::hooks::run_lifecycle_hooks(ws, HookEventKind::PostToolUse, Some(tool), approved.as_deref()) => r,
     };
-    log_hook_outcome(HookEventKind::PostToolUse, outcome, None);
+    match outcome {
+        Ok(crate::hooks::HookRun::Ran(results)) => {
+            for r in results.iter().filter(|r| !r.ok) {
+                tracing::warn!(exit = r.exit_code, command = %r.command, "post-tool hook failed");
+            }
+        }
+        Ok(crate::hooks::HookRun::None | crate::hooks::HookRun::NotApproved) => {}
+        Err(err) => tracing::warn!(
+            key = err.key.as_key(),
+            detail = err.detail_code.as_deref().unwrap_or_default(),
+            "post-tool hook could not run"
+        ),
+    }
 }
 
 /// Runs approved `RunFinished` or `RunFailed` workspace lifecycle hooks when a run concludes.
@@ -436,17 +440,45 @@ pub(crate) async fn run_end_hooks_for_thread(
     } else {
         HookEventKind::RunFinished
     };
-    let Ok(approved) = approved_hooks_digest(storage, ws).inspect_err(|err| {
-        tracing::warn!(
-            key = err.key.as_key(),
-            ?event,
-            "run lifecycle hooks skipped: approval unreadable"
-        );
-    }) else {
-        return;
+    let approved = match approved_hooks_digest(storage, ws) {
+        Ok(d) => d,
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                ?event,
+                "run lifecycle hooks skipped: approval unreadable"
+            );
+            return;
+        }
     };
-    let outcome = crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await;
-    log_hook_outcome(event, outcome, Some(events_tx));
+    match crate::hooks::run_lifecycle_hooks(ws, event, None, approved.as_deref()).await {
+        Ok(crate::hooks::HookRun::None) => {}
+        Ok(crate::hooks::HookRun::NotApproved) => {
+            emit(
+                events_tx,
+                EngineEvent::DiagnosticRaised {
+                    key: DiagnosticKey::HooksApprovalRequired,
+                    detail_code: None,
+                },
+            );
+        }
+        Ok(crate::hooks::HookRun::Ran(results)) => {
+            for r in results.iter().filter(|r| !r.ok) {
+                tracing::warn!(
+                    ?event,
+                    exit = r.exit_code,
+                    command = %r.command,
+                    "run lifecycle hook failed"
+                );
+            }
+        }
+        Err(err) => tracing::warn!(
+            ?event,
+            key = err.key.as_key(),
+            detail = err.detail_code.as_deref().unwrap_or_default(),
+            "run lifecycle hook could not run"
+        ),
+    }
 }
 
 /// Identifies one paused tool call.

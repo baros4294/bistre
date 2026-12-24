@@ -74,9 +74,8 @@ pub(crate) fn build_child_catalog(
             .canonical_schemas
             .iter()
             .filter(|s| {
-                s.get("name")
-                    .and_then(Value::as_str)
-                    .is_some_and(|n| caps.allowed_tools.iter().any(|a| a == n))
+                let name = crate::context_breakdown::schema_name(s);
+                !name.is_empty() && caps.allowed_tools.iter().any(|a| a == name)
             })
             .cloned()
             .collect(),
@@ -341,20 +340,19 @@ pub(crate) fn start_helper_run_record(
     let ((tid, pid, task), (max_steps, spawn_depth, profile_name)) =
         (ids_and_task, limits_and_profile);
     let (wt_path, base_sha) = worktree.map_or((None, None), |(wt, sha)| (Some(wt), sha));
-    let mut run = match storage.create_agent_run(CreateAgentRunParams {
-        thread_id: tid.to_owned(),
-        parent_run_id: Some(pid.to_owned()),
-        root_node_id: None,
-        mode: ThreadMode::Act,
-        max_steps,
-        unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
-        worktree_path: wt_path.clone(),
-    }) {
-        Ok(run) => run,
-        Err(err) => {
-            tracing::debug!(key = err.key.as_key(), "helper run record skipped");
-            return None;
-        }
+    let Ok(mut run) = storage
+        .create_agent_run(CreateAgentRunParams {
+            thread_id: tid.to_owned(),
+            parent_run_id: Some(pid.to_owned()),
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps,
+            unattended_policy: UnattendedPolicy::DenyTier2AndContinue,
+            worktree_path: wt_path.clone(),
+        })
+        .inspect_err(|err| tracing::debug!(key = err.key.as_key(), "helper run record skipped"))
+    else {
+        return None;
     };
     let id = run.id.clone();
     let patch = AgentRunUpdate {

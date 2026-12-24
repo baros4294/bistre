@@ -2,7 +2,7 @@
 //! and output blob spilling (Spec 04 & Spec 06).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bistre_protocol::{
@@ -364,13 +364,12 @@ pub(crate) fn resolve_active_tool_catalog(
         disabled_mcp_tools: mcp.disabled,
         workspace_root,
         workspace_roots,
-        hook_roots: Vec::new(),
         permissions,
         trust_preset: effective_trust_preset,
         web_search_endpoint,
         policy_unreadable,
         read_only: thread_mode == ThreadMode::Plan,
-        manifest_frozen: false,
+        ..ActiveToolCatalog::default()
     })
 }
 
@@ -475,17 +474,10 @@ pub(super) async fn dispatch_single_tool(
             crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
         }
         "web_fetch" => {
-            let url = args
-                .get("url")
-                .and_then(Value::as_str)
-                .ok_or_else(|| err_invalid("missing_url"))?;
-            tool_web_fetch(&services.web, url).await
+            tool_web_fetch(&services.web, req_str_arg(args, "url", "missing_url")?).await
         }
         "web_search" => {
-            let q = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or_else(|| err_invalid("missing_query"))?;
+            let q = req_str_arg(args, "query", "missing_query")?;
             let max = ac::opt_usize(args, "max_results").unwrap_or(5);
             let ep = catalog
                 .web_search_endpoint
@@ -566,16 +558,37 @@ pub(super) async fn dispatch_single_tool(
     }
 }
 
+fn req_str_arg<'a>(args: &'a Value, key: &str, code: &'static str) -> BistreResult<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| err_invalid(code))
+}
+
+/// Extracts `command` and `timeout_secs` (default `60`) for shell execution.
+pub(crate) fn parse_shell_args(args: &Value) -> BistreResult<(&str, u64)> {
+    let cmd = req_str_arg(args, "command", "missing_command")?;
+    let timeout = args
+        .get("timeout_secs")
+        .and_then(Value::as_u64)
+        .unwrap_or(60);
+    Ok((cmd, timeout))
+}
+
 /// Runs a workspace file tool on the blocking pool with owned handles.
 pub(crate) async fn run_workspace_file_tool_blocking(
     storage: &Arc<StorageHandle>,
     read_ledger: &Arc<ReadLedger>,
     roots: Vec<PathBuf>,
-    ids: (String, Option<String>, Option<String>),
-    call: (String, Value, Option<PathBuf>),
+    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    (tool_name, args, data_dir): (&str, &Value, Option<&Path>),
 ) -> BistreResult<ToolExecutionOutput> {
     let (storage, read_ledger) = (Arc::clone(storage), Arc::clone(read_ledger));
-    let ((thread, run, node), (name, args, data_dir)) = (ids, call);
+    let thread = thread_id.to_owned();
+    let run = run_id.map(str::to_owned);
+    let node = node_id.map(str::to_owned);
+    let name = tool_name.to_owned();
+    let args = args.clone();
+    let data_dir = data_dir.map(Path::to_path_buf);
     crate::off_worker::blocking(move || {
         let ctx = crate::agent_context::WorkspaceToolRun {
             storage: &storage,
@@ -598,7 +611,7 @@ async fn dispatch_workspace_builtin(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
-    (thread_id, run_id, node_id): (&str, Option<&str>, Option<&str>),
+    ids: (&str, Option<&str>, Option<&str>),
     (tool_name, args): (&str, &Value),
     progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 ) -> BistreResult<ToolExecutionOutput> {
@@ -607,14 +620,7 @@ async fn dispatch_workspace_builtin(
         .as_deref()
         .ok_or_else(|| err_not_found("no_workspace"))?;
     if tool_name == "shell" {
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| err_invalid("missing_command"))?;
-        let timeout = args
-            .get("timeout_secs")
-            .and_then(Value::as_u64)
-            .unwrap_or(60);
+        let (cmd, timeout) = parse_shell_args(args)?;
         return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;
     }
     let roots = if catalog.workspace_roots.is_empty() {
@@ -626,16 +632,8 @@ async fn dispatch_workspace_builtin(
         storage,
         &services.read_ledger,
         roots,
-        (
-            thread_id.to_owned(),
-            run_id.map(str::to_owned),
-            node_id.map(str::to_owned),
-        ),
-        (
-            tool_name.to_owned(),
-            args.clone(),
-            Some(services.data_dir.clone()),
-        ),
+        ids,
+        (tool_name, args, Some(&services.data_dir)),
     )
     .await
 }

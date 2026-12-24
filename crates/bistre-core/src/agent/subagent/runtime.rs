@@ -213,16 +213,17 @@ pub(crate) async fn prepare_child_worktree_session(
         };
         svc.record(parent_run_id, "git", st);
     }
-    let state = match prepare_overlay_worktree(&repo_root, &services.data_dir, srid).await {
-        Ok(state) => state,
-        Err(e) => {
+    let Ok(state) = prepare_overlay_worktree(&repo_root, &services.data_dir, srid)
+        .await
+        .inspect_err(|e| {
             tracing::warn!(
                 key = e.key.as_key(),
                 sub_run_id = srid,
                 "overlay worktree failed"
             );
-            return None;
-        }
+        })
+    else {
+        return None;
     };
     bind_worktree_catalog(child_tools, PathBuf::from(&state.worktree_path));
     let patch = AgentRunUpdate {
