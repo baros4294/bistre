@@ -120,9 +120,7 @@ pub(crate) async fn race_stop<S: StopSignal, T>(
     tokio::select! {
         biased;
         res = stop_rx.wait_for(StopSignal::is_stopped) => {
-            if res.is_err() {
-                tracing::debug!("daemon stop channel closed");
-            }
+            tracing::debug!(closed = res.is_err(), "daemon stop signaled");
             None
         }
         val = fut => Some(val),
@@ -170,7 +168,7 @@ pub(crate) fn spawn_ipc_server_task(
 ) -> (
     watch::Sender<Option<crate::ShutdownBudget>>,
     oneshot::Receiver<()>,
-    tokio::task::JoinHandle<()>,
+    tokio::task::JoinHandle<BistreResult<()>>,
 ) {
     let (ipc_stop_tx, ipc_stop_rx) = watch::channel(None);
     let (ready_tx, ready_rx) = oneshot::channel();
@@ -184,10 +182,11 @@ pub(crate) fn spawn_ipc_server_task(
         let outcome = serve_windows_named_pipe(&ctx, &endpoint, ipc_stop_rx, ready_tx).await;
         #[cfg(unix)]
         let outcome = serve_unix_domain_socket(&ctx, &endpoint, ipc_stop_rx, ready_tx).await;
-        if let Err(err) = outcome {
+        if let Err(ref err) = outcome {
             tracing::error!(diagnostic = %err, "local IPC server terminated");
             shutdown_notify.send_replace(true);
         }
+        outcome
     });
     (ipc_stop_tx, ready_rx, task)
 }

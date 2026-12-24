@@ -38,6 +38,19 @@ pub enum ContinuationDispatch {
     Tier1DUnsignedCarryover,
 }
 
+impl ContinuationDispatch {
+    #[must_use]
+    pub(crate) fn gemini_token(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::GeminiContinuationToken {
+                token,
+                previous_interaction_id,
+            } => Some((token.as_str(), previous_interaction_id.as_deref())),
+            _ => None,
+        }
+    }
+}
+
 /// Single-pass continuation planner entrypoint for the kernel.
 ///
 /// Evaluates [`plan_continuation`] exactly once per hop and returns the resulting plan.

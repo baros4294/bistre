@@ -112,7 +112,7 @@ pub use engine::run_machine;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
-use engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms};
+use engine_runs::utc_day_start_unix_ms;
 pub use platform::diag_log::{
     format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
     record_slow_cold_start, record_slow_query,
@@ -222,6 +222,8 @@ pub struct InProcessEngine {
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
     breakdown_cache: context_breakdown::InvariantBreakdownCache,
+    /// Optional deterministic replay seams (`None` in production builds).
+    replay: run_machine::replay::ReplayConfig,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -254,7 +256,23 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(data_dir, power_backend, vault_key, None, false)
+        Self::open_with_http(
+            data_dir,
+            power_backend,
+            vault_key,
+            None,
+            false,
+            run_machine::replay::ReplayConfig::default(),
+        )
+    }
+
+    pub(crate) fn open_with_replay(
+        data_dir: impl AsRef<Path>,
+        power_backend: Arc<dyn PowerGuardBackend>,
+        vault_key: Option<VaultKey>,
+        replay: run_machine::replay::ReplayConfig,
+    ) -> BistreResult<Arc<Self>> {
+        Self::open_with_http(data_dir, power_backend, vault_key, None, true, replay)
     }
 
     /// Opens the engine over a test provider client (`http_clients::provider_client_resolving`).
@@ -269,6 +287,7 @@ impl InProcessEngine {
             Some(VaultKey::generate()?),
             Some(http),
             true,
+            run_machine::replay::ReplayConfig::default(),
         )?;
         // Tests are hermetic: never fetch live price lists from the internet.
         let mut settings = engine.storage.load_settings()?;
@@ -283,6 +302,7 @@ impl InProcessEngine {
         vault_key: Option<VaultKey>,
         preseeded_http: Option<reqwest::Client>,
         fast_test_sync: bool,
+        replay: run_machine::replay::ReplayConfig,
     ) -> BistreResult<Arc<Self>> {
         let started = std::time::Instant::now();
         let dir = data_dir.as_ref().to_path_buf();
@@ -351,6 +371,7 @@ impl InProcessEngine {
             workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
+            replay,
         }))
     }
 
@@ -673,97 +694,6 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
-    pub(crate) fn spawn_durable_run_worker(
-        &self,
-        turn: engine::engine_queries::PreparedTurn,
-        durable_run: AgentRunRecord,
-        parent_user_node_id: String,
-        continuation_seed: Option<continuation::ContinuationSeed>,
-    ) -> BistreResult<String> {
-        let engine::engine_queries::PreparedTurn {
-            thread,
-            provider,
-            api_key,
-            model,
-            system_prompt,
-            gen_params,
-            stateless_default,
-        } = turn;
-        let pending_id = Uuid::now_v7().to_string();
-        let run_id = durable_run.id.clone();
-        let max_steps = durable_run.max_steps;
-        let run_step_seq =
-            u32::try_from(self.storage.list_run_steps(&run_id)?.len()).unwrap_or(u32::MAX);
-        let hydration = run_machine::interpreter::RunMachineHydration {
-            step_index: durable_run.step_index,
-            run_step_seq,
-            total_cost: durable_run.cost_micros,
-        };
-        let (done_tx, cancel_flag, wake, power_lease) =
-            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
-
-        let services = self.stream_services(&wake)?;
-        let (storage, power, wakers) = (
-            Arc::clone(&self.storage),
-            Arc::clone(&self.power),
-            Arc::clone(&self.wakers),
-        );
-        let (events_tx, active_runs, cancellations) = (
-            self.events_tx.clone(),
-            Arc::clone(&self.active_runs),
-            Arc::clone(&self.cancellations),
-        );
-        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
-
-        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-        // Reap finished runs so the set stays bounded by the number of live runs.
-        while tasks.try_join_next().is_some() {}
-        tasks.spawn(async move {
-            let lease_guard = power_lease;
-            let final_node_id = Box::pin(execute_durable_stream_loop(
-                &storage,
-                &services,
-                &events_tx,
-                &cancel_flag,
-                &thread_id,
-                &run_id,
-                parent_user_node_id,
-                stream_node_id,
-                &provider,
-                &api_key,
-                &model,
-                &system_prompt,
-                gen_params,
-                stateless_default,
-                max_steps,
-                continuation_seed,
-                hydration,
-            ))
-            .await;
-            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-            services.host_actions.clear_run(&run_id);
-            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-            active_runs.fetch_sub(1, Ordering::SeqCst);
-            drop(lease_guard);
-            let status = power.status();
-            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-            let (node_id, cancelled, failed) = final_node_id;
-            let fin = EngineEvent::RunFinished {
-                thread_id: thread_id.clone(),
-                node_id,
-                cancelled,
-                failed,
-            };
-            emit_logged(&storage, &events_tx, Some(thread_id), fin);
-            // Signal completion only after all cleanup and RunFinished are committed.
-            done_tx.send_replace(true);
-        });
-
-        Ok(pending_id)
-    }
-
     pub(crate) fn stage_verified_update(
         &self,
         expected_version: String,
@@ -798,17 +728,5 @@ impl InProcessEngine {
             )
             .await
         })
-    }
-}
-
-fn remove_if_same_arc<T>(
-    map: &Mutex<HashMap<String, Arc<T>>>,
-    label: &'static str,
-    key: &str,
-    expected: &Arc<T>,
-) {
-    let mut guard = lock_or_recover(map, label);
-    if guard.get(key).is_some_and(|cur| Arc::ptr_eq(cur, expected)) {
-        guard.remove(key);
     }
 }

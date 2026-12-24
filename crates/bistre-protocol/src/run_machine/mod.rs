@@ -4,6 +4,7 @@
 //! `Instant::now`, `Uuid::now_v7`, SQLite, or HTTP I/O so every lifecycle path can be
 //! verified deterministically without async runtimes or wall-clock drift.
 
+pub mod compaction_salience;
 pub mod continuation_types;
 pub mod replay_types;
 pub mod stream_stitch;
@@ -14,6 +15,7 @@ use crate::{DiagnosticKey, RunStatus};
 pub use continuation_types::{
     ContinuationPlan, ContinuationTier, IncompleteReason, MAX_AUTO_CONTINUATIONS, RunDisposition,
 };
+pub use replay_types::{ManualClock, ProviderStreamRequest, RuntimeClock, continuation_tier_label};
 use stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };

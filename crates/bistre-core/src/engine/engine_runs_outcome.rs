@@ -10,7 +10,6 @@ use crate::engine::continuation_segments::record_hop_segment;
 use crate::engine::run_machine::continuation::plan_hop_continuation;
 use crate::engine::run_machine::{RunEvent, RunMachineState, StreamHopResult};
 use crate::events::{emit_diag_logged, note_write};
-use crate::turn_context::utc_now_unix_ms;
 use crate::{DiagnosticKey, MoneyMicros, providers};
 
 impl DurableRun<'_> {
@@ -115,7 +114,7 @@ impl DurableRun<'_> {
             origin,
             step.store_enabled,
             step.active_continuation_plan.as_ref(),
-            utc_now_unix_ms(),
+            self.services.now_unix_ms(),
         );
         if !combined.tool_calls.is_empty()
             && combined.dropped_incomplete_tool_calls
@@ -305,7 +304,8 @@ impl DurableRun<'_> {
         if plan.tier == ContinuationTier::Stop {
             return None;
         }
-        if step.prov_adv.background_long_decode
+        if self.services.stream_transport.is_none()
+            && step.prov_adv.background_long_decode
             && step.store_enabled
             && !matches!(plan.tier, ContinuationTier::Tier1AServerChain { .. })
             && let Some(sid) = combined.provider_response_id.as_deref()

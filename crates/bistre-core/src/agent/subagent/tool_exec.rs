@@ -70,20 +70,35 @@ impl Helper<'_> {
     ) -> BistreResult<crate::wire_stream::StreamOutcome> {
         let stop_notified = stop_scope.notify.notified();
         tokio::pin!(stop_notified);
-        let stream_fut = crate::providers::stream_completion_with_options(
-            &self.services.http,
-            self.ctx.provider,
-            self.ctx.keys,
-            self.ctx.model,
-            &self.cfg.system_prompt,
-            history,
-            helper_gen,
-            Some(&self.services.data_dir),
-            options,
-            &stop_scope.combined,
-            |_| {},
-            |_| {},
-        );
+        let replay_req = self.services.stream_transport.as_ref().map(|_| {
+            crate::run_machine::replay::build_subagent_request(
+                (stop_scope.scope, self.thread_id),
+                (self.ctx.provider, self.ctx.model),
+                &self.cfg.system_prompt,
+                history,
+                options,
+            )
+        });
+        let stream_fut = async {
+            if let (Some(transport), Some(req)) = (&self.services.stream_transport, &replay_req) {
+                return transport.stream_turn(req).await;
+            }
+            crate::providers::stream_completion_with_options(
+                &self.services.http,
+                self.ctx.provider,
+                self.ctx.keys,
+                self.ctx.model,
+                &self.cfg.system_prompt,
+                history,
+                helper_gen,
+                Some(&self.services.data_dir),
+                options,
+                &stop_scope.combined,
+                |_| {},
+                |_| {},
+            )
+            .await
+        };
         let poll = async {
             while !self.is_cancelled(stop_scope) {
                 tokio::time::sleep(Duration::from_millis(25)).await;

@@ -4,7 +4,12 @@
 pub mod continuation;
 pub(crate) mod interpreter;
 pub mod recovery;
+pub mod replay;
 pub mod transitions;
+
+pub use replay::{
+    ManualClock, ProviderStreamRequest, ProviderStreamTransport, ReplayEngineBuilder, RuntimeClock,
+};
 
 #[doc(hidden)]
 pub use crate::continuation::classify_incomplete;

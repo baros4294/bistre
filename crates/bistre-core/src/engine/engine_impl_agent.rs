@@ -1,14 +1,14 @@
 //! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
 //! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
-use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
+use crate::engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
     ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
-    agent, broadcast, compaction, cron, hooks, mcp, skills,
+    Uuid, agent, broadcast, compaction, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -324,4 +324,112 @@ fn reconcile_power_event_parts(
     let settings = storage.load_settings()?;
     let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
     agent::handle_power_event(storage, &settings, events_tx, event, spent)
+}
+
+impl InProcessEngine {
+    pub(crate) fn spawn_durable_run_worker(
+        &self,
+        turn: crate::engine::engine_queries::PreparedTurn,
+        durable_run: AgentRunRecord,
+        parent_user_node_id: String,
+        continuation_seed: Option<crate::continuation::ContinuationSeed>,
+    ) -> BistreResult<String> {
+        use std::sync::{Arc, atomic::Ordering};
+        let crate::engine::engine_queries::PreparedTurn {
+            thread,
+            provider,
+            api_key,
+            model,
+            system_prompt,
+            gen_params,
+            stateless_default,
+        } = turn;
+        let (pending_id, run_id, max_steps) = (
+            Uuid::now_v7().to_string(),
+            durable_run.id.clone(),
+            durable_run.max_steps,
+        );
+        let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
+            &self.storage,
+            &durable_run,
+        )?;
+        let (done_tx, cancel_flag, wake, power_lease) =
+            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
+
+        let services = self.stream_services(&wake)?;
+        let (storage, power, wakers) = (
+            Arc::clone(&self.storage),
+            Arc::clone(&self.power),
+            Arc::clone(&self.wakers),
+        );
+        let (events_tx, active_runs, cancellations) = (
+            self.events_tx.clone(),
+            Arc::clone(&self.active_runs),
+            Arc::clone(&self.cancellations),
+        );
+        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
+
+        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
+        // Reap finished runs so the set stays bounded by the number of live runs.
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(async move {
+            let lease_guard = power_lease;
+            let final_node_id = Box::pin(execute_durable_stream_loop(
+                &storage,
+                &services,
+                &events_tx,
+                &cancel_flag,
+                &thread_id,
+                &run_id,
+                parent_user_node_id,
+                stream_node_id,
+                &provider,
+                &api_key,
+                &model,
+                &system_prompt,
+                gen_params,
+                stateless_default,
+                max_steps,
+                continuation_seed,
+                hydration,
+            ))
+            .await;
+            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
+            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
+            services.host_actions.clear_run(&run_id);
+            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
+            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
+            active_runs.fetch_sub(1, Ordering::SeqCst);
+            drop(lease_guard);
+            let status = power.status();
+            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
+            let (node_id, cancelled, failed) = final_node_id;
+            let fin = EngineEvent::RunFinished {
+                thread_id: thread_id.clone(),
+                node_id,
+                cancelled,
+                failed,
+            };
+            emit_logged(&storage, &events_tx, Some(thread_id), fin);
+            // Signal completion only after all cleanup and RunFinished are committed.
+            done_tx.send_replace(true);
+        });
+
+        Ok(pending_id)
+    }
+}
+
+fn remove_if_same_arc<T>(
+    map: &std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<T>>>,
+    label: &'static str,
+    key: &str,
+    expected: &std::sync::Arc<T>,
+) {
+    let mut guard = lock_or_recover(map, label);
+    if guard
+        .get(key)
+        .is_some_and(|cur| std::sync::Arc::ptr_eq(cur, expected))
+    {
+        guard.remove(key);
+    }
 }

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
+    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use tokio::sync::broadcast;
@@ -17,7 +17,7 @@ use crate::engine::run_machine::transitions::{
 use crate::engine::run_machine::{AgentRunMachine, RunEffect, RunEvent, RunMachineState, RunPhase};
 use crate::events::emit_logged;
 use crate::providers::until_cancelled;
-use crate::turn_context::{StreamServices, is_auto_retryable, utc_now_unix_ms};
+use crate::turn_context::{StreamServices, is_auto_retryable};
 
 /// Hydrated counters restored from SQLite when resuming an existing durable run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -25,6 +25,18 @@ pub(crate) struct RunMachineHydration {
     pub(crate) step_index: u32,
     pub(crate) run_step_seq: u32,
     pub(crate) total_cost: MoneyMicros,
+}
+
+impl RunMachineHydration {
+    pub(crate) fn from_run(storage: &StorageHandle, run: &AgentRunRecord) -> BistreResult<Self> {
+        let run_step_seq =
+            u32::try_from(storage.list_run_steps(&run.id)?.len()).unwrap_or(u32::MAX);
+        Ok(Self {
+            step_index: run.step_index,
+            run_step_seq,
+            total_cost: run.cost_micros,
+        })
+    }
 }
 
 /// Runtime adapter parameterized for primary (`DurableRun`) and subagent (`Helper`) loops.
@@ -148,7 +160,9 @@ pub(crate) async fn wait_persisted_backoff(
     retry: (Option<&BistreError>, u64, u32),
 ) -> RunEvent {
     let ((tid, run_id, scope, logged), (err, wait_ms, attempt)) = (target, retry);
-    let until = utc_now_unix_ms().saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX));
+    let until = svc
+        .now_unix_ms()
+        .saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX));
     if let Some(id) = run_id {
         let patch = AgentRunUpdate {
             status: Some(RunStatus::BackoffWait),
@@ -167,6 +181,13 @@ pub(crate) async fn wait_persisted_backoff(
             detail_code: Some(detail),
         };
         emit_logged(st, tx, Some(tid.to_owned()), ev);
+    }
+    if svc.advance_replay_clock(i64::try_from(wait_ms).unwrap_or(0)) {
+        return if cancel.load(Ordering::SeqCst) {
+            RunEvent::CancelRequested
+        } else {
+            RunEvent::BackoffElapsed
+        };
     }
     let wait = Duration::from_millis(wait_ms);
     svc.provider_backoff.note(scope, Instant::now(), wait);
