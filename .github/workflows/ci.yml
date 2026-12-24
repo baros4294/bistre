@@ -1601,6 +1601,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-

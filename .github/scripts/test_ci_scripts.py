@@ -3604,34 +3604,60 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 idx += 1
             return {"id": step_id, "if": if_expr, "uses": uses, "key": key, "paths": paths}
 
-        restores: dict[str, dict[str, object]] = {}
-        saves: list[dict[str, object]] = []
+        restores_by_job: dict[tuple[str, str], dict[str, object]] = {}
+        saves: list[tuple[str, dict[str, object]]] = []
+        current_job = ""
+        job_for_line: dict[int, str] = {}
+        in_jobs = False
+        for i, ln in enumerate(lines):
+            if ln == "jobs:":
+                in_jobs = True
+                continue
+            if in_jobs:
+                job_match = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", ln)
+                if job_match:
+                    current_job = job_match.group(1)
+            job_for_line[i] = current_job
+
         step_starts = [i for i, ln in enumerate(lines) if ln.startswith("      - name: ")]
         for pos, start in enumerate(step_starts):
             end = step_starts[pos + 1] if pos + 1 < len(step_starts) else len(lines)
             step_block = lines[start:end]
             cfg = parse_step_cache_config(step_block)
             uses = str(cfg["uses"])
+            job_name = job_for_line[start]
             if uses.startswith("actions/cache/restore@"):
                 self.assertTrue(cfg["id"], f"restore step at line {start + 1} missing id")
-                restores[str(cfg["id"])] = cfg
+                pair_key = (job_name, str(cfg["id"]))
+                self.assertNotIn(pair_key, restores_by_job, f"duplicate restore id {pair_key}")
+                restores_by_job[pair_key] = cfg
             elif uses.startswith("actions/cache/save@"):
-                saves.append(cfg)
+                saves.append((job_name, cfg))
 
-        self.assertGreaterEqual(len(saves), 3)
-        self.assertIn("gradle-cache", restores)
-        matched_ids: set[str] = set()
-        for save in saves:
+        self.assertGreaterEqual(len(saves), 4)
+        self.assertIn(("android-apk-verify", "gradle-cache"), restores_by_job)
+        self.assertIn(("android-emulator-perf", "gradle-cache"), restores_by_job)
+        saves_by_key: dict[str, dict[str, object]] = {}
+        for job_name, save in saves:
             match = re.search(r"steps\.([A-Za-z0-9_-]+)\.outputs\.cache-hit", str(save["if"]))
             self.assertIsNotNone(match, f"save step missing restore cache-hit guard: {save}")
             assert match is not None
             restore_id = match.group(1)
-            self.assertIn(restore_id, restores)
-            restore = restores[restore_id]
-            self.assertEqual(restore["paths"], save["paths"], f"path mismatch for {restore_id}")
-            self.assertEqual(restore["key"], save["key"], f"key mismatch for {restore_id}")
-            matched_ids.add(restore_id)
-        self.assertEqual(matched_ids, set(restores.keys()))
+            pair_key = (job_name, restore_id)
+            self.assertIn(pair_key, restores_by_job)
+            restore = restores_by_job[pair_key]
+            self.assertEqual(restore["paths"], save["paths"], f"path mismatch for {pair_key}")
+            self.assertEqual(restore["key"], save["key"], f"key mismatch for {pair_key}")
+            saves_by_key[str(save["key"])] = save
+
+        for pair_key, restore in restores_by_job.items():
+            restore_key = str(restore["key"])
+            self.assertIn(restore_key, saves_by_key, f"restore {pair_key} has no matching save key")
+            self.assertEqual(
+                restore["paths"],
+                saves_by_key[restore_key]["paths"],
+                f"cross-job path mismatch for {pair_key}",
+            )
 
     def test_android_unit_tests_tries_offline_on_exact_gradle_cache_hit(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
