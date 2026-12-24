@@ -13,11 +13,11 @@ use bistre_protocol::{
     RewindFileAction, RewindFilePreview, RewindPreview, RewindTarget,
 };
 use bistre_storage::StorageHandle;
-use cap_std::{ambient_authority, fs::Dir};
+use cap_std::fs::Dir;
 
 use crate::tools::secret_paths::{
     atomic_write_in_workspace, is_forbidden_secret_path, read_workspace_file_confined,
-    verify_no_reparse_ancestors,
+    verify_no_reparse_ancestors, verify_workspace_target_writable,
 };
 use crate::{
     fs_tools::ABSENT_FILE_DIGEST,
@@ -32,6 +32,13 @@ struct FilePlan {
     latest_agent_after: String,
     latest_seq: usize,
     checkpoint_ids: Vec<String>,
+}
+
+struct PreparedRestore<'a> {
+    plan: &'a FilePlan,
+    current_bytes: Option<Vec<u8>>,
+    current_digest: String,
+    target_bytes: Vec<u8>,
 }
 
 fn utf8_unified_diff(from: &[u8], to: &[u8]) -> Option<String> {
@@ -99,9 +106,8 @@ pub(crate) fn preview_workspace_rewind(
     })
 }
 
-/// Executes a multi-file rewind in reverse chronological order, capturing a pre-rewind safety
-/// snapshot before every disk write or unlink.
-pub(crate) fn execute_workspace_rewind(
+#[cfg(test)]
+fn execute_workspace_rewind(
     storage: &StorageHandle,
     workspace_root: &Path,
     thread_id: &str,
@@ -109,16 +115,76 @@ pub(crate) fn execute_workspace_rewind(
     overwrite_conflicts: &HashSet<String>,
     skip_paths: &HashSet<String>,
 ) -> BistreResult<RewindExecutionResult> {
-    if workspace_root.as_os_str().is_empty() {
-        return Ok(RewindExecutionResult::default());
-    }
-    let (plans, _) = build_file_plans(storage, thread_id, target)?;
-    let dir = Dir::open_ambient_dir(workspace_root, ambient_authority())
-        .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))?;
-    let mut res = RewindExecutionResult::default();
-    for plan in &plans {
+    execute_workspace_rewind_tracked(
+        storage,
+        workspace_root,
+        thread_id,
+        target,
+        overwrite_conflicts,
+        skip_paths,
+    )
+    .0
+}
+
+/// Executes a multi-file rewind in reverse chronological order with read-only preflight and
+/// reverse-order rollback on mid-apply failure, returning `(result, touched_files)`.
+pub(crate) fn execute_workspace_rewind_tracked(
+    storage: &StorageHandle,
+    workspace_root: &Path,
+    thread_id: &str,
+    target: &RewindTarget,
+    overwrite_conflicts: &HashSet<String>,
+    skip_paths: &HashSet<String>,
+) -> (BistreResult<RewindExecutionResult>, Vec<String>) {
+    let mut touched_files = Vec::new();
+    let result = (|| {
+        if workspace_root.as_os_str().is_empty() {
+            return Ok(RewindExecutionResult::default());
+        }
+        let (plans, _) = build_file_plans(storage, thread_id, target)?;
+        let (prepared, skipped_files) = preflight_workspace_rewind(
+            storage,
+            workspace_root,
+            &plans,
+            overwrite_conflicts,
+            skip_paths,
+        )?;
+        let dir = crate::fs_tools::open_root(workspace_root)?;
+        let mut res = RewindExecutionResult {
+            skipped_files,
+            ..Default::default()
+        };
+        let mut applied: Vec<&PreparedRestore<'_>> = Vec::with_capacity(prepared.len());
+        for entry in &prepared {
+            touched_files.push(entry.plan.file_path.clone());
+            match apply_prepared_file(storage, workspace_root, &dir, thread_id, entry) {
+                Ok(id) => {
+                    applied.push(entry);
+                    res.safety_checkpoint_ids.push(id);
+                    res.restored_files.push(entry.plan.file_path.clone());
+                }
+                Err(err) => {
+                    return Err(rollback_applied_files(workspace_root, &dir, &applied, err));
+                }
+            }
+        }
+        Ok(res)
+    })();
+    (result, touched_files)
+}
+
+fn preflight_workspace_rewind<'a>(
+    storage: &StorageHandle,
+    workspace_root: &Path,
+    plans: &'a [FilePlan],
+    overwrite_conflicts: &HashSet<String>,
+    skip_paths: &HashSet<String>,
+) -> BistreResult<(Vec<PreparedRestore<'a>>, Vec<String>)> {
+    let mut prepared = Vec::with_capacity(plans.len());
+    let mut skipped_files = Vec::new();
+    for plan in plans {
         if skip_paths.contains(&plan.file_path) {
-            res.skipped_files.push(plan.file_path.clone());
+            skipped_files.push(plan.file_path.clone());
             continue;
         }
         let (disk_bytes, digest) = read_disk_state(workspace_root, &plan.file_path)?;
@@ -128,19 +194,18 @@ pub(crate) fn execute_workspace_rewind(
         if digest == plan.earliest.before_blake3 {
             continue;
         }
-        let id = apply_single_file_restore(
-            storage,
-            workspace_root,
-            &dir,
-            thread_id,
+        let target_bytes = load_target_bytes(storage, &plan.earliest)?;
+        if plan.earliest.before_blake3 != ABSENT_FILE_DIGEST {
+            verify_workspace_target_writable(workspace_root, &plan.file_path)?;
+        }
+        prepared.push(PreparedRestore {
             plan,
-            disk_bytes.as_deref(),
-            &digest,
-        )?;
-        res.safety_checkpoint_ids.push(id);
-        res.restored_files.push(plan.file_path.clone());
+            current_bytes: disk_bytes,
+            current_digest: digest,
+            target_bytes,
+        });
     }
-    Ok(res)
+    Ok((prepared, skipped_files))
 }
 
 /// Chain-aware single-checkpoint rewind used by `tool_rewind_checkpoint`.
@@ -156,14 +221,15 @@ pub(crate) fn rewind_single_checkpoint(
     let target = RewindTarget::Checkpoint {
         checkpoint_id: cp.id,
     };
-    execute_workspace_rewind(
+    execute_workspace_rewind_tracked(
         storage,
         workspace_root,
         &cp.thread_id,
         &target,
         &empty,
         &empty,
-    )?;
+    )
+    .0?;
     Ok(cp.file_path)
 }
 
@@ -316,6 +382,9 @@ fn load_target_bytes(
     if earliest.before_blake3 == ABSENT_FILE_DIGEST {
         return Ok(Vec::new());
     }
+    if bistre_storage::fail_point_hit!("rewind_missing_target_blob") {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
     storage
         .get_checkpoint_blob(&earliest.id)?
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))
@@ -356,48 +425,72 @@ fn build_file_preview(
     }))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit workspace and disk snapshot inputs for single-file restore."
-)]
-fn apply_single_file_restore(
+fn apply_prepared_file(
     storage: &StorageHandle,
     workspace_root: &Path,
     dir: &Dir,
     thread_id: &str,
-    plan: &FilePlan,
-    disk_bytes: Option<&[u8]>,
-    digest: &str,
+    entry: &PreparedRestore<'_>,
 ) -> BistreResult<String> {
-    let target_absent = plan.earliest.before_blake3 == ABSENT_FILE_DIGEST;
-    let pre_bytes = load_target_bytes(storage, &plan.earliest)?;
+    let rel_path = &entry.plan.file_path;
+    let target_blake3 = &entry.plan.earliest.before_blake3;
     // Save pre-rewind safety snapshot BEFORE mutating disk so the user can undo this rewind.
     let safety = storage.save_workspace_checkpoint(
         thread_id.to_owned(),
         None,
         None,
-        plan.file_path.clone(),
-        digest.to_owned(),
-        plan.earliest.before_blake3.clone(),
-        disk_bytes.unwrap_or(&[]).to_vec(),
+        rel_path.clone(),
+        entry.current_digest.clone(),
+        target_blake3.clone(),
+        entry.current_bytes.as_deref().unwrap_or(&[]).to_vec(),
     )?;
-    if target_absent {
-        if disk_bytes.is_some() {
-            unlink_confined_file(workspace_root, Path::new(&plan.file_path))
+    bistre_storage::fail_point_bail!("rewind_apply_file");
+    bistre_storage::fail_point_bail!(&format!("rewind_apply_file:{rel_path}"));
+    if target_blake3 == ABSENT_FILE_DIGEST {
+        if entry.current_bytes.is_some() {
+            unlink_confined_file(workspace_root, Path::new(rel_path))
                 .map_err(|_| crate::tool_spill::err_internal("rewind_remove_failed"))?;
         }
         return Ok(safety.id);
     }
-    let _canon = verify_no_reparse_ancestors(workspace_root, &plan.file_path)?;
-    if let Some(parent) = Path::new(&plan.file_path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-    {
-        dir.create_dir_all(parent)
-            .map_err(|_| crate::tool_spill::err_internal("rewind_parent_create"))?;
-    }
-    atomic_write_in_workspace(workspace_root, dir, &plan.file_path, &pre_bytes)?;
+    let _canon = verify_no_reparse_ancestors(workspace_root, rel_path)?;
+    crate::fs_tools::create_parent(dir, rel_path)?;
+    atomic_write_in_workspace(workspace_root, dir, rel_path, &entry.target_bytes)?;
     Ok(safety.id)
+}
+
+fn rollback_applied_files(
+    workspace_root: &Path,
+    dir: &Dir,
+    applied: &[&PreparedRestore<'_>],
+    mut primary_err: BistreError,
+) -> BistreError {
+    let mut failed_count: usize = 0;
+    for entry in applied.iter().rev() {
+        let rel_path = &entry.plan.file_path;
+        let rb_res = match &entry.current_bytes {
+            Some(original_bytes) => {
+                atomic_write_in_workspace(workspace_root, dir, rel_path, original_bytes)
+            }
+            None => match unlink_confined_file(workspace_root, Path::new(rel_path)) {
+                Ok(()) => Ok(()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(_) => Err(crate::tool_spill::err_internal("rewind_rollback_remove")),
+            },
+        };
+        if let Err(rb_err) = rb_res {
+            failed_count = failed_count.saturating_add(1);
+            tracing::error!(file_path = %rel_path, error = ?rb_err, "rewind rollback failed");
+        }
+    }
+    if failed_count > 0 {
+        let base = primary_err
+            .detail_code
+            .as_deref()
+            .unwrap_or("rewind_apply_failed");
+        primary_err.detail_code = Some(format!("{base};rollback_failed={failed_count}"));
+    }
+    primary_err
 }
 
 #[cfg(test)]
