@@ -130,7 +130,7 @@ fn sse_tool_then_text(dialect: ProviderDialect, tool_name: &str, args: &Value) -
                 json!({"candidates":[{"content":{"role":"model","parts":[{"text":"All set."}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":140,"candidatesTokenCount":5}})
             ),
         ],
-        ProviderDialect::CustomOpenAi => Vec::new(),
+        ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => Vec::new(),
     }
 }
 

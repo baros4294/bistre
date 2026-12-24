@@ -358,7 +358,7 @@ pub fn dialect_supports_attachment_natively(
         return match dialect {
             ProviderDialect::GoogleGemini => true,
             ProviderDialect::OpenAi => basic,
-            ProviderDialect::Anthropic => false,
+            ProviderDialect::Anthropic | ProviderDialect::Unknown => false,
             ProviderDialect::CustomOpenAi => {
                 reads.is_some_and(|r| r.contains(Modality::Audio))
                     && (basic || (openrouter && extra))

@@ -113,7 +113,9 @@ fn build_synthetic_branch(node_count: usize) -> Vec<NodeRecord> {
                     Some(meta_val.to_string()),
                 )
             }
-            NodeRole::System | NodeRole::CompactionSummary => (String::new(), None),
+            NodeRole::System | NodeRole::CompactionSummary | NodeRole::Unknown => {
+                (String::new(), None)
+            }
         };
         nodes.push(NodeRecord {
             id: format!("n-{i:04}"),

@@ -291,6 +291,7 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
             wire(dialect, endpoint, body, options, None)
         }
         ProviderDialect::CustomOpenAi => wire(dialect, endpoint, make_compat(), options, None),
+        ProviderDialect::Unknown => wire(dialect, String::new(), Value::Null, options, None),
     }
 }
 

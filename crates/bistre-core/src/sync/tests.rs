@@ -523,3 +523,18 @@ async fn read_sync_get_response_handles_not_found_errors_and_size_cap() -> TestR
     );
     Ok(())
 }
+
+#[test]
+fn sync_config_unknown_backend_disables() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("sync_unknown.sqlite"))?;
+    storage.set_kv_meta(
+        "sync.snapshot_config_v1".to_owned(),
+        r#"{"backend":"future_cloud_v9","device_id":"dev-1"}"#.to_owned(),
+    )?;
+
+    let cfg = crate::sync::service::load_stored_config(&storage)?;
+    assert_eq!(cfg.backend, SyncBackendKind::Disabled);
+    assert_eq!(cfg.device_id, "dev-1");
+    Ok(())
+}

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset};
+use bistre_protocol::{MoneyMicros, ThreadMode, TrustPreset, UnattendedPolicy};
 
 fn seed_full_source_storage(
     src: &StorageHandle,
@@ -352,7 +352,7 @@ fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::E
         schedule_expr: "0 2 * * *".to_owned(),
         prompt: "Check repo".to_owned(),
         mode: ThreadMode::Plan,
-        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
         use_worktree: true,
         enabled: true,
         next_run_ms: 0,
@@ -377,7 +377,7 @@ fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::E
         }),
         ("unattended_policy", |b| {
             if let Some(j) = b.schedules.first_mut() {
-                j.unattended_policy = bistre_protocol::UnattendedPolicy::SandboxWorktreeAuto;
+                j.unattended_policy = UnattendedPolicy::SandboxWorktreeAuto;
             }
         }),
         ("mode", |b| {
@@ -454,4 +454,92 @@ fn v2_import_guards_assistant_mcp_fields() -> Result<(), Box<dyn std::error::Err
         }),
     ];
     assert_bundle_mutations_guarded(&storage, &exported, &mutations)
+}
+
+#[test]
+fn v2_bundle_unknown_enums_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
+    let dst_dir = tempfile::tempdir()?;
+    let dst = StorageHandle::open(dst_dir.path().join("bistre.sqlite"))?;
+    let mut bundle: Value = serde_json::from_str(&export_settings_json(&dst)?)?;
+    if let Some(settings) = bundle.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.insert(
+            "trust_preset".to_owned(),
+            Value::String("future_trust".to_owned()),
+        );
+        settings.insert(
+            "unattended_policy".to_owned(),
+            Value::String("future_policy".to_owned()),
+        );
+    }
+    if let Some(obj) = bundle.as_object_mut() {
+        obj.insert(
+            "assistants".to_owned(),
+            serde_json::json!([{
+                "id": "asst-future",
+                "name": "Future Assistant",
+                "role_subtitle": "desc",
+                "system_prompt": "Be safe.",
+                "default_mode": "future_mode",
+                "badge_code": "FA",
+                "icon_slug": "assistant",
+                "default_provider_id": "",
+                "default_model_id": "",
+                "temperature_milli": null,
+                "max_output_tokens": null,
+                "top_p_milli": null,
+                "is_builtin": false,
+                "created_at_ms": 1,
+                "tool_overrides": {
+                    "trust_preset": "future_override_trust"
+                }
+            }]),
+        );
+        obj.insert(
+            "schedules".to_owned(),
+            serde_json::json!([{
+                "id": "cron-future",
+                "name": "Nightly",
+                "workspace_id": "",
+                "assistant_id": "asst-future",
+                "schedule_expr": "0 3 * * *",
+                "prompt": "Check status",
+                "mode": "future_cron_mode",
+                "unattended_policy": "future_cron_policy",
+                "use_worktree": false,
+                "enabled": false,
+                "next_run_ms": 0,
+                "last_run_id": null,
+                "last_status": "idle"
+            }]),
+        );
+    }
+
+    let raw = bundle.to_string();
+    let blocked = import_settings_json(&dst, &raw, false)
+        .err()
+        .ok_or("expected confirmation guard when bundle introduces assistants/schedules")?;
+    assert_eq!(blocked.key, DiagnosticKey::ImportLoosensSafety);
+
+    let imported = import_settings_json(&dst, &raw, true)?;
+    assert_eq!(imported.trust_preset, TrustPreset::Strict);
+    assert_eq!(imported.unattended_policy, UnattendedPolicy::PauseAndNotify);
+
+    let assts = dst.list_assistants()?;
+    let asst = assts
+        .iter()
+        .find(|a| a.id == "asst-future")
+        .ok_or("missing imported assistant")?;
+    assert_eq!(asst.default_mode, ThreadMode::Act);
+    let ov = crate::assistant_tools::load_assistant_tool_overrides(&dst, "asst-future")?
+        .ok_or("missing assistant overrides")?;
+    assert_eq!(ov.trust_preset, Some(TrustPreset::Strict));
+
+    let crons = dst.list_cron_jobs()?;
+    let cron = crons
+        .iter()
+        .find(|c| c.id == "cron-future")
+        .ok_or("missing imported cron job")?;
+    assert_eq!(cron.mode, ThreadMode::Act);
+    assert_eq!(cron.unattended_policy, UnattendedPolicy::PauseAndNotify);
+    Ok(())
 }

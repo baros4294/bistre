@@ -1,4 +1,10 @@
+#[cfg(target_os = "linux")]
+use super::secret_service::*;
 use super::*;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use zbus::zvariant::OwnedObjectPath;
 
 #[test]
 fn canonical_vault_dir_key_normalizes_trailing_slashes_and_dot_segments()
@@ -223,5 +229,51 @@ fn emit_degraded_vault_diagnostic_only_emits_for_non_unlocked_vaults()
             detail_code: Some(ref code),
         } if code == "vault_corrupt_json"
     ));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prompt_path_distinguishes_root_from_prompt() {
+    assert!(!is_prompt_path("/"));
+    assert!(!is_prompt_path(""));
+    assert!(is_prompt_path("/org/freedesktop/secrets/prompt/p1"));
+    assert!(parse_prompt_completed(false).is_ok());
+    assert!(parse_prompt_completed(true).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn parse_secret_payload_validates_plain_blob() -> Result<(), Box<dyn std::error::Error>> {
+    let session = OwnedObjectPath::try_from("/org/freedesktop/secrets/session/s1")?;
+    let raw_key = [0x5Au8; 32];
+    let parsed = parse_secret_payload((
+        session.clone(),
+        Vec::new(),
+        raw_key.to_vec(),
+        SECRET_CONTENT_TYPE.to_owned(),
+    ))?;
+    assert_eq!(parsed.as_slice(), &raw_key);
+    let vault_key = VaultKey::from_slice(&parsed)?;
+    assert_eq!(vault_key.as_bytes(), &raw_key);
+
+    assert!(
+        parse_secret_payload((
+            session.clone(),
+            vec![1, 2, 3],
+            raw_key.to_vec(),
+            SECRET_CONTENT_TYPE.to_owned(),
+        ))
+        .is_err()
+    );
+    assert!(
+        parse_secret_payload((
+            session,
+            Vec::new(),
+            Vec::new(),
+            SECRET_CONTENT_TYPE.to_owned(),
+        ))
+        .is_err()
+    );
     Ok(())
 }
