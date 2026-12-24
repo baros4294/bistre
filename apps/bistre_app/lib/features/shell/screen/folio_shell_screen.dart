@@ -83,7 +83,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'sidebar': _toggleSidebarAdaptive,
       'settings': c.openSettings,
       'shortcuts': () =>
-          c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts'),
+          c.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
       'find_in_chat': _openSearchAndFocus,
       'search': _toggleGlobalSearch,
       'stop_reply': () => c.isStreaming ? unawaited(c.cancelStreaming()) : null,

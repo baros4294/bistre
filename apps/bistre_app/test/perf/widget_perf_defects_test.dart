@@ -634,7 +634,9 @@ void main() {
       't:lt-o:l',
     ]);
 
-    ctrl.prefs.uiPrefs = ctrl.prefs.uiPrefs.copyWith(showChatListDates: false);
+    ctrl.prefs.uiPrefs = ctrl.prefs.uiPrefs.copyWith(
+      chatDensity: ChatDensity.compact,
+    );
     final noDates = resolve();
     expect(noDates.whereType<ChatListHeader>(), isEmpty);
     expect(

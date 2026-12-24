@@ -11,7 +11,6 @@ const int kSettingsSearchCollapsedLimit = 3;
 
 /// Disclosure group identifiers auto-expanded when navigating to a hidden setting.
 abstract final class SettingsDisclosureIds {
-  static const String moreDisplay = 'more_display';
   static const String mcpRegistry = 'mcp_registry';
   static const String diagnosticLog = 'diagnostic_log';
 }
@@ -88,14 +87,14 @@ const Map<String, L10nKey> _kDescriptions = {
   'updates.sync': L10nKey.settingsSyncSubtitle,
 };
 
+const _gen = SettingsTab.general;
+const _u = SettingsTab.appearance;
 const _p = SettingsTab.providers;
 const _a = SettingsTab.assistants;
 const _j = SettingsTab.projects;
-const _u = SettingsTab.appearance;
 const _t = SettingsTab.trust;
 const _g = SettingsTab.agent;
-const _s = SettingsTab.updates;
-const _md = SettingsDisclosureIds.moreDisplay;
+const _d = SettingsTab.data;
 const _desk = SettingsSearchPlatform.desktop;
 const _dnw = SettingsSearchPlatform.desktopNonWayland;
 const _win = SettingsSearchPlatform.windows;
@@ -154,8 +153,59 @@ class SettingsSearchMatch {
   final int rank;
 }
 
-/// Complete declarative registry of searchable controls across all 7 settings tabs.
+/// Complete declarative registry of searchable controls across all 8 settings tabs.
 final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
+  ..._e(_gen, 'general', 'appearance.', const [
+    ('profile_name', L10nKey.settingsProfileName),
+    ('profile_avatar', L10nKey.settingsProfileAvatar),
+    ('language', L10nKey.settingsLanguageHeading),
+    ('enter_sends', L10nKey.settingsAppearanceEnterSends),
+  ]),
+  ..._e(_gen, 'shortcuts', 'appearance.', const [
+    ('shortcuts', L10nKey.settingsTabShortcuts),
+    ('shortcuts.quick_entry', L10nKey.shortcutsQuickEntry),
+  ]),
+  ..._e(_gen, 'general', 'appearance.prefs.', const [
+    ('message_nav', L10nKey.settingsPrefsMessageNav),
+    ('render_user_md', L10nKey.settingsPrefsRenderUserMd),
+    ('render_math', L10nKey.settingsPrefsRenderMath),
+    ('collapse_code', L10nKey.settingsPrefsCollapseCode),
+    ('collapse_thinking', L10nKey.settingsPrefsCollapseThinking),
+    ('confirm_regenerate', L10nKey.settingsPrefsConfirmRegenerate),
+    ('collapse_long', L10nKey.settingsPrefsCollapseLong),
+    ('follow_replies', L10nKey.settingsPrefsFollowReplies),
+    ('new_chat_launch', L10nKey.settingsPrefsNewChatOnLaunch),
+    ('new_chat_assistant', L10nKey.settingsPrefsNewChatOnAssistant),
+    ('new_chat_delete', L10nKey.settingsPrefsNewChatAfterDelete),
+    ('confirm_delete', L10nKey.settingsPrefsConfirmDelete),
+  ]),
+  ..._e(_gen, 'general', 'appearance.desktop.', const [
+    ('notify', L10nKey.settingsDesktopNotify),
+    ('notify_approval', L10nKey.settingsDesktopNotifyApproval),
+    ('notify_failure', L10nKey.settingsDesktopNotifyFailure),
+    ('notify_sound', L10nKey.settingsDesktopNotifySound),
+    ('run_startup', L10nKey.settingsDesktopRunStartup),
+    ('system_tray', L10nKey.settingsDesktopSystemTray),
+  ]),
+  ..._e(_u, 'appearance', 'appearance.', const [
+    ('theme', L10nKey.settingsAppearanceTheme),
+    ('theme_presets', L10nKey.settingsAppearanceThemePresets),
+    ('accent', L10nKey.settingsAppearanceAccent),
+    ('prose_font', L10nKey.settingsAppearanceProseFont),
+    ('mono_font', L10nKey.settingsAppearanceMonoFont),
+    ('font_size', L10nKey.settingsAppearanceFontSize),
+    ('line_spacing', L10nKey.settingsAppearanceLineSpacing),
+    ('reading_width', L10nKey.settingsAppearanceReadingWidthLabel),
+    ('layout', L10nKey.settingsAppearanceLayout),
+    ('chat_density', L10nKey.settingsAppearanceChatDensity),
+    ('code_wrap', L10nKey.settingsAppearanceCodeWrap),
+    ('show_tokens', L10nKey.settingsAppearanceShowTokens),
+    ('motion', L10nKey.settingsAppearanceMotion),
+    ('custom_surfaces', L10nKey.settingsAppearanceCustomizeSurfaces),
+  ]),
+  ..._e(_u, 'custom_surfaces', 'appearance.prefs.', const [
+    ('syntax_theme', L10nKey.settingsPrefsSyntaxTheme),
+  ]),
   ..._e(_p, 'provider', 'providers.', const [
     ('enabled', L10nKey.providerEnabledToggle),
     ('name', L10nKey.providerFieldName),
@@ -189,60 +239,6 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('name', L10nKey.settingsAssistantsNameLabel),
     ('folder', L10nKey.settingsProjectsFolder),
     ('instructions', L10nKey.settingsProjectsInstructions),
-  ]),
-  ..._e(_u, 'appearance', 'appearance.', const [
-    ('prose_font', L10nKey.settingsAppearanceProseFont),
-    ('mono_font', L10nKey.settingsAppearanceMonoFont),
-    ('font_size', L10nKey.settingsAppearanceFontSize),
-    ('line_spacing', L10nKey.settingsAppearanceLineSpacing),
-    ('reading_width', L10nKey.settingsAppearanceReadingWidthLabel),
-    ('profile_name', L10nKey.settingsProfileName),
-    ('profile_avatar', L10nKey.settingsProfileAvatar),
-    ('language', L10nKey.settingsLanguageHeading),
-    ('theme', L10nKey.settingsAppearanceTheme),
-    ('theme_presets', L10nKey.settingsAppearanceThemePresets),
-    ('accent', L10nKey.settingsAppearanceAccent),
-    ('layout', L10nKey.settingsAppearanceLayout),
-    ('code_wrap', L10nKey.settingsAppearanceCodeWrap),
-    ('show_tokens', L10nKey.settingsAppearanceShowTokens),
-    ('motion', L10nKey.settingsAppearanceMotion),
-    ('enter_sends', L10nKey.settingsAppearanceEnterSends),
-  ]),
-  ..._e(_u, 'more_display', 'appearance.prefs.', const [
-    ('message_nav', L10nKey.settingsPrefsMessageNav),
-    ('show_model_icon', L10nKey.settingsPrefsShowModelIcon),
-    ('show_model_name', L10nKey.settingsPrefsShowModelName),
-    ('show_provider_model', L10nKey.settingsPrefsShowProviderModel),
-    ('show_thinking', L10nKey.settingsPrefsShowThinking),
-    ('show_tools', L10nKey.settingsPrefsShowTools),
-    ('show_chat_dates', L10nKey.settingsPrefsShowChatDates),
-    ('show_timestamps', L10nKey.settingsPrefsShowTimestamps),
-    ('show_user_name', L10nKey.settingsPrefsShowUserName),
-    ('show_sent_files', L10nKey.settingsPrefsShowSentFiles),
-    ('render_user_md', L10nKey.settingsPrefsRenderUserMd),
-    ('render_math', L10nKey.settingsPrefsRenderMath),
-    ('collapse_code', L10nKey.settingsPrefsCollapseCode),
-    ('syntax_theme', L10nKey.settingsPrefsSyntaxTheme),
-    ('collapse_thinking', L10nKey.settingsPrefsCollapseThinking),
-    ('confirm_regenerate', L10nKey.settingsPrefsConfirmRegenerate),
-    ('collapse_long', L10nKey.settingsPrefsCollapseLong),
-    ('follow_replies', L10nKey.settingsPrefsFollowReplies),
-    ('new_chat_launch', L10nKey.settingsPrefsNewChatOnLaunch),
-    ('new_chat_assistant', L10nKey.settingsPrefsNewChatOnAssistant),
-    ('new_chat_delete', L10nKey.settingsPrefsNewChatAfterDelete),
-    ('confirm_delete', L10nKey.settingsPrefsConfirmDelete),
-  ], _md),
-  ..._e(_u, 'more_display', 'appearance.desktop.', const [
-    ('notify', L10nKey.settingsDesktopNotify),
-    ('notify_approval', L10nKey.settingsDesktopNotifyApproval),
-    ('notify_failure', L10nKey.settingsDesktopNotifyFailure),
-    ('notify_sound', L10nKey.settingsDesktopNotifySound),
-    ('run_startup', L10nKey.settingsDesktopRunStartup),
-    ('system_tray', L10nKey.settingsDesktopSystemTray),
-  ], _md),
-  ..._e(_u, 'shortcuts', 'appearance.', const [
-    ('shortcuts', L10nKey.settingsTabShortcuts),
-    ('shortcuts.quick_entry', L10nKey.shortcutsQuickEntry),
   ]),
   ..._e(_t, 'budget', 'trust.', const [
     ('unlimited', L10nKey.settingsBudgetUnlimitedToggle),
@@ -282,16 +278,18 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
   ..._e(_g, 'memory', 'agent.', const [
     ('memory', L10nKey.memoryTitle),
     ('automations', L10nKey.automationsTitle),
+  ]),
+  ..._e(_g, 'skills', 'agent.', const [
     ('skills', L10nKey.skillsTitle),
     ('app_skills', L10nKey.skillsAppTitle),
   ]),
-  ..._e(_s, 'updates', 'updates.', const [
+  ..._e(_d, 'updates', 'updates.', const [
     ('current_version', L10nKey.settingsOtaCurrentVersion),
     ('auto_check', L10nKey.settingsOtaAutoCheck),
     ('channel', L10nKey.settingsOtaChannel),
     ('feed_url', L10nKey.settingsOtaFeedUrl),
   ]),
-  ..._e(_s, 'storage', 'updates.', const [
+  ..._e(_d, 'storage', 'updates.', const [
     ('export_chats', L10nKey.settingsStorageChatsDataLabel),
     ('export_settings', L10nKey.settingsStorageSettingsDataLabel),
     ('data_dir', L10nKey.settingsStorageDataDir),
@@ -301,8 +299,8 @@ final List<SettingsSearchEntry> kSettingsSearchRegistry = List.unmodifiable([
     ('diagnostic_log', L10nKey.settingsStorageAppLogTitle),
     ('diagnostic_log_clear', L10nKey.settingsStorageAppLogClear),
     ('file_manager', L10nKey.settingsStorageFileManagerTitle),
-    ('sync', L10nKey.settingsSyncTitle),
   ]),
+  ..._e(_d, 'sync', 'updates.', const [('sync', L10nKey.settingsSyncTitle)]),
 ]);
 
 /// Looks up a registered control by its [anchorKey], or null if unregistered.

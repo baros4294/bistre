@@ -122,16 +122,13 @@ class _CommandPaletteState extends State<CommandPalette>
       act(BistreUiIcon.sidebar, L10nKey.paletteSplitView, ctrl.toggleSplitView),
       act(
         BistreUiIcon.download,
-        L10nKey.settingsTabUpdates,
-        () => ctrl.openSettings(SettingsTab.updates),
+        L10nKey.settingsSubtabUpdatesUpdates,
+        () => ctrl.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
       ),
       act(
         BistreUiIcon.keyboard,
         L10nKey.shortcutShortcuts,
-        () => ctrl.openSettingsAt(
-          SettingsTab.appearance,
-          sectionKey: 'shortcuts',
-        ),
+        () => ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts'),
         'shortcuts',
       ),
       if (ctrl.activeThread != null)

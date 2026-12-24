@@ -213,12 +213,9 @@ Future<FolioController> pumpAppearancePreview(
   await ctrl.bootstrap('memory');
   await pumpThemed(
     tester,
-    CustomScrollView(
-      slivers: [
-        Builder(
-          builder: (ctx) => buildAppearancePreferencesExtraSliver(ctx, ctrl),
-        ),
-      ],
+    Builder(
+      builder: (ctx) =>
+          ListView(children: buildGeneralPreferenceSections(ctx, ctrl)),
     ),
     settle: true,
   );

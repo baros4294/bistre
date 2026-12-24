@@ -184,7 +184,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
 
   static const _p = SettingsTab.providers,
       _a = SettingsTab.agent,
-      _u = SettingsTab.updates,
+      _u = SettingsTab.data,
       _t = SettingsTab.trust;
   static const _prov = L10nKey.settingsTabProviders,
       _providersTab = (_prov, _p, null),

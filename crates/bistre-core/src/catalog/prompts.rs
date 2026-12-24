@@ -59,6 +59,7 @@ fn validate_prompt(mut p: PromptTemplateRecord) -> BistreResult<PromptTemplateRe
 }
 
 /// Companion RPC table for [`EnginePromptClient`] methods dispatched over daemon IPC.
+#[cfg(feature = "desktop-ipc")]
 macro_rules! with_prompt_rpc_table {
     ($callback:ident) => {
         $callback! {
@@ -67,6 +68,7 @@ macro_rules! with_prompt_rpc_table {
         }
     };
 }
+#[cfg(feature = "desktop-ipc")]
 pub(crate) use with_prompt_rpc_table;
 
 macro_rules! prompt_trait_and_impl { ($($t:tt)*) => { crate::engine::engine_impl::companion_engine_trait!(EnginePromptClient; $($t)*); }; }

@@ -357,7 +357,7 @@ void registerQuickAskTests() {
       final mainChat = gw.seedThread(title: 'Main Chat', updatedAtMs: 1000);
       await withShell(tester, gw: gw, (s) async {
         final ctrl = s.controller;
-        ctrl.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        ctrl.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts');
         await tester.pumpAndSettle();
         BistreQuickAskHost.quickEntryUnsupported.value = true;
         await tester.pumpAndSettle();
