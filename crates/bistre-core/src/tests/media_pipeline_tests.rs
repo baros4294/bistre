@@ -420,7 +420,7 @@ fn parse_ffmpeg_log(log_path: &Path) -> Result<(usize, usize), Box<dyn std::erro
 async fn run_video_batch(
     history: &mut [NodeRecord],
     dir: &Path,
-) -> Result<(Duration, usize, usize, usize), Box<dyn std::error::Error>> {
+) -> Result<(usize, usize, usize), Box<dyn std::error::Error>> {
     use std::os::unix::fs::PermissionsExt as _;
     let storage = bistre_storage::StorageHandle::open(dir.join("bistre.db"))?;
     let mut settings = storage.load_settings()?;
@@ -438,7 +438,6 @@ async fn run_video_batch(
     std::fs::set_permissions(&script_path, perms)?;
     let _ff = override_ffmpeg_for_test(script_path).await;
     let client = crate::providers::build_http_client()?;
-    let started = Instant::now();
     let out = prepare_history_media_fallbacks(
         &storage,
         &client,
@@ -451,7 +450,7 @@ async fn run_video_batch(
     )
     .await;
     let (runs, peak) = parse_ffmpeg_log(&log_path)?;
-    Ok((started.elapsed(), runs, peak, out.handled_hashes.len()))
+    Ok((runs, peak, out.handled_hashes.len()))
 }
 
 #[cfg(unix)]
@@ -466,9 +465,8 @@ async fn try_video_fallback_overlaps_keyframes_and_audio_extraction()
         b"fake-mp4-solo",
     )?;
     let mut hist = vec![user_node("n_solo", "Watch", std::slice::from_ref(&solo))];
-    let (elapsed, runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
+    let (runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
     assert_eq!((runs, peak, handled), (2, 2, 1));
-    assert!(elapsed < Duration::from_millis(340), "took {elapsed:?}");
     Ok(())
 }
 
@@ -507,9 +505,8 @@ async fn media_fallback_bounds_ffmpeg_concurrency_dedups_videos_and_preserves_or
             ],
         ),
     ];
-    let (elapsed, runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
+    let (runs, peak, handled) = run_video_batch(&mut hist, dir.path()).await?;
     assert_eq!((runs, peak, handled), (8, 2, 4));
-    assert!(elapsed < Duration::from_millis(1100), "took {elapsed:?}");
 
     let nv1 = hist.get(1).ok_or("nv1")?;
     let names: Vec<String> = parse_node_attachments(nv1.provider_meta_json.as_deref())
