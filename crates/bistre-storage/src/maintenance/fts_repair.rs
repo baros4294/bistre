@@ -146,40 +146,41 @@ fn fts_corrupt(detail: String) -> BistreError {
 }
 
 /// Read-only FTS5 manifest check: verifies virtual table existence, all sync triggers in
-/// `sqlite_master`, and row-count parity against each backing table via `{table}_docsize`.
+/// `sqlite_master`, and row-count parity against each backing table via `{table}_docsize`
+/// inside a single deferred read transaction snapshot.
 pub(crate) fn verify_fts5_read_only(conn: &Connection) -> BistreResult<()> {
     const TRIGGER_SQL: &str =
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)";
-    for entry in &FTS5_MANIFEST {
-        if !fts_table_exists(conn, entry.backing_table)? {
-            continue;
-        }
-        if !fts_table_exists(conn, entry.table)? {
-            return Err(fts_corrupt(format!("fts5_missing_table:{}", entry.table)));
-        }
-        for trigger in entry.trigger_names {
-            if !query_exists(conn, TRIGGER_SQL, trigger)? {
-                return Err(fts_corrupt(format!("fts5_missing_trigger:{trigger}")));
-            }
-        }
-        let backing_count: i64 = crate::query_one(
-            conn,
-            &format!("SELECT COUNT(*) FROM {}", entry.backing_table),
-            [],
-            |r| r.get(0),
-        )?;
-        let fts_count: i64 = crate::query_one(
-            conn,
-            &format!("SELECT COUNT(*) FROM {}_docsize", entry.table),
+    let tx = conn
+        .is_autocommit()
+        .then(|| conn.unchecked_transaction().map_err(map_sqlite_err))
+        .transpose()?;
+    let read_conn: &Connection = tx.as_deref().unwrap_or(conn);
+    let count_rows = |table: &str| -> BistreResult<i64> {
+        crate::query_one(
+            read_conn,
+            &format!("SELECT COUNT(*) FROM {table}"),
             [],
             |r| r.get(0),
         )
-        .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
-        let drifted = if entry.external_content {
-            backing_count != fts_count
-        } else {
-            fts_count > backing_count
-        };
+    };
+    for entry in &FTS5_MANIFEST {
+        if !fts_table_exists(read_conn, entry.backing_table)? {
+            continue;
+        }
+        if !fts_table_exists(read_conn, entry.table)? {
+            return Err(fts_corrupt(format!("fts5_missing_table:{}", entry.table)));
+        }
+        for trigger in entry.trigger_names {
+            if !query_exists(read_conn, TRIGGER_SQL, trigger)? {
+                return Err(fts_corrupt(format!("fts5_missing_trigger:{trigger}")));
+            }
+        }
+        let backing_count = count_rows(entry.backing_table)?;
+        let fts_count = count_rows(&format!("{}_docsize", entry.table))
+            .map_err(|_| fts_corrupt(format!("fts5_docsize_unreadable:{}", entry.table)))?;
+        let drifted = (entry.external_content && backing_count != fts_count)
+            || (!entry.external_content && fts_count > backing_count);
         if drifted {
             return Err(fts_corrupt(format!("fts5_row_count_drift:{}", entry.table)));
         }
