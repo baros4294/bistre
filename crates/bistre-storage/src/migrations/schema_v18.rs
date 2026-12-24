@@ -8,7 +8,8 @@ use bistre_protocol::BistreResult;
 use rusqlite::{Connection, Transaction, params};
 
 use crate::StorageHandle;
-use crate::durability::map_sqlite_err;
+use crate::durability::exec_batch;
+use crate::thread_repo::exec_cached;
 
 const SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL: &str = "CREATE TABLE IF NOT EXISTS tool_execution_intents (run_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, replay_safe INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (run_id, tool_call_id)); CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);";
 
@@ -62,8 +63,7 @@ pub struct ToolExecutionIntent {
 
 /// Applies the idempotent `v17 -> v18` migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v17_to_v18_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL)
-        .map_err(map_sqlite_err)
+    exec_batch(tx, SCHEMA_V18_TOOL_EXECUTION_INTENTS_SQL)
 }
 
 fn map_tool_intent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolExecutionIntent> {
@@ -86,12 +86,12 @@ pub(crate) fn recover_tool_intents_in_tx(
     tx: &Transaction<'_>,
     now_ms: i64,
 ) -> BistreResult<(u32, Vec<ToolExecutionIntent>)> {
-    let indeterminate = crate::thread_repo::exec_cached(
+    let indeterminate = exec_cached(
         tx,
         "UPDATE tool_execution_intents SET state = 'indeterminate', updated_at_ms = ?1 WHERE state = 'executing' AND replay_safe = 0",
         [now_ms],
     )?;
-    crate::thread_repo::exec_cached(
+    exec_cached(
         tx,
         "UPDATE tool_execution_intents SET state = 'failed', updated_at_ms = ?1 WHERE state = 'pending' AND replay_safe = 0",
         [now_ms],
@@ -104,17 +104,16 @@ pub(crate) fn recover_tool_intents_in_tx(
     )?;
     if replayable
         .iter()
-        .any(|intent| intent.state == ToolIntentState::Executing)
+        .any(|i| i.state == ToolIntentState::Executing)
     {
-        crate::thread_repo::exec_cached(
+        exec_cached(
             tx,
             "UPDATE tool_execution_intents SET state = 'pending', updated_at_ms = ?1 WHERE state = 'executing' AND replay_safe = 1",
             [now_ms],
         )?;
-        for intent in &mut replayable {
-            if intent.state == ToolIntentState::Executing {
-                intent.state = ToolIntentState::Pending;
-                intent.updated_at_ms = now_ms;
+        for i in &mut replayable {
+            if i.state == ToolIntentState::Executing {
+                (i.state, i.updated_at_ms) = (ToolIntentState::Pending, now_ms);
             }
         }
     }
@@ -125,7 +124,7 @@ pub(crate) fn upsert_tool_intent_on(
     conn: &Connection,
     intent: &ToolExecutionIntent,
 ) -> BistreResult<()> {
-    crate::thread_repo::exec_cached(
+    exec_cached(
         conn,
         "INSERT INTO tool_execution_intents (run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(run_id, tool_call_id) DO UPDATE SET idempotency_key = excluded.idempotency_key, replay_safe = excluded.replay_safe, state = excluded.state, updated_at_ms = excluded.updated_at_ms",
         params![intent.run_id, intent.tool_call_id, intent.idempotency_key, i64::from(intent.replay_safe), intent.state.as_str(), intent.updated_at_ms],
@@ -140,7 +139,7 @@ pub(crate) fn transition_tool_intent_on(
     state: ToolIntentState,
     now_ms: i64,
 ) -> BistreResult<bool> {
-    crate::thread_repo::exec_cached(
+    exec_cached(
         conn,
         "UPDATE tool_execution_intents SET state = ?3, updated_at_ms = ?4 WHERE run_id = ?1 AND tool_call_id = ?2",
         params![run_id, tool_call_id, state.as_str(), now_ms],
