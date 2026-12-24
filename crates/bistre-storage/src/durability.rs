@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, restrict_file_permissions};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, ensure_private_dir, restrict_file_permissions,
+};
 pub use bistre_protocol::{
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
     StorageErrorKind, classify_storage_error, format_exported_thread_json, sanitize_portable_meta,
@@ -38,37 +40,16 @@ pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError
     )
 }
 
-fn set_pragma<V: rusqlite::types::ToSql>(
-    conn: &Connection,
-    name: &str,
-    value: V,
-) -> BistreResult<()> {
-    conn.pragma_update(None, name, value)
-        .map_err(map_sqlite_err)
-}
-
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
-    set_pragma(conn, "busy_timeout", 5000_i64)?;
-    set_pragma(conn, "foreign_keys", "ON")?;
-    set_pragma(conn, "temp_store", "MEMORY")?;
-    match role {
-        ConnectionRole::ReadWrite => {
-            set_pragma(conn, "journal_mode", "WAL")?;
-            // `FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
-            set_pragma(conn, "synchronous", "FULL")?;
-            set_pragma(conn, "journal_size_limit", 8_388_608_i64)?;
-            set_pragma(conn, "wal_autocheckpoint", 1000_i64)?;
-            set_pragma(conn, "secure_delete", "ON")?;
-            set_pragma(conn, "recursive_triggers", "ON")?;
-            set_pragma(conn, "cache_size", -8000_i64)?;
-        }
-        ConnectionRole::ReadOnly => {
-            set_pragma(conn, "query_only", "ON")?;
-            set_pragma(conn, "cache_size", -2000_i64)?;
-        }
-    }
-    Ok(())
+    // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
+    const RW_SQL: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = -8000;";
+    const RO_SQL: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = -2000;";
+    conn.execute_batch(match role {
+        ConnectionRole::ReadWrite => RW_SQL,
+        ConnectionRole::ReadOnly => RO_SQL,
+    })
+    .map_err(map_sqlite_err)
 }
 
 /// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
@@ -76,6 +57,13 @@ pub(crate) fn open_configured_writer(
     db_path: &Path,
     create_if_missing: bool,
 ) -> BistreResult<Connection> {
+    if create_if_missing
+        && let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty())
+    {
+        ensure_private_dir(parent).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "create_storage_dir")
+        })?;
+    }
     let conn = open_writer_connection(db_path, create_if_missing)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
     conn.set_prepared_statement_cache_capacity(64);
@@ -123,38 +111,34 @@ pub(crate) fn query_exists(conn: &Connection, sql: &str, arg: &str) -> BistreRes
     reason = "Passed directly as Result::map_err callback."
 )]
 pub fn map_sqlite_err(err: SqlErr) -> BistreError {
-    let corrupt =
-        || BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
+    let detail = |k, d: &str| BistreError::with_detail(k, d);
+    let corrupt = || detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_CORRUPT);
     match err {
-        SqlErr::SqliteFailure(ffi_err, _) => match ffi_err.code {
-            ErrorCode::DiskFull => {
-                BistreError::with_detail(DiagnosticKey::StorageDiskFull, "sqlite_full")
-            }
-            ErrorCode::ReadOnly => {
-                BistreError::with_detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY)
-            }
+        SqlErr::SqliteFailure(e, _) => match e.code {
+            ErrorCode::DiskFull => detail(DiagnosticKey::StorageDiskFull, "sqlite_full"),
+            ErrorCode::ReadOnly => detail(DiagnosticKey::StorageIoError, STORAGE_DETAIL_READONLY),
             // SQLITE_CORRUPT_VTAB (267): FTS5 virtual table corruption, distinct from canonical DB.
-            ErrorCode::DatabaseCorrupt if ffi_err.extended_code == 267 => {
+            ErrorCode::DatabaseCorrupt if e.extended_code == 267 => {
                 BistreError::new(DiagnosticKey::StorageSearchIndexCorrupt)
             }
             ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => corrupt(),
-            ErrorCode::SystemIoFailure => BistreError::with_detail(
+            ErrorCode::SystemIoFailure => detail(
                 DiagnosticKey::StorageIoError,
-                format!("sqlite_{}", ffi_err.extended_code),
+                &format!("sqlite_{}", e.extended_code),
             ),
             ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => {
                 BistreError::new(DiagnosticKey::StorageBusy)
             }
-            _ => BistreError::with_detail(
+            _ => detail(
                 DiagnosticKey::InternalError,
-                format!("sqlite_{}", ffi_err.extended_code),
+                &format!("sqlite_{}", e.extended_code),
             ),
         },
         SqlErr::FromSqlConversionFailure(..)
         | SqlErr::InvalidColumnType(..)
         | SqlErr::IntegralValueOutOfRange(..)
         | SqlErr::Utf8Error(..) => corrupt(),
-        _ => BistreError::with_detail(DiagnosticKey::InternalError, "sqlite_error"),
+        _ => detail(DiagnosticKey::InternalError, "sqlite_error"),
     }
 }
 
@@ -211,13 +195,15 @@ pub(crate) fn finalize_forensic_delete(
 
 fn fts5_secure_delete_matches(conn: &Connection, config_table: &str, expected: i64) -> bool {
     let sql = format!("SELECT v FROM {config_table} WHERE k = 'secure-delete'");
-    match conn.query_row(&sql, [], |r| r.get::<_, i64>(0)).optional() {
-        Ok(v) => v == Some(expected),
-        Err(err) => {
-            tracing::debug!(table = config_table, error = %err, "could not read FTS5 secure-delete config");
-            false
-        }
-    }
+    conn.query_row(&sql, [], |r| r.get::<_, i64>(0))
+        .optional()
+        .map_or_else(
+            |err| {
+                tracing::debug!(table = config_table, error = %err, "FTS5 secure-delete read failed");
+                false
+            },
+            |v| v == Some(expected),
+        )
 }
 
 /// Per-table `secure-delete = 1` status tracked independently for word/CJK-indexed FTS5 tables.
@@ -256,40 +242,32 @@ impl FtsSecureDeleteStatus {
 /// `nodes_fts_tri` (`0`) so `nodes_tri_ad` appends tombstones on commit and defers expensive
 /// trigram segment rewrites to the coalesced background scrub (`D4-05`).
 pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSecureDeleteStatus> {
-    let mut status = FtsSecureDeleteStatus {
-        nodes_word: true,
-        nodes_cjk: true,
-        memory_entries: true,
-    };
+    let mut bits = 7_u8;
     for entry in &crate::maintenance::fts_repair::FTS5_MANIFEST {
-        let table = entry.table;
-        let expected = entry.expected_secure_delete;
-        let config_table = format!("{table}_config");
+        let (table, expected) = (entry.table, entry.expected_secure_delete);
         if fts_table_exists(conn, table)?
-            && !fts5_secure_delete_matches(conn, &config_table, expected)
+            && !fts5_secure_delete_matches(conn, &format!("{table}_config"), expected)
             && let Err(err) = conn.execute(
                 &format!("INSERT INTO {table}({table}, rank) VALUES('secure-delete', {expected})"),
                 [],
             )
         {
             match table {
-                "nodes_fts" => status.nodes_word = false,
-                "nodes_fts_cjk" => status.nodes_cjk = false,
-                "memory_entries_fts" => status.memory_entries = false,
+                "nodes_fts" => bits &= !1,
+                "memory_entries_fts" => bits &= !2,
+                "nodes_fts_cjk" => bits &= !4,
                 _ => {}
             }
             tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }
-    Ok(status)
+    Ok(FtsSecureDeleteStatus::from_bits(bits))
 }
 
 pub(crate) fn fts_table_exists(conn: &Connection, table: &str) -> BistreResult<bool> {
-    query_exists(
-        conn,
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        table,
-    )
+    const SQL: &str =
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)";
+    query_exists(conn, SQL, table)
 }
 
 /// Runs `PRAGMA wal_checkpoint(TRUNCATE)` and verifies `busy == 0`. When `busy != 0` and a
@@ -333,6 +311,12 @@ pub(crate) fn checkpoint_truncate_checked_with_pool(
 /// Runs full `PRAGMA integrity_check` for databases `<= 256 MiB`, falling back to
 /// `PRAGMA quick_check` for multi-GB databases.
 pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()> {
+    let corrupt = |tag| {
+        BistreError::with_detail(
+            DiagnosticKey::StorageIoError,
+            format!("{STORAGE_DETAIL_CORRUPT}_{tag}"),
+        )
+    };
     let fk_violations: i64 = crate::query_one(
         conn,
         "SELECT COUNT(*) FROM pragma_foreign_key_check",
@@ -340,14 +324,11 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
         |r| r.get(0),
     )?;
     if fk_violations != 0 {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_foreign_key"),
-        ));
+        return Err(corrupt("foreign_key"));
     }
-    let main_bytes = std::fs::metadata(db_path).map_or(0, |m| m.len());
-    let wal_bytes = std::fs::metadata(append_os_suffix(db_path, "-wal")).map_or(0, |m| m.len());
-    let db_bytes = main_bytes.saturating_add(wal_bytes);
+    let db_bytes = ["", "-wal"].into_iter().fold(0_u64, |acc, s| {
+        acc.saturating_add(std::fs::metadata(append_os_suffix(db_path, s)).map_or(0, |m| m.len()))
+    });
     let pragma = if db_bytes <= FULL_INTEGRITY_CHECK_MAX_BYTES {
         "integrity_check"
     } else {
@@ -357,10 +338,7 @@ pub fn verify_db_integrity(conn: &Connection, db_path: &Path) -> BistreResult<()
         .pragma_query_value(None, pragma, |r| r.get(0))
         .map_err(map_sqlite_err)?;
     if !status.eq_ignore_ascii_case("ok") {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::StorageIoError,
-            format!("{STORAGE_DETAIL_CORRUPT}_{pragma}"),
-        ));
+        return Err(corrupt(pragma));
     }
     Ok(())
 }

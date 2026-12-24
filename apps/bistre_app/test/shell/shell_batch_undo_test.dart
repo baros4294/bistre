@@ -522,10 +522,7 @@ void main() {
             find.text(s.t(L10nKey.shellHeaderSearchMessages)),
             expectPromotedInMenu,
           );
-          expect(
-            find.text(s.t(L10nKey.chatInspectorTitle)),
-            expectPromotedInMenu,
-          );
+          expect(find.text(s.t(L10nKey.studioTitle)), expectPromotedInMenu);
           expect(find.text(s.t(L10nKey.shortcutPalette)), findsOneWidget);
           expect(t.takeException(), isNull);
         });

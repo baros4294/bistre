@@ -1,10 +1,10 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
-import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
-import 'package:bistre_app/features/subagents/subagent_models.dart';
+import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -172,20 +172,22 @@ void main() {
 
       final l10n = await pumpThemed(
         t,
-        SingleChildScrollView(
-          child: SubagentInspectorSection(controller: ctrl, subagents: runs),
+        SubagentOverlayHost(
+          controller: ctrl,
+          child: SingleChildScrollView(
+            child: ChatInlineHelperStrip(controller: ctrl),
+          ),
         ),
         size: const Size(520, 760),
       );
       await pumpFrames(t, 4);
 
       expect(
-        find.text(l10n.t(L10nKey.subagentStatusAwaitingApproval)),
+        find.textContaining(l10n.t(L10nKey.subagentStatusAwaitingApproval)),
         findsOneWidget,
       );
-      expect(find.text(l10n.t(L10nKey.subagentHeldByUser)), findsOneWidget);
       expect(
-        find.text(l10n.t(L10nKey.subagentHeldByOrchestrator)),
+        find.textContaining(l10n.t(L10nKey.subagentStatusConflictPreserved)),
         findsOneWidget,
       );
 
@@ -360,8 +362,11 @@ void main() {
 
       await pumpThemed(
         t,
-        SingleChildScrollView(
-          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
+        SubagentOverlayHost(
+          controller: ctrl,
+          child: SingleChildScrollView(
+            child: ChatInlineHelperStrip(controller: ctrl),
+          ),
         ),
         locale: 'ar',
         textScale: 2.0,
@@ -391,10 +396,10 @@ void main() {
         Overlay(
           initialEntries: [
             OverlayEntry(
-              builder: (_) => SingleChildScrollView(
-                child: SubagentInspectorSection(
-                  controller: ctrl,
-                  subagents: [run],
+              builder: (_) => SubagentOverlayHost(
+                controller: ctrl,
+                child: SingleChildScrollView(
+                  child: ChatInlineHelperStrip(controller: ctrl),
                 ),
               ),
             ),
@@ -451,10 +456,10 @@ void main() {
         Overlay(
           initialEntries: [
             OverlayEntry(
-              builder: (_) => SingleChildScrollView(
-                child: SubagentInspectorSection(
-                  controller: ctrl,
-                  subagents: [run],
+              builder: (_) => SubagentOverlayHost(
+                controller: ctrl,
+                child: SingleChildScrollView(
+                  child: ChatInlineHelperStrip(controller: ctrl),
                 ),
               ),
             ),
@@ -465,7 +470,7 @@ void main() {
       await pumpFrames(t, 4);
 
       expect(
-        find.text(l10n.t(L10nKey.subagentStatusReviewPending)),
+        find.textContaining(l10n.t(L10nKey.subagentStatusReviewPending)),
         findsOneWidget,
       );
       await t.tap(find.text(l10n.t(L10nKey.subagentReviewOpen)));

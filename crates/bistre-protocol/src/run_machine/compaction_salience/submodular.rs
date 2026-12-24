@@ -4,7 +4,7 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
-use bistre_protocol::{NodeRecord, NodeRole};
+use crate::{NodeRecord, NodeRole};
 
 use super::{
     BIT_DIRECTIVE, SIGNAL_PROTECTED_MASK, collapse_ws_clip, normalize_template_line,
@@ -331,7 +331,7 @@ fn pack_submodular_lazy_greedy(candidates: &[FactAtom], char_budget: usize) -> V
 /// collapsing, 14-bit bitmask fact-atom extraction (`<= 10`/turn, `<= 220` candidates), and
 /// Minoux lazy-greedy submodular packing.
 #[must_use]
-pub(crate) fn synthesize_local_summary_evolved(nodes: &[&NodeRecord], max_chars: usize) -> String {
+pub fn synthesize_local_summary_evolved(nodes: &[&NodeRecord], max_chars: usize) -> String {
     let header = format!(
         "Context summary ({} earlier messages condensed; original history preserved locally):",
         nodes.len()
@@ -358,7 +358,7 @@ pub(crate) fn synthesize_local_summary_evolved(nodes: &[&NodeRecord], max_chars:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bistre_protocol::NodeRole;
+    use crate::NodeRole;
 
     #[test]
     fn collect_template_frequencies_bounds_cardinality() {

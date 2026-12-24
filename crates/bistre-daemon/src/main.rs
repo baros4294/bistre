@@ -26,22 +26,23 @@ mod tray_config;
 #[cfg(target_os = "linux")]
 mod tray_linux;
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use bistre_core::InProcessEngine;
-use bistre_core::daemon_launch::WriterLock;
-use bistre_core::daemon_serve::AttachedApps;
 use bistre_core::ipc_client::{canonical_data_dir, daemon_ipc_endpoint};
 use bistre_core::power::PowerGuardBackend;
+use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
 use bistre_protocol::{BistreResult, NodeRole, SystemPowerEvent, ThreadMode, ensure_private_dir};
 use housekeeping::{default_data_dir, spawn_housekeeping_task};
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::watch;
+use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::time::timeout;
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 struct DaemonCli {
     data_dir: PathBuf,
     health_check: bool,
@@ -56,7 +57,7 @@ struct DaemonCli {
 /// (`WM_ENDSESSION`, 4s) from normal `--stop` and OS signals.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ShutdownBudget {
-    deadline: std::time::Instant,
+    deadline: Instant,
     wal_reserve: Duration,
 }
 
@@ -73,25 +74,23 @@ impl ShutdownBudget {
         Self::with_total(WIN32_ENDSESSION_BUDGET, NORMAL_WAL_RESERVE)
     }
     pub(crate) fn with_total(total: Duration, wal_reserve: Duration) -> Self {
+        let deadline = Instant::now() + total;
         Self {
-            deadline: std::time::Instant::now() + total,
+            deadline,
             wal_reserve,
         }
     }
     pub(crate) fn remaining(self) -> Duration {
-        self.deadline
-            .saturating_duration_since(std::time::Instant::now())
+        self.deadline.saturating_duration_since(Instant::now())
     }
     pub(crate) fn ipc_drain_timeout(self) -> Duration {
-        self.remaining()
-            .saturating_sub(self.wal_reserve)
-            .min(IPC_DRAIN_GRACE)
+        let left = self.remaining().saturating_sub(self.wal_reserve);
+        left.min(IPC_DRAIN_GRACE)
     }
     pub(crate) fn ipc_task_timeout(self) -> Duration {
         let cap = self.remaining().saturating_sub(self.wal_reserve / 2);
-        self.ipc_drain_timeout()
-            .saturating_add(Duration::from_millis(250))
-            .min(cap)
+        let pad = Duration::from_millis(250);
+        self.ipc_drain_timeout().saturating_add(pad).min(cap)
     }
 }
 
@@ -109,42 +108,68 @@ fn cli_fail(text: &str, code: u8) -> ExitCode {
     ExitCode::from(code)
 }
 
-fn parse_cli() -> Result<DaemonCli, ExitCode> {
+#[derive(Debug, PartialEq, Eq)]
+enum CliOutcome {
+    Run(DaemonCli),
+    ExitOk(String),
+}
+
+fn bad_arg(flag: &str, raw: &OsString) -> String {
+    format!("invalid value '{}' for '{flag}'", raw.to_string_lossy())
+}
+
+fn parse_data_dir(val: Option<OsString>) -> Result<PathBuf, String> {
+    let raw = val.ok_or("option '--data-dir' requires a path value")?;
+    let b = raw.as_encoded_bytes();
+    let blank =
+        raw.to_str().is_some_and(|s| s.trim().is_empty()) || b.iter().all(u8::is_ascii_whitespace);
+    if blank || b.first() == Some(&b'-') {
+        return Err(bad_arg("--data-dir", &raw));
+    }
+    Ok(PathBuf::from(raw))
+}
+
+fn parse_seed_count(val: Option<OsString>) -> Result<u32, String> {
+    let raw = val.ok_or("option '--seed-synthetic' requires a count")?;
+    match raw.to_str().filter(|s| !s.starts_with('-')).map(str::parse) {
+        Some(Ok(n)) if n > 0 => Ok(u32::min(n, 1000)),
+        _ => Err(bad_arg("--seed-synthetic", &raw)),
+    }
+}
+
+fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<CliOutcome, String> {
+    use CliOutcome::{ExitOk, Run};
     let ver = env!("CARGO_PKG_VERSION");
-    let (mut cli, mut data_dir) = (DaemonCli::default(), None);
-    let mut args = std::env::args_os().skip(1);
+    let (mut cli, mut args) = (DaemonCli::default(), args.into_iter());
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("-h" | "--help") => {
-                return Err(cli_out(&format!("bistre-daemon {ver}{CLI_HELP}")));
-            }
-            Some("-V" | "--version") => return Err(cli_out(&format!("bistre-daemon {ver}"))),
+            Some("-h" | "--help") => return Ok(ExitOk(format!("bistre-daemon {ver}{CLI_HELP}"))),
+            Some("-V" | "--version") => return Ok(ExitOk(format!("bistre-daemon {ver}"))),
             Some("--health-check") => cli.health_check = true,
             Some("--active-scoped") => cli.active_scoped = true,
             Some("--stop") => cli.stop = true,
-            Some("--seed-synthetic") => {
-                if let Some(Ok(s)) = args.next().map(std::ffi::OsString::into_string)
-                    && let Ok(n) = s.parse::<u32>()
-                {
-                    cli.seed_synthetic = n.min(1000);
-                }
-            }
-            Some("--data-dir") => data_dir = args.next().map(PathBuf::from),
-            _ => {
-                let msg = format!(
-                    "error: unknown option '{}'\nRun 'bistre-daemon --help' for usage.",
-                    arg.to_string_lossy()
-                );
-                return Err(cli_fail(&msg, 2));
-            }
+            Some("--seed-synthetic") => cli.seed_synthetic = parse_seed_count(args.next())?,
+            Some("--data-dir") => cli.data_dir = parse_data_dir(args.next())?,
+            _ => return Err(format!("unknown option '{}'", arg.to_string_lossy())),
         }
     }
-    let dir = match data_dir {
-        Some(dir) => dir,
-        None => default_data_dir()
-            .map_err(|err| cli_fail(&format!("error: data directory unresolved ({err})"), 1))?,
+    Ok(Run(cli))
+}
+
+fn parse_cli() -> Result<DaemonCli, ExitCode> {
+    let mut cli = match parse_cli_args(std::env::args_os().skip(1)) {
+        Ok(CliOutcome::Run(cli)) => cli,
+        Ok(CliOutcome::ExitOk(text)) => return Err(cli_out(&text)),
+        Err(msg) => {
+            let text = format!("error: {msg}\nRun 'bistre-daemon --help' for usage.");
+            return Err(cli_fail(&text, 2));
+        }
     };
-    cli.data_dir = canonical_data_dir(&dir);
+    if cli.data_dir.as_os_str().is_empty() {
+        cli.data_dir = default_data_dir()
+            .map_err(|err| cli_fail(&format!("error: data directory unresolved ({err})"), 1))?;
+    }
+    cli.data_dir = canonical_data_dir(&cli.data_dir);
     Ok(cli)
 }
 
@@ -173,7 +198,7 @@ fn seed_synthetic_chats(engine: &InProcessEngine, count: u32) -> BistreResult<()
     Ok(())
 }
 
-fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHandle<()> {
+fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
     use tokio::sync::broadcast::error::RecvError;
     let mut power_rx = engine.power_coordinator().subscribe();
     tokio::spawn(async move {
@@ -181,8 +206,7 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
             match power_rx.recv().await {
                 Ok(evt) => {
                     let eng = Arc::clone(&engine);
-                    let res =
-                        tokio::task::spawn_blocking(move || eng.reconcile_power_event(evt)).await;
+                    let res = spawn_blocking(move || eng.reconcile_power_event(evt)).await;
                     if !matches!(res, Ok(Ok(_))) {
                         tracing::warn!(?res, "power event failed");
                     }
@@ -194,27 +218,24 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> tokio::task::JoinHand
     })
 }
 
-async fn bootstrap_daemon(
-    cli: DaemonCli,
-) -> Result<(DaemonCli, WriterLock, Arc<InProcessEngine>), ExitCode> {
-    ensure_private_dir(&cli.data_dir).map_err(|err| {
+async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessEngine>), ExitCode> {
+    ensure_private_dir(data_dir).map_err(|err| {
         tracing::error!(error = %err, "failed to create daemon data directory");
         ExitCode::FAILURE
     })?;
     // Step 1: Run any pending data wipe under WriterLock BEFORE resolving or creating any vault
     // key, then release WriterLock so a slow or stalled Secret Service never holds `daemon.lock`.
-    if let Err(err) = bistre_core::daemon_launch::run_pending_wipe_under_lock(&cli.data_dir).await {
+    if let Err(err) = bistre_core::daemon_launch::run_pending_wipe_under_lock(data_dir).await {
         tracing::error!(diagnostic = %err, "pending data wipe failed");
-        return Err(ExitCode::from(
-            u8::from(err.key == bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning) + 1,
-        ));
+        let busy = err.key == bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning;
+        return Err(ExitCode::from(u8::from(busy) + 1));
     }
 
     // Step 2: Fast non-interactive vault key check without holding WriterLock.
-    let vault_key = bistre_core::vault_key::resolve_vault_key(&cli.data_dir).await;
+    let vault_key = bistre_core::vault_key::resolve_vault_key(data_dir).await;
 
     // Step 3: Re-acquire WriterLock and open the engine.
-    let lock = match WriterLock::try_acquire(&cli.data_dir) {
+    let lock = match WriterLock::try_acquire(data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
             tracing::error!("diag.runtime.already_running");
@@ -226,19 +247,19 @@ async fn bootstrap_daemon(
         }
     };
     let engine =
-        InProcessEngine::open_with_power_guard(&cli.data_dir, platform_power_backend(), vault_key)
+        InProcessEngine::open_with_power_guard(data_dir, platform_power_backend(), vault_key)
             .map_err(|err| {
                 tracing::error!(diagnostic = %err, "engine bootstrap failed");
                 ExitCode::FAILURE
             })?;
     engine.power_coordinator().set_daemon_connected(true);
     if let Err(err) = bistre_protocol::atomic_write_bytes_private(
-        &cli.data_dir.join("daemon.pid"),
+        &data_dir.join("daemon.pid"),
         std::process::id().to_string().as_bytes(),
     ) {
         tracing::debug!(error = %err, "writing daemon.pid skipped");
     }
-    Ok((cli, lock, engine))
+    Ok((lock, engine))
 }
 
 async fn wait_for_os_shutdown_signal() {
@@ -273,32 +294,31 @@ async fn wait_for_os_shutdown_signal() {
 // Two workers: enough for IPC plus one run, and far less idle RSS than one per core.
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> ExitCode {
+    match run_main().await {
+        Ok(code) | Err(code) => code,
+    }
+}
+
+async fn run_main() -> Result<ExitCode, ExitCode> {
     bistre_core::install_redacted_panic_hook();
-    let cli = match parse_cli() {
-        Ok(cli) => cli,
-        Err(code) => return code,
-    };
+    let cli = parse_cli()?;
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_target(false)
         .init();
     if cli.stop {
-        return stop_running_daemon(&cli.data_dir).await;
+        return Ok(stop_running_daemon(&cli.data_dir).await);
     }
-    let (cli, lock, engine) = match bootstrap_daemon(cli).await {
-        Ok(ctx) => ctx,
-        Err(code) => return code,
-    };
-
+    let (lock, engine) = bootstrap_daemon(&cli.data_dir).await?;
     if cli.seed_synthetic > 0 {
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
-        let seeded = tokio::task::spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
+        let seeded = spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_and_unlock(&engine, lock).await;
         if matches!(seeded, Ok(Ok(()))) {
-            return ExitCode::SUCCESS;
+            return Ok(ExitCode::SUCCESS);
         }
         tracing::error!("synthetic seed failed");
-        return ExitCode::FAILURE;
+        return Ok(ExitCode::FAILURE);
     }
     if cli.health_check {
         let outcome = match engine.health().await {
@@ -309,9 +329,9 @@ async fn main() -> ExitCode {
             }
         };
         shutdown_and_unlock(&engine, lock).await;
-        return outcome;
+        return Ok(outcome);
     }
-    run_resident_daemon(cli, lock, engine).await
+    Ok(run_resident(cli, lock, engine).await)
 }
 
 async fn spawn_resident_tasks(
@@ -334,7 +354,7 @@ async fn spawn_resident_tasks(
         return Err(ExitCode::FAILURE);
     }
     let eng_resume = Arc::clone(engine);
-    drop(tokio::task::spawn_blocking(move || {
+    drop(spawn_blocking(move || {
         if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
             tracing::warn!(key = err.key.as_key(), "startup resume failed");
         }
@@ -374,6 +394,8 @@ async fn spawn_resident_tasks(
         ipc_task,
         idle_task,
         power_task,
+        #[cfg(unix)]
+        endpoint: endpoint.to_owned(),
         #[cfg(target_os = "linux")]
         linux_tasks: [
             ("Linux tray", tray_task),
@@ -383,11 +405,7 @@ async fn spawn_resident_tasks(
     })
 }
 
-async fn run_resident_daemon(
-    cli: DaemonCli,
-    lock: WriterLock,
-    engine: Arc<InProcessEngine>,
-) -> ExitCode {
+async fn run_resident(cli: DaemonCli, lock: WriterLock, engine: Arc<InProcessEngine>) -> ExitCode {
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
@@ -411,12 +429,9 @@ async fn run_resident_daemon(
     tracing::info!(data_dir = %cli.data_dir.display(), %endpoint, active_scoped = cli.active_scoped, "bistre-daemon ready");
 
     tokio::select! {
-        () = wait_for_os_shutdown_signal() => {
-            tracing::info!("shutdown signal received; draining IPC, engine, and WAL");
-        }
-        res = shutdown_rx.wait_for(|&stopped| stopped) => {
-            tracing::info!(closed = res.is_err(), "graceful daemon shutdown requested");
-        }
+        () = wait_for_os_shutdown_signal() => tracing::info!("shutdown signal received"),
+        res = shutdown_rx.wait_for(|&stopped| stopped) =>
+            tracing::info!(closed = res.is_err(), "graceful daemon shutdown requested"),
     }
 
     shutdown_tx.send_replace(true);
@@ -427,15 +442,7 @@ async fn run_resident_daemon(
     #[cfg(not(windows))]
     let budget = ShutdownBudget::normal();
 
-    let exit_code = drain_and_shutdown_daemon(
-        #[cfg(unix)]
-        &endpoint,
-        &engine,
-        lock,
-        tasks,
-        budget,
-    )
-    .await;
+    let exit_code = drain_daemon(tasks, &engine, lock, budget).await;
     #[cfg(windows)]
     if drain_done_tx.try_send(()).is_err() {
         tracing::debug!("win32 session watcher already exited before drain ack");
@@ -445,24 +452,25 @@ async fn run_resident_daemon(
 
 struct ResidentTasks {
     ipc_stop_tx: watch::Sender<Option<ShutdownBudget>>,
-    ipc_task: tokio::task::JoinHandle<BistreResult<()>>,
-    idle_task: tokio::task::JoinHandle<()>,
-    power_task: tokio::task::JoinHandle<()>,
+    ipc_task: JoinHandle<BistreResult<()>>,
+    idle_task: JoinHandle<()>,
+    power_task: JoinHandle<()>,
+    #[cfg(unix)]
+    endpoint: String,
     #[cfg(target_os = "linux")]
-    linux_tasks: [(&'static str, tokio::task::JoinHandle<()>); 3],
+    linux_tasks: [(&'static str, JoinHandle<()>); 3],
 }
 
-async fn drain_and_shutdown_daemon(
-    #[cfg(unix)] endpoint: &str,
+async fn drain_daemon(
+    tasks: ResidentTasks,
     engine: &InProcessEngine,
     lock: WriterLock,
-    tasks: ResidentTasks,
     budget: ShutdownBudget,
 ) -> ExitCode {
     // Signal listener to stop and drain in-flight RPCs within the active shutdown budget (`D5-5`).
     tasks.ipc_stop_tx.send_replace(Some(budget));
     let mut exit_code = ExitCode::SUCCESS;
-    match tokio::time::timeout(budget.ipc_task_timeout(), tasks.ipc_task).await {
+    match timeout(budget.ipc_task_timeout(), tasks.ipc_task).await {
         Ok(Ok(Ok(()))) => {}
         Ok(failed) => {
             tracing::error!(?failed, "IPC server terminated with error");
@@ -473,17 +481,14 @@ async fn drain_and_shutdown_daemon(
 
     #[cfg(target_os = "linux")]
     for (label, task) in tasks.linux_tasks {
-        if tokio::time::timeout(Duration::from_secs(1), task)
-            .await
-            .is_err()
-        {
-            tracing::warn!("{label} shutdown timed out");
+        if timeout(Duration::from_secs(1), task).await.is_err() {
+            tracing::warn!("{label} timed out");
         }
     }
     tasks.idle_task.abort();
     tasks.power_task.abort();
     #[cfg(unix)]
-    ipc_server::remove_stale_socket(std::path::Path::new(endpoint));
+    ipc_server::remove_stale_socket(Path::new(&tasks.endpoint));
     shutdown_and_unlock(engine, lock).await;
     exit_code
 }
@@ -505,3 +510,88 @@ fn platform_power_backend() -> Arc<dyn PowerGuardBackend> {
 
 #[cfg(target_os = "linux")]
 pub(crate) use ipc_server::race_stop;
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn os_args(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn parse_cli_accepts_valid_flags() {
+        let out = parse_cli_args(os_args(&[
+            "--data-dir",
+            "./-name",
+            "--active-scoped",
+            "--health-check",
+            "--seed-synthetic",
+            "1500",
+        ]));
+        assert_eq!(
+            out,
+            Ok(CliOutcome::Run(DaemonCli {
+                data_dir: PathBuf::from("./-name"),
+                health_check: true,
+                active_scoped: true,
+                stop: false,
+                seed_synthetic: 1000,
+            }))
+        );
+    }
+
+    #[test]
+    fn parse_cli_rejects_bad_data_dir() {
+        for bad in [
+            &["--data-dir"][..],
+            &["--data-dir", ""][..],
+            &["--data-dir", "   "][..],
+            &["--data-dir", "--health-check"][..],
+            &["--data-dir", "/tmp/valid", "--data-dir"][..],
+        ] {
+            assert!(
+                parse_cli_args(os_args(bad)).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_cli_rejects_bad_seed_count() {
+        for bad in [
+            &["--seed-synthetic"][..],
+            &["--seed-synthetic", "0"][..],
+            &["--seed-synthetic", "-5"][..],
+            &["--seed-synthetic", "abc"][..],
+            &["--seed-synthetic", "--health-check"][..],
+        ] {
+            assert!(
+                parse_cli_args(os_args(bad)).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn parse_cli_handles_non_utf8_paths() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let valid = OsString::from_vec(vec![b'/', b't', b'm', b'p', b'/', 0xff]);
+        let res = parse_cli_args([OsString::from("--data-dir"), valid.clone()]);
+        assert_eq!(
+            res,
+            Ok(CliOutcome::Run(DaemonCli {
+                data_dir: PathBuf::from(valid),
+                ..DaemonCli::default()
+            }))
+        );
+
+        let dash_prefixed = OsString::from_vec(vec![b'-', 0xff]);
+        assert!(parse_cli_args([OsString::from("--data-dir"), dash_prefixed]).is_err());
+
+        let non_utf8_seed = OsString::from_vec(vec![0xff]);
+        assert!(parse_cli_args([OsString::from("--seed-synthetic"), non_utf8_seed]).is_err());
+    }
+}
