@@ -1,0 +1,233 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bistre_app/app/shell_notifiers.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_preferences_extra.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/android_host_contract.dart';
+import 'package:bistre_app/platform/calm_chime.dart';
+import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:bistre_app/platform/desktop_host_helpers.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+
+void main() {
+  testWidgets(
+    'playNotificationSound returns bool and Settings Preview shows error toast on failure',
+    (tester) async {
+      var allowPlayback = false;
+      Completer<void>? playAttempt;
+      void markAttempt() {
+        final pending = playAttempt;
+        if (pending != null && !pending.isCompleted) {
+          pending.complete();
+        }
+      }
+
+      debugLinuxPlayWavOverride = (_) async {
+        if (allowPlayback) markAttempt();
+        return allowPlayback;
+      };
+      addTearDown(() => debugLinuxPlayWavOverride = null);
+      mockHostChannel(tester, (call) {
+        if (call.method == 'playWavBytes') {
+          markAttempt();
+          if (allowPlayback) return true;
+          throw PlatformException(
+            code: 'wasapi_get_default_render_endpoint',
+            message: 'wasapi_get_default_render_endpoint failed (0x80070490)',
+            details: const <String, Object?>{
+              'stage': 'wasapi_get_default_render_endpoint',
+              'hresult': -2147023728,
+              'hresultHex': '0x80070490',
+            },
+          );
+        }
+        if (call.method == 'playMediaFile') {
+          markAttempt();
+          return allowPlayback;
+        }
+        return null;
+      });
+
+      expect(
+        await tester.runAsync(BistreDesktopHost.playNotificationSound),
+        isFalse,
+      );
+      allowPlayback = true;
+      expect(
+        await tester.runAsync(BistreDesktopHost.playNotificationSound),
+        isTrue,
+      );
+
+      allowPlayback = false;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
+      final ctrl = await pumpAppearancePreview(tester, gw: gw, l10n: l10n);
+      Future<void> waitForPlayAttempt() async {
+        while (!playAttempt!.isCompleted) {
+          await tester.runAsync(() => Future<void>(() {}));
+          await tester.pump();
+        }
+        await tester.pump();
+      }
+
+      playAttempt = Completer<void>();
+      await tester.tap(
+        find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.settingsDesktopNotifyPreview),
+        ),
+      );
+      await waitForPlayAttempt();
+      expect(ctrl.toast.value?.key, L10nKey.toastNotificationSoundFailed);
+      expect(ctrl.toast.value?.tone, ToastTone.error);
+
+      allowPlayback = true;
+      ctrl.dismissToast();
+      playAttempt = Completer<void>();
+      await tester.tap(
+        find.widgetWithText(
+          EngravedButton,
+          l10n.t(L10nKey.settingsDesktopNotifyPreview),
+        ),
+      );
+      await waitForPlayAttempt();
+      expect(ctrl.toast.value, isNull);
+      await tester.runAsync(BistreDesktopHost.cleanupChimeTempFiles);
+    },
+  );
+
+  testWidgets(
+    'desktop aligns canDictate with Linux and maps structured WASAPI PlatformException to false',
+    (tester) async {
+      final recorded = <String>[];
+      mockHostChannel(tester, (call) {
+        recorded.add(call.method);
+        if (call.method == 'startMicCapture') {
+          throw PlatformException(
+            code: 'wasapi_get_default_capture_endpoint',
+            message: 'wasapi_get_default_capture_endpoint failed (0x80070490)',
+            details: const <String, Object?>{
+              'stage': 'wasapi_get_default_capture_endpoint',
+              'hresult': -2147023728,
+              'hresultHex': '0x80070490',
+            },
+          );
+        }
+        if (call.method == 'playWavBytes') {
+          throw PlatformException(
+            code: 'wasapi_initialize_render',
+            message: 'wasapi_initialize_render failed (0x88890004)',
+            details: const <String, Object?>{
+              'stage': 'wasapi_initialize_render',
+              'hresult': -2004287484,
+              'hresultHex': '0x88890004',
+            },
+          );
+        }
+        return null;
+      });
+
+      expect(
+        await invokeHostChannel<int>(
+          const MethodChannel('bistre/desktop_host'),
+          'getTotalMemoryBytes',
+          0,
+        ),
+        0,
+      );
+      expect(BistreDesktopHost.canDictate, isFalse);
+      expect(BistreDesktopHost.canCaptureMic, isTrue);
+      expect(await BistreDesktopHost.startMicCapture(), isFalse);
+      expect(recorded, contains('startMicCapture'));
+
+      if (Platform.isWindows) {
+        expect(
+          await BistreDesktopHost.playWavBytes(CalmChime.wavBytes()),
+          isFalse,
+        );
+        expect(recorded, contains('playWavBytes'));
+      }
+    },
+  );
+
+  test('Windows runner removes WinMM/SAPI dictation and routes QuickAsk audio through HostAudioChannel', () {
+    final runnerDir = Directory('windows/runner');
+    expect(runnerDir.existsSync(), isTrue);
+    final sources = runnerDir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.cpp') || f.path.endsWith('.h'))
+        .toList();
+    final banned = RegExp(
+      r'\b(waveInOpen|waveOutOpen|waveInStart|waveOutWrite|ISpInprocRecognizer|DictateOnce)\b|mmsystem\.h',
+    );
+    for (final file in sources) {
+      final content = file.readAsStringSync();
+      expect(
+        banned.hasMatch(content),
+        isFalse,
+        reason: '${file.path} still references removed WinMM/SAPI dictation',
+      );
+    }
+
+    final quickAsk = File('windows/runner/quick_ask_window.cpp')
+        .readAsStringSync();
+    final audioChannel = File('windows/runner/host_audio_channel.cpp')
+        .readAsStringSync();
+    expect(quickAsk, contains('audio_channel_->TryHandleMethodCall'));
+    for (final method in const [
+      '"startMicCapture"',
+      '"stopMicCapture"',
+      '"playWavBytes"',
+      '"speakTextAloud"',
+      '"stopAudioPlayback"',
+    ]) {
+      expect(audioChannel, contains(method));
+    }
+  });
+}
+
+Future<FolioController> pumpAppearancePreview(
+  WidgetTester tester, {
+  required RecordingStubGateway gw,
+  required BistreLocalizationController l10n,
+}) async {
+  final ctrl = FolioController(
+    gateway: gw,
+    defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+    translateKey: l10n.t,
+  );
+  addTearDown(() async {
+    ctrl.dispose();
+    await gw.shutdown();
+  });
+  await ctrl.bootstrap('memory');
+  await pumpThemed(
+    tester,
+    Builder(
+      builder: (ctx) =>
+          ListView(children: buildGeneralPreferenceSections(ctx, ctrl)),
+    ),
+    settle: true,
+  );
+  final previewFinder = find.widgetWithText(
+    EngravedButton,
+    l10n.t(L10nKey.settingsDesktopNotifyPreview),
+  );
+  await tester.scrollUntilVisible(
+    previewFinder,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  return ctrl;
+}

@@ -1746,6 +1746,7 @@ enum L10nKey {
   toastLeftOut('toast.left_out'),
   toastMessagesCleared('toast.messages_cleared'),
   toastNodeDeleted('toast.node_deleted'),
+  toastNotificationSoundFailed('toast.notification_sound_failed'),
   toastPinned('toast.pinned'),
   toastPresetSaved('toast.preset_saved'),
   toastPromptDeleted('toast.prompt_deleted'),

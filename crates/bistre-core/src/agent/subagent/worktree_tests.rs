@@ -124,7 +124,7 @@ async fn prepare_overlay_applies_modified_untracked_renamed_and_deleted() -> Tes
     std::fs::remove_file(repo.join("delete_me.txt"))?;
 
     let state = prepare_overlay_worktree(&repo, &data_dir, "dirty-cases").await?;
-    assert!(state.used_git_worktree);
+    assert_ne!(state.base_commit_sha, "");
     let wt = Path::new(&state.worktree_path);
     assert_eq!(std::fs::read(wt.join("tracked.txt"))?, b"edited");
     assert_eq!(
@@ -204,7 +204,7 @@ async fn worktree_patch_external_retry_base_commit() -> TestResult {
     let wt = prepare_overlay_worktree(&repo, &data, "sub-wt-retry").await?;
     let wt_dir = Path::new(&wt.worktree_path);
     let wt_head = git_stdout(&git_exe, wt_dir, &["rev-parse", "HEAD"]).await?;
-    assert_eq!(wt.base_commit_sha.as_deref(), Some(wt_head.as_str()));
+    assert_eq!(wt.base_commit_sha, wt_head);
 
     write_files(wt_dir, &[("hello.txt", b"worker line\n")])?;
     run_git_ok(&git_exe, wt_dir, &["add", "hello.txt"]).await?;
@@ -225,7 +225,7 @@ async fn worktree_patch_external_retry_base_commit() -> TestResult {
     )
     .await?;
 
-    match apply_worktree_diff(&wt).await? {
+    match apply_or_check_worktree_diff(&wt, true).await? {
         WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. } => {
             assert!(unified_diff.contains("worker line"));
             assert!(unified_diff.contains("uncommitted"));
@@ -236,7 +236,7 @@ async fn worktree_patch_external_retry_base_commit() -> TestResult {
 
     run_git_ok(&git_exe, &repo, &["reset", "--hard", &base_sha]).await?;
     assert!(matches!(
-        apply_worktree_diff(&wt).await?,
+        apply_or_check_worktree_diff(&wt, true).await?,
         WorktreeApplyOutcome::Clean { .. }
     ));
     assert_eq!(
@@ -262,7 +262,7 @@ async fn worktree_preview_check_preserve_source_root() -> TestResult {
     init_test_repo(&repo, &[("hello.txt", b"before\n")]).await?;
 
     let state = prepare_overlay_worktree(&repo, &data, "sub-review-1").await?;
-    assert!(state.used_git_worktree);
+    assert_ne!(state.base_commit_sha, "");
     bistre_protocol::atomic_write_bytes_private(
         &Path::new(&state.worktree_path).join("hello.txt"),
         b"after\n",
@@ -274,11 +274,11 @@ async fn worktree_preview_check_preserve_source_root() -> TestResult {
     assert!(preview.unified_diff.contains("+after"));
     assert_eq!(std::fs::read_to_string(repo.join("hello.txt"))?, "before\n");
 
-    let checked = check_worktree_diff(&state).await?;
+    let checked = apply_or_check_worktree_diff(&state, false).await?;
     assert!(matches!(checked, WorktreeApplyOutcome::Clean { .. }));
     assert_eq!(std::fs::read_to_string(repo.join("hello.txt"))?, "before\n");
 
-    let applied = apply_worktree_diff(&state).await?;
+    let applied = apply_or_check_worktree_diff(&state, true).await?;
     assert!(matches!(applied, WorktreeApplyOutcome::Clean { .. }));
     assert_eq!(
         std::fs::read_to_string(repo.join("hello.txt"))?.replace("\r\n", "\n"),
@@ -379,5 +379,67 @@ async fn gc_protects_review_pending_worktrees() -> TestResult {
     assert_eq!(pruned, 1);
     assert!(std::fs::symlink_metadata(&pending_wt).is_ok());
     assert!(std::fs::symlink_metadata(&done_wt).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn non_git_workspace_fails_closed() -> TestResult {
+    let dir = tempdir()?;
+    let (ws, data) = (dir.path().join("plain"), dir.path().join("data"));
+    write_files(&ws, &[("notes.txt", b"original\n")])?;
+
+    let err = prepare_overlay_worktree(&ws, &data, "non-git-1")
+        .await
+        .err()
+        .ok_or("expected error for non-git workspace")?;
+    assert_eq!(err.key, bistre_protocol::DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("worktree_not_git_repo"));
+    assert!(
+        std::fs::symlink_metadata(data.join(SUBAGENT_WORKTREES_DIR).join("wt-non-git-1")).is_err()
+    );
+    assert_eq!(std::fs::read(ws.join("notes.txt"))?, b"original\n");
+    Ok(())
+}
+
+#[tokio::test]
+async fn unborn_head_fails_closed_cleanly() -> TestResult {
+    let git_exe = resolve_trusted_system_exe("git")
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "git"))?;
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("unborn"), dir.path().join("data"));
+    std::fs::create_dir_all(&repo)?;
+    run_git_ok(&git_exe, &repo, &["init"]).await?;
+    write_files(&repo, &[("draft.txt", b"uncommitted\n")])?;
+
+    let err = prepare_overlay_worktree(&repo, &data, "unborn-1")
+        .await
+        .err()
+        .ok_or("expected error for unborn HEAD repository")?;
+    assert_eq!(err.key, bistre_protocol::DiagnosticKey::InternalError);
+    assert_eq!(err.detail_code.as_deref(), Some("worktree_add_failed"));
+    assert!(
+        std::fs::symlink_metadata(data.join(SUBAGENT_WORKTREES_DIR).join("wt-unborn-1")).is_err()
+    );
+    assert_eq!(std::fs::read(repo.join("draft.txt"))?, b"uncommitted\n");
+    Ok(())
+}
+
+#[tokio::test]
+async fn gc_prunes_stale_git_worktree_meta() -> TestResult {
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
+    std::fs::create_dir_all(&data)?;
+    init_test_repo(&repo, &[("hello.txt", b"base\n")]).await?;
+    let storage = StorageHandle::open_test_ephemeral(data.join("gc-prune.sqlite"))?;
+
+    let state = prepare_overlay_worktree(&repo, &data, "crashed-wt-1").await?;
+    let git_wt_meta = repo.join(".git").join("worktrees").join("wt-crashed-wt-1");
+    assert!(std::fs::symlink_metadata(&git_wt_meta).is_ok());
+
+    let pruned = gc_expired_subagent_worktrees(&storage, &data, Duration::ZERO).await?;
+    assert_eq!(pruned, 1);
+    assert!(std::fs::symlink_metadata(&state.worktree_path).is_err());
+    assert!(std::fs::symlink_metadata(&git_wt_meta).is_err());
+    storage.shutdown()?;
     Ok(())
 }

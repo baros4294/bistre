@@ -12732,6 +12732,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "toast.notification_sound_failed": {
+      "message": "Không thể phát âm thanh thông báo; hãy kiểm tra thiết bị xuất âm thanh",
+      "context": "Error toast when Settings notification sound preview fails to play",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "toast.pinned": {
       "message": "Đã ghim đoạn chat",
       "context": "Toast after pinning chat",
