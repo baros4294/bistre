@@ -169,12 +169,11 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     });
   }
 
-  void _scheduleAutoFollowJump({
-    bool onlyIfBelowMax = false,
-    VoidCallback? onFrame,
-  }) {
+  void _scheduleAutoFollowJump({bool onlyIfBelowMax = false}) {
+    if (_liveScrollScheduled) return;
+    _liveScrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      onFrame?.call();
+      _liveScrollScheduled = false;
       if (!mounted ||
           !_autoFollow ||
           _jumpingToLatest ||
@@ -217,11 +216,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
         _jumpingToLatest) {
       return;
     }
-    _liveScrollScheduled = true;
-    _scheduleAutoFollowJump(
-      onlyIfBelowMax: true,
-      onFrame: () => _liveScrollScheduled = false,
-    );
+    _scheduleAutoFollowJump(onlyIfBelowMax: true);
   }
 
   void _onControllerUpdated() {

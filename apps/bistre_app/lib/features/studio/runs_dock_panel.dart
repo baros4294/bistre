@@ -43,7 +43,9 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   @override
   Listenable get listenedController => widget.controller;
   @override
-  void onListenedControllerChanged() => _syncNextRequestForActiveThread();
+  void onListenedControllerChanged() {
+    if (mounted) setState(_syncNextRequestForActiveThread);
+  }
 
   @override
   void initState() {

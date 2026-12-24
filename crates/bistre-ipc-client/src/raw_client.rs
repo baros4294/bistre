@@ -10,7 +10,7 @@ use base64::Engine as _;
 use bistre_protocol::{
     AppHealthSnapshot, BistreError, BistreResult, DaemonRpcRequest, DiagnosticKey, EngineEvent,
     IPC_PROTOCOL_VERSION, RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent,
-    classify_rpc_method, ensure_private_dir,
+    classify_rpc_method,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -20,6 +20,7 @@ use crate::DaemonRelauncher;
 use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
+use crate::handshake::probe_compatible_daemon_health;
 use crate::locks::{
     DAEMON_START_WAIT, StartupLock, detached_daemon_relauncher, probe_daemon_health,
     wait_until_daemon_ready, wait_until_writer_lock_free, writer_lock_is_free,
@@ -73,34 +74,8 @@ impl IpcRawClient {
         daemon_exe: Option<PathBuf>,
     ) -> BistreResult<Arc<Self>> {
         let dir = canonical_data_dir(data_dir);
-        let dir_for_create = dir.clone();
-        tokio::task::spawn_blocking(move || ensure_private_dir(&dir_for_create))
-            .await
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_join"))?
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create")
-            })?;
         let endpoint = daemon_ipc_endpoint(&dir);
-        let startup_lock = StartupLock::acquire_async(dir.clone()).await?;
-
-        let mut initial_health = probe_daemon_health(&endpoint, &dir).await?;
-        let relaunch = if let Some(exe) = daemon_exe {
-            if initial_health.is_none() {
-                initial_health = spawn_daemon_with_retry(
-                    &endpoint,
-                    &dir,
-                    DAEMON_START_WAIT,
-                    DAEMON_LOCK_RETRY_WAIT,
-                    || bistre_crypto::containment::spawn_detached_daemon(&exe, &dir),
-                )
-                .await;
-            }
-            Some(detached_daemon_relauncher(exe, dir.clone()))
-        } else {
-            None
-        };
-        drop(startup_lock);
-
+        let (initial_health, relaunch) = ensure_desktop_daemon(&endpoint, &dir, daemon_exe).await?;
         let Some(health_snap) = initial_health else {
             return Err(BistreError::with_detail(
                 DiagnosticKey::DaemonUnavailable,
@@ -112,14 +87,19 @@ impl IpcRawClient {
         let (sequenced_tx, initial_sequenced_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let reconnect_wake = Arc::new(tokio::sync::Notify::new());
-        let stream = subscribe_events(&endpoint, None).await?;
         let coordinator = Arc::new(RelaunchCoordinator::default());
+        let pool = IpcMuxPool::new(endpoint.clone());
+        let (stream_res, ()) = tokio::join!(
+            subscribe_events(&endpoint, None),
+            pool.prewarm(&coordinator)
+        );
+        let stream = stream_res?;
         let client = Arc::new(Self {
             endpoint: endpoint.clone(),
             data_dir: dir.clone(),
             relaunch: relaunch.clone(),
             coordinator: Arc::clone(&coordinator),
-            pool: IpcMuxPool::new(endpoint.clone()),
+            pool,
             next_request_id: AtomicU64::new(1),
             events_tx: events_tx.clone(),
             sequenced_tx: sequenced_tx.clone(),
@@ -332,6 +312,36 @@ fn decode_base64(raw: &str) -> BistreResult<Vec<u8>> {
     base64::engine::general_purpose::STANDARD
         .decode(raw)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
+}
+
+async fn ensure_desktop_daemon(
+    endpoint: &str,
+    dir: &Path,
+    daemon_exe: Option<PathBuf>,
+) -> BistreResult<(Option<AppHealthSnapshot>, Option<DaemonRelauncher>)> {
+    if let Some(health) = probe_compatible_daemon_health(endpoint).await {
+        let relaunch = daemon_exe.map(|exe| detached_daemon_relauncher(exe, dir.to_path_buf()));
+        return Ok((Some(health), relaunch));
+    }
+    let startup_lock = StartupLock::acquire_async(dir.to_path_buf()).await?;
+    let mut initial_health = probe_daemon_health(endpoint, dir).await?;
+    let relaunch = if let Some(exe) = daemon_exe {
+        if initial_health.is_none() {
+            initial_health = spawn_daemon_with_retry(
+                endpoint,
+                dir,
+                DAEMON_START_WAIT,
+                DAEMON_LOCK_RETRY_WAIT,
+                || bistre_crypto::containment::spawn_detached_daemon(&exe, dir),
+            )
+            .await;
+        }
+        Some(detached_daemon_relauncher(exe, dir.to_path_buf()))
+    } else {
+        None
+    };
+    drop(startup_lock);
+    Ok((initial_health, relaunch))
 }
 
 #[cfg(unix)]

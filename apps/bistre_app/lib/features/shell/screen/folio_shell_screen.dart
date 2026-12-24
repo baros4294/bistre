@@ -388,7 +388,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     final panes = ListenableSelector<(bool, bool, bool, String?)>(
-      listenable: ctrl.prefs,
+      listenable: ctrl.stores.panes,
       selector: () => (
         ctrl.workbenchOpen,
         canDockInspector && ctrl.splitViewOpen,
@@ -574,10 +574,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     onDismissOverlay: onDismiss,
     sidebarBuilder: (ctx) => bistreRow([
       const FolioDivider(vertical: true),
-      ListenableBuilder(
-        listenable: widget.controller,
-        builder: (c, _) => paneBuilder(c),
-      ),
+      paneBuilder(ctx),
     ], crossAxisAlignment: CrossAxisAlignment.stretch),
     child: child,
   );
