@@ -195,6 +195,8 @@ pub struct InProcessEngine {
     power: Arc<PowerCoordinator>,
     events_tx: broadcast::Sender<EngineEvent>,
     active_runs: Arc<AtomicU32>,
+    /// Coordinates exclusive store swaps (restore / sync pull commit) against active runs and GC.
+    pub(crate) maintenance_barrier: Arc<tokio::sync::RwLock<()>>,
     /// Set once a desktop installer took over; the daemon then exits as the app leaves.
     update_handed_over: Arc<AtomicBool>,
     cancellations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
@@ -354,6 +356,7 @@ impl InProcessEngine {
             power,
             events_tx,
             active_runs: Arc::new(AtomicU32::new(0)),
+            maintenance_barrier: Arc::new(tokio::sync::RwLock::new(())),
             update_handed_over: Arc::new(AtomicBool::new(false)),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             run_done: Arc::new(Mutex::new(HashMap::new())),
@@ -614,6 +617,15 @@ impl InProcessEngine {
                     .and_then(|r| r.max_output_tokens)
             })
             .flatten()
+    }
+
+    pub(crate) fn try_acquire_maintenance_read(
+        &self,
+        detail: &'static str,
+    ) -> BistreResult<tokio::sync::OwnedRwLockReadGuard<()>> {
+        Arc::clone(&self.maintenance_barrier)
+            .try_read_owned()
+            .map_err(|_| tool_spill::err_running(detail))
     }
 
     fn register_run_handles(
