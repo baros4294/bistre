@@ -675,10 +675,22 @@ void TestDeterministicErrorPathsAndRecovery() {
   }
 }
 
+void TestIdleConstructionAndShutdown() {
+  MockWasapiState state;
+  g_mock_state = &state;
+  HostAudio audio(&CreateMockEnumerator);
+  audio.StopMicCapture();
+  audio.StopPlayback();
+  audio.Shutdown();
+  EXPECT(state.open_count.load() == 0);
+  g_mock_state = nullptr;
+}
+
 }  // namespace
 
 int main() {
   TestWavParserAndFormats();
+  TestIdleConstructionAndShutdown();
   TestRealWasapiComActivationAndHeadlessPaths();
   TestDeterministicErrorPathsAndRecovery();
   if (g_failures > 0) {

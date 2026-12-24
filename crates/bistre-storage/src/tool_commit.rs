@@ -3,12 +3,13 @@
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
-    RunStepKind, RunStepRecord, ToolRiskTier,
+    BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStepKind,
+    RunStepRecord, ToolRiskTier,
 };
 use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
 
+use crate::durability::err_detail;
 use crate::harness::{MAX_RETAINED_EVENT_LOG_ROWS, spill_step_output};
 use crate::schema_v18::{transition_tool_intent_on, upsert_tool_intent_on};
 use crate::thread_commit::append_thread_node;
@@ -72,12 +73,24 @@ pub(crate) fn insert_run_step_on(
     rec: &RunStepRecord,
     overflow: Option<&[u8]>,
 ) -> BistreResult<()> {
-    exec_cached(
-        conn,
-        "INSERT INTO run_steps (id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms, result_overflow) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-        params![rec.id, rec.run_id, i64::from(rec.step_index), rec.kind.as_str(), rec.tool_name, i64::from(rec.risk_tier.as_u8()), rec.idempotency_key, rec.status, rec.input_json, rec.output_json, rec.duration_ms, rec.created_at_ms, rec.completed_at_ms, overflow],
-    )
-    .map(|_| ())
+    let sql = "INSERT INTO run_steps (id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms, result_overflow) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
+    let p = params![
+        rec.id,
+        rec.run_id,
+        i64::from(rec.step_index),
+        rec.kind.as_str(),
+        rec.tool_name,
+        i64::from(rec.risk_tier.as_u8()),
+        rec.idempotency_key,
+        rec.status,
+        rec.input_json,
+        rec.output_json,
+        rec.duration_ms,
+        rec.created_at_ms,
+        rec.completed_at_ms,
+        overflow
+    ];
+    exec_cached(conn, sql, p).map(|_| ())
 }
 
 pub(crate) fn complete_run_step_on(
@@ -89,9 +102,10 @@ pub(crate) fn complete_run_step_on(
     now_ms: i64,
 ) -> BistreResult<()> {
     let (inline, overflow) = spill_step_output(output_json);
+    let sql = "UPDATE run_steps SET status = ?1, output_json = ?2, duration_ms = ?3, completed_at_ms = ?4, result_overflow = ?5 WHERE id = ?6";
     exec_cached(
         conn,
-        "UPDATE run_steps SET status = ?1, output_json = ?2, duration_ms = ?3, completed_at_ms = ?4, result_overflow = ?5 WHERE id = ?6",
+        sql,
         params![status, inline, duration_ms, now_ms, overflow, step_id],
     )
     .map(|_| ())
@@ -103,18 +117,16 @@ pub(crate) fn append_event_log_on(
     event_json: &str,
     now_ms: i64,
 ) -> BistreResult<u64> {
-    exec_cached(
-        conn,
-        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES (?1, ?2, ?3)",
-        params![thread_id, event_json, now_ms],
-    )?;
+    let ins =
+        "INSERT INTO engine_events_log (thread_id, event_json, created_at_ms) VALUES (?1, ?2, ?3)";
+    exec_cached(conn, ins, params![thread_id, event_json, now_ms])?;
     let cursor = conn.last_insert_rowid();
     if cursor > MAX_RETAINED_EVENT_LOG_ROWS && cursor % 128 == 0 {
-        let prune_before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
+        let before = cursor.saturating_sub(MAX_RETAINED_EVENT_LOG_ROWS);
         exec_cached(
             conn,
             "DELETE FROM engine_events_log WHERE cursor <= ?1",
-            [prune_before],
+            [before],
         )?;
     }
     Ok(u64::try_from(cursor).unwrap_or(0))
@@ -122,7 +134,7 @@ pub(crate) fn append_event_log_on(
 
 pub(crate) fn serialize_stripped_event(event: &EngineEvent) -> BistreResult<String> {
     serde_json::to_string(&event.without_content())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))
+        .map_err(|_| err_detail(DiagnosticKey::InternalError, "event_serialize"))
 }
 
 pub(crate) fn publish_cursor_event(

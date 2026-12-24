@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use bistre_protocol::BistreResult;
 use rusqlite::{Connection, Transaction, params};
 
-use crate::durability::{map_sqlite_err, query_exists};
+use crate::durability::{exec_batch, map_sqlite_err, query_exists};
 use crate::search::is_cjk_char;
 
 #[cfg(test)]
@@ -85,16 +85,16 @@ pub(crate) fn build_cjk_fts_query(terms: &[String]) -> Option<(String, Vec<&str>
 
 /// Applies the `v21 -> v22` Expand migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v21_to_v22_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(SCHEMA_V22_SQL).map_err(map_sqlite_err)?;
+    exec_batch(tx, SCHEMA_V22_SQL)?;
     rebuild_cjk_index_tx(tx)
 }
 
 /// Recreates `nodes_fts_cjk` from canonical `nodes` inside the caller's transaction.
 pub(crate) fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(
+    exec_batch(
+        tx,
         "DROP TABLE IF EXISTS nodes_fts_cjk; CREATE VIRTUAL TABLE nodes_fts_cjk USING fts5(content, tokenize='unicode61');",
-    )
-    .map_err(map_sqlite_err)?;
+    )?;
     let mut select = tx
         .prepare("SELECT rowid, content FROM nodes")
         .map_err(map_sqlite_err)?;
@@ -103,11 +103,8 @@ pub(crate) fn rebuild_cjk_index_tx(tx: &Transaction<'_>) -> BistreResult<()> {
         .map_err(map_sqlite_err)?;
     let mut rows = select.query([]).map_err(map_sqlite_err)?;
     while let Some(row) = rows.next().map_err(map_sqlite_err)? {
-        let (rowid, content): (i64, String) = (
-            row.get(0).map_err(map_sqlite_err)?,
-            row.get(1).map_err(map_sqlite_err)?,
-        );
-        let tokens = extract_cjk_tokens(&content);
+        let rowid: i64 = row.get(0).map_err(map_sqlite_err)?;
+        let tokens = extract_cjk_tokens(&row.get::<_, String>(1).map_err(map_sqlite_err)?);
         if !tokens.is_empty() {
             insert
                 .execute(params![rowid, tokens])
@@ -163,13 +160,5 @@ pub(crate) fn sync_node_cjk_update_by_id(
         return Ok(());
     };
     crate::thread_repo::exec_cached(conn, "DELETE FROM nodes_fts_cjk WHERE rowid = ?1", [rowid])?;
-    let tokens = extract_cjk_tokens(content);
-    if !tokens.is_empty() {
-        crate::thread_repo::exec_cached(
-            conn,
-            "INSERT INTO nodes_fts_cjk(rowid, content) VALUES (?1, ?2)",
-            params![rowid, tokens],
-        )?;
-    }
-    Ok(())
+    sync_node_cjk_insert(conn, rowid, content)
 }

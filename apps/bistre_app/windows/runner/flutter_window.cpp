@@ -221,13 +221,6 @@ bool FlutterWindow::OnCreate() {
     SetPropW(hwnd, GetSingleInstanceWindowProp().c_str(),
              reinterpret_cast<HANDLE>(1));
   }
-  // A file that started but cannot be decoded tells the app, which opens it elsewhere.
-  media_ = std::make_unique<HostMedia>([this]() {
-    if (host_channel_) host_channel_->InvokeMethod("onMediaPlaybackFailed", nullptr);
-  });
-  audio_channel_ = std::make_unique<HostAudioChannel>([this]() {
-    if (media_ != nullptr) media_->Stop();
-  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   // Files dragged onto the window reach the composer as attachments.
   const HWND view = flutter_controller_->view()->GetNativeWindow();
@@ -386,7 +379,7 @@ void FlutterWindow::ShowQuickAskWindow() {
         [this](const flutter::EncodableMap& payload) {
           return SendToMainFromQuickAsk(payload);
         },
-        audio_channel_.get());
+        [this]() { return EnsureAudioChannel(); });
     Win32Window::Point origin(120, 100);
     Win32Window::Size size(460, 540);
     if (!quick_ask_window_->Create(L"Quick Ask - Bistre", origin, size)) {
@@ -444,6 +437,29 @@ void FlutterWindow::RestoreFromTray() {
   BringWindowToTop(hwnd);
   UpdateWindow(hwnd);
   if (flutter_controller_) flutter_controller_->ForceRedraw();
+}
+
+HostMedia* FlutterWindow::EnsureMedia() {
+  if (shutting_down_) return nullptr;
+  if (!media_) {
+    // A file that started but cannot be decoded tells the app, which opens it elsewhere.
+    media_ = std::make_unique<HostMedia>([this]() {
+      if (host_channel_) {
+        host_channel_->InvokeMethod("onMediaPlaybackFailed", nullptr);
+      }
+    });
+  }
+  return media_.get();
+}
+
+HostAudioChannel* FlutterWindow::EnsureAudioChannel() {
+  if (shutting_down_) return nullptr;
+  if (!audio_channel_) {
+    audio_channel_ = std::make_unique<HostAudioChannel>([this]() {
+      if (media_ != nullptr) media_->Stop();
+    });
+  }
+  return audio_channel_.get();
 }
 
 void FlutterWindow::RegisterDesktopHostChannel() {
@@ -714,9 +730,20 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (audio_channel_ &&
-      audio_channel_->TryHandleMethodCall(host_channel_.get(), call, result)) {
-    return;
+  if (HostAudioChannel::HandlesMethod(method)) {
+    if (!audio_channel_ &&
+        (method == "stopMicCapture" || method == "stopAudioPlayback")) {
+      if (method == "stopAudioPlayback" && media_ != nullptr) {
+        media_->Stop();
+      }
+      result->Success(flutter::EncodableValue(true));
+      return;
+    }
+    if (HostAudioChannel* audio = EnsureAudioChannel();
+        audio != nullptr &&
+        audio->TryHandleMethodCall(host_channel_.get(), call, result)) {
+      return;
+    }
   }
 
   if (method == "setTrayLabels" && args != nullptr) {
@@ -737,10 +764,12 @@ void FlutterWindow::HandleDesktopHostCall(
   }
 
   if (method == "playMediaFile" && args != nullptr) {
+    HostMedia* media = EnsureMedia();
     const bool started =
-        media_ != nullptr &&
-        media_->Play(GetHandle(), Utf8ToWide(GetStringArg(*args, "path")),
-                     Utf8ToWide(GetStringArg(*args, "title")), GetBoolArg(*args, "video", false));
+        media != nullptr &&
+        media->Play(GetHandle(), Utf8ToWide(GetStringArg(*args, "path")),
+                    Utf8ToWide(GetStringArg(*args, "title")),
+                    GetBoolArg(*args, "video", false));
     result->Success(flutter::EncodableValue(started));
     return;
   }

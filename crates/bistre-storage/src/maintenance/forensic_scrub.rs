@@ -15,6 +15,7 @@ use crate::durability::{
     FtsSecureDeleteStatus, enable_fts5_secure_delete, finalize_forensic_delete, fts_table_exists,
     map_sqlite_err,
 };
+use crate::maintenance::clean_boot::{self, WriterSlot};
 use crate::maintenance::fts_repair::{
     FTS_REPAIR_COALESCE_DELAY, FTS5_MANIFEST, FtsRepairContext, compute_repair_backoff,
     verify_fts5_integrity_commands,
@@ -22,7 +23,7 @@ use crate::maintenance::fts_repair::{
 use crate::maintenance::post_boot::{clear_clean_shutdown_on, mark_clean_shutdown_on};
 use crate::read_pool::ReadPool;
 use crate::schema::run_reclaim_storage;
-use crate::{StorageHandle, WriterMessage};
+use crate::{ShutdownReply, StorageHandle, WriterMessage};
 
 /// `kv_meta` key recording that deleted rows require a deferred trigram scrub + WAL truncate.
 pub(crate) const KV_FORENSIC_SCRUB_PENDING_KEY: &str = "storage.forensic_scrub_pending";
@@ -145,7 +146,7 @@ pub(crate) enum WriterTimerEvent {
 
 /// Spawns the dedicated single-writer actor thread and returns its bounded sender and join handle.
 pub(crate) fn spawn_writer_thread(
-    writer_conn: Connection,
+    writer_slot: WriterSlot,
     db_path: PathBuf,
     read_pool: ReadPool,
     scrub_deadline: Arc<Mutex<Option<Instant>>>,
@@ -157,7 +158,7 @@ pub(crate) fn spawn_writer_thread(
         .name("bistre-sqlite-writer".to_owned())
         .spawn(move || {
             run_writer_loop(
-                writer_conn,
+                writer_slot,
                 &writer_rx,
                 &db_path,
                 &read_pool,
@@ -222,15 +223,26 @@ pub(crate) fn run_online_fts_repair(
 }
 
 fn handle_writer_shutdown(
-    writer_conn: Option<&Connection>,
+    slot: &mut WriterSlot,
     db_path: &Path,
     fts_repair: &FtsRepairContext,
     has_pre_migration_backups: &AtomicBool,
     mark_clean: bool,
     clean_shutdown_active: bool,
-) -> BistreResult<crate::CheckpointStats> {
-    let Some(conn) = writer_conn else {
-        return Err(crate::writer_poisoned_error());
+) -> ShutdownReply {
+    if mark_clean && clean_shutdown_active && slot.conn.is_none() && slot.lazy_sync.is_some() {
+        let z = crate::CheckpointStats {
+            busy: 0,
+            log_frames: 0,
+            checkpointed_frames: 0,
+        };
+        return (Ok(z), None);
+    }
+    if let Err(err) = slot.ensure_open(db_path) {
+        return (Err(err), None);
+    }
+    let Some(conn) = slot.conn.as_ref() else {
+        return (Err(crate::writer_poisoned_error()), None);
     };
     if let Err(err) = run_pending_forensic_scrub_with_quiesce(
         conn,
@@ -246,9 +258,9 @@ fn handle_writer_shutdown(
         );
     }
     let marker_res = match (mark_clean, clean_shutdown_active) {
-        (true, _) => mark_clean_shutdown_on(conn),
+        (true, false) => mark_clean_shutdown_on(conn),
         (false, true) => clear_clean_shutdown_on(conn),
-        (false, false) => Ok(()),
+        (true, true) | (false, false) => Ok(()),
     };
     if let Err(err) = marker_res {
         tracing::warn!(
@@ -257,7 +269,37 @@ fn handle_writer_shutdown(
             "clean_shutdown update failed"
         );
     }
-    run_reclaim_storage(conn)
+    let stats = run_reclaim_storage(conn);
+    let clean_meta =
+        match (mark_clean && stats.is_ok()).then(|| clean_boot::capture_shutdown_snapshot(conn)) {
+            Some(Ok(snap)) => Some(snap),
+            Some(Err(err)) => {
+                tracing::debug!(key = err.key.as_key(), "snapshot failed");
+                None
+            }
+            None => None,
+        };
+    (stats, clean_meta)
+}
+
+fn dispatch_writer_execute(
+    slot: &mut WriterSlot,
+    db_path: &Path,
+    clean_shutdown_active: &mut bool,
+    task: crate::WriteTask,
+) {
+    if let Err(err) = slot.ensure_open(db_path) {
+        tracing::warn!(key = err.key.as_key(), "lazy writer open failed");
+    }
+    if *clean_shutdown_active && let Some(conn) = slot.conn.as_ref() {
+        clean_boot::remove_clean_boot_stamp(db_path);
+        if let Err(err) = clear_clean_shutdown_on(conn) {
+            tracing::warn!(key = err.key.as_key(), "clear clean_shutdown failed");
+        } else {
+            *clean_shutdown_active = false;
+        }
+    }
+    task(&mut slot.conn);
 }
 
 /// Dedicated single-writer actor loop with coalesced idle forensic-scrub and FTS5-repair dispatch.
@@ -266,7 +308,7 @@ fn handle_writer_shutdown(
     reason = "Single-writer actor receives explicit borrowed synchronization handles without heap boxing."
 )]
 pub(crate) fn run_writer_loop(
-    writer_conn: Connection,
+    mut slot: WriterSlot,
     writer_rx: &mpsc::Receiver<WriterMessage>,
     db_path: &Path,
     read_pool: &ReadPool,
@@ -274,7 +316,6 @@ pub(crate) fn run_writer_loop(
     has_pre_migration_backups: &AtomicBool,
     flags: WriterLoopFlags,
 ) {
-    let mut writer_conn = Some(writer_conn);
     let fts_repair = flags.fts_repair;
     let mut clean_shutdown_active = flags.clean_shutdown_active;
     let mut repair_attempts = 0_u32;
@@ -285,7 +326,7 @@ pub(crate) fn run_writer_loop(
                 Err(_) => break,
             },
             Some((Duration::ZERO, WriterTimerEvent::ForensicScrub)) => {
-                if let Some(conn) = writer_conn.as_ref()
+                if let Some(conn) = slot.conn.as_ref()
                     && let Err(err) = run_pending_forensic_scrub_with_quiesce(
                         conn,
                         db_path,
@@ -300,7 +341,9 @@ pub(crate) fn run_writer_loop(
                 continue;
             }
             Some((Duration::ZERO, WriterTimerEvent::FtsRepair)) => {
-                if let Some(conn) = writer_conn.as_mut() {
+                if slot.ensure_open(db_path).is_ok()
+                    && let Some(conn) = slot.conn.as_mut()
+                {
                     run_online_fts_repair(conn, &fts_repair, scrub_deadline, &mut repair_attempts);
                 }
                 continue;
@@ -314,31 +357,24 @@ pub(crate) fn run_writer_loop(
         match msg {
             WriterMessage::Wake => {}
             WriterMessage::VerifyFts5Integrity { reply } => {
-                let res = writer_conn.as_ref().map_or_else(
-                    || Err(crate::writer_poisoned_error()),
-                    verify_fts5_integrity_commands,
-                );
+                let res = slot.ensure_open(db_path).and_then(|()| {
+                    slot.conn.as_ref().map_or_else(
+                        || Err(crate::writer_poisoned_error()),
+                        verify_fts5_integrity_commands,
+                    )
+                });
                 if reply.send(res).is_err() {
                     tracing::debug!("FTS5 integrity caller stopped waiting");
                 }
             }
             WriterMessage::Execute(task) => {
-                if clean_shutdown_active && let Some(conn) = writer_conn.as_ref() {
-                    match clear_clean_shutdown_on(conn) {
-                        Ok(()) => clean_shutdown_active = false,
-                        Err(err) => tracing::warn!(
-                            key = err.key.as_key(),
-                            "could not clear storage.clean_shutdown on first write"
-                        ),
-                    }
-                }
-                task(&mut writer_conn);
+                dispatch_writer_execute(&mut slot, db_path, &mut clean_shutdown_active, task);
             }
             WriterMessage::Shutdown { reply, mark_clean } => {
                 *lock_or_recover(scrub_deadline, "forensic_scrub_deadline") = None;
                 fts_repair.clear_deadline();
                 let res = handle_writer_shutdown(
-                    writer_conn.as_ref(),
+                    &mut slot,
                     db_path,
                     &fts_repair,
                     has_pre_migration_backups,

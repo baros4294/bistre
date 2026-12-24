@@ -160,38 +160,41 @@ Widget sidebarQuietFooter(
   required FolioController ctrl,
   required bool showStudioButton,
   required void Function(VoidCallback action) onCloseThen,
-}) => BistreSpacing.steb(10, 8, 10, 10).pad(
-  bistreRow(
-    [
-      if (ctrl.profileAvatarPath.isNotEmpty)
-        UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
-      quietSidebarAction(
-        theme,
-        icon: BistreUiIcon.settings,
-        label: l10n.t(L10nKey.sidebarSettings),
-        selected: ctrl.settingsOpen,
-        onTap: () => onCloseThen(ctrl.openSettings),
-      ).exp,
-      if (showStudioButton)
+}) => ListenableBuilder(
+  listenable: ctrl.prefs.panelRevision,
+  builder: (context, _) => BistreSpacing.steb(10, 8, 10, 10).pad(
+    bistreRow(
+      [
+        if (ctrl.profileAvatarPath.isNotEmpty)
+          UserAvatarThumb(path: ctrl.profileAvatarPath, size: 24),
+        quietSidebarAction(
+          theme,
+          icon: BistreUiIcon.settings,
+          label: l10n.t(L10nKey.sidebarSettings),
+          selected: ctrl.settingsOpen,
+          onTap: () => onCloseThen(ctrl.openSettings),
+        ).exp,
+        if (showStudioButton)
+          BistreIconButton(
+            icon: BistreUiIcon.server,
+            size: 15,
+            dimension: 32,
+            active: ctrl.workbenchOpen,
+            semanticsLabel: l10n.t(L10nKey.studioTitle),
+            onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+          ),
         BistreIconButton(
-          icon: BistreUiIcon.server,
+          icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
           size: 15,
           dimension: 32,
-          active: ctrl.workbenchOpen,
-          semanticsLabel: l10n.t(L10nKey.studioTitle),
-          onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+          semanticsLabel: l10n.t(
+            ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+          ),
+          onPressed: ctrl.toggleTheme,
         ),
-      BistreIconButton(
-        icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-        size: 15,
-        dimension: 32,
-        semanticsLabel: l10n.t(
-          ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
-        ),
-        onPressed: ctrl.toggleTheme,
-      ),
-    ],
-    spacing: 4,
-    max: true,
+      ],
+      spacing: 4,
+      max: true,
+    ),
   ),
 );

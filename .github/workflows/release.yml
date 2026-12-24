@@ -353,9 +353,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: setup-java-${{ runner.os }}-x64-gradle-v2-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-
+            setup-java-${{ runner.os }}-x64-gradle-v2-
       - name: Install Gradle Maven Central mirror init script
         shell: bash
         run: |

@@ -81,14 +81,15 @@ impl ReadPool {
     /// Creates a bounded read-only pool with zero synchronous reader opens; readers are created
     /// lazily on [`Self::checkout`] and warmed asynchronously via [`Self::rewarm`].
     pub(crate) fn new(db_path: PathBuf) -> Self {
+        let state = PoolState {
+            idle: Vec::with_capacity(MAX_READ_POOL_SIZE),
+            checked_out: 0,
+            quiescing: 0,
+        };
         Self {
             inner: Arc::new(ReadPoolInner {
                 db_path,
-                state: Mutex::new(PoolState {
-                    idle: Vec::with_capacity(MAX_READ_POOL_SIZE),
-                    checked_out: 0,
-                    quiescing: 0,
-                }),
+                state: Mutex::new(state),
                 cvar: Condvar::new(),
             }),
         }
@@ -97,29 +98,25 @@ impl ReadPool {
     /// Borrows a warm read-only connection, blocking cleanly when saturated or quiescing.
     pub(crate) fn checkout(&self) -> BistreResult<PooledReader> {
         let existing = {
-            let mut state = lock_state(&self.inner);
-            while state.quiescing > 0
-                || (state.idle.is_empty() && state.checked_out >= MAX_READ_POOL_SIZE)
-            {
-                state = wait_cvar(&self.inner, state);
+            let mut s = lock_state(&self.inner);
+            while s.quiescing > 0 || (s.idle.is_empty() && s.checked_out >= MAX_READ_POOL_SIZE) {
+                s = wait_cvar(&self.inner, s);
             }
-            state.checked_out += 1;
-            state.idle.pop()
+            s.checked_out += 1;
+            s.idle.pop()
         };
-
         let conn = match existing {
-            Some(conn) => conn,
+            Some(c) => c,
             None => match open_pooled_reader(&self.inner.db_path) {
-                Ok(conn) => conn,
+                Ok(c) => c,
                 Err(err) => {
-                    let mut state = lock_state(&self.inner);
-                    state.checked_out = state.checked_out.saturating_sub(1);
+                    let mut s = lock_state(&self.inner);
+                    s.checked_out = s.checked_out.saturating_sub(1);
                     self.inner.cvar.notify_all();
                     return Err(err);
                 }
             },
         };
-
         Ok(PooledReader {
             inner: Arc::clone(&self.inner),
             conn: Some(conn),
@@ -130,13 +127,12 @@ impl ReadPool {
     /// readers warm. Idle connections are only drained via [`Self::drain_idle`] if
     /// `PRAGMA wal_checkpoint(TRUNCATE)` actually reports `busy != 0`.
     pub(crate) fn quiesce(&self) -> ReadPoolQuiesceGuard {
-        let mut state = lock_state(&self.inner);
-        state.quiescing = state.quiescing.saturating_add(1);
-        while state.checked_out > 0 {
-            state = wait_cvar(&self.inner, state);
+        let mut s = lock_state(&self.inner);
+        s.quiescing = s.quiescing.saturating_add(1);
+        while s.checked_out > 0 {
+            s = wait_cvar(&self.inner, s);
         }
-        drop(state);
-
+        drop(s);
         ReadPoolQuiesceGuard {
             inner: Arc::clone(&self.inner),
         }
@@ -144,10 +140,7 @@ impl ReadPool {
 
     /// Drops idle pooled connections immediately without blocking future checkouts.
     pub(crate) fn drain_idle(&self) {
-        let drained = {
-            let mut state = lock_state(&self.inner);
-            core::mem::take(&mut state.idle)
-        };
+        let drained = core::mem::take(&mut lock_state(&self.inner).idle);
         drop(drained);
     }
 
@@ -155,12 +148,11 @@ impl ReadPool {
     /// connections outside the pool mutex so concurrent checkouts never stall.
     pub(crate) fn rewarm(&self) {
         let needed = {
-            let state = lock_state(&self.inner);
-            if state.quiescing != 0 {
+            let s = lock_state(&self.inner);
+            if s.quiescing != 0 {
                 return;
             }
-            let total = state.idle.len().saturating_add(state.checked_out);
-            INITIAL_READ_POOL_SIZE.saturating_sub(total)
+            INITIAL_READ_POOL_SIZE.saturating_sub(s.idle.len().saturating_add(s.checked_out))
         };
         if needed == 0 {
             return;
@@ -175,16 +167,15 @@ impl ReadPool {
                 }
             }
         }
-        let mut state = lock_state(&self.inner);
-        if state.quiescing == 0 {
+        let mut s = lock_state(&self.inner);
+        if s.quiescing == 0 {
             let take = INITIAL_READ_POOL_SIZE
-                .saturating_sub(state.idle.len().saturating_add(state.checked_out))
+                .saturating_sub(s.idle.len().saturating_add(s.checked_out))
                 .min(fresh.len());
-            state.idle.extend(fresh.drain(..take));
+            s.idle.extend(fresh.drain(..take));
             self.inner.cvar.notify_all();
         }
-        drop(state);
-        drop(fresh);
+        drop((s, fresh));
     }
 
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.

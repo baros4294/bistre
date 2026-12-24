@@ -133,15 +133,8 @@ impl StorageHandle {
 
     /// Increments `usage_count` and touches `updated_at_ms` when a prompt template is inserted.
     pub fn increment_prompt_template_usage(&self, id: String) -> BistreResult<()> {
-        let now = now_unix_ms();
-        self.write(move |conn| {
-            exec_cached(
-                conn,
-                "UPDATE prompt_templates SET usage_count = usage_count + 1, updated_at_ms = ?2 WHERE id = ?1",
-                params![id, now],
-            )
-            .map(|_| ())
-        })
+        let sql = "UPDATE prompt_templates SET usage_count = usage_count + 1, updated_at_ms = ?2 WHERE id = ?1";
+        self.write_exec(sql, (id, now_unix_ms())).map(|_| ())
     }
 
     /// Imports validated custom prompt templates in one transaction, returning how many were saved.

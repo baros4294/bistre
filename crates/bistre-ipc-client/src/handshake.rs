@@ -167,3 +167,18 @@ pub(crate) async fn handshake_matches(endpoint: &str) -> bool {
         ) == DaemonVersionRelation::Compatible
     })
 }
+
+/// Fast-path probe returning the inline health snapshot when a compatible daemon is already
+/// listening on `endpoint`, allowing `open_desktop` to skip `StartupLock` filesystem I/O.
+pub(crate) async fn probe_compatible_daemon_health(endpoint: &str) -> Option<AppHealthSnapshot> {
+    let Ok(handshake) = probe_handshake(endpoint).await else {
+        return None;
+    };
+    let compatible = compare_daemon_version(
+        handshake.protocol_version,
+        &handshake.core_version,
+        IPC_PROTOCOL_VERSION,
+        CORE_VERSION,
+    ) == DaemonVersionRelation::Compatible;
+    if compatible { handshake.health } else { None }
+}
