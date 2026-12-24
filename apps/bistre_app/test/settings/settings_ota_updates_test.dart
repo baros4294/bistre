@@ -81,6 +81,9 @@ void main() {
     await withShell(t, gw: liveGw, (s) async {
       Finder f(L10nKey k, [Map<String, Object?> a = const {}]) =>
           find.text(s.t(k, a));
+      expect(liveGw.callsTo('checkForUpdates'), isEmpty);
+      await t.pump(SessionStore.kDeferredOtaCheckDelay);
+      await t.pumpAndSettle();
       expect(liveGw.callsTo('checkForUpdates'), hasLength(1));
       liveGw.gate('stageUpdate');
       await t.tap(f(L10nKey.settingsUpdatesStage));
@@ -694,6 +697,29 @@ void main() {
       } finally {
         sem.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'OTA auto-check defers past 10s settle window and cancels on shutdown',
+    (t) async {
+      final gw = wireOtaCheckGateway(check: makeOtaCheck('1.2.0', '1.3.0'));
+      await withShell(t, gw: gw, (s) async {
+        expect(
+          SessionStore.kDeferredOtaCheckDelay,
+          greaterThan(const Duration(seconds: 10)),
+        );
+        expect(gw.callsTo('checkForUpdates'), isEmpty);
+        expect(s.controller.session.otaAutoCheckTimer?.isActive, isTrue);
+        for (var i = 0; i < 10; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+        expect(gw.callsTo('checkForUpdates'), isEmpty);
+        await t.runAsync<void>(s.controller.shutdownEngine);
+        expect(s.controller.session.otaAutoCheckTimer, isNull);
+        await t.pump(SessionStore.kDeferredOtaCheckDelay);
+        expect(gw.callsTo('checkForUpdates'), isEmpty);
+      });
     },
   );
 }

@@ -17,7 +17,10 @@ use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 const DEFAULT_BOOT_CHECKPOINT_LIMIT: u32 = 50;
 
 impl StorageHandle {
-    /// Loads the entire desktop boot state in ONE pooled reader + ONE `BEGIN DEFERRED` snapshot.
+    /// Loads the boot state in ONE pooled reader + ONE `BEGIN DEFERRED` snapshot.
+    ///
+    /// On mobile targets, releases transient pager memory via `PRAGMA shrink_memory` once the
+    /// read snapshot ends so temporary boot pages return to the allocator.
     pub fn load_boot_snapshot(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
         crate::node_lookup::with_deferred_snapshot(self, "boot_snapshot", |conn| {
             load_boot_snapshot_in_tx(conn, node_window_limit)

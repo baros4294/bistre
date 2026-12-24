@@ -292,8 +292,17 @@ mixin FolioBootMixin on FolioControllerBase {
       if (session.disposed) return;
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
-      if (prefs.settings.otaAutoCheck && !session.safeMode)
-        unawaited(checkForUpdates(background: true));
+      if (prefs.settings.otaAutoCheck && !session.safeMode) {
+        session.otaAutoCheckTimer?.cancel();
+        session.otaAutoCheckTimer = Timer(
+          SessionStore.kDeferredOtaCheckDelay,
+          () {
+            session.otaAutoCheckTimer = null;
+            if (!_inactive && prefs.settings.otaAutoCheck && !session.safeMode)
+              unawaited(checkForUpdates(background: true));
+          },
+        );
+      }
       if (BistrePowerGuardHost.isAndroid) {
         session.chatState.androidKeepReadyInBackground =
             prefs.settings.androidKeepReady;
@@ -322,6 +331,8 @@ mixin FolioBootMixin on FolioControllerBase {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     session.eventReconnectTimer?.cancel();
+    session.otaAutoCheckTimer?.cancel();
+    session.otaAutoCheckTimer = null;
     prefs.settingsSaveTimer?.cancel();
     await nonFatalVoid('shutdown_flush', () async {
       await flushPendingDraft();

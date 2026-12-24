@@ -1,23 +1,61 @@
 //! Bounded Tokio runtime and FRB handler configuration (`Spec 11`).
 //!
 //! FRB's default `SimpleAsyncRuntime` calls `tokio::runtime::Runtime::new()`, which spawns one
-//! worker thread per logical CPU core (8+ on modern phones, each reserving a stack and allocator
-//! arena). Bistre is a single-user client whose SQLite writes serialize through one dedicated
-//! writer thread, so capping workers to 2 on Android and 4 on desktop cuts idle threads and memory
-//! with no throughput loss.
+//! worker thread per logical CPU core, and `SimpleThreadPool::default()` spawns another
+//! `num_cpus` permanently idle OS threads for `wrap_normal` bindings even though every generated
+//! binding in `frb_generated.rs` uses `wrap_sync` or `wrap_async`. Using an on-demand
+//! `BaseThreadPool` eliminates idle FFI pool threads on every platform, while sizing the Tokio
+//! runtime to 1 worker / 2 blocking threads on IPC-only desktop builds (and 2 workers / 4
+//! blocking on Android) minimizes idle threads and resident memory with no throughput loss.
 
 use std::panic::AssertUnwindSafe;
 use std::sync::LazyLock;
 
 use flutter_rust_bridge::DefaultHandler;
-use flutter_rust_bridge::for_generated::SimpleThreadPool;
+use flutter_rust_bridge::for_generated::BaseThreadPool;
 use flutter_rust_bridge::handler::{NoOpErrorListener, SimpleExecutor};
 use flutter_rust_bridge::rust_async::SimpleAsyncRuntime;
 
+/// Returns `(worker_threads, max_blocking_threads)` for the embedded Tokio runtime.
+const fn runtime_thread_limits(is_android: bool, in_process_engine: bool) -> (usize, usize) {
+    if is_android {
+        (2, 4)
+    } else if in_process_engine {
+        (4, 16)
+    } else {
+        (1, 2)
+    }
+}
+
+const RUNTIME_LIMITS: (usize, usize) = runtime_thread_limits(
+    cfg!(target_os = "android"),
+    cfg!(feature = "in-process-engine"),
+);
 /// Worker threads for the embedded Tokio runtime.
-const TOKIO_WORKERS: usize = if cfg!(target_os = "android") { 2 } else { 4 };
+const TOKIO_WORKERS: usize = RUNTIME_LIMITS.0;
 /// Maximum blocking-pool threads for `off_worker` file and backup work.
-const MAX_BLOCKING_THREADS: usize = if cfg!(target_os = "android") { 4 } else { 16 };
+const MAX_BLOCKING_THREADS: usize = RUNTIME_LIMITS.1;
+
+/// Zero-thread fallback pool for FRB `wrap_normal` calls.
+///
+/// Spawns zero OS threads at startup; if a future `wrap_normal` binding is added, each job runs
+/// on an on-demand OS thread.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OnDemandThreadPool;
+
+impl BaseThreadPool for OnDemandThreadPool {
+    fn execute<F>(&self, job: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        if let Err(err) = std::thread::Builder::new()
+            .name("bistre-frb-normal".to_owned())
+            .spawn(job)
+        {
+            tracing::error!(error = %err, "failed to spawn on-demand FRB worker thread");
+        }
+    }
+}
 
 fn build_async_runtime() -> SimpleAsyncRuntime {
     tokio::runtime::Builder::new_multi_thread()
@@ -33,14 +71,72 @@ fn build_async_runtime() -> SimpleAsyncRuntime {
 }
 
 /// Custom `flutter_rust_bridge` handler picked up automatically by `just codegen-frb`.
-pub static FLUTTER_RUST_BRIDGE_HANDLER: LazyLock<DefaultHandler<SimpleThreadPool>> =
+pub static FLUTTER_RUST_BRIDGE_HANDLER: LazyLock<DefaultHandler<OnDemandThreadPool>> =
     LazyLock::new(|| {
         DefaultHandler::new(
-            SimpleExecutor::new(
-                NoOpErrorListener,
-                SimpleThreadPool::default(),
-                build_async_runtime(),
-            ),
+            SimpleExecutor::new(NoOpErrorListener, OnDemandThreadPool, build_async_runtime()),
             NoOpErrorListener,
         )
     });
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn runtime_thread_limits_match_target_matrix() {
+        assert_eq!(runtime_thread_limits(false, false), (1, 2));
+        assert_eq!(runtime_thread_limits(false, true), (4, 16));
+        assert_eq!(runtime_thread_limits(true, true), (2, 4));
+        if cfg!(target_os = "android") {
+            assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (2, 4));
+        } else if cfg!(feature = "in-process-engine") {
+            assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (4, 16));
+        } else {
+            assert_eq!((TOKIO_WORKERS, MAX_BLOCKING_THREADS), (1, 2));
+        }
+    }
+
+    #[test]
+    fn on_demand_pool_runs_job() -> Result<(), Box<dyn std::error::Error>> {
+        let caller = std::thread::current().id();
+        let (tx, rx) = mpsc::channel();
+        OnDemandThreadPool.execute(move || {
+            let worker = std::thread::current().id();
+            if let Err(err) = tx.send(worker) {
+                tracing::error!(error = %err, "failed to deliver test result");
+            }
+        });
+        let worker = rx.recv_timeout(Duration::from_secs(2))?;
+        assert_ne!(worker, caller);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn handler_init_bounds_tokio_workers() -> Result<(), Box<dyn std::error::Error>> {
+        let _handler = LazyLock::force(&FLUTTER_RUST_BRIDGE_HANDLER);
+        let mut bistre_rt_threads = 0usize;
+        let mut frb_normal_threads = 0usize;
+        for entry in std::fs::read_dir("/proc/self/task")? {
+            let comm_path = entry?.path().join("comm");
+            if let Ok(comm) = std::fs::read_to_string(comm_path) {
+                let name = comm.trim();
+                if name == "bistre-rt" {
+                    bistre_rt_threads += 1;
+                } else if name == "bistre-frb-normal" {
+                    frb_normal_threads += 1;
+                }
+            }
+        }
+        assert!(
+            bistre_rt_threads <= TOKIO_WORKERS,
+            "expected at most {TOKIO_WORKERS} bistre-rt threads, found {bistre_rt_threads}"
+        );
+        assert_eq!(frb_normal_threads, 0);
+        Ok(())
+    }
+}

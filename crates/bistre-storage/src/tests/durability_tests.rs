@@ -726,3 +726,22 @@ fn prune_pre_migration_backups_enforces_numeric_order_and_isolation() -> TestRes
     assert!(!exists("mig.sqlite.pre-v10.bak") && exists("mig.sqlite.pre-restore-100.bak"));
     Ok(())
 }
+
+#[test]
+fn android_sqlite_tuning_shrinks_readonly_memory() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("shrink.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        storage.read_pool.counts(),
+        (crate::read_pool::INITIAL_READ_POOL_SIZE, 0)
+    );
+    let _snap = storage.load_boot_snapshot(60)?;
+    let reader = storage.open_reader()?;
+    reader.execute_batch("PRAGMA shrink_memory;")?;
+    let query_only: i64 = reader.pragma_query_value(None, "query_only", |r| r.get(0))?;
+    assert_eq!(query_only, 1);
+    drop(reader);
+    storage.shutdown()?;
+    Ok(())
+}

@@ -175,6 +175,7 @@ class SessionStore extends ChangeNotifier {
 
   static const int kMaxEventResubscribes = 3, kAgentRunsPageLimit = 30;
   static const int kMaxResolvedApprovals = 512;
+  static const Duration kDeferredOtaCheckDelay = Duration(seconds: 15);
 
   static final RegExp _reRetryMs = RegExp(r'retry_in_ms=(\d+)');
   static final RegExp _reReason = RegExp(r'reason=([^;]+)');
@@ -190,7 +191,7 @@ class SessionStore extends ChangeNotifier {
   bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
-  Timer? eventReconnectTimer;
+  Timer? eventReconnectTimer, otaAutoCheckTimer;
 
   /// Monotonic IPC event watermark per daemon epoch.
   int? daemonEpoch;
@@ -531,6 +532,7 @@ class SessionStore extends ChangeNotifier {
     composerRevision.dispose();
     subagentTranscriptRevision.dispose();
     eventReconnectTimer?.cancel();
+    otaAutoCheckTimer?.cancel();
     unawaited(eventSub?.cancel());
     super.dispose();
   }

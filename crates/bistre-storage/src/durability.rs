@@ -38,37 +38,28 @@ pub(crate) fn storage_downgrade_error(found: u32, supported: u32) -> BistreError
     )
 }
 
-fn set_pragma<V: rusqlite::types::ToSql>(
-    conn: &Connection,
-    name: &str,
-    value: V,
-) -> BistreResult<()> {
-    conn.pragma_update(None, name, value)
-        .map_err(map_sqlite_err)
-}
+const COMMON_PRAGMAS: &str =
+    "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;";
+// `FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
+const WRITER_PRAGMAS: &str = if cfg!(target_os = "android") {
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = -2000;"
+} else {
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = -8000;"
+};
+const READER_PRAGMAS: &str = if cfg!(target_os = "android") {
+    "PRAGMA query_only = ON; PRAGMA cache_size = -512;"
+} else {
+    "PRAGMA query_only = ON; PRAGMA cache_size = -2000;"
+};
 
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
-    set_pragma(conn, "busy_timeout", 5000_i64)?;
-    set_pragma(conn, "foreign_keys", "ON")?;
-    set_pragma(conn, "temp_store", "MEMORY")?;
-    match role {
-        ConnectionRole::ReadWrite => {
-            set_pragma(conn, "journal_mode", "WAL")?;
-            // `FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
-            set_pragma(conn, "synchronous", "FULL")?;
-            set_pragma(conn, "journal_size_limit", 8_388_608_i64)?;
-            set_pragma(conn, "wal_autocheckpoint", 1000_i64)?;
-            set_pragma(conn, "secure_delete", "ON")?;
-            set_pragma(conn, "recursive_triggers", "ON")?;
-            set_pragma(conn, "cache_size", -8000_i64)?;
-        }
-        ConnectionRole::ReadOnly => {
-            set_pragma(conn, "query_only", "ON")?;
-            set_pragma(conn, "cache_size", -2000_i64)?;
-        }
-    }
-    Ok(())
+    conn.execute_batch(COMMON_PRAGMAS).map_err(map_sqlite_err)?;
+    let role_pragmas = match role {
+        ConnectionRole::ReadWrite => WRITER_PRAGMAS,
+        ConnectionRole::ReadOnly => READER_PRAGMAS,
+    };
+    conn.execute_batch(role_pragmas).map_err(map_sqlite_err)
 }
 
 /// Opens a writer connection without `SQLITE_OPEN_URI`, configures RW PRAGMAs, and sets statement cache.
@@ -78,7 +69,7 @@ pub(crate) fn open_configured_writer(
 ) -> BistreResult<Connection> {
     let conn = open_writer_connection(db_path, create_if_missing)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadWrite)?;
-    conn.set_prepared_statement_cache_capacity(64);
+    conn.set_prepared_statement_cache_capacity(if cfg!(target_os = "android") { 32 } else { 64 });
     Ok(conn)
 }
 

@@ -45,6 +45,12 @@ pub(crate) fn with_deferred_snapshot<T>(
     if let Err(err) = conn.execute_batch("COMMIT;") {
         tracing::warn!(error = %err, snapshot = label, "failed to end read snapshot");
     }
+    #[cfg(target_os = "android")]
+    if label == "boot_snapshot"
+        && let Err(err) = conn.execute_batch("PRAGMA shrink_memory;")
+    {
+        tracing::warn!(error = %err, "failed to shrink sqlite connection memory");
+    }
     result
 }
 
