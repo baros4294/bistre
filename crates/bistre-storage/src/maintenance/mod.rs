@@ -1,7 +1,6 @@
 //! Online backups, live database restore, export, and forensic WAL/FTS5 maintenance.
 
 pub(crate) mod backup;
-pub(crate) mod export;
 pub(crate) mod forensic_scrub;
 pub(crate) mod fts_repair;
 pub(crate) mod post_boot;
@@ -12,16 +11,35 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, RestoreDatabaseResult, lock_or_recover,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, RestoreDatabaseResult,
+    ThreadSummary, format_thread_export, lock_or_recover,
 };
 
 use crate::durability::{self, map_sqlite_err};
 use crate::{CheckpointStats, StorageHandle, now_unix_ms};
 use backup::vacuum_into_atomic;
 
-pub use export::{ExportBranchScope, ThreadExportOptions};
+pub use bistre_protocol::{ExportBranchScope, ThreadExportOptions};
 
 impl StorageHandle {
+    fn fetch_export_nodes(
+        &self,
+        thread: &ThreadSummary,
+        options: ThreadExportOptions,
+        default_all_branches: bool,
+    ) -> BistreResult<Vec<NodeRecord>> {
+        if options.use_all_branches(default_all_branches) {
+            return self.list_nodes(&thread.id);
+        }
+        match thread.active_head_node_id.as_deref() {
+            Some(head) => match self.list_branch(&thread.id, head)? {
+                branch if !branch.is_empty() => Ok(branch),
+                _ => self.list_nodes(&thread.id),
+            },
+            None => self.list_nodes(&thread.id),
+        }
+    }
+
     /// Exports a conversation thread cleanly as branch-aware Markdown, self-contained HTML5,
     /// or full-DAG v2 portable JSON, stripping volatile provider-opaque keys.
     pub fn export_thread(&self, thread_id: &str, format: &str) -> BistreResult<String> {
@@ -38,20 +56,26 @@ impl StorageHandle {
         let thread = self
             .get_thread(thread_id)?
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        if format.eq_ignore_ascii_case("json") {
-            return export::export_thread_json(self, thread, options, now_unix_ms());
-        }
-        if format.eq_ignore_ascii_case("html") {
-            let locale = match self.load_settings() {
-                Ok(settings) => export::HtmlExportLocale::from_locale(&settings.locale),
+        let nodes =
+            self.fetch_export_nodes(&thread, options, format.eq_ignore_ascii_case("json"))?;
+        let locale = format.eq_ignore_ascii_case("html").then(|| {
+            let tag = match self.load_settings() {
+                Ok(settings) => settings.locale,
                 Err(err) => {
                     tracing::warn!(%err, "failed to load settings for HTML export; defaulting to en");
-                    export::HtmlExportLocale::from_locale("en")
+                    "en".to_owned()
                 }
             };
-            return export::export_thread_html(self, &thread, options, &locale);
-        }
-        export::export_thread_markdown(self, &thread, options)
+            HtmlExportLocale::from_locale(&tag)
+        });
+        format_thread_export(
+            thread,
+            nodes,
+            format,
+            options,
+            locale.as_ref(),
+            now_unix_ms(),
+        )
     }
 
     /// Writes an atomic, WAL-consistent SQLite backup snapshot to `dest_path` using SQLite's
@@ -64,14 +88,29 @@ impl StorageHandle {
         )
     }
 
-    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
-    /// atomically replaces the live SQLite database from `src_path`.
-    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+    /// Stages, validates, and migrates `src_path` into a private sibling temp file without
+    /// modifying live state, applying optional `kv_overrides` before sealing.
+    pub fn stage_restore_database(
+        &self,
+        src_path: &Path,
+        kv_overrides: &[(&str, &str)],
+    ) -> BistreResult<restore::StagedDatabaseRestore> {
+        if self.writer_poisoned.load(Ordering::Acquire) {
+            return Err(crate::writer_poisoned_error());
+        }
+        restore::stage_backup_with_kv(src_path, &self.db_path, kv_overrides)
+    }
+
+    /// Commits a previously staged database restore onto the live database, updating all
+    /// writer-derived invariants (`latest_cursor`, `fts_stale`, `fts_secure_delete`).
+    pub fn commit_staged_restore(
+        &self,
+        staged: restore::StagedDatabaseRestore,
+    ) -> BistreResult<RestoreDatabaseResult> {
         if self.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
         self.post_boot.shutdown_worker();
-        let staged = restore::stage_backup(src_path, &self.db_path)?;
         *lock_or_recover(&self.forensic_scrub_deadline, "forensic_scrub_deadline") = None;
         self.fts_repair.clear_deadline();
         let _quiesce = self.read_pool.quiesce();
@@ -90,6 +129,8 @@ impl StorageHandle {
         self.write_commits.fetch_add(1, Ordering::Release);
         self.fts_repair
             .set_secure_delete_status(swapped.fts_secure_delete);
+        self.has_pre_migration_backups
+            .store(true, Ordering::Release);
         if swapped.fts_stale {
             self.schedule_fts_repair();
         }
@@ -97,27 +138,37 @@ impl StorageHandle {
         Ok(restore::build_restore_result(&swapped))
     }
 
+    /// Validates, migrates if older, saves an automatic pre-restore safety snapshot, and
+    /// atomically replaces the live SQLite database from `src_path`.
+    pub fn restore_database(&self, src_path: &Path) -> BistreResult<RestoreDatabaseResult> {
+        self.post_boot.shutdown_worker();
+        let staged = self.stage_restore_database(src_path, &[])?;
+        self.commit_staged_restore(staged)
+    }
+
+    fn checkpoint_wal(&self, optimize: bool) -> BistreResult<CheckpointStats> {
+        let read_pool = self.read_pool.clone();
+        self.write(move |conn| {
+            if optimize {
+                conn.execute_batch("PRAGMA optimize;")
+                    .map_err(map_sqlite_err)?;
+            }
+            let _quiesce = read_pool.quiesce();
+            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
+        })
+    }
+
     /// `reclaim_storage()`: flushes any pending forensic scrub, then runs `PRAGMA optimize` and
     /// `wal_checkpoint(TRUNCATE)` (acquiring `ReadPool::quiesce` only around WAL truncation).
     pub fn reclaim_storage(&self) -> BistreResult<CheckpointStats> {
         self.flush_forensic_scrub()?;
-        let read_pool = self.read_pool.clone();
-        self.write(move |conn| {
-            conn.execute_batch("PRAGMA optimize;")
-                .map_err(map_sqlite_err)?;
-            let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
-        })
+        self.checkpoint_wal(true)
     }
 
     /// Lightweight WAL-only checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)`) for bounded lifecycle
     /// hooks such as Android FGS `onTimeout`. Skips `flush_forensic_scrub()` and `PRAGMA optimize`
     /// so pending WAL frames flush quickly without detaching heavy maintenance work.
     pub fn checkpoint_wal_lightweight(&self) -> BistreResult<CheckpointStats> {
-        let read_pool = self.read_pool.clone();
-        self.write(move |conn| {
-            let _quiesce = read_pool.quiesce();
-            durability::checkpoint_truncate_checked_with_pool(conn, 8, Some(&read_pool))
-        })
+        self.checkpoint_wal(false)
     }
 }

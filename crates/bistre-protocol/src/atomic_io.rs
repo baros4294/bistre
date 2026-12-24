@@ -77,6 +77,40 @@ impl Drop for TempFileGuard {
     }
 }
 
+/// Removes a temporary directory recursively on drop.
+#[derive(Debug)]
+pub struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    pub const fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::debug!(error = %err, "could not remove temporary directory");
+        }
+    }
+}
+
+/// Creates a brand-new owner-only (`0o600` on Unix) file for writing (`create_new(true)`).
+pub fn open_private_new_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let file = opts.open(path)?;
+    restrict_file_permissions(path)?;
+    Ok(file)
+}
+
 /// Creates `dir` (and missing parents) and enforces owner-only permissions (`0o700` on Unix,
 /// protected `OICI` DACL on Windows).
 pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
@@ -112,6 +146,30 @@ pub fn restrict_file_permissions(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Flushes the parent directory entry of `path` to stable storage on Unix after an atomic rename.
+#[cfg(unix)]
+pub fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::File::open(parent)?.sync_all()
+}
+
+/// No-op directory sync on non-Unix platforms (Windows NTFS rename handles directory metadata).
+#[cfg(not(unix))]
+pub fn sync_parent_dir(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Opens `path` for writing and flushes its data and metadata to stable storage (`sync_all`).
+pub fn sync_file(path: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .sync_all()
+}
+
 fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io::Result<()> {
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
@@ -143,6 +201,7 @@ fn write_atomic_inner(dest: &Path, bytes: &[u8], private_mode: bool) -> std::io:
 
     rename_with_sharing_retry_sync(&tmp, dest)?;
     guard.disarm();
+    sync_parent_dir(dest)?;
     Ok(())
 }
 
@@ -176,6 +235,7 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .collect();
         assert!(leftovers.is_empty());
+        sync_parent_dir(&dest)?;
         Ok(())
     }
 

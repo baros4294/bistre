@@ -123,7 +123,9 @@ pub(crate) const KEY_CHECK_PLAIN: &[u8] = b"bistre-vault-check-v1";
 pub(crate) const RESERVED_PREFIX: &str = "__bistre_";
 
 mod local_vault;
+mod local_vault_txn;
 pub use local_vault::{LocalSecretVault, VaultProtection};
+pub use local_vault_txn::VaultSnapshot;
 
 /// Atomically replaces `path` with `bytes`: owner-only (`0o600` on Unix / owner-only DACL on
 /// Windows) temp file with random suffix (`create_new`), `sync_all`, drop-guard `.tmp` cleanup

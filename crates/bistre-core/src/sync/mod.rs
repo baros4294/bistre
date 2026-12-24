@@ -5,6 +5,7 @@
 //! stored exclusively in `LocalSecretVault`.
 
 pub(crate) mod archive;
+mod archive_staging;
 pub(crate) mod backend;
 pub(crate) mod engine_ops;
 pub(crate) mod s3;
@@ -12,6 +13,8 @@ pub(crate) mod s3_sigv4;
 pub(crate) mod service;
 pub(crate) mod webdav;
 
+#[cfg(test)]
+mod restore_tests;
 #[cfg(test)]
 mod tests;
 

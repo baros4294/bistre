@@ -88,6 +88,7 @@ pub use durability::{
 pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use maintenance::post_boot::{IntegrityFaultListener, StartupIntegrityMode};
+pub use maintenance::restore::StagedDatabaseRestore;
 pub use migrations::scoped_search::{MemoryAccessScope, ScopedHistoryQuery};
 pub use migrations::subagent_repo::{SubagentMailboxMessage, SubagentTranscriptNode};
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS};
@@ -261,12 +262,15 @@ impl StorageHandle {
         let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
         let post_boot = post_boot::PostBootState::spawn(
-            db_path.clone(),
+            post_boot::PostBootContext {
+                db_path: db_path.clone(),
+                read_pool: read_pool.clone(),
+                writer_tx: writer_tx.clone(),
+                fts_repair: fts_repair.clone(),
+            },
             &startup,
-            writer_tx.clone(),
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
-            fts_repair.clone(),
         );
 
         Ok(Arc::new(Self {

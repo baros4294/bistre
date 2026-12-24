@@ -16,9 +16,10 @@ use crate::harness_recovery::EventReplayRing;
 use crate::maintenance::fts_repair::FtsRepairContext;
 use crate::maintenance::post_boot::{
     IntegrityShared, KV_CLEAN_SHUTDOWN_KEY, KV_LAST_FULL_INTEGRITY_CHECK_MS_KEY,
-    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootSignal,
-    is_wal_absent_or_empty, run_post_boot_pass,
+    PERIODIC_INTEGRITY_CHECK_INTERVAL_MS, POST_BOOT_SETTLE_DELAY, PostBootChecks, PostBootContext,
+    PostBootSignal, is_wal_absent_or_empty, run_post_boot_pass,
 };
+use crate::read_pool::ReadPool;
 use crate::{StartupIntegrityMode, StorageHandle};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -416,10 +417,55 @@ fn shutdown_with_clean_false_clears_marker_and_forces_unclean_recovery() -> Test
     Ok(())
 }
 
+/// Post-boot maintenance checks out a `PooledReader` so `ReadPool::quiesce()` and
+/// `wal_checkpoint(TRUNCATE)` coordinate cleanly without failing with `StorageBusy`.
+#[test]
+fn post_boot_uses_pooled_reader_and_allows_concurrent_quiesce_and_wal_truncate() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("post_boot_pool.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "Seed", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+    // Trigger unclean recovery so deferred post-boot runs verify_db_integrity.
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.set_kv_meta("dirty.pool".to_owned(), "1".to_owned())?;
+        drop(storage);
+    }
+
+    let storage = StorageHandle::open(&db_path)?;
+    assert_eq!(
+        storage.startup_integrity_mode(),
+        StartupIntegrityMode::UncleanQuickCheck
+    );
+    let quiesce = storage.quiesce_read_pool();
+    let bg = Arc::clone(&storage);
+    let handle = std::thread::spawn(move || {
+        bg.flush_post_boot_maintenance();
+    });
+    // While quiesced, post-boot must block on ReadPool::checkout() rather than bypassing the pool.
+    std::thread::park_timeout(Duration::from_millis(60));
+    assert!(
+        !storage.bootstrap_integrity_verified(),
+        "post-boot must wait for ReadPool::quiesce instead of opening an unpooled connection"
+    );
+    drop(quiesce);
+    assert!(handle.join().is_ok());
+    assert!(storage.bootstrap_integrity_verified());
+
+    // Subsequent WAL truncation succeeds cleanly without StorageBusy.
+    let stats = storage.reclaim_storage()?;
+    assert_eq!(stats.busy, 0);
+    storage.shutdown()?;
+    Ok(())
+}
+
 /// `run_post_boot_pass` returns early before opening a read-only connection when neither
 /// `task_logs/` nor `fts_check` is active, even when the pass is not cancelled.
 #[test]
-fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestResult {
+fn post_boot_pass_skips_when_idle() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("skip_post_boot.sqlite");
     {
@@ -427,6 +473,7 @@ fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestRe
         storage.shutdown()?;
     }
 
+    let read_pool = ReadPool::new(db_path.clone())?;
     let signal = (Mutex::new(PostBootSignal::RunNow), Condvar::new());
     let (writer_tx, _writer_rx) = mpsc::sync_channel(4);
     let shared = IntegrityShared {
@@ -441,16 +488,20 @@ fn run_post_boot_pass_skips_when_no_task_logs_and_fts_check_disabled() -> TestRe
         fts_secure_delete: Arc::new(AtomicU8::new(0)),
         repair_deadline: Arc::new(Mutex::new(None)),
     };
+    let ctx = PostBootContext {
+        db_path,
+        read_pool,
+        writer_tx,
+        fts_repair,
+    };
     run_post_boot_pass(
         &signal,
-        &db_path,
+        &ctx,
         PostBootChecks {
             deferred_integrity: true,
             fts_check: false,
         },
-        &writer_tx,
         &shared,
-        &fts_repair,
     );
     assert!(
         !shared.verified.load(Ordering::Acquire),

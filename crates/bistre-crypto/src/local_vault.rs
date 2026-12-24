@@ -334,7 +334,7 @@ impl LocalSecretVault {
         }
     }
 
-    fn read_map(&self) -> BistreResult<BTreeMap<String, String>> {
+    pub(crate) fn read_map(&self) -> BistreResult<BTreeMap<String, String>> {
         match self.read_map_classified() {
             MapRead::Ok(map) => Ok(map),
             MapRead::CorruptJson => Err(BistreError::with_detail(
@@ -345,18 +345,18 @@ impl LocalSecretVault {
         }
     }
 
-    fn write_map(&self, map: &BTreeMap<String, String>) -> BistreResult<()> {
+    pub(crate) fn write_map(&self, map: &BTreeMap<String, String>) -> BistreResult<()> {
         let encoded = serde_json::to_string_pretty(map)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
         write_atomic_restricted(&self.vault_path, encoded.as_bytes())
     }
 
-    fn lock_state(&self) -> std::sync::MutexGuard<'_, VaultProtection> {
+    pub(crate) fn lock_state(&self) -> std::sync::MutexGuard<'_, VaultProtection> {
         lock_or_recover(&self.state, "vault")
     }
 }
 
-fn reject_reserved(key: &str) -> BistreResult<()> {
+pub(crate) fn reject_reserved(key: &str) -> BistreResult<()> {
     if key.starts_with(RESERVED_PREFIX) {
         return Err(BistreError::with_detail(
             DiagnosticKey::InternalError,
@@ -370,24 +370,7 @@ impl LocalSecretVault {
     /// Stores `secret` under `key` using the active platform protection backend.
     /// Fails closed whenever the vault is `Locked`, `KeyMismatch`, or `Corrupt`.
     pub fn put(&self, key: &str, secret: &[u8]) -> BistreResult<()> {
-        reject_reserved(key)?;
-        let guard = self.lock_state();
-        let value = match &*guard {
-            #[cfg(windows)]
-            VaultProtection::Dpapi => dpapi::protect_entry_with(key, secret, &dpapi_protect_bytes)?,
-            VaultProtection::Unlocked(vault_key) => sealed::seal(vault_key, key, secret)?,
-            VaultProtection::Locked { reason }
-            | VaultProtection::KeyMismatch { reason }
-            | VaultProtection::Corrupt { reason } => {
-                return Err(BistreError::with_detail(
-                    DiagnosticKey::CryptoVaultUnavailable,
-                    reason.as_deref().unwrap_or("no_vault_key"),
-                ));
-            }
-        };
-        let mut map = self.read_map()?;
-        map.insert(key.to_owned(), value);
-        self.write_map(&map)
+        self.put_batch(&[(key, secret)])
     }
 
     /// Reads and unprotects `key` from the local vault.
