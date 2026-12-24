@@ -149,12 +149,25 @@ jobs:
                     totalCount
                     nodes {
                       commit {
+                        parents(first: 3) {
+                          totalCount
+                        }
                         author {
                           name
                           email
                           user {
                             login
                           }
+                        }
+                        committer {
+                          name
+                          email
+                          user {
+                            login
+                          }
+                        }
+                        signature {
+                          isValid
                         }
                       }
                     }
@@ -253,6 +266,24 @@ jobs:
                   return True
               return login == "github-actions" and (typename == "Bot" or not typename)
 
+          def is_actions_bot_commit_author(author: dict) -> bool:
+              user_login = str(((author.get("user") or {}).get("login")) or "").strip()
+              if user_login:
+                  return user_login in {"github-actions[bot]", "github-actions"}
+              name = str(author.get("name") or "").strip()
+              email = str(author.get("email") or "").strip()
+              return name == "github-actions[bot]" or bool(actions_bot_email_re.match(email))
+
+          def is_verified_github_merge_commit(commit: dict) -> bool:
+              parents_count = (commit.get("parents") or {}).get("totalCount")
+              if type(parents_count) is not int or parents_count != 2:
+                  return False
+              if (commit.get("signature") or {}).get("isValid") is not True:
+                  return False
+              committer = commit.get("committer") or {}
+              committer_login = str(((committer.get("user") or {}).get("login")) or "").strip()
+              return committer_login == "web-flow"
+
           def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
               nodes = (commits_conn or {}).get("nodes") or []
               if not nodes:
@@ -266,16 +297,20 @@ jobs:
                   bot_name = "google-labs-stitch[bot]"
                   bot_email_re = stitch_bot_email_re
               for item in nodes:
-                  author = ((item or {}).get("commit") or {}).get("author") or {}
+                  commit = (item or {}).get("commit") or {}
+                  author = commit.get("author") or {}
                   user_login = str(((author.get("user") or {}).get("login")) or "").strip()
                   if user_login:
-                      if user_login not in allowed_users:
-                          return False
+                      author_ok = user_login in allowed_users
                   else:
                       name = str(author.get("name") or "").strip()
                       email = str(author.get("email") or "").strip()
-                      if name != bot_name and not bot_email_re.match(email):
-                          return False
+                      author_ok = name == bot_name or bool(bot_email_re.match(email))
+                  if author_ok:
+                      continue
+                  if pr_kind != "golden_sync" and is_actions_bot_commit_author(author) and is_verified_github_merge_commit(commit):
+                      continue
+                  return False
               return True
 
           def workflow_checks_pass(contexts: list[dict], workflow_name: str, *, required: bool) -> bool:
@@ -422,6 +457,24 @@ jobs:
                   return True
               return login == "github-actions" and (typename == "Bot" or not typename)
 
+          def is_actions_bot_commit_author(author: dict) -> bool:
+              user_login = str(((author.get("user") or {}).get("login")) or "").strip()
+              if user_login:
+                  return user_login in {"github-actions[bot]", "github-actions"}
+              name = str(author.get("name") or "").strip()
+              email = str(author.get("email") or "").strip()
+              return name == "github-actions[bot]" or bool(actions_bot_email_re.match(email))
+
+          def is_verified_github_merge_commit(commit: dict) -> bool:
+              parents_count = (commit.get("parents") or {}).get("totalCount")
+              if type(parents_count) is not int or parents_count != 2:
+                  return False
+              if (commit.get("signature") or {}).get("isValid") is not True:
+                  return False
+              committer = commit.get("committer") or {}
+              committer_login = str(((committer.get("user") or {}).get("login")) or "").strip()
+              return committer_login == "web-flow"
+
           def commits_pass_prefilter(commits_conn: dict, pr_kind: str) -> bool:
               nodes = (commits_conn or {}).get("nodes") or []
               if not nodes:
@@ -435,16 +488,20 @@ jobs:
                   bot_name = "google-labs-stitch[bot]"
                   bot_email_re = stitch_bot_email_re
               for item in nodes:
-                  author = ((item or {}).get("commit") or {}).get("author") or {}
+                  commit = (item or {}).get("commit") or {}
+                  author = commit.get("author") or {}
                   user_login = str(((author.get("user") or {}).get("login")) or "").strip()
                   if user_login:
-                      if user_login not in allowed_users:
-                          return False
+                      author_ok = user_login in allowed_users
                   else:
                       name = str(author.get("name") or "").strip()
                       email = str(author.get("email") or "").strip()
-                      if name != bot_name and not bot_email_re.match(email):
-                          return False
+                      author_ok = name == bot_name or bool(bot_email_re.match(email))
+                  if author_ok:
+                      continue
+                  if pr_kind != "golden_sync" and is_actions_bot_commit_author(author) and is_verified_github_merge_commit(commit):
+                      continue
+                  return False
               return True
 
           def has_active_tracked_check(contexts: list[dict]) -> bool:
@@ -630,7 +687,7 @@ jobs:
               gh api "repos/${REPO}/pulls/${number}/files?per_page=100" --paginate --slurp | jq -c 'add // []' > "$files_file"
 
               verdict="$(python3 - "$pr_file" "$commits_file" "$files_file" <<'PY'
-          import json, os, pathlib, re, sys
+          import json, os, pathlib, re, subprocess, sys
 
           repo = os.environ.get("REPO", "").strip()
           owner = repo.split("/", 1)[0] if "/" in repo else ""
@@ -682,14 +739,60 @@ jobs:
           allowed_authors = {"github-actions[bot]"} if is_golden_sync else {"google-labs-stitch[bot]"}
           if owner:
               allowed_authors.add(owner)
+          sha_re = re.compile(r"^[0-9a-f]{40}$")
+          ancestor_cache: dict[str, bool] = {}
+
+          def is_ancestor_of_main(parent_sha: str) -> bool:
+              if parent_sha in ancestor_cache:
+                  return ancestor_cache[parent_sha]
+              if not repo or not sha_re.fullmatch(parent_sha):
+                  ancestor_cache[parent_sha] = False
+                  return False
+              try:
+                  proc = subprocess.run(
+                      ["gh", "api", f"repos/{repo}/compare/{parent_sha}...main"],
+                      capture_output=True,
+                      text=True,
+                      check=False,
+                  )
+                  if proc.returncode != 0:
+                      ancestor_cache[parent_sha] = False
+                      return False
+                  cmp_data = json.loads(proc.stdout)
+              except (OSError, json.JSONDecodeError):
+                  ancestor_cache[parent_sha] = False
+                  return False
+              behind_by = cmp_data.get("behind_by") if isinstance(cmp_data, dict) else None
+              status = cmp_data.get("status") if isinstance(cmp_data, dict) else None
+              ok = type(behind_by) is int and behind_by == 0 and status in {"identical", "ahead"}
+              ancestor_cache[parent_sha] = ok
+              return ok
+
           for c in commits:
               if not isinstance(c, dict):
                   print("REJECT:malformed commit entry")
                   sys.exit(0)
               author_login = (c.get("author") or {}).get("login") or ""
-              if author_login not in allowed_authors:
-                  print(f"REJECT:disallowed commit author {author_login or 'unknown'}")
-                  sys.exit(0)
+              if author_login in allowed_authors:
+                  continue
+              if not is_golden_sync and author_login == "github-actions[bot]":
+                  parents = c.get("parents")
+                  if not isinstance(parents, list) or len(parents) != 2:
+                      print("REJECT:disallowed non-merge commit from github-actions[bot]")
+                      sys.exit(0)
+                  verification = ((c.get("commit") or {}).get("verification") or {})
+                  committer_login = str((c.get("committer") or {}).get("login") or "")
+                  if verification.get("verified") is not True or committer_login != "web-flow":
+                      print("REJECT:unverified or non-web-flow merge commit from github-actions[bot]")
+                      sys.exit(0)
+                  parent2 = parents[1] if isinstance(parents[1], dict) else {}
+                  parent2_sha = str(parent2.get("sha") or "")
+                  if not sha_re.fullmatch(parent2_sha) or not is_ancestor_of_main(parent2_sha):
+                      print("REJECT:github-actions[bot] merge commit second parent is not an ancestor of main")
+                      sys.exit(0)
+                  continue
+              print(f"REJECT:disallowed commit author {author_login or 'unknown'}")
+              sys.exit(0)
 
           if not isinstance(files, list) or not files:
               print("REJECT:pull request has no changed files")
@@ -1158,12 +1261,18 @@ jobs:
                   if [ "$stale_is_golden_sync" != "true" ]; then
                     dispatch_workflows+=(codeql.yml)
                   fi
-                  if [ "$stale_mutants_required" = "true" ]; then
-                    dispatch_workflows+=(mutants.yml)
-                  fi
                   for wf in "${dispatch_workflows[@]}"; do
                     gh workflow run "$wf" --repo "$REPO" --ref "$stale_head_ref"
                   done
+                  if [ "$stale_mutants_required" = "true" ]; then
+                    main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha // ""')"
+                    if [[ "$main_sha" =~ $valid_sha ]]; then
+                      gh workflow run mutants.yml --repo "$REPO" --ref "$stale_head_ref" \
+                        -f base_sha="$main_sha" -f head_sha="$new_head_sha"
+                    else
+                      echo "::warning::Failed to resolve valid main SHA ('${main_sha}') for mutants.yml dispatch on PR #${stale_number}; skipping mutants.yml dispatch." >&2
+                    fi
+                  fi
                 else
                   echo "::warning::Updated PR #${stale_number} branch with GITHUB_TOKEN, but head SHA did not advance from ${stale_head_sha} (got '${new_head_sha}'); skipping workflow_dispatch." >&2
                 fi
