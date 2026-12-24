@@ -1,13 +1,15 @@
 # Shared security-critical mutation testing target manifest.
-# Consumed by `.github/workflows/mutants.yml` for both diff-scoped PR runs
-# and sharded nightly `cargo-mutants` runs.
+# Consumed by `.github/workflows/mutants.yml` for diff-scoped PR runs,
+# 8-shard nightly Linux runs, and Windows `bistre-crypto` runs.
 #
 # Rules:
-# - One repo-relative Rust file path per line under `crates/`.
+# - Group targets under `# [linux]` and `# [windows]` platform sections.
+# - One repo-relative Rust file path or glob per line under `crates/`.
 # - Keep files grouped by crate so contiguous nightly shards minimize rebuilds.
-# - Every path listed here must exist on disk and appear in
-#   `.github/workflows/mutants.yml` `on.pull_request.paths` (enforced by CI).
+# - Every path listed here must exist on disk (or match at least one file for globs)
+#   and appear in `.github/workflows/mutants.yml` `on.pull_request.paths` (enforced by CI).
 
+# [linux]
 # bistre-storage
 crates/bistre-storage/src/schema.rs
 crates/bistre-storage/src/lib.rs
@@ -41,3 +43,8 @@ crates/bistre-core/src/media/live_voice_ws.rs
 crates/bistre-core/src/sync/archive.rs
 crates/bistre-core/src/mcp/sanitize.rs
 crates/bistre-core/src/catalog/settings_import_guard.rs
+
+# [windows]
+# bistre-crypto
+crates/bistre-crypto/src/pipe_identity.rs
+crates/bistre-crypto/src/*_win32.rs
