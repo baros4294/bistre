@@ -188,23 +188,19 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
           spacing: 8,
           children: [
             BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText.caption(
-                  l10n.t(
-                    widget.attempt == null
-                        ? L10nKey.chatBackoffNotice
-                        : L10nKey.chatBackoffNoticeAttempt,
-                    {'duration': dur, 'attempt': ?widget.attempt},
-                  ),
-                  color: theme.inkSecondary,
+            bistreColumn([
+              InkText.caption(
+                l10n.t(
+                  widget.attempt == null
+                      ? L10nKey.chatBackoffNotice
+                      : L10nKey.chatBackoffNoticeAttempt,
+                  {'duration': dur, 'attempt': ?widget.attempt},
                 ),
-                if (detail.isNotEmpty)
-                  InkText.caption(l10n.tRawKey(detail), singleLine: true),
-              ],
-            ).exp,
+                color: theme.inkSecondary,
+              ),
+              if (detail.isNotEmpty)
+                InkText.caption(l10n.tRawKey(detail), singleLine: true),
+            ], start: true).exp,
             EngravedButton(
               label: l10n.t(L10nKey.chatActionRetryNow),
               compact: true,

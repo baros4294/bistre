@@ -130,22 +130,18 @@ class AssistantListTile extends StatelessWidget {
                 ).centered,
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText(
-                  assistant.name,
-                  role: isSelected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ),
-                if (preview.isNotEmpty)
-                  InkText.caption(preview, singleLine: true),
-              ],
-            ).exp,
+            bistreColumn([
+              InkText(
+                assistant.name,
+                role: isSelected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ),
+              if (preview.isNotEmpty)
+                InkText.caption(preview, singleLine: true),
+            ], start: true).exp,
           ],
         ),
         actions: [
@@ -263,25 +259,21 @@ class _ThreadListTileState extends State<ThreadListTile> {
                 // The single bold rubric mark (`docs/DESIGN.md` §1.1).
                 else if (widget.isSelected)
                   const RubricMark.bar(),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    OwnDirection(
-                      text: widget.thread.title,
-                      child: InkText(
-                        widget.thread.title,
-                        role: widget.isSelected
-                            ? InkTextRole.labelStrong
-                            : InkTextRole.bodyCompact,
-                        color: theme.inkPrimary,
-                        singleLine: true,
-                      ),
+                bistreColumn([
+                  OwnDirection(
+                    text: widget.thread.title,
+                    child: InkText(
+                      widget.thread.title,
+                      role: widget.isSelected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: theme.inkPrimary,
+                      singleLine: true,
                     ),
-                    if (widget.subtitle case final sub? when sub.isNotEmpty)
-                      InkText.caption(sub, singleLine: true),
-                  ],
-                ).exp,
+                  ),
+                  if (widget.subtitle case final sub? when sub.isNotEmpty)
+                    InkText.caption(sub, singleLine: true),
+                ], start: true).exp,
               ],
             ),
             actions: [

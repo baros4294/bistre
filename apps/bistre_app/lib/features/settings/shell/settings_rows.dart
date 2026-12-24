@@ -158,28 +158,24 @@ class SettingsLabeledInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
-      children: [
-        InkText.caption(label, color: theme.inkMuted),
-        QuillInput(
-          key: inputKey,
-          controller: controller,
-          focusNode: focusNode,
-          placeholder: placeholder,
-          semanticsLabel: label,
-          maxLines: maxLines,
-          obscureText: obscureText,
-          errorText: errorText,
-          hasError: hasError || (errorText != null && errorText!.isNotEmpty),
-          textDirection: textDirection,
-          technical: technical,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-        ),
-      ],
-    );
+    return bistreColumn([
+      InkText.caption(label, color: theme.inkMuted),
+      QuillInput(
+        key: inputKey,
+        controller: controller,
+        focusNode: focusNode,
+        placeholder: placeholder,
+        semanticsLabel: label,
+        maxLines: maxLines,
+        obscureText: obscureText,
+        errorText: errorText,
+        hasError: hasError || (errorText != null && errorText!.isNotEmpty),
+        textDirection: textDirection,
+        technical: technical,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+      ),
+    ], spacing: 4);
   }
 }
 
@@ -257,23 +253,20 @@ class SettingsInputActionBar extends StatelessWidget {
             children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        top,
-        SizedBox(height: narrow ? 10 : BistreSpacing.s8),
-        if (narrow)
-          extraActions.isEmpty
-              ? btn.align(AlignmentDirectional.centerStart)
-              : BistreActionBar(primary: btn, secondary: extraActions)
-        else
-          Wrap(
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            children: extraActions,
-          ),
-      ],
-    );
+    return bistreColumn([
+      top,
+      SizedBox(height: narrow ? 10 : BistreSpacing.s8),
+      if (narrow)
+        extraActions.isEmpty
+            ? btn.align(AlignmentDirectional.centerStart)
+            : BistreActionBar(primary: btn, secondary: extraActions)
+      else
+        Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          children: extraActions,
+        ),
+    ]);
   }
 
   @override
@@ -373,11 +366,7 @@ class SettingsInputRow extends StatelessWidget {
       anchorKey: anchorKey,
       bottom: bottomExtra == null
           ? input
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
-              children: [input, bottomExtra!],
-            ),
+          : bistreColumn([input, bottomExtra!], spacing: BistreSpacing.s8),
     );
   }
 }

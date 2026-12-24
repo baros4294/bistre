@@ -204,144 +204,137 @@ class _PassageItemState extends State<PassageItem>
 
     final readBody = editing
         ? _buildInlineEditor(theme, l10n, isAssistant)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isAssistant &&
-                  widget.turnGroup != null &&
-                  widget.turnGroup!.hasSteps)
-                UnifiedThinkingToolDrawer(
-                  steps: widget.turnGroup!.steps,
-                  totalDurationMs: widget.turnGroup!.totalDurationMs,
-                  hasSignature: widget.turnGroup!.hasSignature,
-                  autoCollapse: widget.prefs.autoCollapseThinking,
+        : bistreColumn([
+            if (isAssistant &&
+                widget.turnGroup != null &&
+                widget.turnGroup!.hasSteps)
+              UnifiedThinkingToolDrawer(
+                steps: widget.turnGroup!.steps,
+                totalDurationMs: widget.turnGroup!.totalDurationMs,
+                hasSignature: widget.turnGroup!.hasSignature,
+                autoCollapse: widget.prefs.autoCollapseThinking,
+                renderMath: widget.prefs.renderMathFormulas,
+                foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                onCopyCode: widget.onCopyCode,
+                onQuoteThinking: widget.onQuoteThinking,
+                onRewindCheckpoint: widget.onRewindCheckpoint,
+                onOpenLink: widget.onOpenLink,
+                onOpenAttachment: widget.onOpenAttachment,
+                attachmentPathResolver: widget.attachmentPath,
+              ),
+            if (!isAssistant && !widget.prefs.renderUserMarkdown)
+              _collapsedIfLong(
+                buildHighlightedPlainText(context, widget.node.content),
+                l10n,
+                isAssistant,
+              )
+            else if (!isAssistant || widget.node.content.trim().isNotEmpty)
+              _collapsedIfLong(
+                MarkdownFolioView(
+                  onSaveCode: _handleSaveCode,
+                  onOpenLink: widget.onOpenLink,
+                  markdown: widget.node.content,
+                  onCopyCode: widget.onCopyCode,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  onCopyCode: widget.onCopyCode,
-                  onQuoteThinking: widget.onQuoteThinking,
-                  onRewindCheckpoint: widget.onRewindCheckpoint,
-                  onOpenLink: widget.onOpenLink,
-                  onOpenAttachment: widget.onOpenAttachment,
-                  attachmentPathResolver: widget.attachmentPath,
                 ),
-              if (!isAssistant && !widget.prefs.renderUserMarkdown)
-                _collapsedIfLong(
-                  buildHighlightedPlainText(context, widget.node.content),
-                  l10n,
-                  isAssistant,
-                )
-              else if (!isAssistant || widget.node.content.trim().isNotEmpty)
-                _collapsedIfLong(
-                  MarkdownFolioView(
-                    onSaveCode: _handleSaveCode,
-                    onOpenLink: widget.onOpenLink,
-                    markdown: widget.node.content,
-                    onCopyCode: widget.onCopyCode,
-                    renderMath: widget.prefs.renderMathFormulas,
-                    foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
-                  ),
-                  l10n,
-                  isAssistant,
-                ),
-              if (isAssistant && widget.node.isIncomplete)
-                BistreSpacing.only(t: 8).pad(
-                  Row(
-                    spacing: 6,
-                    children: [
-                      BistreUiIcon.info.glyph(13, theme.statusWarn),
-                      InkText.caption(
-                        l10n.t(
-                          widget.node.truncated
-                              ? L10nKey.chatTruncatedReply
-                              : L10nKey.chatIncompleteReply,
-                        ),
-                        color: theme.inkSecondary,
-                      ).exp,
-                      if (widget.onContinue case final onContinue?)
-                        EngravedButton(
-                          label: l10n.t(L10nKey.chatActionContinue),
-                          primary: true,
-                          compact: true,
-                          onPressed: onContinue,
-                        ),
-                    ],
-                  ),
-                ),
-              // The files sent with this message, each opening its preview. A reply's
-              // own pictures and media always show: they are the reply.
-              if (widget.node.attachments.isNotEmpty &&
-                  (isAssistant || widget.prefs.showSentFiles))
-                BistreSpacing.only(t: 8).pad(
-                  Wrap(
-                    spacing: BistreSpacing.s8,
-                    runSpacing: BistreSpacing.s4,
-                    children: [
-                      // A picture as a thumbnail; any other file as a type icon,
-                      // the name shortened in the middle so its extension stays,
-                      // and the size.
-                      for (final a in widget.node.attachments)
-                        if (widget.attachmentPath case final pathOf?
-                            when a.mimeType.startsWith('image/') &&
-                                a.mimeType != 'image/svg+xml')
-                          SentPictureThumb(
-                            path: pathOf(a),
-                            name: a.name,
-                            onOpen: () => widget.onOpenAttachment(a),
-                          )
-                        else
-                          EngravedButton(
-                            label: l10n.joinMeta(<String>[
-                              middleEllipsis(a.name),
-                              if (a.sizeBytes > 0) l10n.fileSize(a.sizeBytes),
-                            ]),
-                            semanticsLabel: a.name,
-                            compact: true,
-                            leading: BistreIcon(
-                              attachmentIconFor(a.mimeType, a.name),
-                              size: 12,
-                              color: theme.inkSecondary,
-                            ),
-                            onPressed: () => widget.onOpenAttachment(a),
-                          ),
-                    ],
-                  ),
-                ),
-              if (isAssistant &&
-                  widget.showTokenMetrics &&
-                  usage != null &&
-                  (usage.hasTokens || usage.modelId.isNotEmpty)) ...[
-                const SizedBox(height: 10),
-                _buildMetricsFooter(theme, l10n, usage),
-              ],
-              if (isAssistant && widget.sources.isNotEmpty)
-                InlineSourcesDrawer(
-                  sources: widget.sources,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  onOpenLink: widget.onOpenLink ?? _noopLink,
-                  onCopyLink: widget.onCopyCode,
-                ),
-            ],
-          );
-    // A left-out message stays readable, muted via theme tokens (zero `Opacity` saveLayer).
-    final contentBody = widget.isExcluded && !editing
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s4,
-            children: [
-              InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: theme.borderHairline, width: 2),
-                  ),
-                ),
-                child: BistreSpacing.only(s: 10).pad(
-                  BistreTheme(data: excludedMutedTheme(theme), child: readBody),
+                l10n,
+                isAssistant,
+              ),
+            if (isAssistant && widget.node.isIncomplete)
+              BistreSpacing.only(t: 8).pad(
+                Row(
+                  spacing: 6,
+                  children: [
+                    BistreUiIcon.info.glyph(13, theme.statusWarn),
+                    InkText.caption(
+                      l10n.t(
+                        widget.node.truncated
+                            ? L10nKey.chatTruncatedReply
+                            : L10nKey.chatIncompleteReply,
+                      ),
+                      color: theme.inkSecondary,
+                    ).exp,
+                    if (widget.onContinue case final onContinue?)
+                      EngravedButton(
+                        label: l10n.t(L10nKey.chatActionContinue),
+                        primary: true,
+                        compact: true,
+                        onPressed: onContinue,
+                      ),
+                  ],
                 ),
               ),
+            // The files sent with this message, each opening its preview. A reply's
+            // own pictures and media always show: they are the reply.
+            if (widget.node.attachments.isNotEmpty &&
+                (isAssistant || widget.prefs.showSentFiles))
+              BistreSpacing.only(t: 8).pad(
+                Wrap(
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                  children: [
+                    // A picture as a thumbnail; any other file as a type icon,
+                    // the name shortened in the middle so its extension stays,
+                    // and the size.
+                    for (final a in widget.node.attachments)
+                      if (widget.attachmentPath case final pathOf?
+                          when a.mimeType.startsWith('image/') &&
+                              a.mimeType != 'image/svg+xml')
+                        SentPictureThumb(
+                          path: pathOf(a),
+                          name: a.name,
+                          onOpen: () => widget.onOpenAttachment(a),
+                        )
+                      else
+                        EngravedButton(
+                          label: l10n.joinMeta(<String>[
+                            middleEllipsis(a.name),
+                            if (a.sizeBytes > 0) l10n.fileSize(a.sizeBytes),
+                          ]),
+                          semanticsLabel: a.name,
+                          compact: true,
+                          leading: BistreIcon(
+                            attachmentIconFor(a.mimeType, a.name),
+                            size: 12,
+                            color: theme.inkSecondary,
+                          ),
+                          onPressed: () => widget.onOpenAttachment(a),
+                        ),
+                  ],
+                ),
+              ),
+            if (isAssistant &&
+                widget.showTokenMetrics &&
+                usage != null &&
+                (usage.hasTokens || usage.modelId.isNotEmpty)) ...[
+              const SizedBox(height: 10),
+              _buildMetricsFooter(theme, l10n, usage),
             ],
-          )
+            if (isAssistant && widget.sources.isNotEmpty)
+              InlineSourcesDrawer(
+                sources: widget.sources,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                onOpenLink: widget.onOpenLink ?? _noopLink,
+                onCopyLink: widget.onCopyCode,
+              ),
+          ]);
+    // A left-out message stays readable, muted via theme tokens (zero `Opacity` saveLayer).
+    final contentBody = widget.isExcluded && !editing
+        ? bistreColumn([
+            InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.borderHairline, width: 2),
+                ),
+              ),
+              child: BistreSpacing.only(s: 10).pad(
+                BistreTheme(data: excludedMutedTheme(theme), child: readBody),
+              ),
+            ),
+          ], spacing: BistreSpacing.s4)
         : readBody;
 
     final headerActions = phone ? const SizedBox.shrink() : actionBar;
@@ -358,28 +351,24 @@ class _PassageItemState extends State<PassageItem>
         // DESIGN §1.1: the bubble holds only the message; who spoke sits above it,
         // and on phone action controls move below so long model names never clip.
         inner = BistreSpacing.symV(6).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 4,
-            children: [
-              BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
-              FolioSurface(
-                tone: FolioTone.elevated,
-                padding: phone
-                    ? BistreSpacing.steb(12, 10, 12, 12)
-                    : BistreSpacing.steb(16, 12, 16, 14),
-                borderRadius: BistreRadius.r14,
-                boxShadow: theme.cardShadow,
-                child: contentBody,
+          bistreColumn([
+            BistreSpacing.steb(4, 0, 4, 2).pad(speakerHeader),
+            FolioSurface(
+              tone: FolioTone.elevated,
+              padding: phone
+                  ? BistreSpacing.steb(12, 10, 12, 12)
+                  : BistreSpacing.steb(16, 12, 16, 14),
+              borderRadius: BistreRadius.r14,
+              boxShadow: theme.cardShadow,
+              child: contentBody,
+            ),
+            if (phone)
+              _phoneBar(
+                actionBar,
+                pad: BistreSpacing.steb(4, 0, 4, 0),
+                alignStart: true,
               ),
-              if (phone)
-                _phoneBar(
-                  actionBar,
-                  pad: BistreSpacing.steb(4, 0, 4, 0),
-                  alignStart: true,
-                ),
-            ],
-          ),
+          ], spacing: 4),
         );
       } else {
         inner = BistreSpacing.only(t: 6, b: 6, s: phone ? 28 : 48)
@@ -388,27 +377,22 @@ class _PassageItemState extends State<PassageItem>
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IntrinsicWidth(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 4,
-                      children: [
-                        BistreSpacing.xy(4, 0).pad(speakerHeader),
-                        FolioSurface(
-                          padding: BistreSpacing.xy(
-                            phone ? 12 : 15,
-                            phone ? 9 : 10,
-                          ),
-                          customBorderRadius:
-                              const BorderRadiusDirectional.only(
-                                topStart: Radius.circular(16),
-                                topEnd: Radius.circular(4),
-                                bottomStart: Radius.circular(16),
-                                bottomEnd: Radius.circular(16),
-                              ),
-                          child: contentBody,
+                    child: bistreColumn([
+                      BistreSpacing.xy(4, 0).pad(speakerHeader),
+                      FolioSurface(
+                        padding: BistreSpacing.xy(
+                          phone ? 12 : 15,
+                          phone ? 9 : 10,
                         ),
-                      ],
-                    ),
+                        customBorderRadius: const BorderRadiusDirectional.only(
+                          topStart: Radius.circular(16),
+                          topEnd: Radius.circular(4),
+                          bottomStart: Radius.circular(16),
+                          bottomEnd: Radius.circular(16),
+                        ),
+                        child: contentBody,
+                      ),
+                    ], spacing: 4),
                   ),
                   if (phone)
                     _phoneBar(
@@ -427,32 +411,29 @@ class _PassageItemState extends State<PassageItem>
           padding: phone
               ? BistreSpacing.steb(12, 10, 12, 12)
               : BistreSpacing.steb(16, 12, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [
+          child: bistreColumn(
+            [
               speakerHeader,
               contentBody,
               if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
             ],
+            spacing: 6,
+            start: true,
           ),
         ),
       );
     } else {
       inner = BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            speakerHeader,
-            const SizedBox(height: 10),
-            contentBody,
-            if (phone) _phoneBar(actionBar),
-            if (widget.showBottomDivider) ...[
-              const SizedBox(height: BistreSpacing.s24),
-              const FolioDivider(),
-            ],
+        bistreColumn([
+          speakerHeader,
+          const SizedBox(height: 10),
+          contentBody,
+          if (phone) _phoneBar(actionBar),
+          if (widget.showBottomDivider) ...[
+            const SizedBox(height: BistreSpacing.s24),
+            const FolioDivider(),
           ],
-        ),
+        ], start: true),
       );
     }
 
@@ -482,44 +463,40 @@ class _PassageItemState extends State<PassageItem>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool isAssistant,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      QuillInput(
-        controller: editCtrl,
-        focusNode: editFocus,
-        placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
-        maxLines: 6,
-        submitOnEnter: false,
-        onSubmitted: () => unawaited(_submitEdit()),
-      ),
-      // Wraps so a long save label at phone width or 200% text moves to its own line.
-      Wrap(
-        alignment: WrapAlignment.end,
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
-            compact: true,
-            onPressed: () => setEditing(false),
+  ) => bistreColumn([
+    QuillInput(
+      controller: editCtrl,
+      focusNode: editFocus,
+      placeholder: l10n.t(L10nKey.shellComposerPlaceholder),
+      semanticsLabel: l10n.t(L10nKey.shellComposerPlaceholder),
+      maxLines: 6,
+      submitOnEnter: false,
+      onSubmitted: () => unawaited(_submitEdit()),
+    ),
+    // Wraps so a long save label at phone width or 200% text moves to its own line.
+    Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          compact: true,
+          onPressed: () => setEditing(false),
+        ),
+        EngravedButton(
+          label: l10n.t(
+            isAssistant
+                ? L10nKey.chatActionSaveVersion
+                : L10nKey.chatActionSaveResend,
           ),
-          EngravedButton(
-            label: l10n.t(
-              isAssistant
-                  ? L10nKey.chatActionSaveVersion
-                  : L10nKey.chatActionSaveResend,
-            ),
-            primary: true,
-            compact: true,
-            onPressed: saving ? null : () => unawaited(_submitEdit()),
-          ),
-        ],
-      ),
-    ],
-  );
+          primary: true,
+          compact: true,
+          onPressed: saving ? null : () => unawaited(_submitEdit()),
+        ),
+      ],
+    ),
+  ], spacing: 8);
 
   Widget _buildMetricsFooter(
     BistreThemeData theme,
@@ -683,10 +660,8 @@ class _PassageItemState extends State<PassageItem>
     }
     final height = MediaQuery.textScalerOf(context)
         .scale(kCollapsedMessageHeight);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: BistreSpacing.s4,
-      children: [
+    return bistreColumn(
+      [
         if (_longOpen)
           message
         else
@@ -705,6 +680,8 @@ class _PassageItemState extends State<PassageItem>
           onPressed: () => setState(() => _longOpen = !_longOpen),
         ),
       ],
+      spacing: BistreSpacing.s4,
+      start: true,
     );
   }
 

@@ -129,24 +129,16 @@ class PaletteModalFrame extends StatelessWidget {
 Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
     Directionality(
       textDirection: TextDirection.ltr,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 3,
-        children: [
-          for (final k in combo.split('+'))
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.chip,
-              border: theme.borderHairline,
-              padding: BistreSpacing.xy(6, 2),
-              child: InkText(
-                k,
-                role: InkTextRole.kbdKey,
-                color: theme.inkMuted,
-              ),
-            ),
-        ],
-      ),
+      child: bistreRow([
+        for (final k in combo.split('+'))
+          bistrePanel(
+            theme.bgSurface,
+            radius: BistreRadius.chip,
+            border: theme.borderHairline,
+            padding: BistreSpacing.xy(6, 2),
+            child: InkText(k, role: InkTextRole.kbdKey, color: theme.inkMuted),
+          ),
+      ], spacing: 3),
     );
 
 /// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
@@ -223,10 +215,8 @@ class GlobalSearchHitCard extends StatelessWidget {
         onHoverEnter: onHoverEnter,
         onTap: onTap,
         padding: BistreSpacing.xy(10, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
+        child: bistreColumn(
+          [
             Row(
               spacing: 8,
               children: [
@@ -254,6 +244,8 @@ class GlobalSearchHitCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ],
+          spacing: 4,
+          start: true,
         ),
       ),
     );

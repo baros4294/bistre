@@ -61,15 +61,11 @@ Widget _buildSectionHeading(
   BistreThemeData theme,
   String title,
   String? subtitle,
-) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  spacing: 3,
-  children: [
-    SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
-    if (subtitle != null && subtitle.isNotEmpty)
-      InkText.caption(subtitle, color: theme.inkMuted),
-  ],
-);
+) => bistreColumn([
+  SettingsPageHeader(title: title, role: InkTextRole.titleMedium),
+  if (subtitle != null && subtitle.isNotEmpty)
+    InkText.caption(subtitle, color: theme.inkMuted),
+], spacing: 3);
 
 /// Spacious vertical settings card & section header enforcing consistent Studio Atelier rhythm.
 class BistreSettingsSection extends StatelessWidget {
@@ -90,31 +86,24 @@ class BistreSettingsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final section = RepaintBoundary(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: BistreSpacing.s12,
-        children: [
-          if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
-          FolioSurface(
-            tone: FolioTone.elevated,
-            padding: EdgeInsetsDirectional.zero,
-            borderRadius: BistreRadius.r12,
-            boxShadow: theme.cardShadow,
-            child: ClipRRect(
-              borderRadius: BistreRadius.concentric(BistreRadius.r12, 1),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    children[i],
-                  ],
-                ],
-              ),
-            ),
+      child: bistreColumn([
+        if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
+        FolioSurface(
+          tone: FolioTone.elevated,
+          padding: EdgeInsetsDirectional.zero,
+          borderRadius: BistreRadius.r12,
+          boxShadow: theme.cardShadow,
+          child: ClipRRect(
+            borderRadius: BistreRadius.concentric(BistreRadius.r12, 1),
+            child: bistreColumn([
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) const FolioDivider(),
+                children[i],
+              ],
+            ]),
           ),
-        ],
-      ),
+        ),
+      ], spacing: BistreSpacing.s12),
     );
     return anchorKey == null
         ? section
@@ -181,36 +170,32 @@ class BistreSettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final labels = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 2,
-      children: [
+    final labels = bistreColumn(
+      [
         InkText.compact(label, color: theme.inkPrimary),
         if (description != null && description!.isNotEmpty)
           InkText.caption(description!, color: theme.inkMuted),
       ],
+      spacing: 2,
+      start: true,
     );
     final row = BistreSpacing.xy(BistreSpacing.s16, 14).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The control stays on its label's row whenever its real width fits beside a
-          // readable label (a switch, a compact picker, a short button), on a phone and at
-          // 200% text alike; only a control too wide for that drops below the label.
-          trailing == null
-              ? labels
-              : LabelControlLayout(
-                  label: labels,
-                  control: trailing!,
-                  forceStacked: forceStacked,
-                ),
-          if (bottom != null) ...[
-            if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
-            bottom!,
-          ],
+      bistreColumn([
+        // The control stays on its label's row whenever its real width fits beside a
+        // readable label (a switch, a compact picker, a short button), on a phone and at
+        // 200% text alike; only a control too wide for that drops below the label.
+        trailing == null
+            ? labels
+            : LabelControlLayout(
+                label: labels,
+                control: trailing!,
+                forceStacked: forceStacked,
+              ),
+        if (bottom != null) ...[
+          if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
+          bottom!,
         ],
-      ),
+      ]),
     );
     return anchorKey == null
         ? row
@@ -235,18 +220,10 @@ class BistreStatusNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 5,
-      children: [
-        BistreIcon(icon, size: 13, color: color ?? t.statusOk),
-        InkText.caption(
-          label,
-          color: t.inkSecondary,
-          singleLine: true,
-        ).flexible,
-      ],
-    );
+    return bistreRow([
+      BistreIcon(icon, size: 13, color: color ?? t.statusOk),
+      InkText.caption(label, color: t.inkSecondary, singleLine: true).flexible,
+    ], spacing: 5);
   }
 }
 

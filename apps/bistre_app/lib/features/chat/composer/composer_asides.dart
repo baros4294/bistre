@@ -73,35 +73,31 @@ Widget _goalStrip(
         ),
         Semantics(
           liveRegion: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                spacing: 6,
-                children: [
-                  InkText.compact(
-                    l10n.t(
-                      completed
-                          ? L10nKey.composerGoalDone
-                          : L10nKey.composerGoalOpen,
-                      {'goal': goal.objective},
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ).exp,
-                  WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
-                ],
-              ),
-              if (completed && goal.summary.isNotEmpty)
-                InkText.caption(
-                  goal.summary,
-                  color: theme.inkSecondary,
-                  maxLines: 3,
+          child: bistreColumn([
+            Row(
+              spacing: 6,
+              children: [
+                InkText.compact(
+                  l10n.t(
+                    completed
+                        ? L10nKey.composerGoalDone
+                        : L10nKey.composerGoalOpen,
+                    {'goal': goal.objective},
+                  ),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                ),
-            ],
-          ),
+                ).exp,
+                WaxSealBadge(label: l10n.t(statusKey), status: statusBadge),
+              ],
+            ),
+            if (completed && goal.summary.isNotEmpty)
+              InkText.caption(
+                goal.summary,
+                color: theme.inkSecondary,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ], start: true),
         ).exp,
         bistreCloseButton(l10n.t(L10nKey.composerGoalClear), onClear),
       ],
@@ -322,28 +318,24 @@ class _SideAnswerCard extends StatelessWidget {
 Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final maxW = (MediaQuery.sizeOf(context).width - 64).clamp(120.0, 280.0);
-  return Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      BistreSpacing.steb(12, 8, 12, 6).pad(
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final att in ctrl.attachments)
-              buildComposerAttachmentChip(
-                theme,
-                l10n,
-                ctrl,
-                att,
-              ).constrain(maxWidth: maxW),
-          ],
-        ),
+  return bistreColumn([
+    BistreSpacing.steb(12, 8, 12, 6).pad(
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final att in ctrl.attachments)
+            buildComposerAttachmentChip(
+              theme,
+              l10n,
+              ctrl,
+              att,
+            ).constrain(maxWidth: maxW),
+        ],
       ),
-      const FolioDivider(),
-    ],
-  );
+    ),
+    const FolioDivider(),
+  ]);
 }
 
 /// Compact removable attachment pill shown above the composer text input.
@@ -357,37 +349,29 @@ Widget buildComposerAttachmentChip(
   radius: BistreRadius.control,
   border: theme.borderHairline,
   padding: BistreSpacing.steb(0, 0, 4, 0),
-  child: Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 4,
-    children: [
-      TapTargetExpander(
-        minSize: minTapTarget,
-        child: PressableArea(
-          label: att.name,
-          onPressed: () => ctrl.openAttachmentPreview(att),
-          child: BistreSpacing.steb(8, 3, 0, 3).pad(
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 5,
-              children: [
-                BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
-                InkText.caption(
-                  att.name,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ).flexible,
-              ],
-            ),
-          ),
-        ).constrain(minWidth: 24, minHeight: 24),
-      ).flexible,
-      bistreCloseButton(
-        l10n.t(L10nKey.shellRemove),
-        () => ctrl.removeAttachment(att.id),
-        size: 10,
-        dimension: 18,
-      ),
-    ],
-  ),
+  child: bistreRow([
+    TapTargetExpander(
+      minSize: minTapTarget,
+      child: PressableArea(
+        label: att.name,
+        onPressed: () => ctrl.openAttachmentPreview(att),
+        child: BistreSpacing.steb(8, 3, 0, 3).pad(
+          bistreRow([
+            BistreUiIcon.paperclip.glyph(11, theme.accentBrass),
+            InkText.caption(
+              att.name,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).flexible,
+          ], spacing: 5),
+        ),
+      ).constrain(minWidth: 24, minHeight: 24),
+    ).flexible,
+    bistreCloseButton(
+      l10n.t(L10nKey.shellRemove),
+      () => ctrl.removeAttachment(att.id),
+      size: 10,
+      dimension: 18,
+    ),
+  ], spacing: 4),
 );

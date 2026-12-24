@@ -83,35 +83,32 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
         boxShadow: theme.cardShadow,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const BistreIcon.accent(BistreUiIcon.code),
-                const SizedBox(width: 8),
-                SettingsPageHeader(
-                  title: l10n.t(L10nKey.settingsAgentTermuxTitle),
-                  role: InkTextRole.titleMedium,
-                ).exp,
-                const SizedBox(width: 12),
-                BistreSwitch(
-                  value: controller.settings.termuxBridgeEnabled,
-                  semanticsLabel: l10n.t(L10nKey.settingsAgentTermuxTitle),
-                  reduceMotionOverride: controller.reduceMotionOverride,
-                  onChanged: onToggle,
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            InkText.compact(
-              l10n.t(L10nKey.settingsAgentTermuxDesc),
-              color: theme.inkSecondary,
-            ),
-            const SizedBox(height: 10),
-            _buildActions(context, l10n, controller.androidTermuxStatus),
-          ],
-        ),
+        child: bistreColumn([
+          Row(
+            children: [
+              const BistreIcon.accent(BistreUiIcon.code),
+              const SizedBox(width: 8),
+              SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsAgentTermuxTitle),
+                role: InkTextRole.titleMedium,
+              ).exp,
+              const SizedBox(width: 12),
+              BistreSwitch(
+                value: controller.settings.termuxBridgeEnabled,
+                semanticsLabel: l10n.t(L10nKey.settingsAgentTermuxTitle),
+                reduceMotionOverride: controller.reduceMotionOverride,
+                onChanged: onToggle,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          InkText.compact(
+            l10n.t(L10nKey.settingsAgentTermuxDesc),
+            color: theme.inkSecondary,
+          ),
+          const SizedBox(height: 10),
+          _buildActions(context, l10n, controller.androidTermuxStatus),
+        ], start: true),
       ),
     );
   }

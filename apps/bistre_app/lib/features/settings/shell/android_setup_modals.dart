@@ -210,29 +210,23 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s12,
-              children: [
-                WaxSealBadge(
-                  label: l10n.t(badgeKey),
-                  status: st.installed && st.permissionGranted
-                      ? WaxSealStatus.ok
-                      : WaxSealStatus.neutral,
-                ).align(AlignmentDirectional.centerStart),
-                InkText.compact(
-                  l10n.t(L10nKey.settingsAgentTermuxDesc),
-                  color: theme.inkSecondary,
-                ),
-                if (note case (final key, final color))
-                  FolioSurface(
-                    child: InkText.caption(l10n.t(key), color: color),
-                  ),
-                FolioSurface(
-                  child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
-                ),
-              ],
-            ),
+            bistreColumn([
+              WaxSealBadge(
+                label: l10n.t(badgeKey),
+                status: st.installed && st.permissionGranted
+                    ? WaxSealStatus.ok
+                    : WaxSealStatus.neutral,
+              ).align(AlignmentDirectional.centerStart),
+              InkText.compact(
+                l10n.t(L10nKey.settingsAgentTermuxDesc),
+                color: theme.inkSecondary,
+              ),
+              if (note case (final key, final color))
+                FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
+              FolioSurface(
+                child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
+              ),
+            ], spacing: BistreSpacing.s12),
           ],
           actions: [
             _modalBtn(

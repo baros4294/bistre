@@ -197,19 +197,15 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  ring,
-                  if (widget.showLabel && displayLabel != null)
-                    InkText.caption(
-                      displayLabel,
-                      color: hovered ? theme.inkSecondary : theme.inkMuted,
-                      tabularFigures: true,
-                    ),
-                ],
-              ),
+              child: bistreRow([
+                ring,
+                if (widget.showLabel && displayLabel != null)
+                  InkText.caption(
+                    displayLabel,
+                    color: hovered ? theme.inkSecondary : theme.inkMuted,
+                    tabularFigures: true,
+                  ),
+              ], spacing: 6),
             ),
           ),
         ),
