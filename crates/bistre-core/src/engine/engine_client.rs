@@ -21,7 +21,7 @@ use crate::{
     AttachmentInput, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     DraftRecord, EngineEvent, MemoryEntryRecord, ModelCatalogInfo, MoneyMicros, NodeRecord,
     NodeRole, PowerGuardStatus, ProjectRecord, ProviderDialect, ProviderModelInfo, ProviderPatch,
-    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringMessage,
+    ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
     ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
     catalog::prompts::EnginePromptClient, hooks, mcp, ota_install, skills,
@@ -105,7 +105,6 @@ macro_rules! with_engine_rpc_table {
                 user_content: String,
                 attachments: Vec<AttachmentInput>,
             ) -> NodeRecord;
-            Work Mutating fn steer_active_run_now(thread_id: String, content: String) -> NodeRecord;
             Work Mutating fn import_threads_json(raw_json: String) -> u32;
             Reply Idempotent fn export_settings_json() -> String;
             Reply Mutating fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
@@ -202,8 +201,10 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating fn kill_background_task(task_id: String) -> bool;
             Reply Idempotent fn get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord>;
             Reply Idempotent fn list_run_steps(run_id: String) -> Vec<RunStepRecord>;
-            Reply Mutating fn enqueue_steering(thread_id: String, content: String) -> SteeringMessage;
+            Reply Mutating fn enqueue_steering(thread_id: String, content: String, lane: SteeringLane) -> SteeringMessage;
             Reply Idempotent fn list_pending_steering(thread_id: String) -> Vec<SteeringMessage>;
+            Reply Mutating fn promote_steering(steering_id: String) -> Option<SteeringMessage>;
+            Reply Mutating fn take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage>;
             Reply Mutating fn delete_steering(steering_id: String) -> ();
             Reply Idempotent fn power_guard_status() -> PowerGuardStatus;
             Reply Mutating fn notify_power_event(event: SystemPowerEvent) -> u32;

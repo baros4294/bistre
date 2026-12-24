@@ -18,9 +18,10 @@ mixin FolioRunsMixin on FolioControllerBase {
   ThreadRunState threadRunState(String threadId) {
     if (session.liveRuns.containsKey(threadId)) {
       final waiting =
-          (session.toolActivitiesByThread[threadId] ??
-                  const <ToolActivityEntry>[])
-              .any((e) => e.status == 'awaiting_approval') ||
+          (session.toolActivitiesByThread[threadId]?.any(
+                (e) => e.status == 'awaiting_approval',
+              ) ??
+              false) ||
           _latestRunOf(threadId)?.status == 'waiting_approval';
       return waiting ? ThreadRunState.awaitingApproval : ThreadRunState.running;
     }
@@ -65,11 +66,9 @@ mixin FolioRunsMixin on FolioControllerBase {
 
   /// Try again on an interrupted reply: asks for the reply to the last message once more.
   Future<void> retryInterruptedRun() async {
-    final run = interruptedRun;
-    final lastUser = lastVisibleByRole('user');
+    final run = interruptedRun, lastUser = lastVisibleByRole('user');
     if (run == null || lastUser == null) return;
-    session.dismissedInterruptions.add(run.id);
-    notify(StoreMask.sessionComposer);
+    dismissInterruptedRun();
     await guardVoid(
       () => gateway.regenerateReply(
         threadId: run.threadId,
@@ -138,15 +137,12 @@ mixin FolioRunsMixin on FolioControllerBase {
   void onThinkingDelta(String threadId, String delta, String nodeId) =>
       _appendTurnDelta(threadId, delta, nodeId, thinking: true);
 
-  static String _viewedKey(String threadId) =>
-      'thread.last_viewed_rev:$threadId';
-
   /// Records that the user has seen [threadId] up to its current history, so a reply that
   /// lands later is still marked new after a restart.
   Future<void> markThreadViewed(String threadId) =>
       nonFatalVoid('thread_viewed', () async {
         final rev = await gateway.threadHistoryRev(threadId);
-        await gateway.setKvMeta(_viewedKey(threadId), '$rev');
+        await gateway.setKvMeta('thread.last_viewed_rev:$threadId', '$rev');
       });
 
   /// After launch: a chat whose last run finished after it was last seen keeps its badge.
@@ -187,7 +183,6 @@ mixin FolioRunsMixin on FolioControllerBase {
     return true;
   }
 
-  @override
   Future<void> ensureAgentRunsLoaded() async {
     if (session.fullAgentRunsLoaded) return;
     session.fullAgentRunsLoaded = true;
@@ -267,10 +262,7 @@ mixin FolioRunsMixin on FolioControllerBase {
       refreshRunsAndPower(),
       if (activeTid != null) reloadActiveNodes(activeTid),
       if (activeTid != null)
-        nonFatalVoid('reconnect_steering', () async {
-          final list = await gateway.listPendingSteering(activeTid);
-          if (!session.disposed) session.setPendingSteeringFor(activeTid, list);
-        }),
+        nonFatalVoid('reconnect_steering', () => reloadSteering(activeTid)),
     ]);
     notify(StoreMask.run | (activeTid != null ? StoreMask.thread : 0));
   }
@@ -431,37 +423,57 @@ mixin FolioRunsMixin on FolioControllerBase {
     notify(StoreMask.thread);
   });
 
-  Future<bool> steerActiveRunNow(String text, {String? threadId}) async {
-    final tid = threadId ?? threadStore.activeThread?.id;
-    final clean = text.trim();
-    if (tid == null || clean.isEmpty) return false;
-    final gen = threadStore.threadGeneration;
-    return guardOr(false, () async {
-      session.clearDiagnosticFor(tid);
-      final committed = await gateway.steerActiveRunNow(
-        threadId: tid,
-        content: clean,
-      );
-      threadStore.bumpThreadRevision(tid);
-      if (session.disposed) return false;
-      if (isStillOn(tid, gen) &&
-          !threadStore.nodes.any((n) => n.id == committed.id)) {
-        threadStore.nodes = <EngineNode>[...threadStore.nodes, committed];
-      }
-      notify(StoreMask.thread | StoreMask.sessionComposer);
-      return true;
-    }, threadId: tid);
+  @override
+  Future<void> reloadSteering(String tid, {L10nKey? toast}) async {
+    final list = await gateway.listPendingSteering(tid);
+    if (session.disposed) return;
+    session.setPendingSteeringFor(tid, list);
+    if (toast != null) showToast(toast);
+    if (threadStore.activeThread?.id == tid) notify(StoreMask.sessionComposer);
   }
 
-  Future<void> promoteQueuedSteeringNow(EngineSteeringMessage item) async {
-    final tid = item.threadId.isNotEmpty
-        ? item.threadId
-        : threadStore.activeThread?.id;
-    await removeSteeringMessage(item.id);
-    if (!session.disposed && tid != null) {
-      await steerActiveRunNow(item.content, threadId: tid);
-    }
+  Future<T?> _steeringOp<T>(
+    Future<T?> Function(String tid) fn, {
+    String? threadId,
+    L10nKey? toast,
+  }) async {
+    final id = threadId ?? threadStore.activeThread?.id;
+    if (id == null || id.isEmpty) return null;
+    return guardNullable<T>(() async {
+      final result = await fn(id);
+      await reloadSteering(id, toast: toast);
+      return result;
+    }, id);
   }
+
+  @override
+  Future<bool> enqueueSteeringMessage(
+    String rawText, {
+    String lane = 'steer',
+  }) async {
+    final clean = rawText.trim();
+    if (clean.isEmpty) return false;
+    Future<bool> send(String tid) async {
+      await gateway.enqueueSteering(threadId: tid, content: clean, lane: lane);
+      return true;
+    }
+
+    return await _steeringOp(send, toast: L10nKey.toastSteeringQueued) ?? false;
+  }
+
+  Future<void> removeSteeringMessage(String steeringId) =>
+      _steeringOp((_) => gateway.deleteSteering(steeringId));
+
+  Future<void> promoteQueuedSteering(EngineSteeringMessage item) => _steeringOp(
+    (_) => gateway.promoteSteering(item.id),
+    threadId: item.threadId,
+  );
+
+  Future<EngineSteeringMessage?> pullSteeringMessageToComposer({
+    String? steeringId,
+  }) => _steeringOp(
+    (tid) => gateway.takeSteeringMessage(tid, steeringId: steeringId),
+  );
 
   /// Brings the Android service in line with active runs, background tasks, and keep-ready mode.
   Future<void> syncAndroidService() async {

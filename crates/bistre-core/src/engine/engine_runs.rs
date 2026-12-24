@@ -18,7 +18,6 @@ use crate::engine::run_machine::{
 use crate::events::{emit, emit_logged, note_write};
 use crate::provider_prefs::{ProviderAdvancedPrefs, ProviderRequestOverrides};
 use crate::replay_policy::{ReplayContext, StoredToolCall};
-use crate::turn_context::Steering;
 pub(crate) use crate::turn_context::{
     StreamServices, UNLIMITED_RUN_STEPS, UnpricedAllowances, load_turn_context,
     reserve_paid_request, utc_day_start_unix_ms, utc_now_unix_ms, with_user_name,
@@ -344,6 +343,11 @@ impl DurableRun<'_> {
             );
             return false;
         }
+        if batch.steered
+            && let Some(cont) = self.take_steer_boundary()
+        {
+            return cont;
+        }
         self.begin_next_step();
         let res = record_step_advance_metadata(
             self.storage,
@@ -389,23 +393,7 @@ impl DurableRun<'_> {
             self.cancelled = true;
             return false;
         }
-        match steering_next {
-            Steering::Continue {
-                parent_id,
-                stream_node_id,
-            } => {
-                self.reset_turn_wal();
-                self.short_retry_count = 0;
-                self.current_parent_id = parent_id;
-                self.current_stream_node_id = stream_node_id;
-                true
-            }
-            Steering::Done => false,
-            Steering::Failed(key) => {
-                self.failed_key = key;
-                false
-            }
-        }
+        self.apply_steering_result(steering_next)
     }
 
     pub(super) async fn wait_shared_provider_backoff(&mut self) -> bool {

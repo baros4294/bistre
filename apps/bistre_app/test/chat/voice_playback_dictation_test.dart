@@ -159,6 +159,131 @@ void main() {
   );
 
   testWidgets(
+    'dual-lane steering: Enter queues steer, Alt+Enter queues follow_up, banner promotes/edits/removes',
+    (t) async {
+      final (gw, queue) = _steeringStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        final tid = s.controller.activeThread!.id;
+        gw.emit(RunStartedEvent(threadId: tid, nodeId: 'assistant-live'));
+        await _pump50(t);
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        EditableText field() => t.widget<EditableText>(input);
+
+        await t.tap(input);
+        await t.enterText(input, 'Skip lint and fix test');
+        await _pump50(t);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _pump50(t);
+        expect(gw.callsTo('enqueueSteering').last.named['lane'], 'steer');
+        expect(field().controller.text, isEmpty);
+
+        await t.enterText(input, 'Then write changelog');
+        await _pump50(t);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await _pump50(t);
+        expect(gw.callsTo('enqueueSteering').last.named['lane'], 'follow_up');
+
+        expect(
+          find.text(s.t(L10nKey.composerSteerLaneFollowUp)),
+          findsOneWidget,
+        );
+        final followUp = s.controller.pendingSteering.last;
+        await t.tap(
+          find.byKey(ValueKey<String>('steering_promote_${followUp.id}')),
+        );
+        await _pump50(t);
+        expect(gw.callsTo('promoteSteering').length, 1);
+        expect(gw.callsTo('cancelActiveRun'), isEmpty);
+
+        final first = s.controller.pendingSteering.first;
+        await t.tap(find.byKey(ValueKey<String>('steering_edit_${first.id}')));
+        await _pump50(t);
+        expect(field().controller.text, 'Skip lint and fix test');
+        expect(queue.length, 1);
+
+        await t.tap(find.bySemanticsLabel(s.t(L10nKey.shellRemove)));
+        await _pump50(t);
+        expect(s.controller.pendingSteering, isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'dual-lane steering: Up/Alt+Up pulls, race-safe pull, IME & trigger guard, and Stop cancels',
+    (t) async {
+      final (gw, queue) = _steeringStubGateway();
+      await withShell(t, gw: gw, (s) async {
+        final tid = s.controller.activeThread!.id;
+        gw.emit(RunStartedEvent(threadId: tid, nodeId: 'assistant-live'));
+        await s.controller.enqueueSteeringMessage('First queued');
+        await s.controller.enqueueSteeringMessage(
+          'Latest queued',
+          lane: 'follow_up',
+        );
+        await _pump50(t);
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        EditableText field() => t.widget<EditableText>(input);
+
+        await t.tap(input);
+        await _pump50(t);
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await _pump50(t);
+        expect(field().controller.text, 'Latest queued');
+        expect(s.controller.pendingSteering.length, 1);
+
+        // Active IME composition must not pull.
+        t.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'vie',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 0, end: 3),
+          ),
+        );
+        await _pump50(t);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await _pump50(t);
+        expect(s.controller.pendingSteering.length, 1);
+
+        // Active slash menu must not pull.
+        await t.enterText(input, '/');
+        await _pump50(t);
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await _pump50(t);
+        expect(s.controller.pendingSteering.length, 1);
+
+        // Race-safe pull: engine drained before Alt+Up leaves editor unchanged.
+        queue.clear();
+        await t.enterText(input, 'Draft');
+        await _pump50(t);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        await _pump50(t);
+        expect(field().controller.text, 'Draft');
+        expect(s.controller.pendingSteering, isEmpty);
+
+        // Stop still hard-cancels active run immediately.
+        await t.tap(find.byKey(const ValueKey<String>('composer_stop')));
+        await _pump50(t);
+        expect(gw.callsTo('cancelActiveRun').length, 1);
+      });
+    },
+  );
+
+  testWidgets(
     'Live Voice transcript chunks update FloatingVoicePill without rebuilding PassageItem or composer controls',
     (tester) async {
       mockHostChannel(
@@ -500,4 +625,56 @@ void main() {
       }
     });
   });
+}
+
+Future<void> _pump50(WidgetTester t) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 50));
+}
+
+(RecordingStubGateway, List<EngineSteeringMessage>) _steeringStubGateway() {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  final queue = <EngineSteeringMessage>[];
+  gw.on<EngineSteeringMessage>('enqueueSteering', (c) {
+    final msg = EngineSteeringMessage(
+      id: 'st-${++gw.clock}',
+      threadId: c.named['threadId']! as String,
+      content: c.named['content']! as String,
+      status: 'pending',
+      lane: c.named['lane'] as String? ?? 'steer',
+      createdAtMs: gw.clock,
+    );
+    queue.add(msg);
+    return msg;
+  });
+  gw.on<List<EngineSteeringMessage>>(
+    'listPendingSteering',
+    (c) => queue.where((m) => m.threadId == c.arg(0)).toList(growable: false),
+  );
+  gw.on<void>(
+    'deleteSteering',
+    (c) => queue.removeWhere((m) => m.id == c.arg(0)),
+  );
+  gw.on<EngineSteeringMessage?>('promoteSteering', (c) {
+    final i = queue.indexWhere((m) => m.id == c.arg(0));
+    if (i < 0) return null;
+    final m = queue[i];
+    return queue[i] = EngineSteeringMessage(
+      id: m.id,
+      threadId: m.threadId,
+      content: m.content,
+      status: m.status,
+      lane: 'steer',
+      createdAtMs: m.createdAtMs,
+    );
+  });
+  gw.on<EngineSteeringMessage?>('takeSteeringMessage', (c) {
+    final tid = c.positional[0]! as String;
+    final sid = c.named['steeringId'] as String?;
+    final i = sid != null
+        ? queue.indexWhere((m) => m.threadId == tid && m.id == sid)
+        : queue.lastIndexWhere((m) => m.threadId == tid);
+    return i < 0 ? null : queue.removeAt(i);
+  });
+  return (gw, queue);
 }

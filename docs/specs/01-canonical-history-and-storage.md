@@ -104,7 +104,10 @@ Bistre owns the master conversation graph locally in `<data_dir>/bistre.sqlite`.
 ## 15. Schema v21 Local Prompt Library (`schema_v21.rs`)
 - Idempotent `v20 -> v21` Expand migration (N-1 readable, `<db>.pre-v21.bak`): creates `prompt_templates(id, title, body, tags_json, scope CHECK('user'|'system'), is_builtin, is_hidden, usage_count, created_at_ms, updated_at_ms)` and indexes `idx_prompt_templates_scope_updated` and `idx_prompt_templates_usage`. Migrates legacy `prompt_presets_json` into `system` rows, seeds zero `user` starters, and purges legacy `is_builtin = 1` starters on open. Tests: `schema_v21_tests`.
 
-## 16. Schema v22 CJK Unigram/Bigram FTS5, Filter Indexes (`schema_v22.rs`, `CURRENT_SCHEMA_VERSION = 22`)
-- Idempotent `v21 -> v22` Expand migration (`CURRENT_SCHEMA_VERSION = 22`, N-1 readable, `<db>.pre-v22.bak`): creates `nodes_fts_cjk` (`fts5(content, tokenize='unicode61')`), `nodes_cjk_ad` trigger, `idx_nodes_created_at(created_at_ms)`, and `idx_nodes_role_created_at(role, created_at_ms)`.
+## 16. Schema v22 CJK Unigram/Bigram FTS5, Filter Indexes (`schema_v22.rs`)
+- Idempotent `v21 -> v22` Expand migration (N-1 readable, `<db>.pre-v22.bak`): creates `nodes_fts_cjk` (`fts5(content, tokenize='unicode61')`), `nodes_cjk_ad` trigger, `idx_nodes_created_at(created_at_ms)`, and `idx_nodes_role_created_at(role, created_at_ms)`.
 - `nodes_fts_cjk` indexes CJK unigrams/bigrams (`secure-delete = 1`), synced on insert/update (`sync_node_cjk_insert` / `sync_node_cjk_update_by_id`), deleted via `nodes_cjk_ad`, and rebuilt by `rebuild_stale_search_index`.
 - `search_nodes_filtered` routes 1-2 char CJK and mixed queries through `nodes_fts_cjk` with pre-`LIMIT` substring checks; filtered scans order by `n.created_at_ms DESC`. `GlobalSearchModal` guards 1-char non-CJK queries while allowing 1-char CJK and inline search. Tests: `search_filter_tests`.
+
+## 17. Schema v23 Dual-Lane Steering (`schema_v23.rs`, `CURRENT_SCHEMA_VERSION = 23`)
+- Idempotent `v22 -> v23` Expand (N-1 readable, `<db>.pre-v23.bak`): adds `steering_queue.lane TEXT NOT NULL DEFAULT 'follow_up'` + `idx_steering_queue_thread_status_lane(thread_id, status, lane, created_at_ms ASC)`. Adds `has_pending_steering_in_lane`, `drain_pending_steering_in_lane`, `promote_steering_lane`, `take_pending_steering_message` (`schema_v23_tests`).

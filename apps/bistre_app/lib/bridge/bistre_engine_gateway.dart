@@ -30,9 +30,15 @@ abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineSteeringMessage> enqueueSteering({
     required String threadId,
     required String content,
+    String lane = 'steer',
   });
   Future<List<EngineSteeringMessage>> listPendingSteering(String threadId);
   Future<void> deleteSteering(String steeringId);
+  Future<EngineSteeringMessage?> promoteSteering(String steeringId);
+  Future<EngineSteeringMessage?> takeSteeringMessage(
+    String threadId, {
+    String? steeringId,
+  });
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,
@@ -135,10 +141,6 @@ abstract interface class EngineThreadGateway {
   Future<String> continueTurn({
     required String threadId,
     required String assistantNodeId,
-  });
-  Future<EngineNode> steerActiveRunNow({
-    required String threadId,
-    required String content,
   });
   Future<String> regenerateReply({
     required String threadId,

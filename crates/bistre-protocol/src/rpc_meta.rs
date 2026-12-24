@@ -46,7 +46,6 @@ fn is_work_rpc(method: &str) -> bool {
             | "fetch_provider_models"
             | "send_and_stream_reply"
             | "send_and_stream_reply_with_attachments"
-            | "steer_active_run_now"
             | "import_threads_json"
             | "clean_unused_storage_files"
             | "start_live_voice_session"
