@@ -262,14 +262,9 @@ impl StorageHandle {
         last_run_id: Option<String>,
         last_status: String,
     ) -> BistreResult<()> {
-        self.write(move |conn| {
-            exec_cached(
-                conn,
-                "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1",
-                params![job_id, last_run_id, last_status],
-            )
+        let sql = "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1";
+        self.write_exec(sql, (job_id, last_run_id, last_status))
             .map(|_| ())
-        })
     }
 
     /// Lists all configured scheduled cron jobs.
@@ -284,9 +279,8 @@ impl StorageHandle {
 
     /// Deletes a scheduled cron job by ID.
     pub fn delete_cron_job(&self, job_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            exec_cached(conn, "DELETE FROM cron_jobs WHERE id = ?1", [&job_id]).map(|_| ())
-        })
+        self.write_exec("DELETE FROM cron_jobs WHERE id = ?1", [job_id])
+            .map(|_| ())
     }
 
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).

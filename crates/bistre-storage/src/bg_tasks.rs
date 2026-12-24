@@ -70,13 +70,7 @@ impl StorageHandle {
 
     /// Reconciles any `running` rows left behind by a prior crashed process as `interrupted`.
     pub fn reconcile_stale_background_tasks(&self, now_ms: i64) -> BistreResult<u64> {
-        self.write(move |conn| {
-            let changed = exec_cached(
-                conn,
-                "UPDATE background_tasks SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1) WHERE status = 'running'",
-                params![now_ms],
-            )?;
-            Ok(u64::try_from(changed).unwrap_or(0))
-        })
+        let sql = "UPDATE background_tasks SET status = 'interrupted', finished_at_ms = COALESCE(finished_at_ms, ?1) WHERE status = 'running'";
+        Ok(u64::try_from(self.write_exec(sql, [now_ms])?).unwrap_or(0))
     }
 }

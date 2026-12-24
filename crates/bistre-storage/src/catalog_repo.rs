@@ -2,14 +2,32 @@
 
 use rusqlite::Connection;
 
+use crate::durability::{err_detail, exec_batch, not_found};
 use crate::thread_repo::exec_cached;
 
 use super::{
-    AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DEFAULT_ASSISTANT_ID,
+    AppSettings, AssistantPatch, AssistantRecord, BistreResult, DEFAULT_ASSISTANT_ID,
     DEFAULT_TOPIC, DEFAULT_WORKSPACE_ID, DiagnosticKey, KV_APP_SETTINGS_KEY, ProviderDialect,
     ProviderPatch, ProviderProfile, StorageHandle, ThreadMode, Uuid, now_unix_ms, opt_i64_to_u32,
     params,
 };
+
+pub(crate) type SamplingRefs<'a> = (
+    &'a mut Option<u32>,
+    &'a mut Option<u32>,
+    &'a mut Option<u32>,
+);
+pub(crate) type SamplingPatch = (
+    Option<Option<u32>>,
+    Option<Option<u32>>,
+    Option<Option<u32>>,
+);
+
+pub(crate) fn clamp_sampling((t, m, p): SamplingRefs<'_>, (st, sm, sp): SamplingPatch) {
+    *t = st.unwrap_or(*t).map(|v| v.clamp(0, 2000));
+    *m = sm.unwrap_or(*m).map(|v| v.clamp(1, 1_000_000));
+    *p = sp.unwrap_or(*p).map(|v| v.clamp(0, 1000));
+}
 
 const PROVIDER_SELECT: &str = "SELECT id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms FROM providers";
 const ASSISTANT_SELECT: &str = "SELECT id, name, role_subtitle, system_prompt, default_mode, badge_code, icon_slug, default_provider_id, default_model_id, temperature_milli, max_output_tokens, top_p_milli, is_builtin, created_at_ms FROM assistants";
@@ -149,7 +167,7 @@ impl StorageHandle {
                 [&provider_id],
                 map_provider_row,
             )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            .ok_or_else(not_found)?;
 
             let updated = apply_provider_patch(existing, patch, now)?;
             exec_cached(
@@ -163,12 +181,10 @@ impl StorageHandle {
 
     /// Deletes ANY provider profile cleanly (nothing is forcibly locked against user deletion).
     pub fn delete_provider(&self, provider_id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            if exec_cached(conn, "DELETE FROM providers WHERE id = ?1", [&provider_id])? == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            Ok(())
-        })
+        if self.write_exec("DELETE FROM providers WHERE id = ?1", [provider_id])? == 0 {
+            return Err(not_found());
+        }
+        Ok(())
     }
 
     /// Lists all assistants ordered built-in default first then creation time.
@@ -218,7 +234,7 @@ impl StorageHandle {
                 [&assistant_id],
                 map_assistant_row,
             )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            .ok_or_else(not_found)?;
             let updated = apply_assistant_patch(existing, patch)?;
             upsert_assistant_on(tx, &updated, updated.created_at_ms)
         })
@@ -227,9 +243,7 @@ impl StorageHandle {
     /// Deletes an assistant while keeping at least one remaining assistant and repointing any threads.
     pub fn delete_assistant(&self, assistant_id: String) -> BistreResult<()> {
         self.write_tx(move |tx| {
-            let last_err = || {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "cannot_delete_last_assistant")
-            };
+            let last_err = || err_detail(DiagnosticKey::InvalidInput, "cannot_delete_last_assistant");
             if crate::query_one(tx, "SELECT COUNT(*) FROM assistants", [], |r| {
                 r.get::<_, i64>(0)
             })? <= 1
@@ -250,7 +264,7 @@ impl StorageHandle {
                 params![fallback_id, assistant_id],
             )?;
             if exec_cached(tx, "DELETE FROM assistants WHERE id = ?1", [&assistant_id])? == 0 {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+                return Err(not_found());
             }
             Ok(())
         })
@@ -259,47 +273,19 @@ impl StorageHandle {
     /// Resets all non-provider user settings to factory defaults in one transaction while
     /// keeping chat history and configured provider profiles/keys intact.
     pub fn reset_user_settings_tables(&self) -> BistreResult<AppSettings> {
+        const RESET_SQL: &str = "DELETE FROM kv_meta WHERE key IN ('settings.ui_prefs','settings.default_models','settings.history_message_limit','settings.media_options','settings.prompt_presets','agent.web_search','agent.tool_permissions','agent.mcp_servers','agent.workspace_root','agent.workspace_folders','user.avatar_path') OR key LIKE 'assistant_greeting:%' OR key LIKE 'assistant.tools:%' OR key LIKE 'mcp.tools_cache:%' OR key LIKE 'mcp.http_era:%'; DELETE FROM memory_entries; DELETE FROM cron_jobs;";
         let mut defaults = AppSettings::default();
         match self.load_settings() {
-            Ok(current) => {
-                defaults.active_provider_id = current.active_provider_id;
-                defaults.active_model_id = current.active_model_id;
+            Ok(cur) => {
+                defaults.active_provider_id = cur.active_provider_id;
+                defaults.active_model_id = cur.active_model_id;
             }
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "corrupt settings row cleared during user settings reset"
-                );
-            }
+            Err(err) => tracing::warn!(key = err.key.as_key(), "corrupt settings cleared on reset"),
         }
-        let encoded = serde_json::to_string(&defaults).map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::InternalError, "serialize_settings")
-        })?;
+        let encoded = serde_json::to_string(&defaults)
+            .map_err(|_| err_detail(DiagnosticKey::InternalError, "serialize_settings"))?;
         self.write_node_change_tx(move |tx| {
-            const EXACT_KEYS: &[&str] = &[
-                "settings.ui_prefs",
-                "settings.default_models",
-                "settings.history_message_limit",
-                "settings.media_options",
-                "settings.prompt_presets",
-                "agent.web_search",
-                "agent.tool_permissions",
-                "agent.mcp_servers",
-                "agent.workspace_root",
-                "agent.workspace_folders",
-                "user.avatar_path",
-            ];
-            for key in EXACT_KEYS {
-                exec_cached(tx, "DELETE FROM kv_meta WHERE key = ?1", [key])?;
-            }
-            for pattern in [
-                "assistant_greeting:%",
-                "assistant.tools:%",
-                "mcp.tools_cache:%",
-                "mcp.http_era:%",
-            ] {
-                exec_cached(tx, "DELETE FROM kv_meta WHERE key LIKE ?1", [pattern])?;
-            }
+            exec_batch(tx, RESET_SQL)?;
             exec_cached(
                 tx,
                 "UPDATE threads SET assistant_id = ?1",
@@ -317,9 +303,6 @@ impl StorageHandle {
                 "DELETE FROM workspaces WHERE id != ?1",
                 [DEFAULT_WORKSPACE_ID],
             )?;
-            for table in ["memory_entries", "cron_jobs"] {
-                exec_cached(tx, &format!("DELETE FROM {table}"), [])?;
-            }
             crate::upsert_kv_meta_on(tx, KV_APP_SETTINGS_KEY, &encoded)?;
             Ok(defaults.clone())
         })
@@ -356,7 +339,7 @@ pub(crate) fn map_provider_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Prov
 pub(crate) fn normalize_base_url(raw: &str) -> BistreResult<String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() || (!trimmed.starts_with("https://") && !trimmed.starts_with("http://")) {
-        return Err(BistreError::with_detail(
+        return Err(err_detail(
             DiagnosticKey::InvalidInput,
             "invalid_provider_url",
         ));
@@ -407,7 +390,7 @@ pub(crate) fn normalize_assistant_icon(raw: &str) -> BistreResult<String> {
         let emoji = rest.trim();
         if emoji.is_empty() || emoji.len() > MAX_EMOJI_BYTES || emoji.chars().any(char::is_control)
         {
-            return Err(BistreError::with_detail(
+            return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "invalid_assistant_icon",
             ));
@@ -421,7 +404,7 @@ fn trim_non_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
     let trimmed = raw.trim();
     (!trimmed.is_empty())
         .then(|| trimmed.to_owned())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, detail))
+        .ok_or_else(|| err_detail(DiagnosticKey::InvalidInput, detail))
 }
 
 fn apply_provider_patch(
@@ -483,17 +466,17 @@ fn apply_assistant_patch(
             s.trim().clone_into(dst);
         }
     }
-    a.temperature_milli = patch
-        .temperature_milli
-        .unwrap_or(a.temperature_milli)
-        .map(|v| v.clamp(0, 2000));
-    a.max_output_tokens = patch
-        .max_output_tokens
-        .unwrap_or(a.max_output_tokens)
-        .map(|v| v.clamp(1, 1_000_000));
-    a.top_p_milli = patch
-        .top_p_milli
-        .unwrap_or(a.top_p_milli)
-        .map(|v| v.clamp(0, 1000));
+    clamp_sampling(
+        (
+            &mut a.temperature_milli,
+            &mut a.max_output_tokens,
+            &mut a.top_p_milli,
+        ),
+        (
+            patch.temperature_milli,
+            patch.max_output_tokens,
+            patch.top_p_milli,
+        ),
+    );
     Ok(a)
 }

@@ -13,9 +13,9 @@ use rusqlite::Connection;
 use crate::backup::{prune_numbered_backups, remove_sqlite_sidecars, vacuum_into_atomic};
 use crate::boot_snapshot::{health_on, set_kv_meta_on};
 use crate::durability::{
-    FtsSecureDeleteStatus, append_os_suffix, enable_fts5_secure_delete, fts_table_exists,
-    harden_sqlite_sidecars, map_sqlite_err, open_configured_writer, storage_downgrade_error,
-    verify_db_integrity,
+    FtsSecureDeleteStatus, append_os_suffix, enable_fts5_secure_delete, err_detail, exec_batch,
+    fts_table_exists, harden_sqlite_sidecars, map_sqlite_err, not_found, open_configured_writer,
+    storage_downgrade_error, verify_db_integrity,
 };
 use crate::schema::{
     ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
@@ -35,11 +35,11 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 const KEEP_PRE_RESTORE_BACKUPS: usize = 2;
 
 fn io_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageIoError, detail)
+    err_detail(DiagnosticKey::StorageIoError, detail)
 }
 
 fn invalid_err(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    err_detail(DiagnosticKey::InvalidInput, detail)
 }
 
 pub(crate) fn check_restore_size_bounds(len: u64, max_bytes: u64) -> BistreResult<()> {
@@ -96,7 +96,7 @@ pub(crate) fn stage_backup_with_kv(
     kv_overrides: &[(&str, &str)],
 ) -> BistreResult<StagedDatabaseRestore> {
     let meta = std::fs::symlink_metadata(src_path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => BistreError::new(DiagnosticKey::StorageNotFound),
+        std::io::ErrorKind::NotFound => not_found(),
         _ => io_err("restore_stat_source"),
     })?;
     if meta.file_type().is_symlink() || !meta.is_file() {
@@ -169,8 +169,7 @@ fn validate_and_migrate_staged(
     let attachment_digests = read_attachment_digests(&conn)?;
     let _stats = run_reclaim_storage(&conn)?;
     // Flush WAL back into the main file so replacing `bistre.sqlite` is a single atomic rename.
-    conn.execute_batch("PRAGMA journal_mode = DELETE;")
-        .map_err(map_sqlite_err)?;
+    exec_batch(&conn, "PRAGMA journal_mode = DELETE;")?;
     drop(conn);
     remove_sqlite_sidecars(staged_path);
     sync_file(staged_path).map_err(|_| io_err("restore_stage_sync"))?;

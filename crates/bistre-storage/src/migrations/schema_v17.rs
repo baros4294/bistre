@@ -8,7 +8,7 @@ use rusqlite::params;
 use uuid::Uuid;
 
 use crate::StorageHandle;
-use crate::durability::map_sqlite_err;
+use crate::durability::exec_batch;
 
 const SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL: &str = "CREATE TABLE IF NOT EXISTS pending_remote_deletions (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, file_id TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_retry_at_ms INTEGER NOT NULL, created_at_ms INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS idx_pending_remote_deletions_due ON pending_remote_deletions (next_retry_at_ms, attempts); CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_remote_deletions_provider_file ON pending_remote_deletions (provider_id, file_id);";
 
@@ -25,8 +25,7 @@ pub struct PendingRemoteDeletion {
 
 /// Applies the idempotent `v16 -> v17` migration inside the caller's `BEGIN IMMEDIATE` transaction.
 pub(crate) fn apply_v16_to_v17_tx(tx: &rusqlite::Transaction<'_>) -> BistreResult<()> {
-    tx.execute_batch(SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL)
-        .map_err(map_sqlite_err)
+    exec_batch(tx, SCHEMA_V17_PENDING_REMOTE_DELETIONS_SQL)
 }
 
 impl StorageHandle {
@@ -87,26 +86,14 @@ impl StorageHandle {
         id: String,
         next_retry_at_ms: i64,
     ) -> BistreResult<()> {
-        self.write(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "UPDATE pending_remote_deletions SET attempts = attempts + 1, next_retry_at_ms = ?2 WHERE id = ?1",
-                params![id, next_retry_at_ms],
-            )
-            .map(|_| ())
-        })
+        let sql = "UPDATE pending_remote_deletions SET attempts = attempts + 1, next_retry_at_ms = ?2 WHERE id = ?1";
+        self.write_exec(sql, (id, next_retry_at_ms)).map(|_| ())
     }
 
     /// Removes a completed or unrecoverable pending deletion row by primary key `id`.
     pub fn remove_pending_remote_deletion(&self, id: String) -> BistreResult<()> {
-        self.write(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "DELETE FROM pending_remote_deletions WHERE id = ?1",
-                [id],
-            )
+        self.write_exec("DELETE FROM pending_remote_deletions WHERE id = ?1", [id])
             .map(|_| ())
-        })
     }
 
     /// Removes a pending deletion row by `(provider_id, file_id)`.
@@ -115,14 +102,8 @@ impl StorageHandle {
         provider_id: String,
         file_id: String,
     ) -> BistreResult<()> {
-        self.write(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "DELETE FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2",
-                params![provider_id, file_id],
-            )
-            .map(|_| ())
-        })
+        let sql = "DELETE FROM pending_remote_deletions WHERE provider_id = ?1 AND file_id = ?2";
+        self.write_exec(sql, [provider_id, file_id]).map(|_| ())
     }
 
     /// Deletes all pending deletion rows belonging to `provider_id`, returning the removed count.
@@ -130,12 +111,9 @@ impl StorageHandle {
         &self,
         provider_id: String,
     ) -> BistreResult<usize> {
-        self.write(move |conn| {
-            crate::thread_repo::exec_cached(
-                conn,
-                "DELETE FROM pending_remote_deletions WHERE provider_id = ?1",
-                [provider_id],
-            )
-        })
+        self.write_exec(
+            "DELETE FROM pending_remote_deletions WHERE provider_id = ?1",
+            [provider_id],
+        )
     }
 }

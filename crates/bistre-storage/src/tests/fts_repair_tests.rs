@@ -2,7 +2,7 @@
 //! rebuild fallback, coalesced online background repair, settings import/reset resilience,
 //! forensic scrub hardening, and restore `secure-delete` ordering.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -719,5 +719,105 @@ fn verify_fts5_read_only_enforces_cjk_row_count_upper_bound() -> TestResult {
         );
     };
     assert_eq!(err.key, DiagnosticKey::StorageSearchIndexCorrupt);
+    Ok(())
+}
+
+#[test]
+fn verify_fts5_read_only_concurrent_wal() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("fts5_concurrent_wal.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "ConcurrentWal", ThreadMode::Act, None, None)?;
+    let writer_done = AtomicBool::new(false);
+    let ro_conn = open_readonly_connection(&db_path)?;
+    let mut drift_errors = 0_u32;
+    let mut checks = 0_u32;
+
+    std::thread::scope(|scope| -> TestResult {
+        let writer = scope.spawn(|| -> bistre_protocol::BistreResult<()> {
+            for seq in 0_u32..80 {
+                let node = storage.append_node(
+                    thread.id.clone(),
+                    None,
+                    NodeRole::User,
+                    format!("concurrent wal payload {seq} 東京大阪京都"),
+                    None,
+                )?;
+                let mem = storage.upsert_memory_entry(
+                    None,
+                    "global".to_owned(),
+                    String::new(),
+                    format!("wal_key_{seq}"),
+                    format!("memory payload {seq}"),
+                    None,
+                    false,
+                )?;
+                storage.delete_node(thread.id.clone(), node.id)?;
+                storage.delete_memory_entry(mem.id)?;
+            }
+            writer_done.store(true, Ordering::Release);
+            Ok(())
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !writer_done.load(Ordering::Acquire) && Instant::now() < deadline {
+            if let Err(err) = verify_fts5_read_only(&ro_conn) {
+                if err
+                    .detail_code
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("fts5_row_count_drift:"))
+                {
+                    drift_errors += 1;
+                } else {
+                    return Err(err.into());
+                }
+            }
+            checks += 1;
+        }
+        match writer.join() {
+            Ok(res) => res?,
+            Err(_) => return Err("concurrent WAL writer thread panicked".into()),
+        }
+        Ok(())
+    })?;
+
+    storage.flush_post_boot_maintenance();
+    assert!(checks > 0, "must complete at least one verification pass");
+    assert_eq!(
+        drift_errors, 0,
+        "concurrent WAL writes must not cause drift"
+    );
+    assert!(
+        !storage.fts_stale.load(Ordering::Acquire),
+        "fts_stale must remain false"
+    );
+    assert!(
+        ro_conn.is_autocommit(),
+        "read connection must not retain an open WAL read transaction"
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn verify_fts5_reuses_active_transaction() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("fts5_active_tx.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let ro_conn = open_readonly_connection(&db_path)?;
+    assert!(ro_conn.is_autocommit());
+    let tx = ro_conn.unchecked_transaction()?;
+    assert!(!tx.is_autocommit());
+    verify_fts5_read_only(&tx)?;
+    assert!(
+        !tx.is_autocommit(),
+        "caller transaction must remain active after verify_fts5_read_only"
+    );
+    drop(tx);
+    assert!(ro_conn.is_autocommit());
     Ok(())
 }
