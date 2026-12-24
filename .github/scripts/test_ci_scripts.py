@@ -1835,11 +1835,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertIn("permissions: {}", wf)
 
         self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
-        self.assertIn('branches: ["stitch/**", "chore/sync-linux-goldens-*"]', stitch_wf)
+        self.assertIn('branches: ["stitch/**"]', stitch_wf)
+        self.assertNotIn("chore/sync-linux-goldens-*", stitch_wf.split("\njobs:\n", 1)[0])
         self.assertIn("github.event.workflow_run.event == 'workflow_dispatch'", stitch_wf)
         self.assertIn("startsWith(github.event.workflow_run.head_branch, 'stitch/')", stitch_wf)
         self.assertIn("github.event.workflow_run.actor.login == 'github-actions[bot]'", stitch_wf)
-        self.assertIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
+        self.assertNotIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
         self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
         self.assertIn('branches: ["dependabot/**"]', dep_wf.split("\njobs:\n", 1)[0])
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
@@ -4050,15 +4051,58 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("Coalescing disjoint batch", proc4e.stdout)
         self.assertIn("#604", proc4e.stdout)
 
-    def test_sync_goldens_supports_main_pr_and_feature_branch_dispatch(self) -> None:
+    def test_sync_goldens_restricts_to_main_and_dispatches_pr_scoped_ci(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")
-        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'", wf)
+        self.assertIn("github.event_name == 'workflow_dispatch' ||", wf)
         self.assertIn("github.event_name == 'push' &&", wf)
         self.assertIn("contains(github.event.head_commit.message, 'Sync-Goldens: true')", wf)
-        self.assertNotIn("sync-goldens only pushes to main", wf)
-        self.assertIn('if [ "$TARGET_BRANCH" = "main" ]; then', wf)
-        self.assertIn('git push origin "HEAD:refs/heads/${TARGET_BRANCH}"', wf)
-        self.assertIn('gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"', wf)
+        self.assertIn("Verify refs/heads/main target", wf)
+        self.assertNotIn('git push origin "HEAD:refs/heads/${TARGET_BRANCH}"', wf)
+        self.assertNotIn('gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH"', wf)
+        self.assertIn(
+            'gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"',
+            wf,
+        )
+
+        # Verify the fail-fast target guard rejects non-main refs and accepts refs/heads/main.
+        if os.name != "nt":
+            guard_block = wf.split("- name: Verify refs/heads/main target\n", 1)[1].split(
+                "- name: Checkout repository\n", 1
+            )[0]
+            marker = "        run: |\n"
+            idx = guard_block.index(marker) + len(marker)
+            guard_script = "\n".join(
+                ln[10:] if ln.startswith(" " * 10) else ln
+                for ln in guard_block[idx:].splitlines()
+            ) + "\n"
+            bad = subprocess.run(
+                ["bash", "-c", guard_script],
+                env={
+                    **os.environ,
+                    "CURRENT_REF": "refs/heads/stitch/feature-123",
+                    "REF_TYPE": "branch",
+                    "TARGET_BRANCH": "stitch/feature-123",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("only supports refs/heads/main", bad.stderr)
+
+            good = subprocess.run(
+                ["bash", "-c", guard_script],
+                env={
+                    **os.environ,
+                    "CURRENT_REF": "refs/heads/main",
+                    "REF_TYPE": "branch",
+                    "TARGET_BRANCH": "main",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(good.returncode, 0, msg=good.stderr)
 
     def test_mutants_windows_job_installs_unzip_shim_before_install_action(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
@@ -5465,6 +5509,122 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_script)
+
+    def test_pr_scoped_workflow_dispatch_plans_goldens_and_hands_off_to_automerge(self) -> None:
+        ci_planner = self._load_planner()
+        self.assertTrue(ci_planner.is_pr_scoped_dispatch("workflow_dispatch", "main", "123"))
+        self.assertFalse(ci_planner.is_pr_scoped_dispatch("workflow_dispatch", "main", ""))
+        self.assertFalse(ci_planner.is_pr_scoped_dispatch("workflow_dispatch", "main", "123;id"))
+        self.assertFalse(ci_planner.is_pr_scoped_dispatch("workflow_dispatch", "dev", "123"))
+        self.assertFalse(ci_planner.is_pr_scoped_dispatch("push", "main", "123"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = pathlib.Path(tmp) / "changed.txt"
+            changed.write_text("apps/bistre_app/test/goldens/linux/chat_dark.png\n", encoding="utf-8")
+
+            scoped = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"),
+                    "--event",
+                    "workflow_dispatch",
+                    "--base-ref",
+                    "main",
+                    "--pr-number",
+                    "77",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(scoped.returncode, 0, msg=scoped.stderr)
+            scoped_data = json.loads(scoped.stdout)
+            self.assertEqual(scoped_data["plan"]["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+            self.assertEqual(scoped_data["outputs"]["flutter"], "true")
+            self.assertEqual(scoped_data["outputs"]["rust_linux"], "false")
+
+            unscoped = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"),
+                    "--event",
+                    "workflow_dispatch",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(unscoped.returncode, 0, msg=unscoped.stderr)
+            unscoped_data = json.loads(unscoped.stdout)
+            self.assertEqual(unscoped_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        top_block = ci_yml.split("\njobs:\n", 1)[0]
+        self.assertIn("pr_number:", top_block)
+        self.assertIn("base_ref:", top_block)
+
+        bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            bench_job,
+        )
+        gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            gate_job,
+        )
+
+        self.assertIn("\n  trigger-stitch-automerge:\n", ci_yml)
+        handoff_job = ci_yml.split("\n  trigger-stitch-automerge:\n", 1)[1]
+        self.assertIn("needs: [plan, ci-gate]", handoff_job)
+        self.assertIn("needs.ci-gate.result == 'success'", handoff_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", handoff_job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", handoff_job)
+        self.assertIn("github.ref != 'refs/heads/main'", handoff_job)
+        self.assertIn("actions: write", handoff_job)
+        self.assertNotIn("actions/checkout", handoff_job)
+
+        if os.name != "nt":
+            script = ReleaseTagWorkflowTests._extract_run_script(handoff_job)
+            gh_mock = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+sys.exit(0)
+"""
+            runner = ReleaseTagWorkflowTests()
+            proc_ok, calls_ok = runner._run_with_mock_gh(
+                script,
+                gh_mock,
+                {"REPO": "baros4294/bistre", "PR_NUMBER": "321", "BASE_REF": "main"},
+            )
+            self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stderr)
+            self.assertEqual(
+                calls_ok,
+                [["workflow", "run", "stitch-automerge.yml", "--repo", "baros4294/bistre", "--ref", "main", "-f", "pr_number=321"]],
+            )
+
+            proc_bad_pr, calls_bad_pr = runner._run_with_mock_gh(
+                script,
+                gh_mock,
+                {"REPO": "baros4294/bistre", "PR_NUMBER": "321;rm", "BASE_REF": "main"},
+            )
+            self.assertNotEqual(proc_bad_pr.returncode, 0)
+            self.assertEqual(calls_bad_pr, [])
+
+            proc_bad_base, calls_bad_base = runner._run_with_mock_gh(
+                script,
+                gh_mock,
+                {"REPO": "baros4294/bistre", "PR_NUMBER": "321", "BASE_REF": "feature"},
+            )
+            self.assertNotEqual(proc_bad_base.returncode, 0)
+            self.assertEqual(calls_bad_base, [])
 
     @staticmethod
     def _extract_step_run_script(workflow_text: str, step_name: str) -> str:
