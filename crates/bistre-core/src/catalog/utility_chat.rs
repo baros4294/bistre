@@ -46,7 +46,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
             NodeRole::User => "User",
             NodeRole::Assistant => "Assistant",
             NodeRole::CompactionSummary => "Summary",
-            NodeRole::Tool | NodeRole::System => continue,
+            NodeRole::Tool | NodeRole::System | NodeRole::Unknown => continue,
         };
         let text = node.content.trim();
         if text.is_empty() {

@@ -94,25 +94,34 @@ double _displayFrameStepSec(BuildContext context) {
   return 1.0 / hz.clamp(60.0, 240.0);
 }
 
+abstract class _DisclosureWidget extends StatefulWidget {
+  const _DisclosureWidget({
+    super.key,
+    required this.open,
+    this.reduceMotionOverride = false,
+  });
+
+  final bool open, reduceMotionOverride;
+}
+
 /// Zero-`saveLayer` disclosure reveal (DESIGN §6): grows and shrinks on a critically damped
 /// spring with GPU-composited clip-and-glide (no full-width `Opacity` offscreen layer).
 ///
 /// Uses [_ClampedStartSimulation] so a heavy first-mount layout spike never eats the spring's
 /// elapsed clock or causes a single-frame pop. Toggling mid-flight reverses smoothly from
 /// current position and velocity. Reduce motion (including mid-flight changes) snaps immediately.
-class DisclosureReveal extends StatefulWidget {
+class DisclosureReveal extends _DisclosureWidget {
   const DisclosureReveal({
     super.key,
-    required this.open,
+    required super.open,
     this.child,
     this.childBuilder,
-    this.reduceMotionOverride = false,
+    super.reduceMotionOverride = false,
   }) : assert(
          (child != null) != (childBuilder != null),
          'Provide exactly one of child or childBuilder.',
        );
 
-  final bool open, reduceMotionOverride;
   final Widget? child;
   final WidgetBuilder? childBuilder;
 
@@ -120,24 +129,21 @@ class DisclosureReveal extends StatefulWidget {
   State<DisclosureReveal> createState() => _DisclosureRevealState();
 }
 
-mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
+mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
     on State<T>, SingleTickerProviderStateMixin<T> {
-  bool get disclosureOpen;
-  bool get disclosureReduceMotionOverride;
-
   late final AnimationController _progress = AnimationController.unbounded(
     vsync: this,
-    value: disclosureOpen ? 1 : 0,
+    value: widget.open ? 1 : 0,
   );
   int _runToken = 0;
 
+  double get _target => widget.open ? 1.0 : 0.0;
+
   double _currentFactor(bool reduced) =>
-      reduced ? (disclosureOpen ? 1.0 : 0.0) : _progress.value.clamp(0.0, 1.0);
+      reduced ? _target : _progress.value.clamp(0.0, 1.0);
 
   bool _reduceMotion() =>
-      MediaQuery.disableAnimationsOf(context) || disclosureReduceMotionOverride;
-
-  double get _target => disclosureOpen ? 1.0 : 0.0;
+      MediaQuery.disableAnimationsOf(context) || widget.reduceMotionOverride;
 
   bool _snapIfReduced() {
     if (!_progress.isAnimating || !_reduceMotion()) return false;
@@ -152,15 +158,14 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
     _snapIfReduced();
   }
 
-  void _syncDisclosureUpdate({
-    required bool wasOpen,
-    required bool wasReduceMotionOverride,
-  }) {
-    if (wasReduceMotionOverride != disclosureReduceMotionOverride &&
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
         _snapIfReduced()) {
       return;
     }
-    if (wasOpen == disclosureOpen) return;
+    if (oldWidget.open == widget.open) return;
     final target = _target;
     final token = ++_runToken;
     if (_reduceMotion()) {
@@ -198,21 +203,6 @@ class _DisclosureRevealState extends State<DisclosureReveal>
     with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
   static const double _glideOffsetPx = 8.0;
   Widget? _lazyChild;
-
-  @override
-  bool get disclosureOpen => widget.open;
-
-  @override
-  bool get disclosureReduceMotionOverride => widget.reduceMotionOverride;
-
-  @override
-  void didUpdateWidget(DisclosureReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncDisclosureUpdate(
-      wasOpen: oldWidget.open,
-      wasReduceMotionOverride: oldWidget.reduceMotionOverride,
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
