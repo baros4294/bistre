@@ -143,6 +143,7 @@ impl ActiveToolCatalog {
                         "type": "function",
                         "function": {"name": name, "description": desc, "parameters": params}
                     }),
+                    ProviderDialect::Unknown => return None,
                 })
             })
             .collect();

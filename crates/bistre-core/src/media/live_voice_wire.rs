@@ -122,7 +122,7 @@ pub(crate) fn live_ws_target_with_auth(
                 vec![("Authorization".to_owned(), format!("Bearer {clean_key}"))]
             }
         }
-        ProviderDialect::Anthropic => {
+        ProviderDialect::Anthropic | ProviderDialect::Unknown => {
             return Err(crate::tool_spill::err_provider(
                 "live_voice_unsupported_dialect",
             ));

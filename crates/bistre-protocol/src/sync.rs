@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SyncBackendKind {
-    #[default]
-    Disabled,
     WebDav,
     S3,
+    #[default]
+    #[serde(other)]
+    Disabled,
 }
 
 impl SyncBackendKind {

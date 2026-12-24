@@ -82,6 +82,7 @@ proptest! {
             ProviderDialect::CustomOpenAi => json!({
                 "choices": [{ "delta": { "content": text } }],
             }),
+            ProviderDialect::Unknown => json!({}),
         };
         prop_assert_eq!(delta_of_frame(dialect, &frame), Some(text));
     }

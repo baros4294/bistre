@@ -102,6 +102,7 @@ fn build_index_row(step: u32, node: &SubagentTranscriptNode) -> SubagentTranscri
         NodeRole::User => "user",
         NodeRole::System => "system",
         NodeRole::CompactionSummary => "compaction_summary",
+        NodeRole::Unknown => "unknown",
     }
     .to_owned();
     SubagentTranscriptIndexRow {
