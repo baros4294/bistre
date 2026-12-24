@@ -736,8 +736,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
         self.assertIn('workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
-        self.assertIn("required_workflows=(ci.yml)", stitch_wf)
-        self.assertIn("required_workflows+=(codeql.yml)", stitch_wf)
+        self.assertIn("for wf in ci.yml codeql.yml; do", stitch_wf)
+        self.assertIn('if [ "$wf" = "codeql.yml" ] && [ "$is_golden_sync" = "true" ]; then', stitch_wf)
         self.assertIn('required=(pr_kind != "golden_sync")', stitch_wf)
         self.assertIn("workflows/mutants.yml/runs", stitch_wf)
         self.assertIn("GH_TOKEN: ${{ github.token }}", stitch_wf)
@@ -2720,6 +2720,46 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 },
             ],
         )
+
+        # 9. Verified golden_sync PR with a failing/pending codeql.yml run on the head SHA is still blocked.
+        golden_failed_codeql_contexts = golden_ci_only_contexts + [
+            {
+                "__typename": "CheckRun",
+                "name": "CodeQL",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "startedAt": "2026-12-22T20:00:00Z",
+                "completedAt": "2026-12-22T20:05:00Z",
+                "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CodeQL"}}},
+            }
+        ]
+        golden_failed_codeql_runs: dict[str, list[dict[str, object]]] = {
+            "ci.yml": golden_ci_only_runs["ci.yml"],
+            "codeql.yml": [
+                {
+                    "id": 902,
+                    "created_at": "2026-12-22T20:05:00Z",
+                    "event": "pull_request",
+                    "status": "completed",
+                    "conclusion": "failure",
+                }
+            ],
+            "mutants.yml": [],
+        }
+        golden_failed_codeql_pr = make_scenario_pr(
+            212,
+            "f",
+            user_login="github-actions[bot]",
+            head_ref="chore/sync-linux-goldens-fedcba9",
+            files=[{"filename": "apps/bistre_app/test/goldens/linux/chat_dark.png"}],
+            gql_contexts=golden_failed_codeql_contexts,
+            workflow_runs=golden_failed_codeql_runs,
+        )
+        for ev, sha in (("schedule", ""), ("workflow_run", "f" * 40)):
+            with self.subTest(golden_sync_failed_codeql_event=ev):
+                proc, actions = run_scenario([golden_failed_codeql_pr], event_name=ev, tested_sha=sha)
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(actions, [])
 
     def test_sync_goldens_supports_main_pr_and_feature_branch_dispatch(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")

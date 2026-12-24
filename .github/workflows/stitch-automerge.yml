@@ -874,18 +874,20 @@ jobs:
               fi
 
               ready=true
-              required_workflows=(ci.yml)
-              if [ "$is_golden_sync" != "true" ]; then
-                required_workflows+=(codeql.yml)
-              fi
-              for wf in "${required_workflows[@]}"; do
+              for wf in ci.yml codeql.yml; do
+                wf_required=true
+                if [ "$wf" = "codeql.yml" ] && [ "$is_golden_sync" = "true" ]; then
+                  wf_required=false
+                fi
                 conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" \
                   --jq '[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | first | if . == null then "missing" elif .status != "completed" then "pending" else (.conclusion // "unknown") end')"
-                echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion}"
-                if [ "$conclusion" != "success" ]; then
-                  echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
-                  ready=false
-                  break
+                echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion} (required=${wf_required})"
+                if [ "$wf_required" = "true" ] || [ "$conclusion" != "missing" ]; then
+                  if [ "$conclusion" != "success" ]; then
+                    echo "Waiting for ${wf} to succeed on PR #${number} (${head_sha}); skipping for now."
+                    ready=false
+                    break
+                  fi
                 fi
               done
               if [ "$ready" != "true" ]; then
