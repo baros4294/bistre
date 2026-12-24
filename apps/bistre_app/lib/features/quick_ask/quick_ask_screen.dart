@@ -380,12 +380,6 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
   ) {
     final attachments = ctrl.attachments, streaming = ctrl.isStreaming;
     final attachLabel = l10n.t(L10nKey.composerAttachFile);
-    Widget guardedBtn(BistreUiIcon i, L10nKey k, Future<void> Function() fn) =>
-        quickAskIconButton(
-          i,
-          l10n.t(k),
-          _busyAttachment ? null : () => unawaited(fn()),
-        );
     return Container(
       padding: BistreSpacing.xy(10, 6),
       decoration: BoxDecoration(
@@ -415,21 +409,28 @@ class _QuickAskScreenState extends State<QuickAskScreen> {
         ),
         bistreRow(
           [
-            guardedBtn(
-              BistreUiIcon.paperclip,
-              L10nKey.composerAttachFile,
-              () => _pickLocalFile(attachLabel),
-            ),
-            guardedBtn(
-              BistreUiIcon.copy,
-              L10nKey.quickAskAttachClipboard,
-              _attachFromClipboard,
-            ),
-            guardedBtn(
-              BistreUiIcon.eye,
-              L10nKey.quickAskTakeScreenshot,
-              _captureScreenshot,
-            ),
+            for (final (icon, key, fn) in [
+              (
+                BistreUiIcon.paperclip,
+                L10nKey.composerAttachFile,
+                () => _pickLocalFile(attachLabel),
+              ),
+              (
+                BistreUiIcon.copy,
+                L10nKey.quickAskAttachClipboard,
+                _attachFromClipboard,
+              ),
+              (
+                BistreUiIcon.eye,
+                L10nKey.quickAskTakeScreenshot,
+                _captureScreenshot,
+              ),
+            ])
+              quickAskIconButton(
+                icon,
+                l10n.t(key),
+                _busyAttachment ? null : () => unawaited(fn()),
+              ),
             const Spacer(),
             if (streaming)
               EngravedButton(

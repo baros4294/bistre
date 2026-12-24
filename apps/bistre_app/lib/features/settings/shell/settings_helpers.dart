@@ -422,10 +422,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
       child: SingleChildScrollView(
         controller: hubScroll,
         padding: settingsPagePadding(context, top: top, bottom: bottom),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
+        child: bistreColumn(children, spacing: BistreSpacing.s16, max: true),
       ),
     ),
   );
@@ -441,36 +438,30 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     return buildHubScrollView(
       context,
       bottom: bottom,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: page == null
-              ? [
-                  BistreSettingsSection(
-                    title: l10n.t(hubTitle),
-                    children: [
-                      for (final (k, icon, label, hint, target) in items)
-                        SettingsDrilldownRow(
-                          key: ValueKey<String>(k),
-                          icon: icon,
-                          label: l10n.t(label),
-                          description: l10n.t(hint),
-                          onTap: () => openSubpage(target),
-                        ),
-                    ],
-                  ),
-                ]
-              : [
-                  SettingsSubpageHeader(
-                    title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
-                    onBack: closeSubpage,
-                    headingFocusNode: subpageHeadingFocus,
-                  ),
-                  ...buildPage(page),
+      children: page == null
+          ? [
+              BistreSettingsSection(
+                title: l10n.t(hubTitle),
+                children: [
+                  for (final (k, icon, label, hint, target) in items)
+                    SettingsDrilldownRow(
+                      key: ValueKey<String>(k),
+                      icon: icon,
+                      label: l10n.t(label),
+                      description: l10n.t(hint),
+                      onTap: () => openSubpage(target),
+                    ),
                 ],
-        ),
-      ],
+              ),
+            ]
+          : [
+              SettingsSubpageHeader(
+                title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
+                onBack: closeSubpage,
+                headingFocusNode: subpageHeadingFocus,
+              ),
+              ...buildPage(page),
+            ],
     );
   }
 }

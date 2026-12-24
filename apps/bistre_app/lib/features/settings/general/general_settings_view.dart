@@ -6,7 +6,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
@@ -139,40 +138,32 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
     return buildHubScrollView(
       context,
       top: 18,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: activeSubpage == true
-              ? [
-                  SettingsSubpageHeader(
-                    title: l10n.t(L10nKey.settingsTabShortcuts),
-                    onBack: closeSubpage,
-                    headingFocusNode: subpageHeadingFocus,
+      children: activeSubpage == true
+          ? [
+              SettingsSubpageHeader(
+                title: l10n.t(L10nKey.settingsTabShortcuts),
+                onBack: closeSubpage,
+                headingFocusNode: subpageHeadingFocus,
+              ),
+              ShortcutsSettingsView(controller: ctrl, embedded: true),
+            ]
+          : [
+              _buildProfileSection(context, l10n, ctrl),
+              LanguageSettingsView(controller: ctrl, embedded: true),
+              BistreSettingsSection(
+                children: [
+                  SettingsDrilldownRow(
+                    key: const ValueKey<String>('general_shortcuts_row'),
+                    anchorKey: 'appearance.shortcuts',
+                    icon: BistreUiIcon.keyboard,
+                    label: l10n.t(L10nKey.settingsTabShortcuts),
+                    description: l10n.t(L10nKey.settingsGeneralShortcutsHint),
+                    onTap: () => openSubpage(true),
                   ),
-                  ShortcutsSettingsView(controller: ctrl, embedded: true),
-                ]
-              : [
-                  _buildProfileSection(context, l10n, ctrl),
-                  LanguageSettingsView(controller: ctrl, embedded: true),
-                  BistreSettingsSection(
-                    children: [
-                      SettingsDrilldownRow(
-                        key: const ValueKey<String>('general_shortcuts_row'),
-                        anchorKey: 'appearance.shortcuts',
-                        icon: BistreUiIcon.keyboard,
-                        label: l10n.t(L10nKey.settingsTabShortcuts),
-                        description: l10n.t(
-                          L10nKey.settingsGeneralShortcutsHint,
-                        ),
-                        onTap: () => openSubpage(true),
-                      ),
-                    ],
-                  ),
-                  ...buildGeneralPreferenceSections(context, ctrl),
                 ],
-        ),
-      ],
+              ),
+              ...buildGeneralPreferenceSections(context, ctrl),
+            ],
     );
   }
 

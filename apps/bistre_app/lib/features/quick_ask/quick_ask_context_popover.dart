@@ -82,23 +82,18 @@ class QuickAskContextPopover extends StatelessWidget {
             ], max: true),
           ),
           _section(t, l.t(L10nKey.chatInspectorProject), [
-            for (final p in controller.projects)
+            for (final (id, label) in [
+              for (final p in controller.projects) (p.id, p.name),
+              (null, l.t(L10nKey.quickAskContextLoose)),
+            ])
               _row(
                 t,
-                ValueKey('quick_ask_project_${p.id}'),
-                p.name,
-                selectedProjectId == p.id,
+                ValueKey('quick_ask_project_${id ?? 'loose'}'),
+                label,
+                selectedProjectId == id,
                 true,
-                () => onSelectProject(p.id),
+                () => onSelectProject(id),
               ),
-            _row(
-              t,
-              const ValueKey('quick_ask_project_loose'),
-              l.t(L10nKey.quickAskContextLoose),
-              selectedProjectId == null,
-              true,
-              () => onSelectProject(null),
-            ),
           ]),
           if (recent.isNotEmpty) ...[
             const FolioDivider(),
