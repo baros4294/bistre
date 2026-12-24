@@ -418,4 +418,117 @@ mod unix_roundtrip_tests {
         server.abort();
         Ok(())
     }
+
+    fn spawn_warm_desktop_daemon(
+        endpoint: &str,
+        mux_opens: Arc<AtomicUsize>,
+    ) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
+        use crate::client::DAEMON_VERSION_PROBE;
+        use crate::locks::SUBSCRIBE_EVENTS;
+
+        prepare_unix_socket_dir(endpoint)?;
+        let listener = tokio::net::UnixListener::bind(endpoint)?;
+        Ok(tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mux_opens = Arc::clone(&mux_opens);
+                tokio::spawn(async move {
+                    let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                        return;
+                    };
+                    if req.method == DAEMON_VERSION_PROBE {
+                        let health = bistre_protocol::AppHealthSnapshot {
+                            core_version: crate::CORE_VERSION.to_owned(),
+                            schema_version: 1,
+                            wal_mode_active: true,
+                            thread_count: 300,
+                            node_count: 600,
+                            active_runs: 0,
+                            status_key: DiagnosticKey::Ok,
+                            vault_state: bistre_protocol::VaultState::Unlocked,
+                            vault_detail: None,
+                        };
+                        let resp = DaemonRpcResponse {
+                            protocol_version: IPC_PROTOCOL_VERSION,
+                            request_id: req.request_id,
+                            payload: serde_json::json!({
+                                "protocol_version": IPC_PROTOCOL_VERSION,
+                                "core_version": crate::CORE_VERSION,
+                                "health": health,
+                            }),
+                            error: None,
+                        };
+                        if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
+                            tracing::debug!(diagnostic = %err, "mock probe write failed");
+                        }
+                        return;
+                    }
+                    if req.method == SUBSCRIBE_EVENTS {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        return;
+                    }
+                    if req.method == IPC_MUX_OPEN {
+                        mux_opens.fetch_add(1, Ordering::SeqCst);
+                        let ack = DaemonRpcResponse {
+                            protocol_version: IPC_PROTOCOL_VERSION,
+                            request_id: req.request_id,
+                            payload: serde_json::Value::Bool(true),
+                            error: None,
+                        };
+                        if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                            return;
+                        }
+                        while let Ok(rpc) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await
+                        {
+                            let resp = DaemonRpcResponse {
+                                protocol_version: IPC_PROTOCOL_VERSION,
+                                request_id: rpc.request_id,
+                                payload: serde_json::json!({ "ok": true, "method": rpc.method }),
+                                error: None,
+                            };
+                            if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        }))
+    }
+
+    #[tokio::test]
+    async fn warm_open_desktop_prewarms_mux() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let canon = crate::client::canonical_data_dir(dir.path());
+        let endpoint = crate::client::daemon_ipc_endpoint(&canon);
+        let mux_opens = Arc::new(AtomicUsize::new(0));
+        let server = spawn_warm_desktop_daemon(&endpoint, Arc::clone(&mux_opens))?;
+
+        let client = crate::raw_client::IpcRawClient::open_desktop(dir.path(), None).await?;
+        assert!(
+            !dir.path().join("daemon.start.lock").try_exists()?,
+            "warm daemon fast path must not create daemon.start.lock"
+        );
+        assert_eq!(
+            mux_opens.load(Ordering::SeqCst),
+            1,
+            "open_desktop must pre-warm the multiplexed stream concurrently with subscribe_events"
+        );
+        let health = client.take_cached_health();
+        assert_eq!(health.map(|h| h.thread_count), Some(300));
+
+        let reply = client.call_raw("health", serde_json::Value::Null).await?;
+        assert_eq!(
+            reply.get("ok").and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            mux_opens.load(Ordering::SeqCst),
+            1,
+            "first RPC must reuse the pre-warmed multiplexed stream"
+        );
+
+        client.shutdown().await;
+        server.abort();
+        Ok(())
+    }
 }
