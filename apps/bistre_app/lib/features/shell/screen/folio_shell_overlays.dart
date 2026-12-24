@@ -84,6 +84,33 @@ class _ListenableSelectorState<T> extends State<ListenableSelector<T>> {
       widget.builder(context, _value, widget.child);
 }
 
+/// Switches to [BootFailedPage] when [ctrl.bootState] is [BootState.failed],
+/// forwarding retry options to [FolioController.retryBootstrap].
+Widget buildBootStateGate(
+  FolioController ctrl, {
+  required Widget Function(BuildContext context, BootState state) builder,
+  bool deferPostBoot = false,
+  bool restoreMainWindowBounds = true,
+}) => ListenableSelector<(BootState, String?, String?)>(
+  listenable: ctrl.session,
+  selector: () => ctrl.bootState == BootState.failed
+      ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
+      : (ctrl.bootState, null, null),
+  builder: (context, boot, _) => boot.$1 == BootState.failed
+      ? BootFailedPage(
+          diagnosticKey: boot.$2,
+          diagnosticDetail: boot.$3,
+          bootDataDir: ctrl.session.bootDataDir,
+          onRetry: () => unawaited(
+            ctrl.retryBootstrap(
+              deferPostBoot: deferPostBoot,
+              restoreMainWindowBounds: restoreMainWindowBounds,
+            ),
+          ),
+        )
+      : builder(context, boot.$1),
+);
+
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({
   required FolioController controller,
@@ -118,12 +145,12 @@ Widget buildFolioModalOverlays({
   builder: (context, _, _) {
     final overlays = <Widget>[
       ..._buildNavigationOverlays(
-        controller: controller,
-        isWide: isWide,
-        canDockInspector: canDockInspector,
-        onTriggerFindInChat: onTriggerFindInChat,
-        onTriggerSearch: onTriggerSearch,
-        onSelectGlobalSearchHit: onSelectGlobalSearchHit,
+        controller,
+        isWide,
+        canDockInspector,
+        onTriggerFindInChat,
+        onTriggerSearch,
+        onSelectGlobalSearchHit,
         globalSearchInitialQuery: globalSearchInitialQuery,
       ),
       ..._buildDetailOverlays(controller, BistreLocalizations.of(context)),
@@ -133,90 +160,84 @@ Widget buildFolioModalOverlays({
   },
 );
 
-List<Widget> _buildNavigationOverlays({
-  required FolioController controller,
-  required bool isWide,
-  required bool canDockInspector,
-  required VoidCallback onTriggerFindInChat,
-  required VoidCallback onTriggerSearch,
-  required void Function(EngineSearchHit hit, String query)
-  onSelectGlobalSearchHit,
+List<Widget> _buildNavigationOverlays(
+  FolioController ctrl,
+  bool isWide,
+  bool canDockInspector,
+  VoidCallback onTriggerFindInChat,
+  VoidCallback onTriggerSearch,
+  void Function(EngineSearchHit hit, String query) onSelectGlobalSearchHit, {
   required String globalSearchInitialQuery,
 }) {
   return <Widget>[
-    if (!controller.settingsOpen &&
-        !canDockInspector &&
-        controller.workbenchOpen)
+    if (!ctrl.settingsOpen && !canDockInspector && ctrl.workbenchOpen)
       FolioModalBackdrop(
-        onDismiss: controller.closeWorkbench,
-        reduceMotionOverride: controller.reduceMotionOverride,
+        onDismiss: ctrl.closeWorkbench,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         alignment: AlignmentDirectional.centerEnd,
         child: ListenableBuilder(
-          listenable: controller,
-          builder: (_, _) => RunsDockPanel(controller: controller),
+          listenable: ctrl,
+          builder: (_, _) => RunsDockPanel(controller: ctrl),
         ),
       ),
-    if (controller.commandPaletteOpen)
+    if (ctrl.commandPaletteOpen)
       CommandPalette(
-        controller: controller,
+        controller: ctrl,
         onTriggerFindInChat: onTriggerFindInChat,
         onTriggerSearch: onTriggerSearch,
       ),
-    if (controller.globalSearchOpen)
+    if (ctrl.globalSearchOpen)
       GlobalSearchModal(
-        controller: controller,
+        controller: ctrl,
         initialQuery: globalSearchInitialQuery,
-        onClose: controller.closeGlobalSearch,
+        onClose: ctrl.closeGlobalSearch,
         onSelectHit: onSelectGlobalSearchHit,
       ),
-    if (controller.tabSwitcherOpen)
+    if (ctrl.tabSwitcherOpen)
       TabSwitcherModal(
-        controller: controller,
+        controller: ctrl,
         isWide: isWide,
-        onClose: controller.closeTabSwitcher,
+        onClose: ctrl.closeTabSwitcher,
       ),
-    if (controller.sessionTreeOpen)
+    if (ctrl.sessionTreeOpen)
       SessionTreeOverlay(
-        controller: controller,
-        onlyUserPrompts: controller.sessionTreePromptsOnly,
-        onClose: controller.closeSessionTree,
+        controller: ctrl,
+        onlyUserPrompts: ctrl.sessionTreePromptsOnly,
+        onClose: ctrl.closeSessionTree,
       ),
-    if (controller.rewindMenuOpen)
+    if (ctrl.rewindMenuOpen)
       TurnRewindOverlay(
-        controller: controller,
-        checkpointId: controller.rewindCheckpointId,
-        onClose: controller.closeRewindMenu,
+        controller: ctrl,
+        checkpointId: ctrl.rewindCheckpointId,
+        onClose: ctrl.closeRewindMenu,
       ),
   ];
 }
 
 List<Widget> _buildDetailOverlays(
-  FolioController controller,
+  FolioController ctrl,
   BistreLocalizationController l10n,
 ) => <Widget>[
-  if (controller.pinnedPanelOpen)
-    PinnedRepliesModal(
-      controller: controller,
-      onClose: controller.closePinnedPanel,
-    ),
-  if (controller.projectEditorOpen)
+  if (ctrl.pinnedPanelOpen)
+    PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
+  if (ctrl.projectEditorOpen)
     InlineProjectEditorModal(
-      key: ValueKey('project_editor_${controller.editingProjectId}'),
-      controller: controller,
+      key: ValueKey('project_editor_${ctrl.editingProjectId}'),
+      controller: ctrl,
     ),
-  if (controller.assistantEditorOpen)
+  if (ctrl.assistantEditorOpen)
     InlineAssistantEditorModal(
-      key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
-      controller: controller,
+      key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
+      controller: ctrl,
     ),
-  if (controller.inspectingTurnNode case final inspected?)
+  if (ctrl.inspectingTurnNode case final inspected?)
     TurnDetailsModal(
       node: inspected,
-      controller: controller,
-      onClose: controller.closeTurnDetails,
+      controller: ctrl,
+      onClose: ctrl.closeTurnDetails,
     ),
-  if (controller.previewingAttachment case final att?)
-    _buildAttachmentViewerModal(controller, l10n, att),
+  if (ctrl.previewingAttachment case final att?)
+    _buildAttachmentViewerModal(ctrl, l10n, att),
 ];
 
 Widget _buildAttachmentViewerModal(
