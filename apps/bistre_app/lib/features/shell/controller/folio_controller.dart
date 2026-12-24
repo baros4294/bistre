@@ -24,6 +24,7 @@ import 'folio_controller_session.dart';
 import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
 import 'session_store.dart';
+import 'stores/folio_controller_workbench.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
@@ -61,7 +62,8 @@ class FolioController extends FolioControllerBase
         FolioSearchMixin,
         FolioSessionMixin,
         FolioStudioMixin,
-        FolioThreadsMixin {
+        FolioThreadsMixin,
+        FolioWorkbenchMixin {
   FolioController({
     required super.gateway,
     required super.defaultThreadTitle,
@@ -152,9 +154,7 @@ class FolioController extends FolioControllerBase
   List<EngineSteeringMessage> get pendingSteering =>
       session.pendingSteeringFor(activeThread?.id);
   EnginePowerGuardStatus get powerStatus => session.powerStatus;
-  bool get studioPaneOpen => prefs.studioPaneOpen;
   bool get sidebarOpen => prefs.sidebarOpen;
-  bool get inspectorOpen => prefs.inspectorOpen;
   SidebarTab get sidebarTab => prefs.sidebarTab;
   String get sidebarFilter => prefs.sidebarFilterQuery.value;
   bool get searchPanelOpen => prefs.searchPanelOpen;
