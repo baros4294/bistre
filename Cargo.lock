@@ -293,6 +293,7 @@ version = "2.8.0"
 dependencies = [
  "bistre-core",
  "bistre-crypto",
+ "bistre-ipc-client",
  "bistre-protocol",
  "ksni",
  "serde_json",

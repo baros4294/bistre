@@ -230,9 +230,20 @@ async fn webdav_push_pull_round_trip_encrypts_data_and_excludes_providers() -> T
     }
 
     setup_webdav_device(&engine_b, &base_url).await?;
+    let tray_notify = engine_b.tray_config_changed();
+    let mut events_rx = engine_b.subscribe_events();
+    let tray_pull = tray_notify.notified();
+    tokio::pin!(tray_pull);
+    tray_pull.as_mut().enable();
     let pull_b = engine_b
         .pull_sync_snapshot(Some("my-sync-passphrase".to_owned()))
         .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(1), tray_pull).await?;
+    assert_eq!(engine_b.latest_event_cursor().await?.epoch, 1);
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), events_rx.recv()).await??,
+        bistre_protocol::EngineEvent::EventStreamRestored
+    );
     assert_eq!(pull_b.manifest.revision, 1);
     assert_eq!(pull_b.restore.thread_count, 1);
     assert_eq!(pull_b.restore.restored_attachments, 1);

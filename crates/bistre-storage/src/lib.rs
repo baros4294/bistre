@@ -54,7 +54,7 @@ use durability::{
 #[cfg(test)]
 use maintenance::restore;
 pub use maintenance::{ExportBranchScope, ThreadExportOptions};
-use maintenance::{backup, forensic_scrub, post_boot};
+use maintenance::{backup, forensic_scrub, fts_repair::FtsRepairContext, post_boot};
 use migrations::{
     schema_v16, schema_v17, schema_v18, schema_v19, schema_v20, schema_v21, schema_v22, schema_v23,
 };
@@ -163,6 +163,8 @@ pub struct StorageHandle {
     read_pool: ReadPool,
     /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
     latest_cursor: Arc<AtomicU64>,
+    /// Monotonic counter incremented on every live database swap (`commit_staged_restore`).
+    storage_epoch: Arc<AtomicU64>,
     /// Bounded full-event ring buffer for lossless reconnect replay.
     event_ring: Arc<harness_recovery::EventReplayRing>,
     /// Startup integrity state and one-shot deferred post-boot maintenance controller.
@@ -170,7 +172,7 @@ pub struct StorageHandle {
     /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
     fts_stale: Arc<AtomicBool>,
     /// Shared FTS5 health, `secure-delete` status, and coalesced online repair coordinator.
-    fts_repair: maintenance::fts_repair::FtsRepairContext,
+    fts_repair: FtsRepairContext,
     /// Total synchronous write transactions executed on the writer thread.
     write_commits: Arc<AtomicU64>,
     /// Subset of `write_commits` originating from `save_draft`.
@@ -228,8 +230,7 @@ impl StorageHandle {
         // resets `secure-delete` back to default.
         let fts_is_stale = search::rebuild_stale_search_index(&mut writer_conn);
         let fts_secure_delete = enable_fts5_secure_delete(&writer_conn)?;
-        let fts_repair =
-            maintenance::fts_repair::FtsRepairContext::new(fts_is_stale, fts_secure_delete);
+        let fts_repair = FtsRepairContext::new(fts_is_stale, fts_secure_delete);
         // Start armed so the first forensic delete prunes any `.pre-v*.bak` on disk, then clears
         // the flag so steady-state deletes skip `read_dir` walks.
         let has_pre_migration_backups = Arc::new(AtomicBool::new(true));
@@ -242,45 +243,44 @@ impl StorageHandle {
             Some(&has_pre_migration_backups),
         )?;
         let seed_cursor = harness_recovery::seed_latest_cursor(&writer_conn)?;
+        let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         harden_sqlite_sidecars(&db_path);
         let read_pool = ReadPool::new(db_path.clone())?;
 
         let forensic_scrub_deadline = Arc::new(Mutex::new(None));
-        let loop_flags = forensic_scrub::WriterLoopFlags {
-            fts_repair: fts_repair.clone(),
-            clean_shutdown_active: startup.clean_shutdown_active,
-        };
         let (writer_tx, handle) = forensic_scrub::spawn_writer_thread(
             writer_conn,
             db_path.clone(),
             read_pool.clone(),
             Arc::clone(&forensic_scrub_deadline),
             Arc::clone(&has_pre_migration_backups),
-            loop_flags,
+            forensic_scrub::WriterLoopFlags {
+                fts_repair: fts_repair.clone(),
+                clean_shutdown_active: startup.clean_shutdown_active,
+            },
         )?;
 
-        let latest_cursor = Arc::new(AtomicU64::new(seed_cursor));
         let event_ring = Arc::new(harness_recovery::EventReplayRing::default());
-        let post_boot = post_boot::PostBootState::spawn(
-            post_boot::PostBootContext {
-                db_path: db_path.clone(),
-                read_pool: read_pool.clone(),
-                writer_tx: writer_tx.clone(),
-                fts_repair: fts_repair.clone(),
-            },
-            &startup,
-            Arc::clone(&event_ring),
-            Arc::clone(&latest_cursor),
-        );
 
         Ok(Arc::new(Self {
+            post_boot: post_boot::PostBootState::spawn(
+                post_boot::PostBootContext {
+                    db_path: db_path.clone(),
+                    read_pool: read_pool.clone(),
+                    writer_tx: writer_tx.clone(),
+                    fts_repair: fts_repair.clone(),
+                },
+                &startup,
+                Arc::clone(&event_ring),
+                Arc::clone(&latest_cursor),
+            ),
             db_path,
             writer_tx,
             writer_thread: Mutex::new(Some(handle)),
             read_pool,
             latest_cursor,
+            storage_epoch: Arc::new(AtomicU64::new(0)),
             event_ring,
-            post_boot,
             fts_stale: Arc::clone(&fts_repair.fts_stale),
             fts_repair,
             write_commits: Arc::new(AtomicU64::new(0)),

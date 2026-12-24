@@ -423,6 +423,15 @@ impl StorageHandle {
         Ok(out)
     }
 
+    /// Returns the latest persisted event cursor paired with the active `storage_epoch`.
+    /// Loads `storage_epoch` before `latest_cursor` so Acquire-Release synchronization with
+    /// `commit_staged_restore` never pairs a new epoch with a stale pre-restore cursor.
+    pub fn latest_event_stream_cursor(&self) -> BistreResult<bistre_protocol::EventStreamCursor> {
+        let epoch = self.storage_epoch.load(Ordering::Acquire);
+        let cursor = self.latest_cursor.load(Ordering::Acquire);
+        Ok(bistre_protocol::EventStreamCursor::new(epoch, cursor))
+    }
+
     /// Returns the latest persisted event cursor (`0` if empty) in O(1) via `AtomicU64`.
     pub fn latest_event_cursor(&self) -> BistreResult<u64> {
         Ok(self.latest_cursor.load(Ordering::Acquire))

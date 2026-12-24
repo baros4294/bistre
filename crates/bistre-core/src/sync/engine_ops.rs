@@ -94,6 +94,16 @@ impl EngineSyncClient for InProcessEngine {
 }
 
 impl InProcessEngine {
+    fn on_database_swapped(&self) {
+        self.revoke_approvals();
+        crate::cron::notify_cron_scheduler();
+        self.tray_config_changed.notify_waiters();
+        crate::events::emit(
+            &self.events_tx,
+            bistre_protocol::EngineEvent::EventStreamRestored,
+        );
+    }
+
     pub fn restore_database(
         &self,
         src_path: String,
@@ -106,7 +116,7 @@ impl InProcessEngine {
                 s.restore_database(Path::new(&src_path))
             })
             .await?;
-            self.revoke_approvals();
+            self.on_database_swapped();
             Ok(report)
         })
     }
@@ -154,7 +164,7 @@ impl InProcessEngine {
             let res =
                 service::pull_sync_snapshot(&self.data_dir, &self.storage, &self.vault, passphrase)
                     .await?;
-            self.revoke_approvals();
+            self.on_database_swapped();
             Ok(res)
         })
     }
