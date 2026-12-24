@@ -40,10 +40,8 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   Timer? _secondTimer;
   bool _wasStreaming = false;
   Duration? _lastWordFrameStamp;
-  int _shownWords = -1;
-  bool _shownHasAnswer = false;
-  String _shownElapsed = '', _cachedMessage = '';
-  Color? _cachedDotColor;
+  int _shownWords = -1, _shownElapsedSeconds = -1;
+  bool _shownHasAnswer = false, _cachedCompactMetaOnly = false;
   Widget? _cachedBody;
   Object? _cachedBodyKey;
   BistreLocaleCatalog? _cachedCatalog;
@@ -111,23 +109,26 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   0,
                   864000000,
                 );
-            final elapsedStr = l10n.formatDuration(elapsedMs);
+            final elapsedSec = elapsedMs ~/ 1000;
 
-            final activeTools = ctrl.toolActivities;
-            final awaiting = activeTools
-                .where((t) => t.status == 'awaiting_approval')
-                .firstOrNull;
-            final runningTool = activeTools
-                .where((t) => t.status == 'running')
-                .lastOrNull;
+            ToolActivityEntry? awaiting;
+            ToolActivityEntry? runningTool;
+            for (final t in ctrl.toolActivities) {
+              if (awaiting == null && t.status == 'awaiting_approval') {
+                awaiting = t;
+              } else if (t.status == 'running') {
+                runningTool = t;
+              }
+            }
 
             final String message;
             final Color dotColor;
             final String phaseAnnouncement;
             var immediateAnnounce = false;
             if (awaiting != null) {
+              _shownElapsedSeconds = -1;
               message = l10n.t(L10nKey.chatStatusWaitingApproval, {
-                'elapsed': elapsedStr,
+                'elapsed': l10n.formatDuration(elapsedMs),
               });
               dotColor = theme.accentWax;
               phaseAnnouncement = l10n.t(
@@ -135,6 +136,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               );
               immediateAnnounce = true;
             } else if (runningTool != null) {
+              _shownElapsedSeconds = -1;
               final toolLabel = humanToolName(
                 runningTool.toolName,
                 l10n,
@@ -145,7 +147,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               );
               message = l10n.t(L10nKey.chatStatusRunningTool, {
                 'tool': toolLabel,
-                'elapsed': elapsedStr,
+                'elapsed': l10n.formatDuration(elapsedMs),
               });
               dotColor = theme.accentBrass;
               phaseAnnouncement = l10n.t(L10nKey.chatStatusRunningTool, {
@@ -155,58 +157,55 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             } else {
               final textWords = turn?.resolvedTextWordCount ?? 0;
               final hasAnswer = textWords > 0;
+              final words = hasAnswer
+                  ? textWords
+                  : (turn?.resolvedThinkingWordCount ?? 0);
+              final frameStamp =
+                  SchedulerBinding.instance.currentFrameTimeStamp;
+              final due =
+                  words < 10 ||
+                  _lastWordFrameStamp == null ||
+                  frameStamp < _lastWordFrameStamp! ||
+                  frameStamp - _lastWordFrameStamp! >= _kWordCountInterval;
+              if (!due &&
+                  _cachedBody != null &&
+                  _shownElapsedSeconds == elapsedSec &&
+                  hasAnswer == _shownHasAnswer &&
+                  _cachedCatalog == l10n.currentCatalog &&
+                  _cachedTheme == theme &&
+                  _cachedCompactMetaOnly == widget.compactMetaOnly &&
+                  words >= _shownWords) {
+                return _cachedBody!;
+              }
+              final elapsedStr = l10n.formatDuration(elapsedMs);
               phaseAnnouncement = l10n.t(
                 hasAnswer
                     ? L10nKey.chatStatusWritingLive
                     : L10nKey.chatStatusThinkingLive,
                 const {'meta': ''},
               );
-              final words = hasAnswer
-                  ? textWords
-                  : (turn?.resolvedThinkingWordCount ?? 0);
-              final frameStamp =
-                  SchedulerBinding.instance.currentFrameTimeStamp;
-              final phaseChanged =
-                  hasAnswer != _shownHasAnswer ||
-                  elapsedStr != _shownElapsed ||
-                  _cachedCatalog != l10n.currentCatalog ||
-                  _cachedTheme != theme ||
-                  _cachedMessage.isEmpty;
-              final due =
-                  words < 10 ||
-                  _lastWordFrameStamp == null ||
-                  frameStamp < _lastWordFrameStamp! ||
-                  frameStamp - _lastWordFrameStamp! >= _kWordCountInterval;
-              if (!phaseChanged && !due && words >= _shownWords) {
-                message = _cachedMessage;
-                dotColor = _cachedDotColor ?? theme.accentBrass;
-              } else {
-                _shownWords = words;
-                _shownHasAnswer = hasAnswer;
-                _shownElapsed = elapsedStr;
-                _cachedCatalog = l10n.currentCatalog;
-                _cachedTheme = theme;
-                _lastWordFrameStamp = frameStamp;
-                final parts = <String>[
-                  if (words > 0)
-                    l10n.t(L10nKey.chatStatusWordCount, {'count': words}),
-                  elapsedStr,
-                ];
-                final meta = l10n.joinMeta(parts);
-                if (widget.compactMetaOnly && !hasAnswer) {
-                  message = meta;
-                } else {
-                  message = l10n.t(
-                    hasAnswer
-                        ? L10nKey.chatStatusWritingLive
-                        : L10nKey.chatStatusThinkingLive,
-                    {'meta': meta},
-                  );
-                }
-                dotColor = theme.accentBrass;
-                _cachedMessage = message;
-                _cachedDotColor = dotColor;
-              }
+              _shownWords = words;
+              _shownElapsedSeconds = elapsedSec;
+              _shownHasAnswer = hasAnswer;
+              _cachedCatalog = l10n.currentCatalog;
+              _cachedTheme = theme;
+              _cachedCompactMetaOnly = widget.compactMetaOnly;
+              _lastWordFrameStamp = frameStamp;
+              final parts = <String>[
+                if (words > 0)
+                  l10n.t(L10nKey.chatStatusWordCount, {'count': words}),
+                elapsedStr,
+              ];
+              final meta = l10n.joinMeta(parts);
+              message = widget.compactMetaOnly && !hasAnswer
+                  ? meta
+                  : l10n.t(
+                      hasAnswer
+                          ? L10nKey.chatStatusWritingLive
+                          : L10nKey.chatStatusThinkingLive,
+                      {'meta': meta},
+                    );
+              dotColor = theme.accentBrass;
             }
 
             final bodyKey = (

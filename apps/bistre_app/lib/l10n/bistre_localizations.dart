@@ -303,6 +303,7 @@ class BistreLocalizationController extends ChangeNotifier {
     try {
       final raw = await _assetBundle!.loadString(
         'assets/l10n/$locale.bistre-l10n.json',
+        cache: false,
       );
       if (_disposed) return;
       _catalogs[locale] = BistreLocaleCatalog.fromJsonString(raw);
@@ -433,7 +434,10 @@ class BistreLocalizationController extends ChangeNotifier {
 
   static Future<(List<String>, Map<String, BistreLocaleCatalog>)>
   _readBundledCatalogs(AssetBundle bundle, String desiredLocale) async {
-    final manifestRaw = await bundle.loadString('assets/l10n/manifest.json');
+    final manifestRaw = await bundle.loadString(
+      'assets/l10n/manifest.json',
+      cache: false,
+    );
     final manifest = jsonDecode(manifestRaw) as Map<String, dynamic>;
     final locales = (manifest['locales'] as List<dynamic>).cast<String>();
     final eager = <String>{
@@ -445,6 +449,7 @@ class BistreLocalizationController extends ChangeNotifier {
       eager.map((code) async {
         final raw = await bundle.loadString(
           'assets/l10n/$code.bistre-l10n.json',
+          cache: false,
         );
         return MapEntry<String, BistreLocaleCatalog>(
           code,

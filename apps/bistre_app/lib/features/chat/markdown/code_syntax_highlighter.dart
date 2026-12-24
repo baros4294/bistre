@@ -117,11 +117,13 @@ TextSpan highlightCodeSpans(
   );
 
   final lang = language.trim().toLowerCase();
-  final spanCacheKey = (cacheKey, lang, source);
-  final cachedEntry = _codeSpanCache.remove(spanCacheKey);
-  if (cachedEntry != null) {
-    _codeSpanCache[spanCacheKey] = cachedEntry;
-    return cachedEntry.span;
+  final spanCacheKey = cacheResult ? (cacheKey, lang, source) : null;
+  if (spanCacheKey != null) {
+    final cachedEntry = _codeSpanCache.remove(spanCacheKey);
+    if (cachedEntry != null) {
+      _codeSpanCache[spanCacheKey] = cachedEntry;
+      return cachedEntry.span;
+    }
   }
 
   final spans = _tokenizeCode(
@@ -132,7 +134,7 @@ TextSpan highlightCodeSpans(
   );
   final result = TextSpan(style: styles.base, children: spans);
   final sourceBytes = source.length * 2;
-  if (cacheResult && sourceBytes <= kMaxCodeSpanCacheBytes) {
+  if (spanCacheKey != null && sourceBytes <= kMaxCodeSpanCacheBytes) {
     while (_codeSpanCache.isNotEmpty &&
         (_codeSpanCache.length >= _kMaxCodeSpanCacheEntries ||
             _codeSpanCacheBytes + sourceBytes > kMaxCodeSpanCacheBytes)) {
@@ -172,45 +174,26 @@ List<InlineSpan> _tokenizeCode(
   while (i < len) {
     steps++;
     final cu = source.codeUnitAt(i);
-    if (cu == 0x2F && i + 1 < len) {
-      final next = source.codeUnitAt(i + 1);
-      if (next == 0x2F && !dashComments) {
-        final end = _scanToNewline(source, i + 2);
-        steps += end - i;
-        emitStyled(i, end, styles.comment);
-        i = end;
-        continue;
-      }
-      if (next == 0x2A) {
-        final int end;
-        if (noBlockCommentClose) {
-          end = len;
-        } else {
-          final close = source.indexOf('*/', i + 2);
-          steps += (close < 0 ? len : close + 2) - (i + 2);
-          if (close < 0) {
-            noBlockCommentClose = true;
-            end = len;
-          } else {
-            end = close + 2;
-          }
-        }
-        emitStyled(i, end, styles.comment);
-        i = end;
-        continue;
-      }
-    } else if (cu == 0x23 && hashComments) {
-      final end = _scanToNewline(source, i + 1);
+    if ((cu == 0x2F &&
+            !dashComments &&
+            i + 1 < len &&
+            source.codeUnitAt(i + 1) == 0x2F) ||
+        (cu == 0x23 && hashComments) ||
+        (cu == 0x2D &&
+            dashComments &&
+            i + 1 < len &&
+            source.codeUnitAt(i + 1) == 0x2D)) {
+      final end = _scanToNewline(source, i + (cu == 0x23 ? 1 : 2));
       steps += end - i;
       emitStyled(i, end, styles.comment);
       i = end;
       continue;
-    } else if (cu == 0x2D &&
-        dashComments &&
-        i + 1 < len &&
-        source.codeUnitAt(i + 1) == 0x2D) {
-      final end = _scanToNewline(source, i + 2);
-      steps += end - i;
+    }
+    if (cu == 0x2F && i + 1 < len && source.codeUnitAt(i + 1) == 0x2A) {
+      final close = noBlockCommentClose ? -1 : source.indexOf('*/', i + 2);
+      final end = close < 0 ? len : close + 2;
+      if (!noBlockCommentClose) steps += end - (i + 2);
+      if (close < 0) noBlockCommentClose = true;
       emitStyled(i, end, styles.comment);
       i = end;
       continue;
@@ -241,11 +224,9 @@ List<InlineSpan> _tokenizeCode(
     } else if (_isIdentStart(cu)) {
       final end = _scanIdent(source, i);
       steps += end - i;
-      final tok = source.substring(i, end);
-      if (_codeKeywords.contains(tok)) {
-        emitStyled(i, end, styles.keyword);
-      } else if (_isTypeToken(tok, cu)) {
-        emitStyled(i, end, styles.typeOrNumber);
+      final identStyle = _classifyIdentStyle(source, i, end, cu, styles);
+      if (identStyle != null) {
+        emitStyled(i, end, identStyle);
       }
       i = end;
       continue;
@@ -341,13 +322,27 @@ final Set<String> _codeKeywords =
         .split(' ')
         .toSet();
 
-bool _isTypeToken(String token, int first) {
-  if (first >= 0x41 && first <= 0x5A) return true;
-  return token == 'i32' ||
-      token == 'i64' ||
-      token == 'u32' ||
-      token == 'u64' ||
-      token == 'usize' ||
-      token == 'bool' ||
-      token == 'str';
+TextStyle? _classifyIdentStyle(
+  String s,
+  int start,
+  int end,
+  int first,
+  _CodeHighlightStyles styles,
+) {
+  final len = end - start;
+  if (first >= 0x41 && first <= 0x5A) {
+    return len >= 4 &&
+            len <= 6 &&
+            _codeKeywords.contains(s.substring(start, end))
+        ? styles.keyword
+        : styles.typeOrNumber;
+  }
+  if (first == 0x5F || len < 2 || len > 9) return null;
+  final t = s.substring(start, end);
+  if (_codeKeywords.contains(t)) return styles.keyword;
+  return _lowerTypes.contains(t) ? styles.typeOrNumber : null;
 }
+
+final Set<String> _lowerTypes = 'i32 i64 u32 u64 usize bool str'
+    .split(' ')
+    .toSet();

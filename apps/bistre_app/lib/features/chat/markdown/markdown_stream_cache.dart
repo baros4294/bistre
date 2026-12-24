@@ -19,6 +19,18 @@ abstract final class MarkdownStreamCache {
 
   static int get debugCacheEntries => _parsedBlocks.length;
   static int get debugCacheChars => _parsedChars;
+  static int get debugProseMemoCount => _proseStreamMemos.length;
+  static int get debugOpenFenceMemoCount => _openFenceMemos.length;
+  static int get debugRopeMemoCount => _ropeStreamMemos.length;
+
+  static void releaseStream(Object? streamId) {
+    if (streamId == null) return;
+    _ropeStreamMemos.removeWhere((m) {
+      if (m.streamId != streamId) return false;
+      m.parser.reset();
+      return true;
+    });
+  }
 
   static void clear() {
     for (final memo in _proseStreamMemos) {
@@ -162,15 +174,19 @@ abstract final class MarkdownStreamCache {
       memo.openFenceCodeStart = -1;
       return null;
     }
-    final marker = last.fenceChar * last.fenceLen;
-    final overlapStart = math.max(
-      codeStart,
-      memo.consumedLength - (last.fenceLen - 1),
-    );
-    final scanSlice = overlapStart < memo.consumedLength
-        ? rope.sliceFrom(overlapStart)
-        : delta;
-    if (scanSlice.contains(marker) || delta.contains('\r')) {
+    var hitFence = delta.contains('\r');
+    if (!hitFence && delta.contains(last.fenceChar)) {
+      final marker = last.fenceLen == 3 && last.fenceChar == '`'
+          ? '```'
+          : last.fenceChar * last.fenceLen;
+      final start = math.max(
+        codeStart,
+        memo.consumedLength - last.fenceLen + 1,
+      );
+      hitFence = (start < memo.consumedLength ? rope.sliceFrom(start) : delta)
+          .contains(marker);
+    }
+    if (hitFence) {
       memo.openFenceCodeStart = -1;
       return null;
     }
@@ -288,11 +304,16 @@ abstract final class MarkdownStreamCache {
   }
 
   /// Parses [source] via open-fence fast path, incremental prose memo, or bounded LRU cache.
-  static ParsedMarkdownDoc parseStreaming(String source) {
-    final openFence = _tryOpenFenceFastPath(source);
-    if (openFence != null) return openFence;
-    final prose = _tryProseStreamFastPath(source);
-    if (prose != null) return prose;
+  /// When [isStreaming] is false, skips allocating an incremental parser for static messages.
+  static ParsedMarkdownDoc parseStreaming(
+    String source, {
+    bool isStreaming = true,
+  }) {
+    if (isStreaming) {
+      final fast =
+          _tryOpenFenceFastPath(source) ?? _tryProseStreamFastPath(source);
+      if (fast != null) return fast;
+    }
     final cached = _parsedBlocks.remove(source);
     if (cached != null) {
       _parsedBlocks[source] = cached;
@@ -320,6 +341,7 @@ abstract final class MarkdownStreamCache {
             _parsedChars > parseCacheMaxChars)) {
       _evictParsed(_parsedBlocks.keys.first);
     }
+    if (!isStreaming) return doc;
     final codeStart = openFenceCodeStartOffset(source, blocks);
     if (codeStart >= 0) {
       if (_openFenceMemos.length >= 4) _openFenceMemos.removeAt(0);
