@@ -83,6 +83,12 @@ impl EngineRewindClient for InProcessEngine {
             crate::off_worker::off_worker(&self.storage, move |s| tools::rewind::checkpoint_forward_diff(s, Path::new(&workspace_root), &checkpoint_id)).await
         };
         self.execute_rewind(thread_id: String, workspace_root: String, target: RewindTarget, mode: RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> RewindExecutionResult => {
+            if mode == RewindMode::Unknown {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InvalidInput,
+                    "unsupported_rewind_mode",
+                ));
+            }
             self.ensure_no_active_run(&thread_id)?;
             let mut result = if mode == RewindMode::ConversationOnly {
                 RewindExecutionResult::default()

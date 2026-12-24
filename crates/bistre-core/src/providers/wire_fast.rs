@@ -73,6 +73,7 @@ pub(crate) fn try_parse_fast_delta(
         ProviderDialect::Anthropic => parse_anthropic_fast(payload),
         ProviderDialect::CustomOpenAi => parse_openai_or_chat_fast(payload, false),
         ProviderDialect::GoogleGemini => parse_gemini_fast(payload),
+        ProviderDialect::Unknown => None,
     }
 }
 

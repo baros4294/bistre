@@ -61,7 +61,7 @@ fn baseline_aggregate(nodes: Vec<NodeRecord>) -> Vec<NodeGrounding> {
 
     for node in nodes {
         match node.role {
-            NodeRole::User | NodeRole::CompactionSummary | NodeRole::System => {
+            NodeRole::User | NodeRole::CompactionSummary | NodeRole::System | NodeRole::Unknown => {
                 pending_calls.clear();
                 pending_tool_sources.clear();
                 used_web_tools = false;

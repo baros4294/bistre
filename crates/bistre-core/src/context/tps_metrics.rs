@@ -39,7 +39,7 @@ pub(crate) fn compute_decode_tokens(
             usage.output_tokens.saturating_add(usage.reasoning_tokens),
             usage.output_tokens,
         ),
-        ProviderDialect::OpenAi | ProviderDialect::Anthropic => (
+        ProviderDialect::OpenAi | ProviderDialect::Anthropic | ProviderDialect::Unknown => (
             usage.output_tokens,
             usage.output_tokens.saturating_sub(usage.reasoning_tokens),
         ),

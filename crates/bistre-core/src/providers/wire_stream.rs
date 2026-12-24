@@ -291,7 +291,9 @@ impl StreamState {
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .is_some_and(|ev_id| self.record_gemini_event_id(ev_id)),
-            ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => false,
+            ProviderDialect::Anthropic
+            | ProviderDialect::CustomOpenAi
+            | ProviderDialect::Unknown => false,
         }
     }
 
@@ -527,6 +529,7 @@ impl StreamState {
             ProviderDialect::Anthropic => self.capture_anthropic(val),
             ProviderDialect::GoogleGemini => self.capture_gemini(val),
             ProviderDialect::CustomOpenAi => self.capture_chat_tool_deltas(val),
+            ProviderDialect::Unknown => {}
         }
     }
 

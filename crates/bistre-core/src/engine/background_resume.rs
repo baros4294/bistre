@@ -57,7 +57,9 @@ fn background_resource_url(
     match dialect {
         ProviderDialect::OpenAi => Some(format!("{root}/responses/{server_id}")),
         ProviderDialect::GoogleGemini => Some(format!("{root}/v1beta/interactions/{server_id}")),
-        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => None,
+        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => {
+            None
+        }
     }
 }
 
@@ -96,7 +98,9 @@ pub(crate) fn build_background_resume_request(
                     qp.append_pair("last_event_id", ev);
                 }
             }
-            ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {}
+            ProviderDialect::Anthropic
+            | ProviderDialect::CustomOpenAi
+            | ProviderDialect::Unknown => {}
         }
     }
     Some(WireRequest {

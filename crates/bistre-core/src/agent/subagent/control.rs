@@ -248,6 +248,10 @@ pub(crate) fn control_subagent(
         SubagentControlAction::Stop => ctx.stop(&req.sub_run_id),
         SubagentControlAction::Continue => ctx.continue_run(run, req),
         SubagentControlAction::Steer => ctx.steer(run, req),
+        SubagentControlAction::Unknown => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "unsupported_subagent_action",
+        )),
     }
 }
 

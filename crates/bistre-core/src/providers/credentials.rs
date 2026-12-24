@@ -192,6 +192,11 @@ pub fn apply_auth_header(
                     .map_err(invalid)?,
             );
         }
+        bistre_protocol::ProviderDialect::Unknown => {
+            return Err(crate::tool_spill::err_invalid(
+                "unsupported_provider_dialect",
+            ));
+        }
     }
     Ok(())
 }

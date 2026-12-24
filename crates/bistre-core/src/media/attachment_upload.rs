@@ -411,7 +411,7 @@ async fn upload_candidate(
             });
             Some((att.blake3_hex, id, ephem))
         }
-        ProviderDialect::CustomOpenAi => None,
+        ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => None,
     }
 }
 
@@ -440,7 +440,7 @@ pub(crate) async fn preupload_attachments_durable(
                 ProviderDialect::OpenAi | ProviderDialect::Anthropic => {
                     !att.mime_type.starts_with("audio/") && !att.mime_type.starts_with("video/")
                 }
-                ProviderDialect::CustomOpenAi => false,
+                ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => false,
             };
             if ok && seen.insert(att.blake3_hex.clone()) {
                 candidates.push(att);

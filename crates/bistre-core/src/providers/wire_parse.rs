@@ -52,6 +52,7 @@ pub(crate) fn parse_models_payload(
                 }
             }
         }
+        ProviderDialect::Unknown => {}
     }
 
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -105,6 +106,7 @@ pub(crate) fn delta_of_frame(dialect: ProviderDialect, val: &Value) -> Option<St
             extract_anthropic_frame_content(val, "text_delta", "text", "text", "text")
         }
         ProviderDialect::CustomOpenAi => extract_openai_chat_delta(val),
+        ProviderDialect::Unknown => None,
     }
 }
 
@@ -309,6 +311,7 @@ pub(crate) fn thinking_delta_of_frame(dialect: ProviderDialect, val: &Value) -> 
         ),
         ProviderDialect::GoogleGemini => extract_gemini_thinking_delta(val),
         ProviderDialect::CustomOpenAi => extract_openai_chat_reasoning_delta(val),
+        ProviderDialect::Unknown => None,
     }
 }
 
@@ -594,6 +597,7 @@ pub(crate) fn merge_usage_of_frame(
                 merge_openai_usage_block(u, usage);
             }
         }
+        ProviderDialect::Unknown => {}
     }
 }
 
@@ -711,7 +715,7 @@ pub(crate) fn is_terminal_frame(dialect: ProviderDialect, val: &Value) -> bool {
     }
     match dialect {
         ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => chat_finished(),
-        ProviderDialect::Anthropic => false,
+        ProviderDialect::Anthropic | ProviderDialect::Unknown => false,
         ProviderDialect::GoogleGemini => val
             .get("candidates")
             .and_then(|c| c.get(0))
@@ -744,7 +748,7 @@ fn is_provider_terminal_event(dialect: ProviderDialect, val: &Value) -> bool {
                 )
             ) || crate::long_decode::is_gemini_continuation_frame(val)
         }
-        ProviderDialect::CustomOpenAi => false,
+        ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => false,
     }
 }
 
