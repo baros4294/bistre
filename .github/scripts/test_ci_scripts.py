@@ -735,9 +735,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("pubspec.lock", automerge_wf)
         self.assertNotIn(".github/workflows/*", automerge_wf)
 
-        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('workflows: ["CI", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
         self.assertIn("for wf in ci.yml codeql.yml;", stitch_wf)
         self.assertIn("workflows/mutants.yml/runs", stitch_wf)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", stitch_wf)
+        self.assertNotIn("GH_TOKEN=\"$UPDATE_BRANCH_TOKEN\" gh pr merge", stitch_wf)
         self.assertNotIn("statuses: read", stitch_wf)
 
         self.assertNotIn("policy-gate.yml", sync_wf)
@@ -1181,6 +1183,270 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     verdict = self._run_stitch_automerge_validator(validator_src, tmp, release_pr, commits, files)
                     self.assertTrue(verdict.startswith("REJECT:"), msg=f"{uninspectable}: {verdict}")
 
+    def test_stitch_automerge_golden_sync_allowlist_and_fail_closed_rejections(self) -> None:
+        validator_src = self._extract_stitch_automerge_validator()
+        golden_pr = {
+            "state": "open",
+            "draft": False,
+            "title": "chore(goldens): sync Linux UI gallery baselines (2 PNGs)",
+            "user": {"login": "github-actions[bot]"},
+            "base": {"ref": "main"},
+            "head": {
+                "ref": "chore/sync-linux-goldens-a1b2c3d",
+                "repo": {"full_name": "baros4294/bistre"},
+            },
+            "labels": [],
+        }
+        golden_commits = [{"author": {"login": "github-actions[bot]"}}]
+        golden_files = [
+            {"filename": "apps/bistre_app/test/goldens/linux/chat_light_desktop.png"},
+            {
+                "filename": "apps/bistre_app/test/goldens/linux/settings_dark_phone.png",
+                "previous_filename": "apps/bistre_app/test/goldens/linux/settings_old_phone.png",
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+
+            # Valid golden-sync PR passes with github-actions[bot] commits (and optional repo owner update-branch commit).
+            self.assertEqual(
+                self._run_stitch_automerge_validator(validator_src, tmp, golden_pr, golden_commits, golden_files),
+                "ALLOW:verified golden-sync PR (2 file(s))",
+            )
+            self.assertEqual(
+                self._run_stitch_automerge_validator(
+                    validator_src,
+                    tmp,
+                    golden_pr,
+                    [*golden_commits, {"author": {"login": "baros4294"}}],
+                    golden_files,
+                ),
+                "ALLOW:verified golden-sync PR (2 file(s))",
+            )
+
+            # Any non-matching branch name from github-actions[bot] fails closed.
+            for bad_branch in (
+                "chore/sync-linux-goldens-a1b2c3",
+                "chore/sync-linux-goldens-a1b2c3de",
+                "chore/sync-linux-goldens-A1B2C3D",
+                "chore/sync-linux-goldens-a1b2c3d-extra",
+                "chore/sync-linux-goldens-g1b2c3d",
+                "chore/other-automation",
+                "main",
+                "",
+            ):
+                with self.subTest(bad_branch=bad_branch):
+                    bad_pr = {**golden_pr, "head": {**golden_pr["head"], "ref": bad_branch}}
+                    verdict = self._run_stitch_automerge_validator(
+                        validator_src, tmp, bad_pr, golden_commits, golden_files
+                    )
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{bad_branch}: {verdict}")
+
+            # Any file outside apps/bistre_app/test/goldens/linux/*.png (including previous_filename) fails closed.
+            for disallowed in (
+                {"filename": "apps/bistre_app/test/goldens/linux/notes.txt"},
+                {"filename": "apps/bistre_app/test/goldens/linux/scene.PNG"},
+                {"filename": "apps/bistre_app/test/goldens/linux/.png"},
+                {"filename": "apps/bistre_app/test/goldens/linux/sub/scene.png"},
+                {"filename": "apps/bistre_app/test/goldens/linux/../evil.png"},
+                {"filename": "apps/bistre_app/test/goldens/linux\\evil.png"},
+                {"filename": "apps/bistre_app/lib/main.dart"},
+                {"filename": ".github/workflows/ci.yml"},
+                {"filename": "Cargo.toml"},
+                {
+                    "filename": "apps/bistre_app/test/goldens/linux/scene.png",
+                    "previous_filename": "apps/bistre_app/lib/main.dart",
+                },
+                {
+                    "filename": "apps/bistre_app/test/goldens/linux/scene.png",
+                    "previous_filename": "apps/bistre_app/test/goldens/linux/../old.png",
+                },
+            ):
+                with self.subTest(disallowed=disallowed):
+                    verdict = self._run_stitch_automerge_validator(
+                        validator_src,
+                        tmp,
+                        golden_pr,
+                        golden_commits,
+                        [golden_files[0], disallowed],
+                    )
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{disallowed}: {verdict}")
+
+            # Existing safety checks still apply to golden-sync PRs, and commit authors stay isolated per PR kind.
+            safety_cases = [
+                ("draft", {**golden_pr, "draft": True}, golden_commits),
+                (
+                    "fork",
+                    {**golden_pr, "head": {**golden_pr["head"], "repo": {"full_name": "evil/bistre"}}},
+                    golden_commits,
+                ),
+                ("wrong_base", {**golden_pr, "base": {"ref": "develop"}}, golden_commits),
+                ("blocked_label", {**golden_pr, "labels": [{"name": "do-not-merge"}]}, golden_commits),
+                ("outsider_commit", golden_pr, [{"author": {"login": "outsider"}}]),
+                ("stitch_commit_on_golden_pr", golden_pr, [{"author": {"login": "google-labs-stitch[bot]"}}]),
+                (
+                    "actions_commit_on_stitch_pr",
+                    {
+                        **golden_pr,
+                        "user": {"login": "google-labs-stitch[bot]"},
+                        "head": {"ref": "stitch/fix-something", "repo": {"full_name": "baros4294/bistre"}},
+                    },
+                    golden_commits,
+                ),
+            ]
+            for label, pr_obj, commit_list in safety_cases:
+                with self.subTest(case=label):
+                    verdict = self._run_stitch_automerge_validator(
+                        validator_src, tmp, pr_obj, commit_list, golden_files
+                    )
+                    self.assertTrue(verdict.startswith("REJECT:"), msg=f"{label}: {verdict}")
+
+            # Verify GraphQL pre-filter accepts only valid golden-sync PRs and isolates commit authors per PR kind.
+            wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+            gql_filter_src = self._extract_stitch_automerge_python(wf, 'python3 - "$gql_file" <<\'PY\'\n')
+
+            def make_gql_node(
+                number: int,
+                *,
+                author_login: str,
+                head_ref: str,
+                commit_authors: list[dict[str, object]],
+            ) -> dict[str, object]:
+                return {
+                    "number": number,
+                    "state": "OPEN",
+                    "title": f"pr {number}",
+                    "isDraft": False,
+                    "baseRefName": "main",
+                    "headRefName": head_ref,
+                    "headRefOid": f"{number:040x}",
+                    "headRepository": {"nameWithOwner": "baros4294/bistre"},
+                    "author": {"__typename": "Bot", "login": author_login},
+                    "labels": {"nodes": []},
+                    "mergeable": "MERGEABLE",
+                    "mergeStateStatus": "CLEAN",
+                    "commits": {
+                        "totalCount": len(commit_authors),
+                        "nodes": [{"commit": {"author": author}} for author in commit_authors],
+                    },
+                    "headCommit": {
+                        "nodes": [
+                            {
+                                "commit": {
+                                    "statusCheckRollup": {
+                                        "contexts": {
+                                            "nodes": [
+                                                {
+                                                    "__typename": "CheckRun",
+                                                    "name": "CI Gate",
+                                                    "status": "COMPLETED",
+                                                    "conclusion": "SUCCESS",
+                                                    "startedAt": "2026-12-22T20:00:00Z",
+                                                    "completedAt": "2026-12-22T20:05:00Z",
+                                                    "checkSuite": {
+                                                        "workflowRun": {
+                                                            "event": "pull_request",
+                                                            "workflow": {"name": "CI"},
+                                                        }
+                                                    },
+                                                },
+                                                {
+                                                    "__typename": "CheckRun",
+                                                    "name": "Analyze (rust)",
+                                                    "status": "COMPLETED",
+                                                    "conclusion": "SUCCESS",
+                                                    "startedAt": "2026-12-22T20:00:00Z",
+                                                    "completedAt": "2026-12-22T20:05:00Z",
+                                                    "checkSuite": {
+                                                        "workflowRun": {
+                                                            "event": "pull_request",
+                                                            "workflow": {"name": "CodeQL"},
+                                                        }
+                                                    },
+                                                },
+                                            ]
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                    },
+                }
+
+            actions_commit = {
+                "name": "github-actions[bot]",
+                "email": "41898282+github-actions[bot]@users.noreply.github.com",
+                "user": None,
+            }
+            owner_commit = {"name": "baros4294", "email": "baros4294@users.noreply.github.com", "user": {"login": "baros4294"}}
+            stitch_commit = {
+                "name": "google-labs-stitch[bot]",
+                "email": "315546542+google-labs-stitch[bot]@users.noreply.github.com",
+                "user": None,
+            }
+            outsider_commit = {"name": "outsider", "email": "outsider@example.com", "user": {"login": "outsider"}}
+
+            gql_payload = [
+                {
+                    "data": {
+                        "repository": {
+                            "pullRequests": {
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                                "nodes": [
+                                    make_gql_node(
+                                        201,
+                                        author_login="github-actions",
+                                        head_ref="chore/sync-linux-goldens-a1b2c3d",
+                                        commit_authors=[actions_commit],
+                                    ),
+                                    make_gql_node(
+                                        202,
+                                        author_login="github-actions",
+                                        head_ref="chore/sync-linux-goldens-0123456",
+                                        commit_authors=[actions_commit, owner_commit],
+                                    ),
+                                    make_gql_node(
+                                        203,
+                                        author_login="github-actions",
+                                        head_ref="chore/other-branch",
+                                        commit_authors=[actions_commit],
+                                    ),
+                                    make_gql_node(
+                                        204,
+                                        author_login="github-actions",
+                                        head_ref="chore/sync-linux-goldens-a1b2c3d",
+                                        commit_authors=[stitch_commit],
+                                    ),
+                                    make_gql_node(
+                                        205,
+                                        author_login="github-actions",
+                                        head_ref="chore/sync-linux-goldens-a1b2c3d",
+                                        commit_authors=[outsider_commit],
+                                    ),
+                                    make_gql_node(
+                                        206,
+                                        author_login="google-labs-stitch",
+                                        head_ref="stitch/fix-something",
+                                        commit_authors=[actions_commit],
+                                    ),
+                                ],
+                            }
+                        }
+                    }
+                }
+            ]
+            gql_path = tmp / "gql-golden.json"
+            gql_path.write_text(json.dumps(gql_payload), encoding="utf-8", newline="\n")
+            gql_proc = subprocess.run(
+                [sys.executable, "-c", gql_filter_src, str(gql_path)],
+                env={**os.environ, "REPO": "baros4294/bistre"},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(gql_proc.stdout.splitlines(), ["201", "202"])
+
     def _extract_stitch_automerge_python(self, wf: str, marker: str) -> str:
         start = wf.index(marker) + len(marker)
         end = wf.index("\n          PY\n", start)
@@ -1330,7 +1596,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn("Policy Gate (Lane 2)", wf, f"{name} must not trigger on or branch on Policy Gate (Lane 2)")
             self.assertIn("permissions: {}", wf)
 
-        self.assertIn('workflows: ["CI"]', stitch_wf)
+        self.assertIn('workflows: ["CI", "Mutation Testing (Diff-Scoped)"]', stitch_wf)
+        self.assertIn("github.event.workflow_run.actor.login == 'github-actions[bot]'", stitch_wf)
+        self.assertIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
         self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
 
@@ -1460,11 +1728,38 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             make_gql_pr(109, codeql_status="", codeql_conclusion=None),
             make_gql_pr(110, mutants_status="QUEUED", mutants_conclusion=None),
             make_gql_pr(111, mergeable="CONFLICTING"),
+            make_gql_pr(
+                157,
+                title="chore(goldens): sync Linux UI gallery baselines (1 PNGs)",
+                author_login="github-actions",
+                author_type="Bot",
+                head_ref="chore/sync-linux-goldens-a1b2c3d",
+                commit_author_name="github-actions[bot]",
+                commit_author_email="41898282+github-actions[bot]@users.noreply.github.com",
+            ),
+            make_gql_pr(
+                158,
+                title="chore: disallowed bot PR",
+                author_login="github-actions",
+                author_type="Bot",
+                head_ref="chore/other-bot-branch",
+                commit_author_name="github-actions[bot]",
+                commit_author_email="41898282+github-actions[bot]@users.noreply.github.com",
+            ),
+            make_gql_pr(
+                159,
+                title="chore(goldens): tampered golden-sync PR",
+                author_login="github-actions",
+                author_type="Bot",
+                head_ref="chore/sync-linux-goldens-1234567",
+                commit_author_name="github-actions[bot]",
+                commit_author_email="41898282+github-actions[bot]@users.noreply.github.com",
+            ),
         ]
-        # Pad to 55 open PRs with non-ready PRs (pending CI)
+        # Pad to 58 open PRs with non-ready PRs (pending CI)
         for num in range(112, 156):
             gql_nodes.append(make_gql_pr(num, ci_status="IN_PROGRESS", ci_conclusion=None))
-        self.assertEqual(len(gql_nodes), 55)
+        self.assertEqual(len(gql_nodes), 58)
 
         def run_stitch(event_name: str, tested_sha: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
             with tempfile.TemporaryDirectory() as td:
@@ -1521,10 +1816,19 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
                     "    sha105 = f'{105:040x}'\n"
+                    "    sha157 = f'{157:040x}'\n"
+                    "    sha158 = f'{158:040x}'\n"
+                    "    sha159 = f'{159:040x}'\n"
                     "    if f'/commits/{sha101}/pulls' in ep:\n"
-                    "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha105}/pulls' in ep:\n"
-                    "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha157}/pulls' in ep:\n"
+                    "        payload = [{'number': 157, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'github-actions[bot]'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha158}/pulls' in ep:\n"
+                    "        payload = [{'number': 158, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'github-actions[bot]'}, 'head': {'ref': 'chore/other-bot-branch', 'sha': sha158, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha159}/pulls' in ep:\n"
+                    "        payload = [{'number': 159, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'github-actions[bot]'}, 'head': {'ref': 'chore/sync-linux-goldens-1234567', 'sha': sha159, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif ep.endswith('/pulls/101'):\n"
                     "        payload = {'number': 101, 'state': 'open', 'draft': False, 'title': 'fix: scoped change', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/101/commits' in ep:\n"
@@ -1537,6 +1841,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
                     "    elif '/pulls/105/files' in ep:\n"
                     "        payload = [[{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]]\n"
+                    "    elif ep.endswith('/pulls/157'):\n"
+                    "        payload = {'number': 157, 'state': 'open', 'draft': False, 'title': 'chore(goldens): sync Linux UI gallery baselines (1 PNGs)', 'user': {'login': 'github-actions[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/157/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'github-actions[bot]'}}]]\n"
+                    "    elif '/pulls/157/files' in ep:\n"
+                    "        payload = [[{'filename': 'apps/bistre_app/test/goldens/linux/chat_light_desktop.png'}]]\n"
+                    "    elif ep.endswith('/pulls/159'):\n"
+                    "        payload = {'number': 159, 'state': 'open', 'draft': False, 'title': 'chore(goldens): tampered golden-sync PR', 'user': {'login': 'github-actions[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'chore/sync-linux-goldens-1234567', 'sha': sha159, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/159/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'github-actions[bot]'}}]]\n"
+                    "    elif '/pulls/159/files' in ep:\n"
+                    "        payload = [[{'filename': '.github/workflows/ci.yml', 'patch': '+bad'}]]\n"
                     "    elif '/compare/main...' in ep:\n"
                     "        payload = {'behind_by': 0}\n"
                     "    elif ep == 'repos/baros4294/bistre/git/ref/heads/main':\n"
@@ -1604,6 +1920,27 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in rel_calls if f"/commits/{105:040x}/pulls" in c), 1)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 105")), 1)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 4. workflow_run for valid github-actions[bot] golden-sync PR #157: merges cleanly and dispatches CI once
+        gold_proc, gold_calls = run_stitch("workflow_run", tested_sha=f"{157:040x}")
+        self.assertEqual(gold_proc.returncode, 0, msg=gold_proc.stderr)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in gold_calls if f"/commits/{157:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 157")), 1)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 5. workflow_run for github-actions[bot] PR #158 on non-golden branch: filtered out before REST fetch
+        bad_branch_proc, bad_branch_calls = run_stitch("workflow_run", tested_sha=f"{158:040x}")
+        self.assertEqual(bad_branch_proc.returncode, 0, msg=bad_branch_proc.stderr)
+        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("pr merge")), 0)
+        self.assertEqual(sum(1 for c in bad_branch_calls if "/pulls/158" in c), 0)
+
+        # 6. workflow_run for github-actions[bot] golden-sync PR #159 touching workflow file: rejected by REST validator
+        bad_file_proc, bad_file_calls = run_stitch("workflow_run", tested_sha=f"{159:040x}")
+        self.assertEqual(bad_file_proc.returncode, 0, msg=bad_file_proc.stderr)
+        self.assertIn("REJECT:golden-sync PR modifies disallowed file '.github/workflows/ci.yml'", bad_file_proc.stdout)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge")), 0)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("workflow run ci.yml")), 0)
 
     def test_stitch_automerge_enforces_freshness_serializes_merges_and_coalesces_main_ci(self) -> None:
         if os.name == "nt":
@@ -1907,6 +2244,33 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertIn(f"'{pathspec}'", detect_job)
             self.assertIn(f"'{pathspec}'", win_paths_block)
             self.assertIn(f"--file '{pathspec}'", scheduled_block)
+
+    def test_mutants_pr_diff_uses_sharded_matrix_and_linux_diff_gate(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        validate_job = mutants_yml.split("\n  validate-manifest:\n", 1)[1].split(
+            "\n  cargo-mutants:\n", 1
+        )[0]
+        pr_job = mutants_yml.split("\n  cargo-mutants:\n", 1)[1].split(
+            "\n  cargo-mutants-nightly:\n", 1
+        )[0]
+
+        self.assertIn("run_linux: ${{ steps.detect-linux.outputs.run_linux }}", validate_job)
+        self.assertIn("fetch-depth: 0", validate_job)
+        self.assertIn("id: detect-linux", validate_job)
+        self.assertIn("echo \"run_linux=true\" >> \"$GITHUB_OUTPUT\"", validate_job)
+        self.assertIn("echo \"run_linux=false\" >> \"$GITHUB_OUTPUT\"", validate_job)
+
+        self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
+        self.assertIn(
+            "if: github.event_name == 'pull_request' && needs.validate-manifest.outputs.run_linux == 'true'",
+            pr_job,
+        )
+        self.assertIn("fail-fast: false", pr_job)
+        self.assertIn("shard: [0, 1, 2, 3]", pr_job)
+        self.assertIn("timeout-minutes: 60", pr_job)
+        self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", pr_job)
+        self.assertIn('SHARD_TOTAL: "4"', pr_job)
+        self.assertIn('--shard "${SHARD_INDEX}/${SHARD_TOTAL}"', pr_job)
 
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
