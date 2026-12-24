@@ -1,17 +1,43 @@
 {
   "schema_version": 1,
-  "scenario": "subagent_delegation_lifecycle",
+  "scenario": "subagent_delegation_end_to_end",
   "model": "test-chat-model",
   "provider_id": "test-provider",
   "initial_clock_ms": 1700001000000,
-  "clock_step_ms": 100,
-  "max_steps": 4,
-  "max_transport_retries": 1,
-  "user_prompt": "Locate run transition validation rules.",
-  "llm_turns": [
+  "user_prompt": "Delegate a background exploration task and inspect its transcript.",
+  "workspace_files": {
+    "transitions.rs": "pub fn validate_run_status_transition() -> bool { true }\n"
+  },
+  "parent_turns": [
     {
       "kind": "ok",
-      "text": "Searching transitions module.",
+      "text": "Launching background explore helper.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "call-delegate-bg-1",
+          "name": "agent_delegate",
+          "arguments_json": "{\"tasks\":[\"Locate validate_run_status_transition in workspace\"],\"profile\":\"explore\",\"background\":true}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Waiting for background helper to finish.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    },
+    {
+      "kind": "ok",
+      "text": "Background helper completed and located validate_run_status_transition.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "subagent_turns": [
+    {
+      "kind": "ok",
+      "text": "Searching transitions file.",
       "finish_kind": "tool_use",
       "tool_calls": [
         {
@@ -23,20 +49,16 @@
     },
     {
       "kind": "ok",
-      "text": "Found validate_run_status_transition in engine/run_machine/transitions.rs.",
+      "text": "Found validate_run_status_transition in transitions.rs:1.",
       "finish_kind": "stop",
       "tool_calls": []
     }
   ],
-  "tool_outputs": {
-    "sub-call-grep-1": {
-      "ok": true,
-      "output_text": "transitions.rs:60: pub fn validate_run_status_transition"
-    }
-  },
   "expected": {
     "final_status": "completed",
-    "final_assistant_text": "Found validate_run_status_transition in engine/run_machine/transitions.rs.",
-    "intent_states": ["Completed"]
+    "final_assistant_text": "Background helper completed and located validate_run_status_transition.",
+    "expect_waiting_for_tasks": true,
+    "expected_subagent_status": "completed",
+    "expected_subagent_intent_states": ["Completed"]
   }
 }

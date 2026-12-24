@@ -187,6 +187,7 @@ class SessionStore extends ChangeNotifier {
   bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
   bool disposed = false, engineShutDown = false;
+  Future<void>? engineShutdownFuture;
   bool eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;

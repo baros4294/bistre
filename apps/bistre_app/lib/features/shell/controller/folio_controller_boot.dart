@@ -324,7 +324,8 @@ mixin FolioBootMixin on FolioControllerBase {
   /// Flushes pending work (deleted chats, window bounds, quiet settings) and shuts the engine
   /// down, which checkpoints the WAL and lets cancelled runs record their final state.
   /// Called once on app exit; later calls do nothing.
-  Future<void> shutdownEngine() async {
+  @override
+  Future<void> shutdownEngine() => session.engineShutdownFuture ??= () async {
     if (session.engineShutDown) return;
     session.engineShutDown = true;
     session.eventReconnectTimer?.cancel();
@@ -339,7 +340,7 @@ mixin FolioBootMixin on FolioControllerBase {
       if (unsaved != null) await gateway.saveSettings(unsaved);
     });
     await nonFatalVoid('engine_shutdown', gateway.shutdown);
-  }
+  }();
 
   AndroidPendingPickerResult? get lastRecoveredPickerResult =>
       session.lastRecoveredPickerResult;

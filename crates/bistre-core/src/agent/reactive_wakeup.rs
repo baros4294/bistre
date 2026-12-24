@@ -362,6 +362,13 @@ pub(crate) async fn wait_retry_backoff(
         )),
     };
     emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
+    if services.advance_replay_clock(i64::try_from(wait_ms).unwrap_or(0)) {
+        return if cancel_flag.load(Ordering::SeqCst) {
+            RetryWaitOutcome::Cancelled
+        } else {
+            RetryWaitOutcome::Retry
+        };
+    }
     services.provider_backoff.note(
         provider_id,
         std::time::Instant::now(),
