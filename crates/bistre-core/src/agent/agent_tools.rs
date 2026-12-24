@@ -356,10 +356,13 @@ pub(crate) fn resolve_active_tool_catalog(
     if workspace_root.is_some() && permissions.get("blob_grep") != Some(&ToolPermission::Off) {
         schemas.push(crate::tool_spill::blob_grep_schema());
     }
-    if schemas.iter().any(|s| schema_name(s) == "agent_delegate")
-        && permissions.get("subagent_control") != Some(&ToolPermission::Off)
-    {
-        schemas.push(crate::agent::subagent::control::subagent_control_schema());
+    if schemas.iter().any(|s| schema_name(s) == "agent_delegate") {
+        if permissions.get("subagent_control") != Some(&ToolPermission::Off) {
+            schemas.push(crate::agent::subagent::control::subagent_control_schema());
+        }
+        if permissions.get("subagent_worktree") != Some(&ToolPermission::Off) {
+            schemas.push(crate::agent::subagent::worktree_ops::subagent_worktree_schema());
+        }
     }
     schemas.sort_by(|a, b| schema_name(a).cmp(schema_name(b)));
 
@@ -417,6 +420,12 @@ pub(crate) async fn dispatch_with_progress(
             storage, services, events_tx, helper, catalog, thread_id, run_id, args,
         );
     }
+    if call.name == "subagent_worktree" {
+        return crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool(
+            storage, services, events_tx, thread_id, run_id, args,
+        )
+        .await;
+    }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)
             .await;
@@ -450,7 +459,7 @@ pub(crate) async fn dispatch_with_progress(
     clippy::too_many_arguments,
     reason = "Explicit run context plus the optional shell progress channel (P21)."
 )]
-pub(super) async fn dispatch_single_tool(
+pub(crate) async fn dispatch_single_tool(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     catalog: &ActiveToolCatalog,

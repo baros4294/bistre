@@ -20,6 +20,7 @@ use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, con
 use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
 use crate::agent::subagent::profiles::{attenuate_capabilities, load_subagent_profile};
 use crate::agent::subagent::runtime::SubagentResumeEnv;
+use crate::agent::subagent::runtime::acquire_writer_permit;
 use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};
 
 type TestRes = Result<(), Box<dyn std::error::Error>>;
@@ -283,7 +284,8 @@ fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -
 async fn runtime_registry_guard_cleans_on_drop() -> TestRes {
     let reg = SubagentRuntimeRegistry::default();
     {
-        let (stop, notify, _guard) = reg.register_guarded("sub-1");
+        let reg_entry = reg.register_guarded("thread-1", "sub-1");
+        let (stop, notify) = (reg_entry.stop, reg_entry.notify);
         assert!(reg.is_active("sub-1"));
         let waiter = tokio::spawn(async move {
             notify.notified().await;

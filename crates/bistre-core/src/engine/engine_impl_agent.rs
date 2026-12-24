@@ -68,11 +68,8 @@ impl InProcessEngine {
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
-        self.notify_power_event(event: SystemPowerEvent) -> u32 => {
-            let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone());
-            let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?;
-            Ok(self.finish_power_reconcile(&actions))
-        };
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let prices = self.pricing.snapshot(); let key = (thread_id.clone(), leaf_node_id.clone(), self.storage.non_draft_revision()); if let Some(cached) = self.breakdown_cache.get(&key, &prices) { return Ok(cached.with_draft(&draft)); } let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); let inv = std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &rates)?); let b = inv.with_draft(&draft); cache.insert(key, prices, inv); Ok(b) }).await };
     }
 
     fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
@@ -116,35 +113,6 @@ impl InProcessEngine {
         u32::try_from(actions.len()).unwrap_or(u32::MAX)
     }
 
-    pub fn context_breakdown(
-        &self,
-        thread_id: String,
-        leaf_node_id: String,
-        draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
-        let prices = self.pricing.snapshot();
-        let rev = self.storage.non_draft_revision();
-        let key = (thread_id.clone(), leaf_node_id.clone(), rev);
-        if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
-            return Box::pin(async move { Ok(cached.with_draft(&draft)) });
-        }
-        let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone());
-        Box::pin(off_worker(&self.storage, move |s| {
-            let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
-            let inv = crate::context_breakdown::build_invariant_breakdown(
-                s,
-                Some(&dir),
-                &thread_id,
-                &leaf_node_id,
-                &rates,
-            )?;
-            let inv = std::sync::Arc::new(inv);
-            let breakdown = inv.with_draft(&draft);
-            cache.insert(key, prices, inv);
-            Ok(breakdown)
-        }))
-    }
-
     pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
         let raw = crate::events::ok_or_warn(
             self.vault.get(&mcp::bearer_vault_key(server_id)),
@@ -172,16 +140,21 @@ impl InProcessEngine {
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
+        let (runs_clean, sub_clean, bg_clean, stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
+            self.subagent_registry.drain_all(run_drain_timeout),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
+        let (tail_sub_clean, tail_bg_clean) = tokio::join!(
+            self.subagent_registry.drain_all(run_drain_timeout),
+            self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+        );
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
-        self.storage
-            .shutdown_with_clean(runs_clean && bg_clean && stdio_clean && tail_bg_clean)?;
+        self.storage.shutdown_with_clean(
+            runs_clean && sub_clean && bg_clean && stdio_clean && tail_sub_clean && tail_bg_clean,
+        )?;
         Ok(())
     }
 
@@ -209,11 +182,8 @@ impl InProcessEngine {
             return;
         }
         if tokio::runtime::Handle::try_current().is_err() {
-            self.fail_unspawnable_auto_resume(
-                run_id,
-                thread_id,
-                &crate::BistreError::new(crate::DiagnosticKey::RunInterrupted),
-            );
+            let err = crate::BistreError::new(crate::DiagnosticKey::RunInterrupted);
+            fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
             return;
         }
         let prepared = (|| -> BistreResult<(
@@ -244,7 +214,7 @@ impl InProcessEngine {
                 if let Err(err) =
                     self.spawn_durable_run_worker(turn, durable_run, parent_node_id, None)
                 {
-                    self.fail_unspawnable_auto_resume(run_id, thread_id, &err);
+                    fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
                 }
             }
             Err(err) => {
@@ -259,15 +229,6 @@ impl InProcessEngine {
                 });
             }
         }
-    }
-
-    fn fail_unspawnable_auto_resume(
-        &self,
-        run_id: &str,
-        thread_id: &str,
-        err: &crate::BistreError,
-    ) {
-        fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, err);
     }
 }
 

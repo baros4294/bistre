@@ -7,8 +7,8 @@ use crate::agent::shell_prefix_allowlist::{
 use crate::agent::tool_prefetch::prefetch_parallel_reads;
 use crate::agent::{RunApprovalPolicy, UnattendedApproval};
 use crate::agent_tools::{
-    ActiveToolCatalog, ApprovalKey, ToolPermission, always_asks, dispatch_with_progress,
-    parse_tool_arguments, pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
+    ActiveToolCatalog, ToolPermission, always_asks, dispatch_with_progress, parse_tool_arguments,
+    pre_tool_hook_verdict, run_post_tool_hooks, wait_for_decision,
 };
 use crate::durability::{
     PostDispatchCommit, ToolPreDispatchInput, begin_tool_pre_dispatch, finish_tool_post_dispatch,
@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::broadcast;
 
 /// Outcome of executing all tool calls emitted in one assistant turn.
 #[expect(
@@ -274,28 +274,17 @@ pub(crate) async fn execute_tool_batch(
                 )
             } else {
                 // Pause and request explicit user approval via EngineEvent::ToolApprovalRequested.
-                let key = ApprovalKey {
-                    thread_id: thread_id.to_owned(),
-                    run_id: run_id.to_owned(),
-                    call_id: call.call_id.clone(),
-                };
-                let (tx, rx) = oneshot::channel();
-                let request = EngineEvent::ToolApprovalRequested {
-                    thread_id: thread_id.to_owned(),
-                    run_id: run_id.to_owned(),
-                    call_id: call.call_id.clone(),
-                    tool_name: tool_name.to_owned(),
-                    arguments_json: call.arguments_json.clone(),
-                    risk_tier: risk,
-                    allowlist_prefix: shell_ctx.eligible_allowlist_prefix.clone(),
-                };
-                lock_or_recover(&services.pending_approvals, "pending_approvals").insert(
-                    key.clone(),
-                    crate::agent_approvals::PendingApproval {
-                        reply: tx,
-                        request: request.clone(),
-                    },
-                );
+                let (key, rx, request) =
+                    crate::agent::shell_prefix_allowlist::register_pending_approval(
+                        &services.pending_approvals,
+                        (thread_id, run_id, &call.call_id),
+                        (
+                            tool_name,
+                            &call.arguments_json,
+                            risk,
+                            shell_ctx.eligible_allowlist_prefix.clone(),
+                        ),
+                    );
                 let set_run_status = |tag: &'static str, status: RunStatus| {
                     note_write(
                         tag,

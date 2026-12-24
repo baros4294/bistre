@@ -141,12 +141,7 @@ impl InProcessEngine {
             return self.resolve_chat_target(&settings, thread_id);
         }
         let defaults = load_default_models(&self.storage);
-        let profiles: Vec<ProviderProfile> = self
-            .storage
-            .list_providers()?
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
+        let profiles = self.hydrated_providers()?;
         let is_usable =
             |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
         let (follow_global, slot_pid, slot_model) = slot.slot_override(&defaults);

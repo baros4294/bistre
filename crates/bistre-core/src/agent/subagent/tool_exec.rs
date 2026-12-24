@@ -1,31 +1,57 @@
 //! Subagent tool execution: approval broker routing for Tier-1/Tier-2 worker tools,
 //! scheduler build-env propagation (`CARGO_BUILD_JOBS`, `CARGO_TARGET_DIR`), and workspace tool dispatch.
 
-use std::{ffi::OsStr, sync::Arc, sync::atomic::Ordering, time::Duration};
+use std::{
+    ffi::OsStr,
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 
 use bistre_protocol::{
-    BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, RunStatus,
-    ToolApprovalDecision, ToolRiskTier, lock_or_recover,
+    BistreResult, GenerationParams, MoneyMicros, NodeRecord, ToolApprovalDecision, ToolRiskTier,
+    lock_or_recover,
 };
-use bistre_storage::AgentRunUpdate;
 use serde_json::Value;
-use tokio::sync::oneshot;
 
+use crate::agent::delegate::HelperContext;
 use crate::agent::shell_prefix_allowlist::{
-    record_approval_grants, resolve_shell_approval_context,
+    record_approval_grants, register_pending_approval, resolve_shell_approval_context,
 };
+use crate::engine::run_machine::{RunEvent, RunMachineState};
+use crate::mcp::mcp_cancel::{CancelBridgeGuard, CancellationToken};
 use crate::{
-    agent::agent_approvals::{PendingApproval, wait_for_decision},
-    agent::agent_tools::{ApprovalKey, ToolPermission, always_asks},
+    agent::agent_approvals::wait_for_decision,
+    agent::agent_tools::{ToolPermission, always_asks},
 };
 use crate::{
     agent::subagent::runner::{ChildStopScope, Helper, cancelled},
-    agent::subagent::runtime::persist_run_state,
     events::emit_logged,
     replay_policy::StoredToolCall,
     tool_spill::{err_invalid, err_not_found, err_step_limit, err_tier},
     tools::ToolExecutionOutput,
 };
+
+async fn await_stop_or_interrupt(
+    parent: &std::sync::atomic::AtomicBool,
+    stop: &std::sync::atomic::AtomicBool,
+    interrupt: &std::sync::atomic::AtomicBool,
+    notify: &tokio::sync::Notify,
+) {
+    let notified = notify.notified();
+    tokio::pin!(notified);
+    let poll = async {
+        while !parent.load(Ordering::SeqCst)
+            && !stop.load(Ordering::SeqCst)
+            && !interrupt.load(Ordering::SeqCst)
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    tokio::select! {
+        () = &mut notified => {}
+        () = poll => {}
+    }
+}
 
 impl Helper<'_> {
     /// Books one helper request's real cost in place of its reservation, including `thinking_text`
@@ -60,6 +86,16 @@ impl Helper<'_> {
         Ok(cost)
     }
 
+    pub(crate) async fn wait_stop_or_interrupt(&self, stop_scope: &ChildStopScope<'_>) {
+        await_stop_or_interrupt(
+            self.ctx.cancel_flag,
+            stop_scope.stop,
+            stop_scope.interrupt,
+            stop_scope.notify,
+        )
+        .await;
+    }
+
     /// Streams one helper completion with combined parent cancel, per-child stop notify, and deadline.
     pub(crate) async fn stream_with_combined_cancel(
         &self,
@@ -69,8 +105,6 @@ impl Helper<'_> {
         stop_scope: &ChildStopScope<'_>,
         remaining: Duration,
     ) -> BistreResult<crate::wire_stream::StreamOutcome> {
-        let stop_notified = stop_scope.notify.notified();
-        tokio::pin!(stop_notified);
         let stream_fut = crate::providers::stream_completion_with_options(
             &self.services.http,
             self.ctx.provider,
@@ -85,16 +119,12 @@ impl Helper<'_> {
             |_| {},
             |_| {},
         );
-        let poll = async {
-            while !self.is_cancelled(stop_scope) {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            stop_scope.combined.store(true, Ordering::SeqCst);
-        };
         tokio::select! {
             res = stream_fut => res,
-            () = &mut stop_notified => { stop_scope.combined.store(true, Ordering::SeqCst); Err(cancelled()) }
-            () = poll => Err(cancelled()),
+            () = self.wait_stop_or_interrupt(stop_scope) => {
+                stop_scope.combined.store(true, Ordering::SeqCst);
+                Err(cancelled())
+            }
             () = tokio::time::sleep(remaining) => {
                 stop_scope.combined.store(true, Ordering::SeqCst);
                 Err(err_step_limit("helper_deadline"))
@@ -102,10 +132,36 @@ impl Helper<'_> {
         }
     }
 
-    /// Executes a single attenuated subagent tool call, routing Tier-1/Tier-2 calls through
-    /// the approval broker and propagating scheduler build env vars into `shell`.
+    fn build_tool_cancel_token(
+        &self,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> (CancellationToken, CancelBridgeGuard) {
+        let token = CancellationToken::new();
+        if self.is_cancelled(stop_scope) || stop_scope.is_interrupted() {
+            token.cancel();
+            return (token, CancelBridgeGuard(None));
+        }
+        let (parent, stop, interrupt, notify, tok_c) = (
+            Arc::clone(self.ctx.cancel_flag),
+            Arc::clone(stop_scope.stop),
+            Arc::clone(stop_scope.interrupt),
+            Arc::clone(stop_scope.notify),
+            token.clone(),
+        );
+        let handle = tokio::spawn(async move {
+            await_stop_or_interrupt(&parent, &stop, &interrupt, &notify).await;
+            tok_c.cancel();
+        })
+        .abort_handle();
+        (token, CancelBridgeGuard(Some(handle)))
+    }
+
+    /// Executes a single attenuated subagent tool call through the shared tool executor,
+    /// supporting nested `agent_delegate`, `subagent_control`, MCP tools, workspace tools,
+    /// and cancellable `shell` with scheduler build-env propagation.
     pub(crate) async fn execute_subagent_tool_call(
         &self,
+        machine: &mut RunMachineState,
         call: &StoredToolCall,
         stop_scope: &ChildStopScope<'_>,
     ) -> BistreResult<ToolExecutionOutput> {
@@ -127,39 +183,72 @@ impl Helper<'_> {
             return Err(err_tier("helper_tool_not_allowed"));
         }
         if risk != ToolRiskTier::Tier0ReadOnly {
-            self.approve_tool_call(call, raw, &args, risk, stop_scope)
+            self.approve_tool_call(machine, call, (raw, &args), risk, stop_scope)
                 .await?;
         }
-        if name == "shell" {
-            return self.execute_shell(&args).await;
+        let child_run_id = self.sub_run_id.unwrap_or(&self.child_run_id);
+        let child_ctx = HelperContext { ..*self.ctx };
+        match name {
+            "shell" => self.execute_shell(&args, stop_scope).await,
+            "agent_delegate" => {
+                Box::pin(crate::delegate::run_helpers(
+                    self.storage,
+                    self.services,
+                    self.events_tx,
+                    self.tools,
+                    &child_ctx,
+                    self.thread_id,
+                    child_run_id,
+                    &args,
+                ))
+                .await
+            }
+            "subagent_control" => crate::agent::subagent::control::dispatch_subagent_control_tool(
+                self.storage,
+                self.services,
+                self.events_tx,
+                &child_ctx,
+                self.tools,
+                self.thread_id,
+                child_run_id,
+                &args,
+            ),
+            "subagent_worktree" => {
+                crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool(
+                    self.storage,
+                    self.services,
+                    self.events_tx,
+                    self.thread_id,
+                    child_run_id,
+                    &args,
+                )
+                .await
+            }
+            _ => {
+                let (cancel, _guard) = self.build_tool_cancel_token(stop_scope);
+                let scope = format!("{}:helper{}", self.thread_id, self.index);
+                crate::agent::agent_tools::dispatch_single_tool(
+                    self.storage,
+                    self.services,
+                    self.tools,
+                    &scope,
+                    child_run_id,
+                    None,
+                    name,
+                    &args,
+                    None,
+                    &cancel,
+                )
+                .await
+            }
         }
-        let (st, ledger, roots, dir) = (
-            Arc::clone(self.storage),
-            Arc::clone(&self.services.read_ledger),
-            self.tools.workspace_roots.clone(),
-            self.services.data_dir.clone(),
-        );
-        let (scope, sub_rid, owned_name) = (
-            format!("{}:helper{}", self.thread_id, self.index),
-            self.sub_run_id.map(str::to_owned),
-            name.to_owned(),
-        );
-        crate::off_worker::blocking(move || {
-            let run = crate::agent_context::WorkspaceToolRun {
-                storage: &st,
-                read_ledger: &ledger,
-                roots: &roots,
-                thread_id: &scope,
-                run_id: sub_rid.as_deref(),
-                node_id: None,
-                data_dir: Some(&dir),
-            };
-            crate::agent_context::run_workspace_file_tool(&run, &owned_name, &args)
-        })
-        .await
     }
 
-    async fn execute_shell(&self, args: &Value) -> BistreResult<ToolExecutionOutput> {
+    async fn execute_shell(
+        &self,
+        args: &Value,
+        stop_scope: &ChildStopScope<'_>,
+    ) -> BistreResult<ToolExecutionOutput> {
         let ws = self
             .tools
             .workspace_root
@@ -193,60 +282,45 @@ impl Helper<'_> {
             env_pairs.push(("CARGO_BUILD_JOBS", OsStr::new(j)));
             env_pairs.push(("CARGO_TARGET_DIR", env.cargo_target_dir.as_os_str()));
         }
+        let (cancel, _guard) = self.build_tool_cancel_token(stop_scope);
         crate::tools::shell_progress::tool_shell_with_progress_and_env(
-            ws, cmd, timeout, None, &env_pairs,
+            ws,
+            cmd,
+            timeout,
+            None,
+            &env_pairs,
+            Some(&cancel),
         )
         .await
     }
 
-    fn set_status(&self, child_id: &str, status: RunStatus) {
-        let p = AgentRunUpdate {
-            status: Some(status),
-            ..AgentRunUpdate::default()
-        };
-        persist_run_state(self.storage, self.events_tx, child_id, p, "subagent_status");
-    }
-
     async fn request_interactive_permit(
         &self,
+        machine: &mut RunMachineState,
         call: &StoredToolCall,
-        raw_args: &str,
-        parsed_args: &Value,
+        (raw_args, parsed_args): (&str, &Value),
         (risk, allowlist_prefix): (ToolRiskTier, Option<&str>),
         stop_scope: &ChildStopScope<'_>,
     ) -> BistreResult<crate::agent::approval::ToolExecutionPermit> {
         let child_id = self.sub_run_id.unwrap_or(&self.child_run_id);
-        let key = ApprovalKey {
-            thread_id: self.thread_id.to_owned(),
-            run_id: child_id.to_owned(),
-            call_id: call.call_id.clone(),
-        };
-        let (tx_chan, rx) = oneshot::channel();
-        let request = EngineEvent::ToolApprovalRequested {
-            thread_id: self.thread_id.to_owned(),
-            run_id: child_id.to_owned(),
-            call_id: call.call_id.clone(),
-            tool_name: call.name.clone(),
-            arguments_json: raw_args.to_owned(),
-            risk_tier: risk,
-            allowlist_prefix: allowlist_prefix.map(str::to_owned),
-        };
         let (st, svc, tx) = (self.storage, &self.services, self.events_tx);
-        lock_or_recover(&svc.pending_approvals, "pending_approvals").insert(
-            key.clone(),
-            PendingApproval {
-                reply: tx_chan,
-                request: request.clone(),
-            },
+        let (key, rx, request) = register_pending_approval(
+            &svc.pending_approvals,
+            (self.thread_id, child_id, &call.call_id),
+            (
+                &call.name,
+                raw_args,
+                risk,
+                allowlist_prefix.map(str::to_owned),
+            ),
         );
-        self.set_status(child_id, RunStatus::WaitingApproval);
+        self.step_machine(machine, RunEvent::ToolApprovalRequested);
         emit_logged(st, tx, Some(self.thread_id.to_owned()), request);
         let (response, cancelled_waiting) =
             wait_for_decision(rx, &stop_scope.combined, &svc.wake).await;
         lock_or_recover(&svc.pending_approvals, "pending_approvals").remove(&key);
-        if !cancelled_waiting && !stop_scope.stop.load(Ordering::SeqCst) {
-            self.set_status(child_id, RunStatus::Running);
-        }
+        let cancelled = cancelled_waiting || stop_scope.stop.load(Ordering::SeqCst);
+        self.step_machine(machine, RunEvent::ToolApprovalResolved { cancelled });
         match response.decision {
             ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
                 record_approval_grants(
@@ -279,17 +353,15 @@ impl Helper<'_> {
 
     async fn approve_tool_call(
         &self,
+        machine: &mut RunMachineState,
         call: &StoredToolCall,
-        raw_args: &str,
-        parsed_args: &Value,
+        (raw_args, parsed_args): (&str, &Value),
         risk: ToolRiskTier,
         stop_scope: &ChildStopScope<'_>,
     ) -> BistreResult<()> {
-        let (tool_name, child_id) = (
-            call.name.as_str(),
-            self.sub_run_id.unwrap_or(&self.child_run_id),
-        );
-        let explicit_perm = self.tools.permissions.get(tool_name).copied();
+        let child_id = self.sub_run_id.unwrap_or(&self.child_run_id);
+        let (tool_name, explicit_perm) =
+            crate::mcp::agent_dispatch::effective_policy_tool(self.tools, &call.name, parsed_args);
         if explicit_perm == Some(ToolPermission::Off)
             || (self.tools.policy_unreadable && risk != ToolRiskTier::Tier0ReadOnly)
         {
@@ -322,7 +394,7 @@ impl Helper<'_> {
             broker.issue(self.thread_id, tool_name, parsed_args)
         } else {
             let rp = (risk, shell_ctx.eligible_allowlist_prefix.as_deref());
-            self.request_interactive_permit(call, raw_args, parsed_args, rp, stop_scope)
+            self.request_interactive_permit(machine, call, (raw_args, parsed_args), rp, stop_scope)
                 .await?
         };
         broker.claim(&permit, self.thread_id, tool_name, parsed_args)

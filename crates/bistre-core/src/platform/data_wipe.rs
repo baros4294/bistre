@@ -6,6 +6,7 @@ use std::path::Path;
 
 use bistre_protocol::{BistreError, BistreResult};
 
+use crate::engine::engine_impl::async_methods;
 use crate::tool_spill::{err_internal, err_io};
 use crate::{BoxFuture, InProcessEngine};
 
@@ -71,38 +72,10 @@ pub fn run_pending(data_dir: &Path) -> BistreResult<bool> {
 }
 
 impl InProcessEngine {
-    /// Asks the next start to erase everything Bistre keeps on this device.
-    pub fn request_data_wipe(&self) -> BoxFuture<'_, BistreResult<()>> {
-        let dir = self.data_dir.clone();
-        let marker = self.data_dir.join(WIPE_MARKER);
-        Box::pin(crate::off_worker::blocking(move || {
-            crate::forensic_cleanup::purge_runtime_caches_on_wipe(&dir);
-            bistre_protocol::atomic_write_bytes(&marker, b"").map_err(io_err("erase_request"))
-        }))
-    }
-
-    /// Withdraws a pending erase; returns whether one was pending.
-    pub fn cancel_data_wipe(&self) -> BoxFuture<'_, BistreResult<bool>> {
-        let marker = self.data_dir.join(WIPE_MARKER);
-        Box::pin(crate::off_worker::blocking(
-            move || match std::fs::remove_file(marker) {
-                Ok(()) => Ok(true),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-                Err(err) => Err(io_err("erase_cancel")(err)),
-            },
-        ))
-    }
-
-    /// Whether an erase waits for the next start.
-    pub fn data_wipe_pending(&self) -> BoxFuture<'_, BistreResult<bool>> {
-        let marker = self.data_dir.join(WIPE_MARKER);
-        Box::pin(crate::off_worker::blocking(
-            move || match std::fs::symlink_metadata(&marker) {
-                Ok(_) => Ok(true),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-                Err(err) => Err(io_err("erase_pending")(err)),
-            },
-        ))
+    async_methods! {
+        self.request_data_wipe() -> () => { let (dir, marker) = (self.data_dir.clone(), self.data_dir.join(WIPE_MARKER)); crate::off_worker::blocking(move || { crate::forensic_cleanup::purge_runtime_caches_on_wipe(&dir); bistre_protocol::atomic_write_bytes(&marker, b"").map_err(io_err("erase_request")) }).await };
+        self.cancel_data_wipe() -> bool => { let marker = self.data_dir.join(WIPE_MARKER); crate::off_worker::blocking(move || match std::fs::remove_file(marker) { Ok(()) => Ok(true), Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false), Err(err) => Err(io_err("erase_cancel")(err)) }).await };
+        self.data_wipe_pending() -> bool => { let marker = self.data_dir.join(WIPE_MARKER); crate::off_worker::blocking(move || match std::fs::symlink_metadata(&marker) { Ok(_) => Ok(true), Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false), Err(err) => Err(io_err("erase_pending")(err)) }).await };
     }
 }
 

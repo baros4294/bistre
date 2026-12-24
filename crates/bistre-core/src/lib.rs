@@ -41,7 +41,7 @@ pub use tools::{
 
 pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
-    subagents, tool_batch,
+    tool_batch,
 };
 pub(crate) use catalog::{
     projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
@@ -436,18 +436,22 @@ impl InProcessEngine {
         profile
     }
 
+    pub(crate) fn hydrated_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
+        Ok(self
+            .storage
+            .list_providers()?
+            .into_iter()
+            .map(|p| self.hydrate_provider(p))
+            .collect())
+    }
+
     fn select_provider_profile(
         &self,
         settings: &AppSettings,
         default_models: &provider_prefs::DefaultModelsPrefs,
         pinned_provider_id: Option<&str>,
     ) -> BistreResult<(ProviderProfile, KeyRing)> {
-        let profiles: Vec<ProviderProfile> = self
-            .storage
-            .list_providers()?
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
+        let profiles = self.hydrated_providers()?;
         if let Some(pid) = pinned_provider_id
             && !profiles
                 .iter()
@@ -597,26 +601,38 @@ impl InProcessEngine {
     /// [`PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run (send,
     /// edit, regenerate) never overlaps it or commits after it.
     pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
+        self.bg_tasks.kill_thread_tasks(thread_id);
+        self.subagent_registry.signal_thread(thread_id);
         let done = lock_or_recover(&self.run_done, "run_done")
             .get(thread_id)
             .cloned();
-        let Some(mut done) = done else { return };
-        if *done.borrow() {
-            return;
+        if let Some(mut done) = done
+            && !*done.borrow()
+        {
+            if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id)
+            {
+                providers::trigger_cancel(flag);
+            }
+            self.wake_run(thread_id);
+            // Finished, or its task is gone (the sender dropped): either way it is over.
+            if tokio::time::timeout(PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    thread_id,
+                    "previous run did not stop in time; starting the new run anyway"
+                );
+            }
         }
-        self.bg_tasks.kill_thread_tasks(thread_id);
-        if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id) {
-            providers::trigger_cancel(flag);
-        }
-        self.wake_run(thread_id);
-        // Finished, or its task is gone (the sender dropped): either way it is over.
-        if tokio::time::timeout(PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
+        if !self
+            .subagent_registry
+            .drain_thread(thread_id, PREVIOUS_RUN_STOP_TIMEOUT)
             .await
-            .is_err()
         {
             tracing::warn!(
                 thread_id,
-                "previous run did not stop in time; starting the new run anyway"
+                "active subagents did not drain in time; aborted stragglers"
             );
         }
     }
@@ -756,40 +772,38 @@ impl InProcessEngine {
         Ok(pending_id)
     }
 
-    pub(crate) fn stage_verified_update(
+    pub(crate) async fn stage_verified_update(
         &self,
         expected_version: String,
         allow_reinstall: bool,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let verified = lock_or_recover(&self.verified_update, "verified_update")
-                .clone()
-                .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
-            let events_tx = self.events_tx.clone();
-            let version = verified.latest_version().to_owned();
-            let ota_http = self.ota_http_client()?;
-            ota::stage_update_artifact_with_progress(
-                &ota_http,
-                &self.data_dir,
-                &verified,
-                CORE_VERSION,
-                self.active_runs.load(Ordering::Relaxed),
-                allow_reinstall,
-                move |p| {
-                    emit(
-                        &events_tx,
-                        EngineEvent::UpdateDownloadProgress {
-                            version: version.clone(),
-                            downloaded_bytes: p.downloaded_bytes,
-                            total_bytes: p.total_bytes,
-                            phase: p.phase.to_owned(),
-                        },
-                    );
-                },
-            )
-            .await
-        })
+    ) -> BistreResult<String> {
+        let verified = lock_or_recover(&self.verified_update, "verified_update")
+            .clone()
+            .filter(|m| m.latest_version() == expected_version)
+            .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
+        let events_tx = self.events_tx.clone();
+        let version = verified.latest_version().to_owned();
+        let ota_http = self.ota_http_client()?;
+        ota::stage_update_artifact_with_progress(
+            &ota_http,
+            &self.data_dir,
+            &verified,
+            CORE_VERSION,
+            self.active_runs.load(Ordering::Relaxed),
+            allow_reinstall,
+            move |p| {
+                emit(
+                    &events_tx,
+                    EngineEvent::UpdateDownloadProgress {
+                        version: version.clone(),
+                        downloaded_bytes: p.downloaded_bytes,
+                        total_bytes: p.total_bytes,
+                        phase: p.phase.to_owned(),
+                    },
+                );
+            },
+        )
+        .await
     }
 }
 

@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use bistre_protocol::{
-    AgentRunRecord, BistreResult, EngineEvent, MoneyMicros, NodeRecord, ProviderProfile, RunStatus,
-    ThreadMode,
+    AgentRunRecord, BistreResult, EngineEvent, MoneyMicros, NodeRecord, ProviderProfile, ThreadMode,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use serde_json::Value;
@@ -24,14 +23,12 @@ use crate::agent::subagent::profiles::{
 };
 use crate::agent::subagent::runner::Helper;
 use crate::agent::subagent::scheduler::{EnvProbeStatus, HostResources};
-use crate::agent::subagent::worktree::{
-    SubagentWorktreeState, WorktreeApplyOutcome, check_worktree_diff, cleanup_subagent_worktree,
-    prepare_overlay_worktree,
-};
+use crate::agent::subagent::worktree::{SubagentWorktreeState, prepare_overlay_worktree};
+use crate::agent::subagent::worktree_ops::{finalize_child_worktree_session, state_for};
 use crate::bg_tasks::{CompletedWakeup, WakeupKind};
 use crate::engine::run_machine::transitions::{apply_run_metadata_update, transition_agent_run};
 use crate::engine_runs::StreamServices;
-use crate::events::{emit, note_write};
+use crate::events::emit;
 
 /// Persists an `AgentRunUpdate` and emits `RunStateChanged`, logging typed `DiagnosticKey` on error.
 pub(crate) fn persist_run_state(
@@ -79,28 +76,6 @@ impl SubagentResumeEnv {
             cancel_flag: &self.parent_cancel_flag,
         }
     }
-}
-
-pub(crate) fn finish_helper_outcome(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    sub_run_id: Option<&str>,
-    parent_cancel: &AtomicBool,
-    out: &HelperRunOutcome,
-    status_override: Option<RunStatus>,
-) -> (bistre_protocol::BackgroundTaskStatus, String) {
-    finish_helper_run_record(
-        storage,
-        events_tx,
-        sub_run_id,
-        &out.result,
-        HelperFinishMeta {
-            cancelled: parent_cancel.load(Ordering::SeqCst),
-            child_stopped: out.child_stopped,
-            status_override,
-            cost_micros: out.total_cost,
-        },
-    )
 }
 
 /// Resolved profile, attenuated capabilities, child catalog, and helper config shared by
@@ -216,9 +191,7 @@ pub(crate) async fn prepare_child_worktree_session(
             return None;
         }
     };
-    let wt_pb = PathBuf::from(&state.worktree_path);
-    child_tools.workspace_root = Some(wt_pb.clone());
-    child_tools.workspace_roots = vec![wt_pb];
+    set_worktree_roots(child_tools, &state.worktree_path);
     let patch = AgentRunUpdate {
         worktree_path: Some(Some(state.worktree_path.clone())),
         base_commit_sha: Some(state.base_commit_sha.clone()),
@@ -235,68 +208,110 @@ pub(crate) type Infra<'a> = (
     &'a broadcast::Sender<EngineEvent>,
 );
 
-/// Evaluates a finished child worktree: retains it as `ReviewPending` or `ConflictPreserved`
-/// when changes exist, or cleans it up automatically on failure or empty diff.
-pub(crate) async fn finalize_child_worktree_session(
+/// Cancel-aware acquisition of a workspace-scoped writer semaphore permit.
+pub(crate) async fn acquire_writer_permit(
+    semaphore: Option<Arc<tokio::sync::Semaphore>>,
+    cancel_flag: &Arc<AtomicBool>,
+) -> BistreResult<Option<tokio::sync::OwnedSemaphorePermit>> {
+    let Some(sem) = semaphore else {
+        return Ok(None);
+    };
+    if cancel_flag.load(Ordering::SeqCst) {
+        return Err(crate::agent::subagent::runner::cancelled());
+    }
+    tokio::select! {
+        res = sem.acquire_owned() => {
+            let permit = res.map_err(|_| crate::tool_spill::err_internal("writer_semaphore_closed"))?;
+            if cancel_flag.load(Ordering::SeqCst) {
+                return Err(crate::agent::subagent::runner::cancelled());
+            }
+            Ok(Some(permit))
+        }
+        () = crate::providers::until_cancelled(cancel_flag) => {
+            Err(crate::agent::subagent::runner::cancelled())
+        }
+    }
+}
+
+async fn complete_worktree_helper(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
     sub_run_id: Option<&str>,
-    state: Option<&SubagentWorktreeState>,
-    out: &HelperRunOutcome,
-) -> Option<RunStatus> {
-    let state = state.filter(|_| !out.child_stopped)?;
-    let (src, wt) = (
-        Path::new(&state.source_root),
-        Path::new(&state.worktree_path),
-    );
-    if out.result.is_err() {
-        note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
-        return None;
-    }
-    let (status, conflict_diff) = match check_worktree_diff(state).await {
-        Ok(WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. }) => {
-            (Some(RunStatus::ConflictPreserved), Some(Some(unified_diff)))
-        }
-        Ok(WorktreeApplyOutcome::Clean { .. }) => (Some(RunStatus::ReviewPending), Some(None)),
-        Ok(WorktreeApplyOutcome::NoChanges) => {
-            note_write("worktree_cleanup", cleanup_subagent_worktree(src, wt).await);
-            (None, Some(None))
-        }
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "worktree diff check failed");
-            return None;
-        }
+    cancel_flag: &AtomicBool,
+    wt: Option<&SubagentWorktreeState>,
+    mut out: HelperRunOutcome,
+) -> (
+    HelperRunOutcome,
+    bistre_protocol::BackgroundTaskStatus,
+    String,
+) {
+    let status_override =
+        finalize_child_worktree_session(storage, events_tx, sub_run_id, wt, &mut out).await;
+    let meta = HelperFinishMeta {
+        cancelled: cancel_flag.load(Ordering::SeqCst),
+        child_stopped: out.child_stopped,
+        status_override,
+        cost_micros: out.total_cost,
     };
-    if let Some(srid) = sub_run_id {
-        let patch = AgentRunUpdate {
-            status: status.filter(|s| *s == RunStatus::ConflictPreserved),
-            conflict_diff,
-            ..AgentRunUpdate::default()
-        };
-        persist_run_state(storage, events_tx, srid, patch, "finalize_worktree");
-    }
-    status
+    let (bg_st, summary) =
+        finish_helper_run_record(storage, events_tx, sub_run_id, &out.result, meta);
+    (out, bg_st, summary)
 }
 
-/// Runs one fresh helper task inside an optional isolated worktree and returns `(outcome, status_override)`.
+/// Runs one fresh helper task inside an optional writer semaphore and isolated worktree,
+/// finishing its run record and returning `(outcome, bg_status, summary)`.
 pub(crate) async fn run_worktree_helper_task(
     infra: Infra<'_>,
     ctx: &HelperContext<'_>,
-    tools_cfg: (ActiveToolCatalog, HelperConfig),
+    tools_cfg: (
+        ActiveToolCatalog,
+        HelperConfig,
+        Option<Arc<tokio::sync::Semaphore>>,
+    ),
     ids: (&str, &str, Option<&str>, usize, bool, &str),
-) -> (HelperRunOutcome, Option<RunStatus>) {
-    let ((storage, services, events_tx), (mut tools, cfg), (tid, pid, srid, idx, use_wt, task)) =
+) -> (
+    HelperRunOutcome,
+    bistre_protocol::BackgroundTaskStatus,
+    String,
+) {
+    let ((st, svc, tx), (mut tools, cfg, sem), (tid, pid, srid, idx, use_wt, task)) =
         (infra, tools_cfg, ids);
-    let wt = if use_wt {
-        prepare_child_worktree_session((storage, services, events_tx), pid, srid, &mut tools).await
-    } else {
-        None
+    let (out, wt) = match acquire_writer_permit(sem, ctx.cancel_flag).await {
+        Ok(_permit) => {
+            let wt = if use_wt {
+                prepare_child_worktree_session((st, svc, tx), pid, srid, &mut tools).await
+            } else {
+                None
+            };
+            let out = make_helper(infra, ctx, &tools, cfg, (tid, pid, srid, idx))
+                .run_task(task)
+                .await;
+            (out, wt)
+        }
+        Err(err) => (HelperRunOutcome::err(err, MoneyMicros::ZERO), None),
     };
-    let out = make_helper(infra, ctx, &tools, cfg, (tid, pid, srid, idx))
-        .run_task(task)
-        .await;
-    let ov = finalize_child_worktree_session(storage, events_tx, srid, wt.as_ref(), &out).await;
-    (out, ov)
+    complete_worktree_helper(st, tx, srid, ctx.cancel_flag, wt.as_ref(), out).await
+}
+
+pub(crate) fn writer_semaphore_for(
+    services: &StreamServices,
+    catalog: &ActiveToolCatalog,
+    needed: bool,
+    cap: usize,
+) -> Option<Arc<tokio::sync::Semaphore>> {
+    needed.then(|| {
+        let ws = catalog
+            .workspace_root
+            .as_deref()
+            .unwrap_or(&services.data_dir);
+        services.subagent_scheduler.writer_semaphore(ws, cap)
+    })
+}
+
+fn set_worktree_roots(tools: &mut ActiveToolCatalog, wt_path: &str) {
+    let wt_pb = PathBuf::from(wt_path);
+    tools.workspace_root = Some(wt_pb.clone());
+    tools.workspace_roots = vec![wt_pb];
 }
 
 async fn attach_or_prepare_resume_worktree(
@@ -309,16 +324,8 @@ async fn attach_or_prepare_resume_worktree(
         && tokio::fs::metadata(wt_path).await.is_ok_and(|m| m.is_dir())
         && let Some(repo_root) = env.catalog.workspace_root.as_ref()
     {
-        let wt_pb = PathBuf::from(wt_path);
-        spec.tools.workspace_root = Some(wt_pb.clone());
-        spec.tools.workspace_roots = vec![wt_pb];
-        return Some(SubagentWorktreeState::new(
-            &run.id,
-            repo_root,
-            Path::new(wt_path),
-            run.base_commit_sha.clone(),
-            true,
-        ));
+        set_worktree_roots(&mut spec.tools, wt_path);
+        return Some(state_for(run, repo_root, Path::new(wt_path)));
     }
     if spec.use_worktree {
         let infra = (env.storage.as_ref(), &env.services, &env.events_tx);
@@ -343,9 +350,8 @@ fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRec
     nodes
         .into_iter()
         .map(|n| {
-            let ids = (n.id, n.thread_id.as_str(), None);
             crate::events::make_node(
-                ids,
+                (n.id, n.thread_id.as_str(), None),
                 n.role,
                 n.content,
                 n.provider_meta_json,
@@ -362,6 +368,7 @@ async fn run_resumed_subagent_task(
 ) {
     let (started, st, svc, tx) = (Instant::now(), &env.storage, &env.services, &env.events_tx);
     let pid = run.parent_run_id.as_deref().unwrap_or(&run.id);
+    let _env_guard = svc.workspace_env.acquire_parent_guard(pid);
     let pd = (
         run.profile_name.as_deref().unwrap_or("explore"),
         run.spawn_depth.saturating_sub(1),
@@ -378,25 +385,41 @@ async fn run_resumed_subagent_task(
     );
     let (out, wt) = match spec {
         Ok(mut s) => {
-            let wt = attach_or_prepare_resume_worktree(&env, &run, pid, &mut s).await;
-            let history = load_resume_history(st, &run.id);
-            let h_ctx = env.helper_ctx(&s.effective_model);
-            let out = make_helper(
-                (st, svc, tx),
-                &h_ctx,
-                &s.tools,
-                s.cfg,
-                (&run.thread_id, pid, Some(&run.id), 1),
-            )
-            .run_loop(history, run.step_index)
-            .await;
-            (out, wt)
+            let sem = writer_semaphore_for(
+                svc,
+                &env.catalog,
+                s.use_worktree || run.worktree_path.is_some(),
+                s.writer_cap,
+            );
+            match acquire_writer_permit(sem, &env.parent_cancel_flag).await {
+                Ok(_permit) => {
+                    let wt = attach_or_prepare_resume_worktree(&env, &run, pid, &mut s).await;
+                    let h_ctx = env.helper_ctx(&s.effective_model);
+                    let out = make_helper(
+                        (st, svc, tx),
+                        &h_ctx,
+                        &s.tools,
+                        s.cfg,
+                        (&run.thread_id, pid, Some(&run.id), 1),
+                    )
+                    .run_loop(load_resume_history(st, &run.id), run.step_index)
+                    .await;
+                    (out, wt)
+                }
+                Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
+            }
         }
         Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
     };
-    let ov = finalize_child_worktree_session(st, tx, Some(&run.id), wt.as_ref(), &out).await;
-    let (bg_st, summary) =
-        finish_helper_outcome(st, tx, Some(&run.id), &env.parent_cancel_flag, &out, ov);
+    let (_, bg_st, summary) = complete_worktree_helper(
+        st,
+        tx,
+        Some(&run.id),
+        &env.parent_cancel_flag,
+        wt.as_ref(),
+        out,
+    )
+    .await;
     subagent_guard.finish_with_wakeup(subagent_wakeup(
         run.id,
         "resumed_subagent".to_owned(),
@@ -452,5 +475,9 @@ pub(crate) fn spawn_resumed_subagent(env: SubagentResumeEnv, run: AgentRunRecord
         .services
         .bg_tasks
         .track_async_subagent_start(&run.thread_id);
-    tokio::spawn(run_resumed_subagent_task(env, run, guard));
+    let (thread_id, sub_run_id) = (run.thread_id.clone(), run.id.clone());
+    let registry = env.services.subagent_registry.clone();
+    registry.spawn_supervised(&thread_id, &sub_run_id, async move {
+        run_resumed_subagent_task(env, run, guard).await;
+    });
 }

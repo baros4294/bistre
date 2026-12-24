@@ -76,6 +76,8 @@ pub(crate) struct BuildCommandEnv {
 pub(crate) struct AdaptiveScheduler {
     build_semaphore: Arc<Semaphore>,
     shared_target_dir: PathBuf,
+    writer_semaphores: Arc<Mutex<HashMap<PathBuf, Arc<Semaphore>>>>,
+    merge_locks: Arc<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl AdaptiveScheduler {
@@ -83,7 +85,46 @@ impl AdaptiveScheduler {
         Self {
             build_semaphore: Arc::new(Semaphore::new(1)),
             shared_target_dir: data_dir.join("subagent-cargo-target"),
+            writer_semaphores: Arc::new(Mutex::new(HashMap::new())),
+            merge_locks: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    fn get_or_init_ws<T>(
+        map: &Mutex<HashMap<PathBuf, Arc<T>>>,
+        label: &'static str,
+        workspace_root: &Path,
+        init: impl FnOnce() -> T,
+    ) -> Arc<T> {
+        let key = crate::platform::path_policy::canonicalize_or_normalize(workspace_root);
+        Arc::clone(
+            lock_or_recover(map, label)
+                .entry(key)
+                .or_insert_with(|| Arc::new(init())),
+        )
+    }
+
+    /// Returns the shared workspace-scoped writer concurrency semaphore across foreground,
+    /// background, and resumed writers.
+    #[must_use]
+    pub(crate) fn writer_semaphore(&self, workspace_root: &Path, cap: usize) -> Arc<Semaphore> {
+        Self::get_or_init_ws(
+            &self.writer_semaphores,
+            "subagent_writer_semaphores",
+            workspace_root,
+            || Semaphore::new(cap.max(1)),
+        )
+    }
+
+    /// Returns the shared per-workspace merge mutex serializing `apply_worktree_diff`.
+    #[must_use]
+    pub(crate) fn merge_lock(&self, workspace_root: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        Self::get_or_init_ws(
+            &self.merge_locks,
+            "subagent_merge_locks",
+            workspace_root,
+            || tokio::sync::Mutex::new(()),
+        )
     }
 
     /// Returns whether `command` invokes a heavy `cargo` or `flutter` build/test toolchain.
@@ -126,9 +167,50 @@ pub(crate) enum EnvProbeStatus {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct WorkspaceEnvRegistry {
     entries: Arc<Mutex<HashMap<String, HashMap<String, EnvProbeStatus>>>>,
+    active_children: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// RAII guard tracking one active child subagent for a `parent_run_id`; when the last child
+/// guard drops, `WorkspaceEnvRegistry::clear_parent` runs automatically.
+pub(crate) struct WorkspaceEnvParentGuard {
+    registry: WorkspaceEnvRegistry,
+    parent_run_id: String,
+}
+
+impl Drop for WorkspaceEnvParentGuard {
+    fn drop(&mut self) {
+        let should_clear = {
+            let mut counts = lock_or_recover(&self.registry.active_children, "workspace_env_refs");
+            if let Some(count) = counts.get_mut(&self.parent_run_id) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    counts.remove(&self.parent_run_id);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                true
+            }
+        };
+        if should_clear {
+            self.registry.clear_parent(&self.parent_run_id);
+        }
+    }
 }
 
 impl WorkspaceEnvRegistry {
+    /// Acquires a reference-counted RAII guard for one child under `parent_run_id`.
+    #[must_use]
+    pub(crate) fn acquire_parent_guard(&self, parent_run_id: &str) -> WorkspaceEnvParentGuard {
+        let mut counts = lock_or_recover(&self.active_children, "workspace_env_refs");
+        let entry = counts.entry(parent_run_id.to_owned()).or_insert(0);
+        *entry = entry.saturating_add(1);
+        WorkspaceEnvParentGuard {
+            registry: self.clone(),
+            parent_run_id: parent_run_id.to_owned(),
+        }
+    }
     pub(crate) fn record(&self, parent_run_id: &str, probe_key: &str, status: EnvProbeStatus) {
         let mut map = lock_or_recover(&self.entries, "workspace_env_registry");
         map.entry(parent_run_id.to_owned())

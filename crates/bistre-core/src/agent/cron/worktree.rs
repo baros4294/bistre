@@ -21,10 +21,9 @@ use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
 use crate::{
-    agent::subagent::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd},
+    agent::subagent::worktree::{add_detached_git_worktree, cleanup_subagent_worktree},
     agent::subagent::worktree_overlay::overlay_dirty_tree,
-    process_util::{resolve_trusted_system_exe, run_bounded},
-    subagents::{SubagentSandbox, cleanup_worktree_sandbox},
+    process_util::resolve_trusted_system_exe,
 };
 
 /// SQLite `kv_meta` key holding the JSON array of registered cron-owned worktrees.
@@ -118,44 +117,17 @@ fn prepare_cron_worktree_dirs_sync(source_root: &Path, cron_root: &Path) -> Bist
     Ok(std::fs::symlink_metadata(source_root.join(".git")).is_ok())
 }
 
-fn verify_dir_created_sync(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_symlink() && m.is_dir())
-}
-
-fn remove_dir_best_effort_sync(path: &Path) {
-    if std::fs::symlink_metadata(path).is_ok()
-        && let Err(err) = std::fs::remove_dir_all(path)
-    {
-        tracing::debug!(error = %err, "could not remove failed cron worktree dir");
-    }
-}
-
-async fn cleanup_partial_worktree_dir(path: PathBuf) {
-    if let Err(err) = crate::off_worker::blocking(move || {
-        remove_dir_best_effort_sync(&path);
-        Ok(())
-    })
-    .await
-    {
-        crate::events::debug_err(&err, "failed to clean partial cron worktree");
-    }
-}
-
 async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> BistreResult<()> {
     let git_exe = resolve_trusted_system_exe("git")
         .ok_or_else(|| crate::tool_spill::err_internal("cron_worktree_git_missing"))?;
-    let mut cmd = git_cmd(&git_exe, source_root);
-    cmd.args(["worktree", "add", "--detach"])
-        .arg(target_dir)
-        .arg("HEAD");
-    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT)
+    let ok = add_detached_git_worktree(&git_exe, source_root, target_dir)
         .await
         .map_err(|_| crate::tool_spill::err_internal("cron_worktree_git_failed"))?;
-    let target_verify = target_dir.to_path_buf();
-    let created =
-        crate::off_worker::blocking(move || Ok(verify_dir_created_sync(&target_verify))).await?;
-    if !out.status.success() || !created {
-        cleanup_partial_worktree_dir(target_dir.to_path_buf()).await;
+    if !ok {
+        crate::events::note_write(
+            "cleanup_partial_cron_worktree",
+            cleanup_subagent_worktree(source_root, target_dir).await,
+        );
         return Err(crate::tool_spill::err_internal("cron_worktree_git_failed"));
     }
     Ok(())
@@ -187,7 +159,10 @@ pub async fn create_isolated_cron_worktree(
             crate::off_worker::blocking(move || overlay_dirty_tree(&src, &dst, &src, &mut 0, 0))
                 .await
         {
-            cleanup_partial_worktree_dir(target_dir).await;
+            crate::events::note_write(
+                "cleanup_partial_cron_worktree",
+                cleanup_subagent_worktree(source_root, &target_dir).await,
+            );
             return Err(err);
         }
         false
@@ -202,15 +177,9 @@ pub async fn create_isolated_cron_worktree(
         created_at_ms: crate::turn_context::utc_now_unix_ms(),
     };
     if let Err(err) = register_cron_worktree(storage, entry) {
-        let sandbox = SubagentSandbox {
-            sandbox_id: String::new(),
-            source_root: source_root.display().to_string(),
-            sandbox_path: target_dir.display().to_string(),
-            used_git_worktree,
-        };
         crate::events::note_write(
             "rollback_cron_worktree",
-            cleanup_worktree_sandbox(&sandbox).await,
+            cleanup_subagent_worktree(source_root, &target_dir).await,
         );
         return Err(err);
     }
@@ -267,13 +236,9 @@ pub async fn prune_completed_cron_worktrees(
         if idx >= excess {
             continue;
         }
-        let sandbox = SubagentSandbox {
-            sandbox_id: String::new(),
-            source_root: entry.source_root.clone(),
-            sandbox_path: entry.path.clone(),
-            used_git_worktree: entry.used_git_worktree,
-        };
-        if let Err(err) = cleanup_worktree_sandbox(&sandbox).await {
+        if let Err(err) =
+            cleanup_subagent_worktree(Path::new(&entry.source_root), Path::new(&entry.path)).await
+        {
             crate::events::warn_err(&err, "completed cron worktree not removed");
         } else {
             removed_paths.insert(entry.path);

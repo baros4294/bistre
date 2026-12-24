@@ -381,3 +381,183 @@ async fn gc_protects_review_pending_worktrees() -> TestResult {
     assert!(std::fs::symlink_metadata(&done_wt).is_err());
     Ok(())
 }
+
+#[test]
+fn subagent_summary_caps_utf8_boundary() {
+    let raw = "héllo ".repeat(2000);
+    let capped = bistre_protocol::stage_handoff::cap_subagent_summary(&raw);
+    assert!(capped.len() <= bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES);
+    assert!(capped.ends_with("...[truncated]"));
+}
+
+#[tokio::test]
+async fn copy_sandbox_fallback_isolates_secrets() -> TestResult {
+    let dir = tempdir()?;
+    let (workspace, data) = (dir.path().join("workspace"), dir.path().join("data"));
+    write_files(
+        &workspace,
+        &[
+            ("hello.txt", b"original"),
+            (".env", b"API_KEY=secret"),
+            ("target/c.bin", b"junk"),
+        ],
+    )?;
+    let session = prepare_overlay_worktree(&workspace, &data, "copy-fallback-1").await?;
+    let wt_path = Path::new(&session.worktree_path);
+    assert!(!session.used_git_worktree);
+    assert!(
+        !crate::agent::subagent::worktree_ops::detect_used_git_worktree(
+            wt_path,
+            session.base_commit_sha.as_deref(),
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(wt_path.join("hello.txt"))?,
+        "original"
+    );
+    assert!(std::fs::symlink_metadata(wt_path.join(".env")).is_err());
+    assert!(std::fs::symlink_metadata(wt_path.join("target/c.bin")).is_err());
+    write_files(wt_path, &[("hello.txt", b"modified")])?;
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("hello.txt"))?,
+        "original"
+    );
+    cleanup_subagent_worktree(&workspace, wt_path).await?;
+    assert!(std::fs::symlink_metadata(wt_path).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn non_git_fallback_worktree_preview_apply() -> TestResult {
+    let dir = tempdir()?;
+    let (workspace, data) = (dir.path().join("non_git_ws"), dir.path().join("data"));
+    write_files(&workspace, &[("app.txt", b"v1\n"), ("keep.txt", b"same\n")])?;
+    let session = prepare_overlay_worktree(&workspace, &data, "non-git-apply").await?;
+    let wt_path = Path::new(&session.worktree_path);
+    assert!(!session.used_git_worktree);
+    write_files(wt_path, &[("app.txt", b"v2\n"), ("added.txt", b"new\n")])?;
+    let preview = preview_worktree_diff(&session).await?;
+    assert!(preview.unified_diff.contains("app.txt") && preview.unified_diff.contains("added.txt"));
+    assert_eq!(preview.files_changed.len(), 2);
+    match apply_worktree_diff(&session).await? {
+        WorktreeApplyOutcome::Clean { files_changed, .. } => assert_eq!(files_changed.len(), 2),
+        other => return Err(format!("unexpected outcome: {other:?}").into()),
+    }
+    assert_eq!(std::fs::read_to_string(workspace.join("app.txt"))?, "v2\n");
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("added.txt"))?,
+        "new\n"
+    );
+    cleanup_subagent_worktree(&workspace, wt_path).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn gc_worktrees_prunes_git_metadata() -> TestResult {
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
+    std::fs::create_dir_all(&data)?;
+    init_test_repo(&repo, &[("base.txt", b"hello\n")]).await?;
+    let session = prepare_overlay_worktree(&repo, &data, "gc-git-wt").await?;
+    let wt_path = Path::new(&session.worktree_path);
+    assert!(session.used_git_worktree);
+    assert!(
+        crate::agent::subagent::worktree_ops::detect_used_git_worktree(
+            wt_path,
+            session.base_commit_sha.as_deref(),
+        )
+    );
+    let engine =
+        crate::InProcessEngine::open_for_test(&data, crate::http_clients::provider_client()?)?;
+    assert_eq!(
+        gc_expired_subagent_worktrees(&engine.storage, &data, Duration::ZERO).await?,
+        1
+    );
+    assert!(std::fs::symlink_metadata(wt_path).is_err());
+    let remaining =
+        std::fs::read_dir(repo.join(".git/worktrees")).map_or(0, |rd| rd.flatten().count());
+    assert_eq!(remaining, 0);
+    engine.storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn parent_worktree_tool_checks_ownership() -> TestResult {
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
+    std::fs::create_dir_all(&data)?;
+    init_test_repo(&repo, &[("base.txt", b"hello\n")]).await?;
+    let engine =
+        crate::InProcessEngine::open_for_test(&data, crate::http_clients::provider_client()?)?;
+    engine.storage.set_kv_meta(
+        "agent.workspace_root".to_owned(),
+        repo.to_string_lossy().into_owned(),
+    )?;
+    let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let thread =
+        engine
+            .storage
+            .create_thread(None, "WT", bistre_protocol::ThreadMode::Act, None, None)?;
+    let mk_run =
+        |parent: Option<String>, wt: Option<String>| bistre_storage::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: parent,
+            root_node_id: None,
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::DenyTier2AndContinue,
+            worktree_path: wt,
+        };
+    let parent = engine.storage.create_agent_run(mk_run(None, None))?;
+    let session = prepare_overlay_worktree(&repo, &data, "wt-tool-child").await?;
+    let wt_path = Path::new(&session.worktree_path);
+    write_files(wt_path, &[("base.txt", b"hello\nfrom-child\n")])?;
+    let child = engine.storage.create_agent_run(mk_run(
+        Some(parent.id.clone()),
+        Some(session.worktree_path.clone()),
+    ))?;
+    let foreign = engine
+        .storage
+        .create_agent_run(mk_run(None, Some(session.worktree_path.clone())))?;
+    let dispatch = crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool;
+    assert!(
+        dispatch(
+            &engine.storage,
+            &services,
+            &engine.events_tx,
+            &thread.id,
+            &parent.id,
+            &serde_json::json!({"action": "preview", "sub_run_id": foreign.id})
+        )
+        .await
+        .is_err()
+    );
+    let prev = dispatch(
+        &engine.storage,
+        &services,
+        &engine.events_tx,
+        &thread.id,
+        &parent.id,
+        &serde_json::json!({"action": "preview", "sub_run_id": child.id}),
+    )
+    .await?;
+    assert!(prev.ok && prev.output_text.contains("from-child"));
+    let app = dispatch(
+        &engine.storage,
+        &services,
+        &engine.events_tx,
+        &thread.id,
+        &parent.id,
+        &serde_json::json!({"action": "apply", "sub_run_id": child.id}),
+    )
+    .await?;
+    assert!(app.ok);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("base.txt"))?,
+        "hello\nfrom-child\n"
+    );
+    assert!(std::fs::symlink_metadata(wt_path).is_err());
+    engine.storage.shutdown()?;
+    Ok(())
+}

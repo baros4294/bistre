@@ -12,7 +12,8 @@ use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
 use super::worktree_overlay::{
-    collect_git_dirty_paths, overlay_dirty_tree, overlay_git_dirty_paths,
+    collect_git_dirty_paths, diff_or_apply_copy_worktree_sync, overlay_dirty_tree,
+    overlay_git_dirty_paths,
 };
 use crate::process_util::{no_window_command, resolve_trusted_system_exe, run_bounded};
 
@@ -61,6 +62,7 @@ pub(crate) struct WorktreePreview {
 pub(crate) enum WorktreeApplyOutcome {
     Clean {
         unified_diff: String,
+        files_changed: Vec<String>,
     },
     ConflictPreserved {
         unified_diff: String,
@@ -87,6 +89,23 @@ fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<b
     Ok(std::fs::symlink_metadata(src_c.join(".git")).is_ok())
 }
 
+/// Adds a detached-HEAD git worktree at `target_dir` and verifies the directory was created.
+pub(crate) async fn add_detached_git_worktree(
+    git_exe: &Path,
+    source_root: &Path,
+    target_dir: &Path,
+) -> BistreResult<bool> {
+    let mut add = git_cmd(git_exe, source_root);
+    add.args(["worktree", "add", "--detach"])
+        .arg(target_dir)
+        .arg("HEAD");
+    let out = run_bounded(add, GIT_WORKTREE_TIMEOUT).await?;
+    let created = tokio::fs::symlink_metadata(target_dir)
+        .await
+        .is_ok_and(|m| !m.is_symlink() && m.is_dir());
+    Ok(out.status.success() && created)
+}
+
 /// Prepares a detached-HEAD worktree under `<data_dir>/subagent-worktrees/wt-<sub_run_id>`,
 /// overlays filtered uncommitted parent edits, and commits that overlay as a temporary base
 /// commit so `git diff <base_commit_sha>` contains ONLY worker edits (`W`).
@@ -103,30 +122,23 @@ pub(crate) async fn prepare_overlay_worktree(
             .await?;
 
     let mut base_commit_sha = None;
-    if is_git_repo && let Some(git_exe) = resolve_trusted_system_exe("git") {
-        let mut add = git_cmd(&git_exe, source_root);
-        add.args(["worktree", "add", "--detach"])
-            .arg(&target_dir)
-            .arg("HEAD");
-        let target_check = target_dir.clone();
-        if let Ok(out) = run_bounded(add, GIT_WORKTREE_TIMEOUT).await
-            && out.status.success()
-            && tokio::task::spawn_blocking(move || std::fs::symlink_metadata(target_check))
-                .await
-                .is_ok_and(|res| res.is_ok_and(|m| m.is_dir()))
-        {
-            let dirty = collect_git_dirty_paths(source_root, &git_exe).await;
-            let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
-            crate::off_worker::blocking(move || {
-                let mut copied = 0_u64;
-                match dirty {
-                    Some(paths) => overlay_git_dirty_paths(&s_dir, &t_dir, &paths, &mut copied),
-                    None => overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut copied, 0),
-                }
-            })
-            .await?;
-            base_commit_sha = Some(commit_overlay_base(&git_exe, &target_dir).await?);
-        }
+    if is_git_repo
+        && let Some(git_exe) = resolve_trusted_system_exe("git")
+        && add_detached_git_worktree(&git_exe, source_root, &target_dir)
+            .await
+            .is_ok_and(|ok| ok)
+    {
+        let dirty = collect_git_dirty_paths(source_root, &git_exe).await;
+        let (s_dir, t_dir) = (source_root.to_path_buf(), target_dir.clone());
+        crate::off_worker::blocking(move || {
+            let mut copied = 0_u64;
+            match dirty {
+                Some(paths) => overlay_git_dirty_paths(&s_dir, &t_dir, &paths, &mut copied),
+                None => overlay_dirty_tree(&s_dir, &t_dir, &s_dir, &mut copied, 0),
+            }
+        })
+        .await?;
+        base_commit_sha = Some(commit_overlay_base(&git_exe, &target_dir).await?);
     }
     let used_git = base_commit_sha.is_some();
     if !used_git {
@@ -242,13 +254,34 @@ fn resolve_git_exe() -> BistreResult<PathBuf> {
     resolve_trusted_system_exe("git").ok_or_else(|| wt_err("git_unavailable"))
 }
 
+async fn run_copy_worktree_diff(
+    state: &SubagentWorktreeState,
+    apply_patch: bool,
+) -> BistreResult<WorktreePreview> {
+    let (src, wt) = (
+        PathBuf::from(&state.source_root),
+        PathBuf::from(&state.worktree_path),
+    );
+    let (unified_diff, files_changed) = crate::off_worker::blocking(move || {
+        diff_or_apply_copy_worktree_sync(&src, &wt, apply_patch)
+    })
+    .await?;
+    Ok(WorktreePreview {
+        unified_diff,
+        files_changed,
+    })
+}
+
 /// Computes worker-only unified diff and changed file paths without modifying `source_root`.
 pub(crate) async fn preview_worktree_diff(
     state: &SubagentWorktreeState,
 ) -> BistreResult<WorktreePreview> {
     let wt = Path::new(&state.worktree_path);
-    if !state.used_git_worktree || tokio::fs::symlink_metadata(wt).await.is_err() {
+    if tokio::fs::symlink_metadata(wt).await.is_err() {
         return Ok(WorktreePreview::default());
+    }
+    if !state.used_git_worktree {
+        return run_copy_worktree_diff(state, false).await;
     }
     let git_exe = resolve_git_exe()?;
     let base = state.base_commit_sha.as_deref().unwrap_or("HEAD");
@@ -279,7 +312,15 @@ async fn apply_or_check_worktree_diff(
     apply_patch: bool,
 ) -> BistreResult<WorktreeApplyOutcome> {
     if !state.used_git_worktree {
-        return Ok(WorktreeApplyOutcome::NoChanges);
+        let p = run_copy_worktree_diff(state, apply_patch).await?;
+        return Ok(if p.files_changed.is_empty() {
+            WorktreeApplyOutcome::NoChanges
+        } else {
+            WorktreeApplyOutcome::Clean {
+                unified_diff: p.unified_diff,
+                files_changed: p.files_changed,
+            }
+        });
     }
     let git_exe = resolve_git_exe()?;
     let (wt, src) = (
@@ -315,6 +356,7 @@ async fn apply_or_check_worktree_diff(
         },
         None => WorktreeApplyOutcome::Clean {
             unified_diff: preview.unified_diff,
+            files_changed: preview.files_changed,
         },
     })
 }
@@ -348,7 +390,10 @@ pub(crate) async fn cleanup_subagent_worktree(
     source_root: &Path,
     worktree_path: &Path,
 ) -> BistreResult<()> {
-    if let Some(git_exe) = resolve_trusted_system_exe("git") {
+    let has_git = tokio::fs::symlink_metadata(source_root.join(".git"))
+        .await
+        .is_ok();
+    if has_git && let Some(git_exe) = resolve_trusted_system_exe("git") {
         let mut rm = git_cmd(&git_exe, source_root);
         rm.args(["worktree", "remove", "--force", "--force"])
             .arg(worktree_path);
@@ -392,8 +437,22 @@ pub(crate) async fn gc_expired_subagent_worktrees(
         .into_iter()
         .collect();
 
-    crate::off_worker::blocking(move || Ok(gc_expired_worktrees_sync(&wt_dir, &protected, max_age)))
-        .await
+    let (pruned, repo_roots) = crate::off_worker::blocking(move || {
+        Ok(gc_expired_worktrees_sync(&wt_dir, &protected, max_age))
+    })
+    .await?;
+    if let Some(git_exe) = resolve_trusted_system_exe("git") {
+        for repo_root in repo_roots {
+            run_git_best_effort(
+                &git_exe,
+                &repo_root,
+                &["worktree", "prune"],
+                "gc_worktree_prune",
+            )
+            .await;
+        }
+    }
+    Ok(pruned)
 }
 
 /// Spawns bounded boot-time GC for expired subagent worktrees (`24h` TTL) when running inside a
@@ -411,12 +470,28 @@ pub(crate) fn spawn_startup_worktree_gc(storage: std::sync::Arc<StorageHandle>, 
     });
 }
 
-fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age: Duration) -> u32 {
+fn parent_repo_from_worktree_gitfile(wt_path: &Path) -> Option<PathBuf> {
+    let Ok(raw) = std::fs::read_to_string(wt_path.join(".git")) else {
+        return None;
+    };
+    let gitdir = raw.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
+    let gitdir_path = Path::new(gitdir.trim());
+    // `<repo>/.git/worktrees/<name>` -> `<repo>`
+    let dot_git = gitdir_path.parent()?.parent()?;
+    dot_git.parent().map(Path::to_path_buf)
+}
+
+fn gc_expired_worktrees_sync(
+    wt_dir: &Path,
+    protected: &HashSet<String>,
+    max_age: Duration,
+) -> (u32, HashSet<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(wt_dir) else {
-        return 0;
+        return (0, HashSet::new());
     };
     let now = SystemTime::now();
     let mut pruned = 0_u32;
+    let mut repo_roots = HashSet::new();
     for entry in entries.flatten().take(128) {
         let name = entry.file_name();
         if !name.to_string_lossy().starts_with("wt-") {
@@ -428,13 +503,18 @@ fn gc_expired_worktrees_sync(wt_dir: &Path, protected: &HashSet<String>, max_age
             && let Ok(modified) = meta.modified()
             && let Ok(age) = now.duration_since(modified)
             && age >= max_age
-            && std::fs::remove_dir_all(&path).is_ok()
         {
-            remove_patch_file_for_worktree_sync(&path);
-            pruned = pruned.saturating_add(1);
+            let repo_root = parent_repo_from_worktree_gitfile(&path);
+            if std::fs::remove_dir_all(&path).is_ok() {
+                if let Some(root) = repo_root {
+                    repo_roots.insert(root);
+                }
+                remove_patch_file_for_worktree_sync(&path);
+                pruned = pruned.saturating_add(1);
+            }
         }
     }
-    pruned
+    (pruned, repo_roots)
 }
 
 #[cfg(test)]

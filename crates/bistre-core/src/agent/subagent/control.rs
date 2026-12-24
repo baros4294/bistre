@@ -1,21 +1,18 @@
 //! Symmetric dual-actor resumable subagent control (`stop`, `continue`, `steer`, `inspect`),
 //! clean boundary stop tombstones, two-stage transcript forensics, and `v19` mailbox (`4B-2`).
 
-use std::{
-    collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use bistre_protocol::{
     AgentRunRecord, BackgroundTaskStatus, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, RunStatus, SubagentControlAction, SubagentControlRequest,
-    SubagentControlResult, ToolRiskTier, lock_or_recover,
+    SubagentControlResult, ToolRiskTier,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle};
-use serde_json::{Value, json};
-use tokio::sync::{Notify, broadcast};
+use serde_json::Value;
+use tokio::sync::broadcast;
 
+pub(crate) use crate::agent::subagent::supervisor::SubagentRuntimeRegistry;
 use crate::{
     agent::subagent::runtime::{SubagentResumeEnv, spawn_resumed_subagent, subagent_wakeup},
     bg_tasks::BackgroundTaskManager,
@@ -42,68 +39,6 @@ impl ControlActor<'_> {
             Self::User => "user",
             Self::Parent { .. } => "parent",
         }
-    }
-}
-
-type StopTokenMap = HashMap<String, (Arc<AtomicBool>, Arc<Notify>)>;
-
-/// Live per-child stop token + wake notifier registry keyed by `sub_run_id`.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct SubagentRuntimeRegistry {
-    stop_tokens: Arc<Mutex<StopTokenMap>>,
-}
-
-/// RAII guard that removes a `SubagentRuntimeRegistry` entry on every exit path.
-pub(crate) struct SubagentRegistryGuard<'a> {
-    registry: &'a SubagentRuntimeRegistry,
-    sub_run_id: String,
-}
-
-impl Drop for SubagentRegistryGuard<'_> {
-    fn drop(&mut self) {
-        self.registry.unregister(&self.sub_run_id);
-    }
-}
-
-impl SubagentRuntimeRegistry {
-    /// Registers and returns an independent `(stop_flag, stop_notify, raii_guard)` for `sub_run_id`.
-    pub(crate) fn register_guarded(
-        &self,
-        sub_run_id: &str,
-    ) -> (Arc<AtomicBool>, Arc<Notify>, SubagentRegistryGuard<'_>) {
-        let (token, notify) = (Arc::new(AtomicBool::new(false)), Arc::new(Notify::new()));
-        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").insert(
-            sub_run_id.to_owned(),
-            (Arc::clone(&token), Arc::clone(&notify)),
-        );
-        let guard = SubagentRegistryGuard {
-            registry: self,
-            sub_run_id: sub_run_id.to_owned(),
-        };
-        (token, notify, guard)
-    }
-
-    /// Returns whether `sub_run_id` currently has a live registered worker.
-    #[must_use]
-    pub(crate) fn is_active(&self, sub_run_id: &str) -> bool {
-        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").contains_key(sub_run_id)
-    }
-
-    /// Signals a running child's stop token and wakes its stream immediately.
-    /// Returns `true` if a live token was found.
-    pub(crate) fn signal_stop(&self, sub_run_id: &str) -> bool {
-        let map = lock_or_recover(&self.stop_tokens, "subagent_stop_tokens");
-        if let Some((tok, notify)) = map.get(sub_run_id) {
-            tok.store(true, Ordering::SeqCst);
-            notify.notify_waiters();
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn unregister(&self, sub_run_id: &str) {
-        lock_or_recover(&self.stop_tokens, "subagent_stop_tokens").remove(sub_run_id);
     }
 }
 
@@ -155,7 +90,7 @@ pub(crate) fn reconcile_stopped_transcript(
                 .and_then(Value::as_str)
                 .unwrap_or("stopped_call");
             let cname = call.get("name").and_then(Value::as_str).unwrap_or("tool");
-            let rmeta = json!({ "tool_result": { "call_id": cid, "name": cname, "is_error": true, "status": "stopped_by_user", "media_attachments": [] } });
+            let rmeta = crate::agent::subagent::journal::stopped_tool_result_meta(cid, cname);
             let ids = (uuid::Uuid::now_v7().to_string(), tid.as_str(), None);
             history.push(crate::events::make_node(
                 ids,
@@ -172,7 +107,7 @@ pub(crate) fn reconcile_stopped_transcript(
 }
 
 /// Verifies that `run` is a descendant subagent of `caller_run_id` within `caller_thread_id`.
-fn is_owned_descendant(
+pub(crate) fn is_owned_descendant(
     storage: &StorageHandle,
     run: &AgentRunRecord,
     caller_thread_id: &str,
@@ -306,8 +241,20 @@ impl ControlCtx<'_> {
         Ok(queued.seq)
     }
 
-    fn update_run(&self, id: &str, update: AgentRunUpdate) -> BistreResult<AgentRunRecord> {
-        let run = transition_agent_run(self.storage, id, update)?;
+    fn update_status(
+        &self,
+        id: &str,
+        status: RunStatus,
+        held_by: Option<String>,
+        stop_reason: Option<String>,
+    ) -> BistreResult<AgentRunRecord> {
+        let patch = AgentRunUpdate {
+            status: Some(status),
+            held_by: Some(held_by),
+            stop_reason: Some(stop_reason),
+            ..AgentRunUpdate::default()
+        };
+        let run = transition_agent_run(self.storage, id, patch)?;
         emit(
             self.events_tx,
             EngineEvent::RunStateChanged { run: run.clone() },
@@ -318,14 +265,11 @@ impl ControlCtx<'_> {
     fn stop(&self, sub_run_id: &str) -> BistreResult<SubagentControlResult> {
         let _signaled = self.registry.signal_stop(sub_run_id);
         let reason = format!("stopped_by_{}", self.actor.as_sender());
-        let updated = self.update_run(
+        let updated = self.update_status(
             sub_run_id,
-            AgentRunUpdate {
-                status: Some(RunStatus::Stopped),
-                held_by: Some(Some(self.actor.as_sender().to_owned())),
-                stop_reason: Some(Some(reason.clone())),
-                ..AgentRunUpdate::default()
-            },
+            RunStatus::Stopped,
+            Some(self.actor.as_sender().to_owned()),
+            Some(reason.clone()),
         )?;
         if matches!(self.actor, ControlActor::User) {
             let w = subagent_wakeup(
@@ -377,15 +321,7 @@ impl ControlCtx<'_> {
             .resume_env
             .clone()
             .ok_or_else(|| err_internal("subagent_resume_unavailable"))?;
-        let updated = self.update_run(
-            &req.sub_run_id,
-            AgentRunUpdate {
-                status: Some(RunStatus::Running),
-                held_by: Some(None),
-                stop_reason: Some(None),
-                ..AgentRunUpdate::default()
-            },
-        )?;
+        let updated = self.update_status(&req.sub_run_id, RunStatus::Running, None, None)?;
         spawn_resumed_subagent(env, updated.clone());
         Ok(ok_result(updated, req.action, seq, "continued".to_owned()))
     }
@@ -402,7 +338,7 @@ impl ControlCtx<'_> {
             "next_step"
         };
         let seq = self.enqueue_mailbox(&run, mode, content.to_owned())?;
-        if req.interrupt && !self.registry.signal_stop(&req.sub_run_id) {
+        if req.interrupt && !self.registry.signal_interrupt(&req.sub_run_id) {
             tracing::debug!(sub_run_id = %req.sub_run_id, "interrupt signal queued for inactive subagent");
         }
         Ok(ok_result(
