@@ -505,7 +505,7 @@ mod unix_roundtrip_tests {
 
         let client = crate::raw_client::IpcRawClient::open_desktop(dir.path(), None).await?;
         assert!(
-            !dir.path().join("daemon.start.lock").exists(),
+            !dir.path().join("daemon.start.lock").try_exists()?,
             "warm daemon fast path must not create daemon.start.lock"
         );
         assert_eq!(

@@ -203,8 +203,12 @@ void main() {
     final linuxMain = File('linux/runner/main.cc').readAsStringSync();
 
     // FlutterWindow::OnCreate must not eagerly instantiate HostMedia or HostAudioChannel.
-    final onCreateStart = flutterWindow.indexOf('bool FlutterWindow::OnCreate()');
-    final onCreateEnd = flutterWindow.indexOf('void FlutterWindow::OnDestroy()');
+    final onCreateStart = flutterWindow.indexOf(
+      'bool FlutterWindow::OnCreate()',
+    );
+    final onCreateEnd = flutterWindow.indexOf(
+      'void FlutterWindow::OnDestroy()',
+    );
     expect(onCreateStart, isNonNegative);
     expect(onCreateEnd, greaterThan(onCreateStart));
     final onCreateBody = flutterWindow.substring(onCreateStart, onCreateEnd);
