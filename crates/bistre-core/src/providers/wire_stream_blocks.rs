@@ -31,12 +31,19 @@ pub(super) fn record_first_chunk(
     }
 }
 
+fn opt_str<'a>(val: &'a Value, key: &str) -> Option<&'a str> {
+    val.get(key).and_then(Value::as_str)
+}
+
+fn push_opt(dst: &mut String, val: &Value, key: &str) {
+    if let Some(s) = opt_str(val, key) {
+        dst.push_str(s);
+    }
+}
+
 pub(super) fn first_non_empty_str<'a>(val: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter().find_map(|k| {
-        val.get(*k)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-    })
+    keys.iter()
+        .find_map(|k| opt_str(val, k).filter(|s| !s.is_empty()))
 }
 
 const MAX_TOOL_JSON_REPAIR_BYTES: usize = 256 * 1024;
@@ -215,38 +222,22 @@ impl StreamState {
         if let Some(prev) = self.anthropic_blocks.remove(&idx) {
             self.finish_anthropic_block(prev);
         }
-        let cb_type = cb.get("type").and_then(Value::as_str).unwrap_or("");
+        let cb_type = opt_str(cb, "type").unwrap_or("");
         let mut acc = AnthropicBlockAcc {
             kind: cb_type.to_owned(),
             ..AnthropicBlockAcc::default()
         };
         match cb_type {
             "thinking" => {
-                if let Some(t) = cb.get("thinking").and_then(Value::as_str) {
-                    acc.text.push_str(t);
-                }
-                if let Some(s) = cb.get("signature").and_then(Value::as_str) {
-                    acc.signature.push_str(s);
-                }
+                push_opt(&mut acc.text, cb, "thinking");
+                push_opt(&mut acc.signature, cb, "signature");
             }
-            "redacted_thinking" => {
-                if let Some(d) = cb.get("data").and_then(Value::as_str) {
-                    d.clone_into(&mut acc.redacted_data);
-                }
-            }
-            "compaction" => {
-                if let Some(c) = cb.get("content").and_then(Value::as_str) {
-                    acc.text.push_str(c);
-                }
-            }
+            "redacted_thinking" => push_opt(&mut acc.redacted_data, cb, "data"),
+            "compaction" => push_opt(&mut acc.text, cb, "content"),
             "server_tool_use" => self.pause_server_tool(),
             "tool_use" => {
-                cb.get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .clone_into(&mut acc.tool_id);
-                cb.get("name")
-                    .and_then(Value::as_str)
+                opt_str(cb, "id").unwrap_or("").clone_into(&mut acc.tool_id);
+                opt_str(cb, "name")
                     .unwrap_or("")
                     .clone_into(&mut acc.tool_name);
                 if let Some(obj) = cb.get("input").and_then(Value::as_object)
@@ -265,36 +256,22 @@ impl StreamState {
         let Some(delta) = val.get("delta") else {
             return;
         };
-        let d_type = delta.get("type").and_then(Value::as_str).unwrap_or("");
+        let d_type = opt_str(delta, "type").unwrap_or("");
         let mut saw_tool_delta = false;
         let entry = self.anthropic_blocks.entry(idx).or_default();
         match d_type {
-            "thinking_delta" => {
-                if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
-                    entry.text.push_str(t);
-                }
-            }
-            "signature_delta" => {
-                if let Some(s) = delta.get("signature").and_then(Value::as_str) {
-                    entry.signature.push_str(s);
-                }
-            }
+            "thinking_delta" => push_opt(&mut entry.text, delta, "thinking"),
+            "signature_delta" => push_opt(&mut entry.signature, delta, "signature"),
             "input_json_delta" => {
-                if let Some(j) = delta.get("partial_json").and_then(Value::as_str) {
-                    if !j.is_empty() {
-                        saw_tool_delta = true;
-                    }
+                if let Some(j) = opt_str(delta, "partial_json") {
+                    saw_tool_delta = !j.is_empty();
                     entry.tool_json.push_str(j);
                 }
             }
-            "compaction_delta" => {
-                if let Some(c) = delta.get("content").and_then(Value::as_str) {
-                    entry.text.push_str(c);
-                }
-            }
+            "compaction_delta" => push_opt(&mut entry.text, delta, "content"),
             _ => {}
         }
-        if saw_tool_delta && let Some(j) = delta.get("partial_json").and_then(Value::as_str) {
+        if saw_tool_delta && let Some(j) = opt_str(delta, "partial_json") {
             self.mark_visible_token(j);
         }
     }
@@ -302,55 +279,35 @@ impl StreamState {
     fn capture_anthropic_plain_message(&mut self, val: &Value) {
         self.out.plain_json_response = true;
         self.out.final_usage_seen = true;
-        if let Some(id) = val.get("id").and_then(Value::as_str) {
+        if let Some(id) = opt_str(val, "id") {
             self.out.provider_response_id = Some(id.to_owned());
         }
         let Some(blocks) = val.get("content").and_then(Value::as_array) else {
             return;
         };
         for b in blocks {
-            match b.get("type").and_then(Value::as_str) {
-                Some("thinking") => {
-                    if let Some(signature) = first_non_empty_str(b, &["signature"]) {
-                        let thinking = first_non_empty_str(b, &["thinking"])
-                            .unwrap_or("")
-                            .to_owned();
-                        self.out
-                            .reasoning_blocks
-                            .push(ReasoningBlock::AnthropicThinking {
-                                thinking,
-                                signature: signature.to_owned(),
-                            });
-                    }
-                }
-                Some("redacted_thinking") => {
-                    if let Some(data) = first_non_empty_str(b, &["data"]) {
-                        self.out
-                            .reasoning_blocks
-                            .push(ReasoningBlock::AnthropicRedactedThinking {
-                                data: data.to_owned(),
-                            });
-                    }
-                }
-                Some("compaction") => {
-                    if let Some(content) = first_non_empty_str(b, &["content"]) {
-                        self.out
-                            .reasoning_blocks
-                            .push(ReasoningBlock::AnthropicCompaction {
-                                content: content.to_owned(),
-                            });
-                    }
-                }
-                Some("tool_use") => {
-                    let cid = first_non_empty_str(b, &["id"]).unwrap_or("").to_owned();
-                    let name = first_non_empty_str(b, &["name"]).unwrap_or("").to_owned();
-                    let args = b
-                        .get("input")
-                        .map_or_else(|| "{}".to_owned(), Value::to_string);
-                    self.push_validated_tool_call(&cid, name, &args, None, false);
-                }
-                _ => {}
-            }
+            let kind = opt_str(b, "type").unwrap_or("").to_owned();
+            let blk = AnthropicBlockAcc {
+                kind: kind.clone(),
+                text: opt_str(
+                    b,
+                    if kind == "compaction" {
+                        "content"
+                    } else {
+                        "thinking"
+                    },
+                )
+                .unwrap_or("")
+                .to_owned(),
+                signature: opt_str(b, "signature").unwrap_or("").to_owned(),
+                redacted_data: opt_str(b, "data").unwrap_or("").to_owned(),
+                tool_id: opt_str(b, "id").unwrap_or("").to_owned(),
+                tool_name: opt_str(b, "name").unwrap_or("").to_owned(),
+                tool_json: b
+                    .get("input")
+                    .map_or_else(|| "{}".to_owned(), Value::to_string),
+            };
+            self.commit_anthropic_block(blk);
         }
     }
 
@@ -413,9 +370,7 @@ impl StreamState {
                 if self.gemini_thought_sig.is_some() && part_sig.is_some() {
                     self.flush_gemini_thought_block();
                 }
-                if let Some(t) = part.get("text").and_then(Value::as_str) {
-                    self.gemini_thought_buf.push_str(t);
-                }
+                push_opt(&mut self.gemini_thought_buf, part, "text");
                 if let Some(sig) = part_sig.clone() {
                     self.gemini_thought_sig = Some(sig.clone());
                     self.gemini_latest_thought_sig = Some(sig);

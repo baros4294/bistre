@@ -31,13 +31,7 @@ pub(crate) enum PromptBudget<'a> {
 }
 
 fn emit_diag(tx: &broadcast::Sender<EngineEvent>, key: DiagnosticKey, detail: impl Into<String>) {
-    emit(
-        tx,
-        EngineEvent::DiagnosticRaised {
-            key,
-            detail_code: Some(detail.into()),
-        },
-    );
+    crate::events::emit_diag(tx, key, Some(detail.into()));
 }
 
 fn warn_err<T>(res: BistreResult<T>, msg: &str) -> Option<T> {

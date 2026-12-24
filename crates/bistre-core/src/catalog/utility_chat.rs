@@ -9,15 +9,17 @@ use bistre_protocol::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::credentials::KeyRing;
-use crate::engine_runs::utc_now_unix_ms;
-use crate::events::emit;
-use crate::off_worker::off_worker;
-use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced};
-use crate::utility::{UtilitySlot, clip_chars};
 use crate::{
     BoxFuture, InProcessEngine, compaction, context_exclusion, goal, providers, raw_exchange,
     wallet,
+};
+use crate::{
+    credentials::KeyRing,
+    engine_runs::utc_now_unix_ms,
+    events::emit,
+    off_worker::off_worker,
+    provider_prefs::{ProviderAdvancedPrefs, load_provider_advanced},
+    utility::{UtilitySlot, clip_chars},
 };
 
 /// Longest reply text an edit may save, in characters.
@@ -63,7 +65,7 @@ pub(crate) fn latest_transcript(history: &[NodeRecord]) -> String {
 }
 
 fn invalid(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
+    crate::tool_spill::err_invalid(detail)
 }
 
 /// Appends bounded partial output received during a utility stream for timeout billing.
@@ -116,26 +118,30 @@ impl InProcessEngine {
     ) {
         let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
         if let Some(res) = reservation {
-            if let Err(err) = res.settle_for_request(
-                Some(request_id),
-                usage.estimated_cost_micros,
-                usage.input_tokens,
-                usage.output_tokens,
-                status.to_owned(),
-            ) {
-                tracing::warn!(key = err.key.as_key(), "utility wallet settlement failed");
-            }
-        } else if let Err(err) = self.storage.record_wallet_entry_with_usage(
-            thread_id.map(str::to_owned),
-            provider_id.to_owned(),
-            model.to_owned(),
-            usage.estimated_cost_micros,
-            usage.input_tokens,
-            usage.output_tokens,
-            status.to_owned(),
-            slot.purpose(),
-        ) {
-            tracing::warn!(key = err.key.as_key(), "utility local ledger record failed");
+            crate::events::note_write(
+                "utility_wallet_settlement",
+                res.settle_for_request(
+                    Some(request_id),
+                    usage.estimated_cost_micros,
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    status.to_owned(),
+                ),
+            );
+        } else {
+            crate::events::note_write(
+                "utility_local_ledger",
+                self.storage.record_wallet_entry_with_usage(
+                    thread_id.map(str::to_owned),
+                    provider_id.to_owned(),
+                    model.to_owned(),
+                    usage.estimated_cost_micros,
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    status.to_owned(),
+                    slot.purpose(),
+                ),
+            );
         }
     }
 

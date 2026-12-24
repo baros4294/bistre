@@ -185,6 +185,73 @@ fn overlay_git_dirty_paths_skips_symlinks() -> TestResult {
     Ok(())
 }
 
+async fn git_stdout(git_exe: &Path, repo: &Path, args: &[&str]) -> TestResult<String> {
+    let mut cmd = git_cmd(git_exe, repo);
+    cmd.args(args);
+    let out = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await?;
+    assert!(out.status.success(), "git {args:?} failed");
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+#[tokio::test]
+async fn worktree_patch_external_retry_base_commit() -> TestResult {
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
+    std::fs::create_dir_all(&data)?;
+    let git_exe = init_test_repo(&repo, &[("hello.txt", b"base line\n")]).await?;
+    let base_sha = git_stdout(&git_exe, &repo, &["rev-parse", "HEAD"]).await?;
+
+    let wt = prepare_overlay_worktree(&repo, &data, "sub-wt-retry").await?;
+    let wt_dir = Path::new(&wt.worktree_path);
+    let wt_head = git_stdout(&git_exe, wt_dir, &["rev-parse", "HEAD"]).await?;
+    assert_eq!(wt.base_commit_sha.as_deref(), Some(wt_head.as_str()));
+
+    write_files(wt_dir, &[("hello.txt", b"worker line\n")])?;
+    run_git_ok(&git_exe, wt_dir, &["add", "hello.txt"]).await?;
+    run_git_ok(
+        &git_exe,
+        wt_dir,
+        &["commit", "--no-verify", "-m", "worker change"],
+    )
+    .await?;
+    write_files(wt_dir, &[("extra.txt", b"uncommitted\n")])?;
+
+    write_files(&repo, &[("hello.txt", b"base conflict line\n")])?;
+    run_git_ok(&git_exe, &repo, &["add", "hello.txt"]).await?;
+    run_git_ok(
+        &git_exe,
+        &repo,
+        &["commit", "--no-verify", "-m", "conflicting base"],
+    )
+    .await?;
+
+    match apply_worktree_diff(&wt).await? {
+        WorktreeApplyOutcome::ConflictPreserved { unified_diff, .. } => {
+            assert!(unified_diff.contains("worker line"));
+            assert!(unified_diff.contains("uncommitted"));
+        }
+        other => return Err(format!("expected conflict, got {other:?}").into()),
+    }
+    assert!(std::fs::metadata(wt_dir.join(".bistre-worker.patch")).is_err());
+
+    run_git_ok(&git_exe, &repo, &["reset", "--hard", &base_sha]).await?;
+    assert!(matches!(
+        apply_worktree_diff(&wt).await?,
+        WorktreeApplyOutcome::Clean { .. }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(repo.join("hello.txt"))?.replace("\r\n", "\n"),
+        "worker line\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("extra.txt"))?.replace("\r\n", "\n"),
+        "uncommitted\n"
+    );
+    assert!(std::fs::metadata(repo.join(".bistre-worker.patch")).is_err());
+    cleanup_subagent_worktree(&repo, wt_dir).await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn worktree_preview_check_preserve_source_root() -> TestResult {
     if resolve_trusted_system_exe("git").is_none() {
@@ -223,7 +290,60 @@ async fn worktree_preview_check_preserve_source_root() -> TestResult {
 }
 
 #[tokio::test]
+async fn gc_worktrees_protects_past_200_runs() -> TestResult {
+    use bistre_protocol::{RunStatus, ThreadMode, UnattendedPolicy};
+    use bistre_storage::{AgentRunUpdate, CreateAgentRunParams};
+
+    let dir = tempdir()?;
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data)?;
+    let storage = StorageHandle::open_test_ephemeral(data.join("gc.sqlite"))?;
+    let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
+
+    let wt_root = data.join(SUBAGENT_WORKTREES_DIR);
+    let (protected_dir, expired_dir) = (wt_root.join("wt-protected"), wt_root.join("wt-expired"));
+    std::fs::create_dir_all(&protected_dir)?;
+    std::fs::create_dir_all(&expired_dir)?;
+
+    let mk_run = |path: String, status: RunStatus| -> TestResult {
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: Some(path),
+        })?;
+        storage.update_agent_run(
+            run.id,
+            AgentRunUpdate {
+                status: Some(status),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        Ok(())
+    };
+    mk_run(
+        protected_dir.display().to_string(),
+        RunStatus::ConflictPreserved,
+    )?;
+    for i in 0..205 {
+        mk_run(format!("/tmp/wt-old-{i}"), RunStatus::Completed)?;
+    }
+
+    let removed = gc_expired_subagent_worktrees(&storage, &data, Duration::ZERO).await?;
+    assert_eq!(removed, 1);
+    assert!(std::fs::metadata(&protected_dir).is_ok());
+    assert!(std::fs::metadata(&expired_dir).is_err());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn gc_protects_review_pending_worktrees() -> TestResult {
+    use bistre_protocol::RunStatus;
+
     let dir = tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

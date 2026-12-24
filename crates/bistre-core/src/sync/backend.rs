@@ -5,9 +5,15 @@ use bistre_protocol::{
 };
 use reqwest::StatusCode;
 
-use crate::BoxFuture;
-use crate::http_clients::read_body_capped;
-use crate::sync::MANIFEST_OBJECT_NAME;
+use crate::{BoxFuture, http_clients::read_body_capped, sync::MANIFEST_OBJECT_NAME};
+
+fn invalid_err(detail: &str) -> BistreError {
+    crate::tool_spill::err_invalid(detail)
+}
+
+fn sync_err(detail: &str) -> BistreError {
+    crate::tool_spill::err_sync(detail)
+}
 
 /// Port implemented by remote object/file sync adapters (`WebDAV`, S3-compatible).
 pub(crate) trait SyncBackend: Send + Sync {
@@ -38,9 +44,8 @@ pub(crate) trait SyncBackend: Send + Sync {
             else {
                 return Ok(None);
             };
-            let manifest: RemoteSyncManifest = serde_json::from_slice(&raw).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_manifest_invalid")
-            })?;
+            let manifest: RemoteSyncManifest =
+                serde_json::from_slice(&raw).map_err(|_| sync_err("sync_manifest_invalid"))?;
             Ok(Some(manifest))
         })
     }
@@ -49,9 +54,7 @@ pub(crate) trait SyncBackend: Send + Sync {
     fn put_manifest(&self, manifest: &RemoteSyncManifest) -> BoxFuture<'_, BistreResult<()>> {
         let encoded = serde_json::to_vec_pretty(manifest);
         Box::pin(async move {
-            let body = encoded.map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_manifest_encode")
-            })?;
+            let body = encoded.map_err(|_| sync_err("sync_manifest_encode"))?;
             self.put_object(MANIFEST_OBJECT_NAME, body, "application/json")
                 .await
         })
@@ -63,28 +66,23 @@ pub(crate) trait SyncBackend: Send + Sync {
 pub(crate) fn validate_sync_endpoint(raw: &str) -> BistreResult<reqwest::Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(crate::tool_spill::err_invalid("sync_endpoint_empty"));
+        return Err(invalid_err("sync_endpoint_empty"));
     }
-    let parsed = reqwest::Url::parse(trimmed).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-    })?;
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| invalid_err("sync_endpoint_invalid"))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(crate::tool_spill::err_invalid(
-            "sync_endpoint_embedded_creds",
-        ));
+        return Err(invalid_err("sync_endpoint_embedded_creds"));
     }
     match parsed.scheme() {
         "https" => {}
         "http" if is_loopback_url(trimmed) => {}
         _ => {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::NetworkDestinationBlocked,
+            return Err(crate::tool_spill::err_blocked(
                 "sync_endpoint_https_required",
             ));
         }
     }
     if parsed.host_str().is_none() {
-        return Err(crate::tool_spill::err_invalid("sync_endpoint_invalid"));
+        return Err(invalid_err("sync_endpoint_invalid"));
     }
     Ok(parsed)
 }
@@ -99,7 +97,7 @@ pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
             continue;
         }
         if seg == ".." || seg.chars().any(char::is_control) {
-            return Err(crate::tool_spill::err_invalid("sync_prefix_invalid"));
+            return Err(invalid_err("sync_prefix_invalid"));
         }
         parts.push(seg);
     }
@@ -110,7 +108,7 @@ pub(crate) fn normalize_remote_prefix(raw: &str) -> BistreResult<String> {
 pub(crate) fn join_remote_key(prefix: &str, rel_key: &str) -> BistreResult<String> {
     let clean_rel = normalize_remote_prefix(rel_key)?;
     if clean_rel.is_empty() {
-        return Err(crate::tool_spill::err_invalid("sync_key_empty"));
+        return Err(invalid_err("sync_key_empty"));
     }
     if prefix.is_empty() {
         Ok(clean_rel)
@@ -124,10 +122,7 @@ pub(crate) fn map_sync_http_status(status: StatusCode, op: &str) -> BistreError 
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return BistreError::with_detail(DiagnosticKey::ProviderAuthFailed, format!("{op}_auth"));
     }
-    BistreError::with_detail(
-        DiagnosticKey::SyncFailed,
-        format!("{op}_http_{}", status.as_u16()),
-    )
+    crate::tool_spill::err_sync(format!("{op}_http_{}", status.as_u16()))
 }
 
 /// Appends non-empty slash-separated path segments from `joined` onto a cloned base URL.
@@ -137,9 +132,9 @@ pub(crate) fn append_path_segments(
 ) -> BistreResult<reqwest::Url> {
     let mut url = base.clone();
     {
-        let mut segs = url.path_segments_mut().map_err(|()| {
-            BistreError::with_detail(DiagnosticKey::InvalidInput, "sync_endpoint_invalid")
-        })?;
+        let mut segs = url
+            .path_segments_mut()
+            .map_err(|()| invalid_err("sync_endpoint_invalid"))?;
         segs.pop_if_empty();
         for seg in joined.split('/') {
             if !seg.is_empty() {
@@ -168,8 +163,8 @@ pub(crate) async fn read_sync_get_response(
     let body = read_body_capped(
         resp,
         max_bytes,
-        BistreError::with_detail(DiagnosticKey::SyncFailed, read_err_detail),
-        BistreError::with_detail(DiagnosticKey::SyncFailed, "sync_snapshot_too_large"),
+        sync_err(read_err_detail),
+        sync_err("sync_snapshot_too_large"),
     )
     .await?;
     Ok(Some(body))

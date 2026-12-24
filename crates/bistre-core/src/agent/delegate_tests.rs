@@ -1,198 +1,671 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use bistre_protocol::{EngineEvent, NodeRole, ProviderDialect, RunStatus, ThreadMode, TrustPreset};
+use bistre_protocol::{
+    AgentRunRecord, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, ProviderDialect,
+    ProviderProfile, RunStatus, SubagentControlAction, SubagentControlRequest, SubagentInspectMode,
+    ThreadMode, ToolApprovalDecision, TrustPreset, UnattendedPolicy,
+};
+use bistre_storage::{CreateAgentRunParams, StorageHandle};
+use serde_json::{Value, json};
+use tempfile::tempdir;
 use tokio::sync::broadcast;
 
 use super::*;
-use crate::test_support::{MockServer, Scripted};
+use crate::agent::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, control_subagent};
+use crate::agent::subagent::journal::{HelperFinishMeta, finish_helper_run_record};
+use crate::agent::subagent::profiles::{attenuate_capabilities, load_subagent_profile};
+use crate::agent::subagent::runtime::SubagentResumeEnv;
+use crate::tests::test_support::{MockServer, Scripted, provider as test_provider_profile};
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestRes = Result<(), Box<dyn std::error::Error>>;
+type TestEngineEnv = (
+    Arc<crate::InProcessEngine>,
+    StreamServices,
+    broadcast::Sender<EngineEvent>,
+);
 
-fn tool_turn(call_id: &str, name: &str, args: &Value) -> Scripted {
-    let item = json!({
-        "type": "response.output_item.added",
-        "item": {
-            "id": format!("fc_{call_id}"),
-            "type": "function_call",
-            "call_id": call_id,
-            "name": name,
-            "arguments": args.to_string(),
-        }
-    });
-    Scripted::sse(format!(
-        "data: {item}\n\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"resp_{call_id}\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5}}}}}}\n\n"
-    ))
+async fn git_ok(dir: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+    let git_exe =
+        crate::process_util::resolve_trusted_system_exe("git").ok_or("git executable not found")?;
+    let mut cmd = crate::process_util::no_window_command(git_exe);
+    cmd.current_dir(dir).args(args);
+    let out = crate::process_util::run_bounded(cmd, Duration::from_secs(15)).await?;
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-fn text_turn(text: &str) -> Scripted {
-    let delta = json!({ "type": "response.output_text.delta", "delta": text });
-    Scripted::sse(format!(
-        "data: {delta}\n\ndata: {{\"type\":\"response.completed\",\"response\":{{\"id\":\"resp_text\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5}}}}}}\n\n"
-    ))
-}
-
-#[test]
-fn tasks_are_bounded_and_schema_exposes_optional_handoff_fields() -> BistreResult<()> {
-    assert!(parse_tasks(&json!({ "tasks": [] })).is_err());
-    assert!(parse_tasks(&json!({ "tasks": ["a", "b", "c", "d"] })).is_err());
-    assert!(parse_tasks(&json!({ "tasks": ["  "] })).is_err());
-    let tasks = parse_tasks(&json!({ "tasks": [" find the parser ", "list docs"] }))?;
-    assert_eq!(tasks, ["find the parser", "list docs"]);
-
-    let def = schema();
-    let props = def.pointer("/parameters/properties");
-    assert!(props.and_then(|p| p.get("solved_locked")).is_some());
-    assert!(props.and_then(|p| p.get("dismissed")).is_some());
-    assert_eq!(def.pointer("/parameters/required"), Some(&json!(["tasks"])));
+fn write_test_file(path: &Path, content: &str) -> Result<(), Box<dyn std::error::Error>> {
+    bistre_protocol::atomic_write_bytes_private(path, content.as_bytes())?;
     Ok(())
 }
 
-async fn wait_for_parent_run(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+async fn init_test_repo(dir: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    git_ok(dir, &["init", "-q"]).await?;
+    git_ok(dir, &["config", "user.email", "test@bistre.local"]).await?;
+    git_ok(dir, &["config", "user.name", "Bistre Test"]).await?;
+    write_test_file(&dir.join("hello.txt"), "base line\n")?;
+    git_ok(dir, &["add", "."]).await?;
+    git_ok(dir, &["commit", "-q", "-m", "initial"]).await?;
+    git_ok(dir, &["rev-parse", "HEAD"]).await
+}
+
+fn sse_text(content: &str) -> String {
+    let chunk = json!({
+        "choices": [{
+            "index": 0,
+            "delta": { "role": "assistant", "content": content },
+            "finish_reason": null
+        }]
+    });
+    let done = json!({
+        "choices": [{
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+        }]
+    });
+    format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n")
+}
+
+fn sse_tool_call(call_id: &str, name: &str, args: &Value) -> String {
+    let chunk = json!({
+        "choices": [{
+            "index": 0,
+            "delta": {
+                "role": "assistant",
+                "tool_calls": [{
+                    "index": 0,
+                    "id": call_id,
+                    "type": "function",
+                    "function": { "name": name, "arguments": args.to_string() }
+                }]
+            },
+            "finish_reason": null
+        }]
+    });
+    let done = json!({
+        "choices": [{
+            "index": 0,
+            "delta": {},
+            "finish_reason": "tool_calls"
+        }]
+    });
+    format!("data: {chunk}\n\ndata: {done}\n\ndata: [DONE]\n\n")
+}
+
+fn test_provider(base_url: &str) -> ProviderProfile {
+    test_provider_profile(ProviderDialect::CustomOpenAi, base_url)
+}
+
+fn test_catalog(ws: &Path, read_only: bool, trust_preset: TrustPreset) -> ActiveToolCatalog {
+    let schemas: Vec<Value> = ["read", "grep", "glob", "fs_list", "edit", "write", "shell"]
+        .into_iter()
+        .map(|n| json!({ "name": n, "description": n, "parameters": { "type": "object" } }))
+        .collect();
+    ActiveToolCatalog {
+        canonical_schemas: schemas,
+        permissions: HashMap::from([("shell".to_owned(), ToolPermission::Ask)]),
+        trust_preset,
+        policy_unreadable: false,
+        read_only,
+        workspace_root: Some(ws.to_path_buf()),
+        workspace_roots: vec![ws.to_path_buf()],
+        mcp_dispatch: HashMap::new(),
+        deferred_mcp_schemas: HashMap::new(),
+        disabled_mcp_tools: Vec::new(),
+        web_search_endpoint: None,
+        manifest_frozen: false,
+    }
+}
+
+fn new_run_params(
     thread_id: &str,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        match tokio::time::timeout_at(deadline, rx.recv()).await {
-            Ok(Ok(EngineEvent::RunStateChanged { run }))
-                if run.thread_id == thread_id && run.parent_run_id.is_none() =>
-            {
-                if matches!(
-                    run.status,
-                    RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
-                ) {
-                    assert_eq!(run.status, RunStatus::Completed);
-                    return Ok(());
-                }
-            }
-            Ok(Ok(_) | Err(broadcast::error::RecvError::Lagged(_))) => {}
-            Ok(Err(broadcast::error::RecvError::Closed)) => return Err("event bus closed".into()),
-            Err(_) => return Err("timed out waiting for run".into()),
+    max_steps: u32,
+    worktree_path: Option<String>,
+) -> CreateAgentRunParams {
+    CreateAgentRunParams {
+        thread_id: thread_id.to_owned(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path,
+    }
+}
+
+fn ctrl_req(
+    sub_run_id: &str,
+    action: SubagentControlAction,
+    message: Option<&str>,
+) -> SubagentControlRequest {
+    SubagentControlRequest {
+        sub_run_id: sub_run_id.to_owned(),
+        action,
+        message: message.map(str::to_owned),
+        interrupt: false,
+        mode: SubagentInspectMode::Index,
+        step_range: None,
+        max_chars: None,
+    }
+}
+
+fn test_engine_and_services(data_dir: &Path) -> Result<TestEngineEnv, Box<dyn std::error::Error>> {
+    let engine =
+        crate::InProcessEngine::open_for_test(data_dir, crate::http_clients::provider_client()?)?;
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let events_tx = engine.events_tx.clone();
+    Ok((engine, services, events_tx))
+}
+
+#[test]
+fn schema_exposes_profile_and_catalog_attenuation_preserves_policy() -> TestRes {
+    let s = schema();
+    let props = s
+        .pointer("/parameters/properties")
+        .and_then(Value::as_object)
+        .ok_or("missing properties")?;
+    assert!(props.contains_key("profile"));
+
+    let dir = tempdir()?;
+    let parent = test_catalog(dir.path(), false, TrustPreset::GuidedCraft);
+    let explore = load_subagent_profile("explore", Some(dir.path()))?;
+    let parent_names = vec![
+        "read".to_owned(),
+        "grep".to_owned(),
+        "edit".to_owned(),
+        "shell".to_owned(),
+    ];
+    let caps = attenuate_capabilities(
+        false,
+        ThreadMode::Act,
+        parent.trust_preset,
+        &parent_names,
+        0,
+        &explore,
+    )?;
+    let child = build_child_catalog(&parent, &caps);
+    assert!(child.read_only);
+    assert_eq!(child.trust_preset, TrustPreset::GuidedCraft);
+    assert_eq!(child.permissions.get("shell"), Some(&ToolPermission::Ask));
+    let names: Vec<&str> = child
+        .canonical_schemas
+        .iter()
+        .filter_map(|v| v.get("name").and_then(Value::as_str))
+        .collect();
+    assert!(names.contains(&"read"));
+    assert!(!names.contains(&"edit"));
+    assert!(!names.contains(&"shell"));
+    Ok(())
+}
+
+#[test]
+fn start_and_finish_helper_run_record_persist_metadata_and_preserve_statuses() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("meta.sqlite"))?;
+    let (events_tx, _) = broadcast::channel(16);
+    let thread = storage.create_thread(None, "Meta", ThreadMode::Act, None, None)?;
+    let parent = storage.create_agent_run(new_run_params(&thread.id, 20, None))?;
+
+    let sub_id = start_helper_run_record(
+        &storage,
+        &events_tx,
+        (&thread.id, &parent.id, "fix parser"),
+        (12, 2, Some("worker")),
+        Some(("/tmp/wt-1".to_owned(), Some("deadbeef".to_owned()))),
+    )
+    .ok_or("expected sub_run_id")?;
+
+    let rec = storage
+        .get_agent_run(&sub_id)?
+        .ok_or("missing started run")?;
+    assert_eq!(rec.spawn_depth, 2);
+    assert_eq!(rec.max_steps, 12);
+    assert_eq!(rec.profile_name.as_deref(), Some("worker"));
+    assert_eq!(rec.worktree_path.as_deref(), Some("/tmp/wt-1"));
+    assert_eq!(rec.base_commit_sha.as_deref(), Some("deadbeef"));
+
+    finish_helper_run_record(
+        &storage,
+        &events_tx,
+        Some(&sub_id),
+        &Err(BistreError::with_detail(
+            DiagnosticKey::ProviderStreamInterrupted,
+            "cancelled",
+        )),
+        HelperFinishMeta {
+            cancelled: false,
+            child_stopped: true,
+            status_override: None,
+            cost_micros: MoneyMicros::from_micros(42),
+        },
+    );
+    let stopped = storage.get_agent_run(&sub_id)?.ok_or("missing run")?;
+    assert_eq!(stopped.status, RunStatus::Stopped);
+
+    let sub_id_2 = start_helper_run_record(
+        &storage,
+        &events_tx,
+        (&thread.id, &parent.id, "fix conflict"),
+        (12, 2, Some("worker")),
+        Some(("/tmp/wt-2".to_owned(), Some("deadbeef".to_owned()))),
+    )
+    .ok_or("expected second sub_run_id")?;
+    finish_helper_run_record(
+        &storage,
+        &events_tx,
+        Some(&sub_id_2),
+        &Ok("done".to_owned()),
+        HelperFinishMeta {
+            cancelled: false,
+            child_stopped: false,
+            status_override: Some(RunStatus::ConflictPreserved),
+            cost_micros: MoneyMicros::from_micros(99),
+        },
+    );
+    let conflict = storage.get_agent_run(&sub_id_2)?.ok_or("missing run")?;
+    assert_eq!(conflict.status, RunStatus::ConflictPreserved);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_registry_guard_cleans_on_drop() -> TestRes {
+    let reg = SubagentRuntimeRegistry::default();
+    {
+        let (stop, notify, _guard) = reg.register_guarded("sub-1");
+        assert!(reg.is_active("sub-1"));
+        let waiter = tokio::spawn(async move {
+            notify.notified().await;
+            stop.load(Ordering::SeqCst)
+        });
+        tokio::task::yield_now().await;
+        assert!(reg.signal_stop("sub-1"));
+        assert!(waiter.await?);
+    }
+    assert!(!reg.is_active("sub-1"));
+    Ok(())
+}
+
+struct WorkerHarness {
+    _dir: tempfile::TempDir,
+    repo: std::path::PathBuf,
+    engine: Arc<crate::InProcessEngine>,
+    services: StreamServices,
+    events_tx: broadcast::Sender<EngineEvent>,
+    thread_id: String,
+    parent_id: String,
+}
+
+async fn setup_worker_harness(title: &str) -> Result<WorkerHarness, Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let repo = dir.path().join("repo");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::create_dir_all(&data)?;
+    let base_sha = init_test_repo(&repo).await?;
+    assert_ne!(base_sha, "");
+
+    let (engine, services, events_tx) = test_engine_and_services(&data)?;
+    engine.storage.set_kv_meta(
+        "agent.workspace_root".to_owned(),
+        repo.to_string_lossy().into_owned(),
+    )?;
+    let thread = engine
+        .storage
+        .create_thread(None, title, ThreadMode::Act, None, None)?;
+    let parent = engine
+        .storage
+        .create_agent_run(new_run_params(&thread.id, 20, None))?;
+    Ok(WorkerHarness {
+        _dir: dir,
+        repo,
+        engine,
+        services,
+        events_tx,
+        thread_id: thread.id,
+        parent_id: parent.id,
+    })
+}
+
+fn worker_env_write_cmd() -> &'static str {
+    match crate::process_util::preferred_shell() {
+        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+            "Set-Content -NoNewline -Path worker_out.txt -Value ($env:CARGO_BUILD_JOBS + '|' + $env:CARGO_TARGET_DIR)"
+        }
+        crate::process_util::ShellKind::Cmd => {
+            "echo %CARGO_BUILD_JOBS%^|%CARGO_TARGET_DIR%>worker_out.txt"
+        }
+        crate::process_util::ShellKind::Sh => {
+            "printf '%s|%s' \"$CARGO_BUILD_JOBS\" \"$CARGO_TARGET_DIR\" > worker_out.txt"
         }
     }
 }
 
-async fn seed_handoff_thread(
-    engine: &crate::InProcessEngine,
-    base_url: &str,
-) -> Result<(String, String), Box<dyn std::error::Error>> {
-    let provider = engine
-        .create_provider(
-            "Mock".to_owned(),
-            ProviderDialect::OpenAi,
-            base_url.to_owned(),
-            "test-chat-model".to_owned(),
-            "openai".to_owned(),
-            String::new(),
-            Some("k".to_owned()),
-        )
-        .await?;
-    let thread = engine
-        .create_thread(None, "handoff".to_owned(), ThreadMode::Act, None, None)
-        .await?;
-    engine
-        .update_thread(
-            thread.id.clone(),
-            bistre_protocol::ThreadPatch {
-                provider_id_override: Some(Some(provider.id)),
-                model_id_override: Some(Some("test-chat-model".to_owned())),
-                ..bistre_protocol::ThreadPatch::default()
-            },
-        )
-        .await?;
-    let s1 = engine
-        .append_node(
-            thread.id.clone(),
-            None,
-            NodeRole::CompactionSummary,
-            "Prior recap.\n\n## Solved & Locked\n- Schema v14 is locked\n\n## Dismissed / Working-as-Intended\n- Polling loop (Notify is WAI)".to_owned(),
-            Some(json!({ "compaction": true }).to_string()),
-        )
-        .await?;
-    Ok((thread.id, s1.id))
+fn worker_bg_write_cmd() -> &'static str {
+    match crate::process_util::preferred_shell() {
+        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+            "Set-Content -NoNewline -Path bg_worker.txt -Value 'bg-ok'"
+        }
+        crate::process_util::ShellKind::Cmd => "echo bg-ok>bg_worker.txt",
+        crate::process_util::ShellKind::Sh => "printf 'bg-ok' > bg_worker.txt",
+    }
 }
 
 #[tokio::test]
-async fn delegated_helper_inherits_compacted_ledgers_and_folds_new_ones_forward() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let engine =
-        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
-    let ws_dir = dir.path().join("ws");
-    std::fs::create_dir_all(&ws_dir)?;
-    bistre_protocol::atomic_write_bytes(&ws_dir.join("note.txt"), b"hello world\n")?;
-    engine
-        .set_kv_meta(
-            "agent.workspace_root".to_owned(),
-            ws_dir.display().to_string(),
-        )
-        .await?;
-    let mut settings = engine.load_settings().await?;
-    settings.trust_preset = TrustPreset::GuidedCraft;
-    engine.save_settings(settings).await?;
-    engine
-        .set_kv_meta(
-            "agent.tool_permissions".to_owned(),
-            r#"{"agent_delegate":"allow"}"#.to_owned(),
-        )
-        .await?;
-
+async fn worker_foreground_worktree_approval_env() -> TestRes {
+    let harness = setup_worker_harness("WorkerFg").await?;
     let server = MockServer::start(vec![
-        tool_turn(
-            "call_1",
-            "agent_delegate",
-            &json!({
-                "tasks": ["inspect note.txt"],
-                "solved_locked": ["Keep public API unchanged"]
-            }),
-        ),
-        text_turn(
-            "note.txt verified.\n\n## Solved & Locked\n- note.txt contains hello world\n\n## Dismissed / Working-as-Intended\n- Rewriting note.txt (read-only check)",
-        ),
-        text_turn("all done"),
+        Scripted::sse(sse_tool_call(
+            "call_sh_1",
+            "shell",
+            &json!({ "command": worker_env_write_cmd() }),
+        )),
+        Scripted::sse(sse_text("Worker completed edit.")),
     ])
     .await?;
 
-    let (thread_id, s1_id) = seed_handoff_thread(&engine, server.base()).await?;
-    let mut rx = engine.subscribe_events();
-    engine
-        .send_and_stream_reply(thread_id.clone(), Some(s1_id), "delegate check".to_owned())
-        .await?;
-    wait_for_parent_run(&mut rx, &thread_id).await?;
+    let mut rx = harness.events_tx.subscribe();
+    let engine_ref = Arc::clone(&harness.engine);
+    let approver = tokio::spawn(async move {
+        while let Ok(ev) = rx.recv().await {
+            if let EngineEvent::ToolApprovalRequested {
+                thread_id,
+                run_id,
+                call_id,
+                ..
+            } = ev
+            {
+                return engine_ref
+                    .respond_tool_approval(
+                        thread_id,
+                        run_id,
+                        call_id,
+                        ToolApprovalDecision::ApproveOnce.into(),
+                    )
+                    .await
+                    .is_ok();
+            }
+        }
+        false
+    });
 
-    let requests = server.finish().await;
-    assert_eq!(requests.len(), 3);
-    let helper_req = requests
-        .get(1)
-        .ok_or("missing helper request")?
-        .body_json()?
-        .to_string();
-    assert!(helper_req.contains("[Active Stage Handoff]"));
-    assert!(helper_req.contains("Schema v14 is locked"));
-    assert!(helper_req.contains("Keep public API unchanged"));
-    assert!(helper_req.contains("Polling loop (Notify is WAI)"));
-
-    let compacted = engine
-        .compact_thread(
-            thread_id,
-            2,
-            Some("Post-delegation recap.".to_owned()),
-            None,
-        )
-        .await?;
-    assert!(compacted.content.contains("Schema v14 is locked"));
-    assert!(compacted.content.contains("note.txt contains hello world"));
-    assert!(compacted.content.contains("Polling loop (Notify is WAI)"));
-    assert!(
-        compacted
-            .content
-            .contains("Rewriting note.txt (read-only check)")
-    );
+    let provider = test_provider(server.base());
+    let keys = crate::credentials::KeyRing::default();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let ctx = HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "mock-model",
+        cancel_flag: &cancel,
+    };
+    let catalog = test_catalog(&harness.repo, false, TrustPreset::Strict);
+    let out = run_helpers(
+        &harness.engine.storage,
+        &harness.services,
+        &harness.events_tx,
+        &catalog,
+        &ctx,
+        &harness.thread_id,
+        &harness.parent_id,
+        &json!({ "profile": "worker", "tasks": ["Create worker_out.txt"] }),
+    )
+    .await?;
+    let approval_ok = tokio::time::timeout(Duration::from_secs(2), approver).await??;
+    assert!(approval_ok);
+    assert!(out.ok);
+    let child = harness
+        .engine
+        .storage
+        .list_agent_runs(Some(&harness.thread_id), false, 16)?
+        .into_iter()
+        .find(|r| r.parent_run_id.as_deref() == Some(harness.parent_id.as_str()))
+        .ok_or("missing foreground worker run")?;
+    assert_eq!(child.status, RunStatus::ReviewPending);
+    let applied = harness.engine.apply_subagent_worktree(child.id).await?;
+    assert!(applied.applied);
+    let written = std::fs::read_to_string(harness.repo.join("worker_out.txt"))?;
+    let trimmed = written.trim_start_matches('\u{feff}').trim();
+    let mut parts = trimmed.split('|');
+    let jobs: usize = parts.next().unwrap_or_default().trim().parse()?;
+    let target_dir = parts.next().unwrap_or_default().trim();
+    assert!(jobs >= 1);
+    assert_ne!(target_dir, "");
+    assert!(Path::new(target_dir).is_absolute());
+    let recorded = server.finish().await;
+    assert_eq!(recorded.len(), 2);
+    harness.engine.storage.shutdown()?;
     Ok(())
 }
 
 #[tokio::test]
-async fn writer_semaphore_caps_concurrency_and_preserves_order() -> BistreResult<()> {
+async fn worker_background_worktree_lifecycle() -> TestRes {
+    let harness = setup_worker_harness("WorkerBg").await?;
+    let bg_server = MockServer::start(vec![
+        Scripted::sse(sse_tool_call(
+            "call_bg_1",
+            "shell",
+            &json!({ "command": worker_bg_write_cmd() }),
+        )),
+        Scripted::sse(sse_text("Background worker done.")),
+    ])
+    .await?;
+    let bg_provider = test_provider(bg_server.base());
+    let keys = crate::credentials::KeyRing::default();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let bg_ctx = HelperContext {
+        provider: &bg_provider,
+        keys: &keys,
+        model: "mock-model",
+        cancel_flag: &cancel,
+    };
+    let mut auto_catalog = test_catalog(&harness.repo, false, TrustPreset::UnchainedSandbox);
+    auto_catalog
+        .permissions
+        .insert("shell".to_owned(), ToolPermission::Allow);
+    let bg_out = run_helpers(
+        &harness.engine.storage,
+        &harness.services,
+        &harness.events_tx,
+        &auto_catalog,
+        &bg_ctx,
+        &harness.thread_id,
+        &harness.parent_id,
+        &json!({ "profile": "worker", "background": true, "tasks": ["Create bg_worker.txt"] }),
+    )
+    .await?;
+    assert!(bg_out.ok);
+    let mut bg_child_id = None;
+    for _ in 0..240 {
+        if let Some(child) = harness
+            .engine
+            .storage
+            .list_agent_runs(Some(&harness.thread_id), false, 16)?
+            .into_iter()
+            .find(|r| {
+                r.parent_run_id.as_deref() == Some(harness.parent_id.as_str())
+                    && r.status == RunStatus::ReviewPending
+            })
+        {
+            bg_child_id = Some(child.id);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let child_id = bg_child_id.ok_or("background worker did not reach ReviewPending")?;
+    let applied = harness.engine.apply_subagent_worktree(child_id).await?;
+    assert!(applied.applied);
+    assert_eq!(
+        std::fs::read_to_string(harness.repo.join("bg_worker.txt"))?
+            .trim_start_matches('\u{feff}')
+            .trim(),
+        "bg-ok"
+    );
+    let recorded = bg_server.finish().await;
+    assert_eq!(recorded.len(), 2);
+    harness.engine.storage.shutdown()?;
+    Ok(())
+}
+
+async fn launch_hanging_subagent_stop(
+    harness: &WorkerHarness,
+    catalog: &ActiveToolCatalog,
+    keys: &crate::credentials::KeyRing,
+    cancel: &Arc<AtomicBool>,
+) -> Result<AgentRunRecord, Box<dyn std::error::Error>> {
+    let hang_server = MockServer::start(vec![Scripted::hang()]).await?;
+    let provider = test_provider(hang_server.base());
+    let ctx = HelperContext {
+        provider: &provider,
+        keys,
+        model: "mock-model",
+        cancel_flag: cancel,
+    };
+    let launch = run_helpers(
+        &harness.engine.storage,
+        &harness.services,
+        &harness.events_tx,
+        catalog,
+        &ctx,
+        &harness.thread_id,
+        &harness.parent_id,
+        &json!({ "background": true, "tasks": ["Inspect repository"] }),
+    )
+    .await?;
+    assert!(launch.ok);
+
+    let runs = harness
+        .engine
+        .storage
+        .list_agent_runs(Some(&harness.thread_id), false, 50)?;
+    let child = runs
+        .into_iter()
+        .find(|r| r.parent_run_id.as_deref() == Some(harness.parent_id.as_str()))
+        .ok_or("expected child run")?;
+    for _ in 0..50 {
+        if harness.services.subagent_registry.is_active(&child.id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(harness.services.subagent_registry.is_active(&child.id));
+
+    let stop_res = control_subagent(
+        &harness.engine.storage,
+        &harness.events_tx,
+        &harness.services.subagent_registry,
+        &harness.services.bg_tasks,
+        None,
+        ControlActor::User,
+        &ctrl_req(&child.id, SubagentControlAction::Stop, None),
+    )?;
+    assert!(stop_res.ok);
+    for _ in 0..80 {
+        if !harness.services.subagent_registry.is_active(&child.id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!harness.services.subagent_registry.is_active(&child.id));
+    let stopped_run = harness
+        .engine
+        .storage
+        .get_agent_run(&child.id)?
+        .ok_or("missing stopped child")?;
+    assert_eq!(stopped_run.status, RunStatus::Stopped);
+    let recorded = hang_server.finish().await;
+    assert_eq!(recorded.len(), 1);
+    Ok(stopped_run)
+}
+
+#[tokio::test]
+async fn mid_stream_stop_resumes_with_mailbox() -> TestRes {
+    let harness = setup_worker_harness("Resume").await?;
+    let keys = crate::credentials::KeyRing::default();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let catalog = test_catalog(&harness.repo, false, TrustPreset::UnchainedSandbox);
+    let child = launch_hanging_subagent_stop(&harness, &catalog, &keys, &cancel).await?;
+
+    let resume_server =
+        MockServer::start(vec![Scripted::sse(sse_text("Resumed complete."))]).await?;
+    let resume_env = SubagentResumeEnv {
+        storage: Arc::clone(&harness.engine.storage),
+        services: harness.services.clone(),
+        events_tx: harness.events_tx.clone(),
+        provider: test_provider(resume_server.base()),
+        keys,
+        model: "mock-model".to_owned(),
+        catalog,
+        parent_cancel_flag: cancel,
+    };
+    let cont_res = control_subagent(
+        &harness.engine.storage,
+        &harness.events_tx,
+        &harness.services.subagent_registry,
+        &harness.services.bg_tasks,
+        Some(resume_env),
+        ControlActor::User,
+        &ctrl_req(
+            &child.id,
+            SubagentControlAction::Continue,
+            Some("Please finish with summary"),
+        ),
+    )?;
+    assert!(cont_res.ok);
+
+    for _ in 0..80 {
+        if let Some(r) = harness.engine.storage.get_agent_run(&child.id)?
+            && r.status == RunStatus::Completed
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let finished = harness
+        .engine
+        .storage
+        .get_agent_run(&child.id)?
+        .ok_or("missing finished child")?;
+    assert_eq!(finished.status, RunStatus::Completed);
+
+    let recorded = resume_server.finish().await;
+    assert_eq!(recorded.len(), 1);
+    let body = String::from_utf8_lossy(&recorded.first().ok_or("missing request")?.body);
+    assert!(body.contains("Inspect repository"));
+    assert!(body.contains("Please finish with summary"));
+
+    let transcript = harness
+        .engine
+        .storage
+        .list_subagent_transcript_nodes(&child.id)?;
+    assert!(
+        transcript
+            .iter()
+            .any(|n| n.content.contains("Resumed complete."))
+    );
+    assert!(
+        harness
+            .engine
+            .storage
+            .consume_next_subagent_mailbox(child.id.clone(), 99)?
+            .is_none()
+    );
+    harness.engine.storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn writer_semaphore_caps_concurrency() -> BistreResult<()> {
     for writer_cap in [1_usize, 2] {
         let sem = Arc::new(tokio::sync::Semaphore::new(writer_cap));
         let cancel = Arc::new(AtomicBool::new(false));

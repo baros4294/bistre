@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect};
+use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use reqwest::header::HeaderMap;
 use serde_json::{Map, Value};
@@ -171,14 +171,11 @@ impl Default for StreamRequestOptions<'_> {
 /// the explicit per-provider `allow_insecure_http` flag is enabled.
 pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> BistreResult<()> {
     let parsed = reqwest::Url::parse(url.trim())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "provider_url"))?;
+        .map_err(|_| crate::tool_spill::err_invalid("provider_url"))?;
     match parsed.scheme() {
         "https" => Ok(()),
         "http" if crate::net::is_loopback_url(parsed.as_str()) || allow_insecure_http => Ok(()),
-        "http" => Err(BistreError::with_detail(
-            DiagnosticKey::NetworkDestinationBlocked,
-            "provider_https_required",
-        )),
+        "http" => Err(crate::tool_spill::err_blocked("provider_https_required")),
         _ => Err(crate::tool_spill::err_invalid("provider_url_scheme")),
     }
 }

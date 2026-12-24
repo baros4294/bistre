@@ -1,10 +1,9 @@
 //! Per-server Streamable HTTP MCP session state machine (`2026-07-28` stateless first with
 //! `2025-11-25` session fallback, deduplicated init/renewal locks, and expired-session recovery).
 
-use std::fmt;
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
@@ -325,8 +324,7 @@ async fn decode_success_response(
         return stream_mcp_sse_response(resp, req_id, server_id).await;
     }
     let bytes = read_http_body_bounded(resp, MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT).await?;
-    serde_json::from_slice::<Value>(&bytes)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_json"))
+    serde_json::from_slice::<Value>(&bytes).map_err(|_| crate::tool_spill::err_mcp("mcp_json"))
 }
 
 /// Task polls on the HTTP session that launched the tool call.

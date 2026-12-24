@@ -4,7 +4,10 @@
 pub(crate) mod control;
 pub(crate) mod journal;
 pub(crate) mod profiles;
+pub(crate) mod runner;
+pub(crate) mod runtime;
 pub(crate) mod scheduler;
+pub(crate) mod tool_exec;
 pub(crate) mod transcript;
 pub(crate) mod worktree;
 pub(crate) mod worktree_overlay;

@@ -1,23 +1,26 @@
 //! Extended `InProcessEngine` use cases (multi-key reveal, catalog lookup, multimodal attachments,
 //! immediate steering, storage file manager, export/import, and live voice/TTS).
 
-use std::path::Path;
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use bistre_protocol::{
     AppSettings, AttachmentInput, BistreError, BistreResult, DiagnosticKey, EngineEvent,
     NodeRecord, NodeRole, StorageFileEntry,
 };
 
-use crate::events::{emit, note_write};
-use crate::live_voice::LiveVoiceSessionConfig;
 use crate::media::stt_billing::{
     reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
 };
-use crate::media_fallback::transcribe_ephemeral_wav;
-use crate::off_worker::blocking;
-use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
-use crate::{BoxFuture, InProcessEngine, attachments, providers, storage_files};
+use crate::{
+    events::{emit, note_write},
+    live_voice::LiveVoiceSessionConfig,
+};
+use crate::{
+    media_fallback::transcribe_ephemeral_wav,
+    off_worker::blocking,
+    voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy},
+    {BoxFuture, InProcessEngine, attachments, providers, storage_files},
+};
 
 impl InProcessEngine {
     pub(crate) fn get_provider_api_keys_inner(

@@ -1,18 +1,20 @@
 //! Runtime `agentskills.io` agent tools (`skill_unload`, `skill_search`, `skill_resource`).
 
-use std::collections::HashMap;
-use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::HashMap,
+    io::Read as _,
+    path::{Component, Path, PathBuf},
+};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, file_link_count, open_confined};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SkillStateEntry};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
 
-use crate::platform::path_policy::canonicalize_norm;
-
-use crate::tools::ToolExecutionOutput;
-use crate::tools::secret_paths::is_forbidden_secret_path;
+use crate::{
+    platform::path_policy::canonicalize_norm,
+    tools::{ToolExecutionOutput, secret_paths::is_forbidden_secret_path},
+};
 
 use super::{
     KV_THREAD_UNLOADED_PREFIX, MAX_SKILL_RESOURCE_BYTES, list_skills_state, load_kv_json,
@@ -54,7 +56,7 @@ fn req_arg<'a>(args: &'a Value, key: &str, detail: &str) -> BistreResult<&'a str
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, detail))
+        .ok_or_else(|| crate::tool_spill::err_invalid(detail))
 }
 
 /// Ephemeral-overlay `skill_unload(slug)`: marks a skill unloaded for `thread_id` without
@@ -117,14 +119,14 @@ pub(crate) fn dispatch_skill_resource(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let home = crate::rules::resolve_user_home_dir();
+    let h = crate::rules::resolve_user_home_dir();
     dispatch_skill_resource_with_home(
         storage,
         data_dir,
         workspace_roots,
         thread_id,
         args,
-        home.as_deref(),
+        h.as_deref(),
     )
 }
 
@@ -139,7 +141,7 @@ pub(crate) fn dispatch_skill_resource_with_home(
 ) -> BistreResult<ToolExecutionOutput> {
     let slug = req_arg(args, "slug", "skill_slug_empty")?;
     let rel_path = req_arg(args, "rel_path", "skill_rel_path")?;
-    let denied = |detail| BistreError::with_detail(DiagnosticKey::ToolPathDenied, detail);
+    let denied = |detail| crate::tool_spill::err_path_denied(detail);
     if is_forbidden_secret_path(rel_path) {
         return Err(denied("skill_resource_secret_denied"));
     }
@@ -151,9 +153,7 @@ pub(crate) fn dispatch_skill_resource_with_home(
     };
     let states = ctx.list_states(thread_id)?;
     let (skills_base, skill_dir_name) = resolve_allowed_skill_for_slug(&ctx, &states, slug)?
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "skill_not_found")
-        })?;
+        .ok_or_else(|| crate::tool_spill::err_not_found("skill_not_found"))?;
     let confined_rel = skill_dir_name.join(rel_path);
     let (file, verified_rel) = open_confined(&skills_base, &confined_rel, ConfinedOpen::Read)
         .map_err(|_| denied("skill_resource_denied"))?;
@@ -168,9 +168,7 @@ pub(crate) fn dispatch_skill_resource_with_home(
     let mut raw = Vec::new();
     file.take(MAX_SKILL_RESOURCE_BYTES)
         .read_to_end(&mut raw)
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::StorageIoError, "skill_resource_read")
-        })?;
+        .map_err(|_| crate::tool_spill::err_io("skill_resource_read"))?;
     Ok(ToolExecutionOutput::readonly(
         "skill_resource",
         format!("Read {slug}/{rel_path}"),
@@ -265,8 +263,7 @@ pub(crate) fn dispatch_skill_load_with_home(
             return load_verified_skill_output(&skills_base, &skill_file, raw_target);
         }
         if raw_target.starts_with("user:") && !crate::rules::external_user_dirs_enabled(storage) {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::ToolPathDenied,
+            return Err(crate::tool_spill::err_path_denied(
                 "external_user_dirs_disabled",
             ));
         }
@@ -298,10 +295,7 @@ fn is_skill_model_invocable(state: &SkillStateEntry) -> bool {
 }
 
 fn skill_policy_denied() -> BistreError {
-    BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
-        "skill_disabled_or_manual_only",
-    )
+    crate::tool_spill::err_path_denied("skill_disabled_or_manual_only")
 }
 
 fn load_verified_skill_output(
@@ -373,8 +367,7 @@ fn load_allowed_skill_by_path(
             None => {}
         }
     }
-    Err(BistreError::with_detail(
-        DiagnosticKey::ToolPathDenied,
+    Err(crate::tool_spill::err_path_denied(
         "skill_outside_workspace",
     ))
 }

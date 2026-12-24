@@ -12,10 +12,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::events::emit;
-use crate::tools::ToolExecutionOutput;
-use crate::turn_context::utc_now_unix_ms;
+use crate::{
+    agent_tools::{ActiveToolCatalog, ToolPermission},
+    events::emit,
+    tools::ToolExecutionOutput,
+    turn_context::utc_now_unix_ms,
+};
 
 /// The tool that closes the goal.
 pub const GOAL_COMPLETE: &str = "goal_complete";
@@ -125,12 +127,12 @@ pub fn load(storage: &StorageHandle, thread_id: &str) -> BistreResult<Option<Thr
     };
     serde_json::from_str(&raw)
         .map(Some)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "goal_decode"))
+        .map_err(|_| crate::tool_spill::err_invalid("goal_decode"))
 }
 
 fn save(storage: &StorageHandle, thread_id: &str, goal: &ThreadGoal) -> BistreResult<()> {
-    let encoded = serde_json::to_string(goal)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "goal_encode"))?;
+    let encoded =
+        serde_json::to_string(goal).map_err(|_| crate::tool_spill::err_internal("goal_encode"))?;
     storage.set_kv_meta(key(thread_id), encoded)
 }
 

@@ -26,11 +26,12 @@ use super::pcm_audio::{
     AUDIO_TOKENS_PER_SECOND, audio_duration_to_tokens, estimate_audio_duration_ms,
     parse_pcm_sample_rate_hz,
 };
-use crate::credentials::{KeyRing, is_key_failover_status, resolve_base_url};
-use crate::custom_headers::CustomHeader;
 pub(crate) use crate::live_voice::LiveVoiceManager;
-use crate::providers::AuthMode;
-use crate::registry::ModelRates;
+use crate::{
+    credentials::{KeyRing, is_key_failover_status, resolve_base_url},
+    custom_headers::CustomHeader,
+};
+use crate::{providers::AuthMode, registry::ModelRates};
 
 const MAX_TTS_TEXT_CHARS: usize = 8_000;
 const MAX_TTS_AUDIO_BYTES: usize = 24 * 1024 * 1024;
@@ -183,9 +184,7 @@ async fn post_tts_with_rotation(
             .timeout(TTS_REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_connect")
-            })?;
+            .map_err(|_| crate::tool_spill::err_provider("tts_connect"))?;
         let status = resp.status().as_u16();
         if is_key_failover_status(status) && idx + 1 < slots.len() {
             continue;
@@ -200,14 +199,12 @@ async fn post_tts_with_rotation(
             crate::http_clients::read_body_capped(
                 resp,
                 max_bytes,
-                BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_read"),
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "tts_audio_too_large"),
+                crate::tool_spill::err_stream("tts_read"),
+                crate::tool_spill::err_invalid("tts_audio_too_large"),
             ),
         )
         .await
-        .map_err(|_| {
-            BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_read_timeout")
-        })?;
+        .map_err(|_| crate::tool_spill::err_stream("tts_read_timeout"))?;
     }
     Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
 }
@@ -301,17 +298,7 @@ async fn synthesize_gemini_tts(
     let model_slug = clean_model.strip_prefix("models/").unwrap_or(clean_model);
     let root = ProviderDialect::GoogleGemini.api_root(base);
     let url = format!("{root}/v1beta/models/{model_slug}:generateContent");
-    let body = json!({
-        "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": { "voiceName": voice_name }
-                }
-            }
-        }
-    });
+    let body = json!({ "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }], "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } } });
     let raw_json = post_tts_with_rotation(
         http,
         &url,
@@ -322,18 +309,16 @@ async fn synthesize_gemini_tts(
         MAX_TTS_AUDIO_BYTES.saturating_mul(2),
     )
     .await?;
-    let payload: Value = serde_json::from_slice(&raw_json).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::ProviderStreamInterrupted, "tts_json")
-    })?;
+    let payload: Value =
+        serde_json::from_slice(&raw_json).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
     let inline = payload
         .pointer("/candidates/0/content/parts/0/inlineData")
         .or_else(|| payload.pointer("/candidates/0/content/parts/0/inline_data"))
-        .ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_no_audio")
-        })?;
-    let b64 = inline.get("data").and_then(Value::as_str).ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_no_data")
-    })?;
+        .ok_or_else(|| crate::tool_spill::err_provider("tts_no_audio"))?;
+    let b64 = inline
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| crate::tool_spill::err_provider("tts_no_data"))?;
     let mime = inline
         .get("mimeType")
         .or_else(|| inline.get("mime_type"))
@@ -341,7 +326,7 @@ async fn synthesize_gemini_tts(
         .unwrap_or("audio/L16;rate=24000");
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "tts_b64"))?;
+        .map_err(|_| crate::tool_spill::err_provider("tts_b64"))?;
     if raw.is_empty() {
         return Err(crate::tool_spill::err_provider("tts_empty_audio"));
     }

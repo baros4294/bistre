@@ -418,26 +418,9 @@ pub(crate) async fn dispatch_with_progress(
         .await;
     }
     if call.name == "subagent_control" {
-        use crate::agent::subagent::control::{ControlActor, control_subagent};
-        let req: bistre_protocol::SubagentControlRequest = serde_json::from_value(args.clone())
-            .map_err(|_| crate::tool_spill::err_invalid("invalid_subagent_control"))?;
-        let actor = ControlActor::Parent { thread_id, run_id };
-        let res = control_subagent(
-            storage,
-            events_tx,
-            &services.subagent_registry,
-            &services.bg_tasks,
-            actor,
-            &req,
-        )?;
-        let out = serde_json::to_string_pretty(&res).unwrap_or_else(|_| res.message.clone());
-        return Ok(ToolExecutionOutput::simple(
-            "subagent_control",
-            ToolRiskTier::Tier1ReversibleEdit,
-            res.ok,
-            res.message,
-            out,
-        ));
+        return crate::agent::subagent::control::dispatch_subagent_control_tool(
+            storage, services, events_tx, helper, catalog, thread_id, run_id, args,
+        );
     }
     if call.name == "task_control" {
         return crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args)

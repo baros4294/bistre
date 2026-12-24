@@ -3,10 +3,12 @@
 //! `resultType` / Multi Round-Trip Requests (`MRTR`), bounded tool discovery, and the per-server
 //! HTTP era cache with init locks and auth epochs.
 
-use std::collections::{BTreeMap, HashMap};
-use std::ops::RangeInclusive;
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::RangeInclusive,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use serde_json::{Map, Value, json};
@@ -217,6 +219,10 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
     Some(code)
 }
 
+fn mcp_err(detail: impl Into<String>) -> BistreError {
+    crate::tool_spill::err_mcp(detail)
+}
+
 /// Classifies the answer to a `server/discover` probe (MCP `2026-07-28` versioning).
 pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> {
     let err = match answer {
@@ -224,7 +230,7 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
             let supported = resp
                 .pointer("/result/supportedVersions")
                 .and_then(Value::as_array)
-                .ok_or_else(|| crate::tool_spill::err_mcp("mcp_discover_no_versions"))?;
+                .ok_or_else(|| mcp_err("mcp_discover_no_versions"))?;
             if supported
                 .iter()
                 .any(|v| v.as_str() == Some(MCP_PROTOCOL_2026))
@@ -232,13 +238,10 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
                 return Ok(ProbeVerdict::Modern);
             }
             let list: Vec<&str> = supported.iter().filter_map(Value::as_str).collect();
-            return Err(BistreError::with_detail(
-                DiagnosticKey::McpRequestFailed,
-                format!(
-                    "mcp_protocol_unsupported;reason={}",
-                    crate::finish::sanitize_reason(&list.join(","))
-                ),
-            ));
+            return Err(mcp_err(format!(
+                "mcp_protocol_unsupported;reason={}",
+                crate::finish::sanitize_reason(&list.join(","))
+            )));
         }
         Err(err) => err,
     };
@@ -304,13 +307,11 @@ pub(crate) fn take_tools_page(
 
 /// The `result` of a JSON-RPC answer, accepted only when complete (`resultType` absent or `"complete"`).
 pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
-    let result = resp.get("result").ok_or_else(|| {
-        BistreError::with_detail(DiagnosticKey::McpRequestFailed, "mcp_no_result")
-    })?;
+    let result = resp.get("result").ok_or_else(|| mcp_err("mcp_no_result"))?;
     match result.get("resultType").and_then(Value::as_str) {
         None | Some("complete") => Ok(result),
-        Some("input_required") => Err(crate::tool_spill::err_mcp("mcp_input_required")),
-        Some(_) => Err(crate::tool_spill::err_mcp("mcp_result_type_unknown")),
+        Some("input_required") => Err(mcp_err("mcp_input_required")),
+        Some(_) => Err(mcp_err("mcp_result_type_unknown")),
     }
 }
 
@@ -406,12 +407,11 @@ pub(crate) fn forget_http_era(key: &str) {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key);
 }
 
-/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
-pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
+fn forget_http_eras_where(pred: impl Fn(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
     let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
     let gone: Vec<String> = map
         .iter()
-        .filter(|(_, v)| v.server_id == server_id)
+        .filter(|(k, v)| pred(k, v))
         .map(|(k, _)| k.clone())
         .collect();
     gone.into_iter()
@@ -419,19 +419,16 @@ pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpE
         .collect()
 }
 
+/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
+pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
+    forget_http_eras_where(|_, v| v.server_id == server_id)
+}
+
 /// Forgets the eras of servers whose key is not in `kept` and returns them so legacy sessions close.
 pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
     kept: Option<&std::collections::HashSet<String, S>>,
 ) -> Vec<(String, HttpEra)> {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    let gone: Vec<String> = map
-        .keys()
-        .filter(|k| kept.is_none_or(|keep| !keep.contains(*k)))
-        .cloned()
-        .collect();
-    gone.into_iter()
-        .filter_map(|k| map.remove(&k).map(|e| (k, e.era)))
-        .collect()
+    forget_http_eras_where(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
 }
 
 #[cfg(test)]

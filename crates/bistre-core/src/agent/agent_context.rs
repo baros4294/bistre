@@ -10,8 +10,10 @@ use bistre_protocol::{
 use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
-use crate::skills;
-use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
+use crate::{
+    skills,
+    tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep},
+};
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
 
@@ -90,9 +92,8 @@ pub(crate) fn build_web_search_url(endpoint: &str, encoded_query: &str) -> Bistr
             "https://html.duckduckgo.com/html/?q={encoded_query}"
         ));
     }
-    let parsed = reqwest::Url::parse(clean).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_search_endpoint")
-    })?;
+    let parsed = reqwest::Url::parse(clean)
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_search_endpoint"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(crate::tool_spill::err_invalid("invalid_search_endpoint"));
     }

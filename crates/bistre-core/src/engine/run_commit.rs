@@ -148,18 +148,8 @@ fn build_assistant_meta_json(
         && res.tool_calls.is_empty()
         && res.media.is_empty()
         && !res.thinking_text.trim().is_empty();
-    let mut meta_obj = serde_json::json!({
-        "provider_id": args.provider.id,
-        "provider_name": args.provider.name,
-        "icon_slug": args.provider.icon_slug,
-        "model_id": args.model,
-        "request_id": args.request_id,
-        "cancelled": res.cancelled,
-        "interrupted": res.interrupted || thinking_only_stop,
-        "truncated": truncated,
-        "run_id": args.run_id,
-        "origin": args.origin,
-    });
+    let interrupted = res.interrupted || thinking_only_stop;
+    let mut meta_obj = serde_json::json!({ "provider_id": args.provider.id, "provider_name": args.provider.name, "icon_slug": args.provider.icon_slug, "model_id": args.model, "request_id": args.request_id, "cancelled": res.cancelled, "interrupted": interrupted, "truncated": truncated, "run_id": args.run_id, "origin": args.origin });
     let mut written_media = Vec::new();
     if let Some(map) = meta_obj.as_object_mut() {
         providers::insert_stream_usage_meta(

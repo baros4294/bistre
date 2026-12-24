@@ -1,20 +1,25 @@
 //! Ownership enforcement tests for `subagent_control` (`ControlActor::Parent` vs `ControlActor::User`).
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bistre_protocol::{
-    DiagnosticKey, NodeRole, SubagentControlAction, SubagentControlRequest, SubagentInspectMode,
-    ThreadMode, UnattendedPolicy,
+    DiagnosticKey, NodeRole, ProviderDialect, SubagentControlAction, SubagentControlRequest,
+    SubagentInspectMode, ThreadMode, UnattendedPolicy,
 };
 use bistre_storage::{CreateAgentRunParams, StorageHandle};
 use tokio::sync::broadcast;
 
+use crate::agent::agent_tools::ActiveToolCatalog;
 use crate::agent::subagent::control::{ControlActor, SubagentRuntimeRegistry, control_subagent};
+use crate::agent::subagent::runtime::SubagentResumeEnv;
 use crate::bg_tasks::BackgroundTaskManager;
 use crate::egress_tests::{TestResult, chat_reply, diagnostics_until_finished, local_chat};
-use crate::test_support::{MockServer, Scripted};
+use crate::test_support::{MockServer, Scripted, provider as test_provider};
 
 struct OwnershipFixture {
-    _dir: tempfile::TempDir,
-    storage: std::sync::Arc<StorageHandle>,
+    dir: tempfile::TempDir,
+    storage: Arc<StorageHandle>,
     events_tx: broadcast::Sender<bistre_protocol::EngineEvent>,
     registry: SubagentRuntimeRegistry,
     bg_tasks: BackgroundTaskManager,
@@ -90,7 +95,7 @@ fn setup_fixture() -> Result<OwnershipFixture, Box<dyn std::error::Error>> {
     )?;
 
     Ok(OwnershipFixture {
-        _dir: dir,
+        dir,
         storage,
         events_tx,
         registry,
@@ -125,8 +130,31 @@ fn all_actions() -> [SubagentControlAction; 4] {
     ]
 }
 
-#[test]
-fn parent_can_control_direct_child_and_grandchild_in_same_thread() -> TestResult {
+fn dummy_resume_env(
+    fx: &OwnershipFixture,
+) -> Result<SubagentResumeEnv, Box<dyn std::error::Error>> {
+    let engine_dir = fx.dir.path().join("resume_engine");
+    std::fs::create_dir_all(&engine_dir)?;
+    let engine = crate::InProcessEngine::open_for_test(
+        &engine_dir,
+        crate::http_clients::provider_client()?,
+    )?;
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    Ok(SubagentResumeEnv {
+        storage: Arc::clone(&fx.storage),
+        services,
+        events_tx: fx.events_tx.clone(),
+        provider: test_provider(ProviderDialect::CustomOpenAi, "http://127.0.0.1:1"),
+        keys: crate::credentials::KeyRing::default(),
+        model: "mock-model".to_owned(),
+        catalog: ActiveToolCatalog::default(),
+        parent_cancel_flag: Arc::new(AtomicBool::new(true)),
+    })
+}
+
+#[tokio::test]
+async fn parent_can_control_direct_child_and_grandchild_in_same_thread() -> TestResult {
     let fx = setup_fixture()?;
     let actor = ControlActor::Parent {
         thread_id: &fx.thread_a,
@@ -134,11 +162,15 @@ fn parent_can_control_direct_child_and_grandchild_in_same_thread() -> TestResult
     };
     for target in [&fx.child_a, &fx.grandchild_a] {
         for action in all_actions() {
+            let resume_env = (action == SubagentControlAction::Continue)
+                .then(|| dummy_resume_env(&fx))
+                .transpose()?;
             let res = control_subagent(
                 &fx.storage,
                 &fx.events_tx,
                 &fx.registry,
                 &fx.bg_tasks,
+                resume_env,
                 actor,
                 &control_request(target, action),
             )?;
@@ -162,6 +194,7 @@ fn parent_cannot_control_foreign_thread_sibling_or_top_level_runs() -> TestResul
                 &fx.events_tx,
                 &fx.registry,
                 &fx.bg_tasks,
+                None,
                 actor,
                 &control_request(target, action),
             )
@@ -173,15 +206,19 @@ fn parent_cannot_control_foreign_thread_sibling_or_top_level_runs() -> TestResul
     Ok(())
 }
 
-#[test]
-fn user_actor_can_still_control_subagent_across_threads() -> TestResult {
+#[tokio::test]
+async fn user_actor_can_still_control_subagent_across_threads() -> TestResult {
     let fx = setup_fixture()?;
     for action in all_actions() {
+        let resume_env = (action == SubagentControlAction::Continue)
+            .then(|| dummy_resume_env(&fx))
+            .transpose()?;
         let res = control_subagent(
             &fx.storage,
             &fx.events_tx,
             &fx.registry,
             &fx.bg_tasks,
+            resume_env,
             ControlActor::User,
             &control_request(&fx.child_b, action),
         )?;
@@ -226,7 +263,7 @@ async fn configure_thread_for_mock_server(
     let provider = engine
         .create_provider(
             "Mock".to_owned(),
-            bistre_protocol::ProviderDialect::CustomOpenAi,
+            ProviderDialect::CustomOpenAi,
             format!("{}/v1", server.base()),
             "test-chat-model".to_owned(),
             "openai".to_owned(),

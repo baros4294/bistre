@@ -13,11 +13,12 @@ use std::sync::atomic::Ordering;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
+pub(crate) use crate::harness_recovery::map_agent_run_row;
 use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason FROM agent_runs";
+pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
 pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -70,6 +71,9 @@ pub struct AgentRunUpdate {
     pub worktree_owner: Option<Option<String>>,
     pub held_by: Option<Option<String>>,
     pub stop_reason: Option<Option<String>>,
+    pub base_commit_sha: Option<Option<String>>,
+    pub conflict_diff: Option<Option<String>>,
+    pub profile_name: Option<Option<String>>,
 }
 
 impl StorageHandle {
@@ -100,6 +104,9 @@ impl StorageHandle {
             worktree_owner: None,
             held_by: None,
             stop_reason: None,
+            base_commit_sha: None,
+            conflict_diff: None,
+            profile_name: None,
         };
         self.write(move |conn| {
             exec_cached(
@@ -143,13 +150,8 @@ impl StorageHandle {
     ) -> BistreResult<AgentRunRecord> {
         let now = now_unix_ms();
         self.write_tx(move |tx| {
-            let existing = crate::query_opt(
-                tx,
-                &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-                [&run_id],
-                map_agent_run_row,
-            )?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let existing = load_agent_run(tx, &run_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
 
             let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
                 || matches!(
@@ -172,12 +174,7 @@ impl StorageHandle {
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
         let conn = self.open_reader()?;
-        let mut run = crate::query_opt(
-            &conn,
-            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-            [run_id],
-            map_agent_run_row,
-        )?;
+        let mut run = load_agent_run(&conn, run_id)?;
         if let Some(ref mut rec) = run {
             crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
         }
@@ -210,14 +207,11 @@ impl StorageHandle {
 
     /// Marks all `running` or `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout.
     pub fn mark_active_runs_sleep_paused(&self) -> BistreResult<u32> {
-        self.write(move |conn| {
-            let changed = exec_cached(
-                conn,
-                "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')",
-                [now_unix_ms()],
-            )?;
-            Ok(u32::try_from(changed).unwrap_or(u32::MAX))
-        })
+        let now = now_unix_ms();
+        let sql = "UPDATE agent_runs SET status = 'sleep_paused', last_heartbeat_ms = ?1, updated_at_ms = ?1 WHERE status IN ('running', 'backoff_wait')";
+        self.write(
+            move |conn| Ok(u32::try_from(exec_cached(conn, sql, [now])?).unwrap_or(u32::MAX)),
+        )
     }
 
     /// Records a journaled execution step with deterministic idempotency key.
@@ -284,12 +278,8 @@ impl StorageHandle {
 
     /// Lists all steps for an `agent_runs` execution in order.
     pub fn list_run_steps(&self, run_id: &str) -> BistreResult<Vec<RunStepRecord>> {
-        crate::query_all(
-            &*self.open_reader()?,
-            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE run_id = ?1 ORDER BY step_index ASC, created_at_ms ASC",
-            [run_id],
-            map_run_step_row,
-        )
+        let sql = "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE run_id = ?1 ORDER BY step_index ASC, created_at_ms ASC";
+        crate::query_all(&*self.open_reader()?, sql, [run_id], map_run_step_row)
     }
 
     /// Enqueues a mid-stream user steering or follow-up message persisted in SQLite WAL.
@@ -439,32 +429,9 @@ impl StorageHandle {
     }
 }
 
-pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentRunRecord> {
-    Ok(AgentRunRecord {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        parent_run_id: row.get(2)?,
-        root_node_id: row.get(3)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(4)?),
-        status: RunStatus::parse(&row.get::<_, String>(5)?),
-        step_index: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
-        max_steps: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(40),
-        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(8)?),
-        worktree_path: row.get(9)?,
-        retry_after_ms: row.get(10)?,
-        last_heartbeat_ms: row.get(11)?,
-        partial_text_buffer: row.get(12)?,
-        partial_thinking_buffer: row.get(13)?,
-        cost_micros: MoneyMicros::from_micros(row.get::<_, i64>(14)?),
-        error_key: row.get(15)?,
-        created_at_ms: row.get(16)?,
-        updated_at_ms: row.get(17)?,
-        spawn_depth: u32::try_from(row.get::<_, i64>(18).unwrap_or(0)).unwrap_or(0),
-        sub_run_id: row.get(19)?,
-        worktree_owner: row.get(20)?,
-        held_by: row.get(21)?,
-        stop_reason: row.get(22)?,
-    })
+fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRecord>> {
+    let sql = format!("{AGENT_RUN_SELECT} WHERE id = ?1");
+    crate::query_opt(conn, &sql, [id], map_agent_run_row)
 }
 
 fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {

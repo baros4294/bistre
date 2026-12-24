@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult};
 use serde_json::{Value, json};
 
 use crate::mcp_era::complete_result;
@@ -25,7 +25,7 @@ const MAX_POLL: Duration = Duration::from_secs(10);
 const MAX_TASK_ID_CHARS: usize = 256;
 
 fn task_error(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::McpRequestFailed, detail)
+    crate::tool_spill::err_mcp(detail)
 }
 
 /// How a `tools/call` was answered.

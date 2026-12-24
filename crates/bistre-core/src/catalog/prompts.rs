@@ -107,7 +107,7 @@ pub(crate) async fn dispatch_prompt_rpc(
     method: &str,
     params: serde_json::Value,
 ) -> BistreResult<serde_json::Value> {
-    let enc = |_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode");
+    let enc = |_| crate::tool_spill::err_internal("rpc_encode");
     match method {
         "list_prompt_templates" => {
             let (scope, include_hidden) =

@@ -1,17 +1,18 @@
 //! Static-prefix MCP tool dispatch (`mcp_schema` + `mcp_call`) so deferred MCP tools remain
 //! callable without mutating `ActiveToolCatalog::canonical_schemas` mid-thread (`3B-P0-1`, `D2-2`).
 
-use std::collections::HashMap;
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use serde_json::{Value, json};
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
-use crate::context_breakdown::{McpServerUsage, McpToolUsage};
-use crate::engine_runs::StreamServices;
-use crate::mcp::{McpCallRequest, McpServerConfig};
-use crate::tools::ToolExecutionOutput;
+use crate::{
+    agent_tools::{ActiveToolCatalog, ToolPermission},
+    context_breakdown::{McpServerUsage, McpToolUsage},
+    engine_runs::StreamServices,
+    mcp::{McpCallRequest, McpServerConfig},
+    tools::ToolExecutionOutput,
+};
 
 /// Permission key for a whole MCP server in `agent.tool_permissions`.
 pub(crate) fn mcp_server_permission_key(server_id: &str) -> String {
@@ -73,7 +74,7 @@ fn trimmed_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn unknown_mcp_tool() -> BistreError {
-    BistreError::with_detail(DiagnosticKey::StorageNotFound, "unknown_mcp_tool")
+    crate::tool_spill::err_not_found("unknown_mcp_tool")
 }
 
 /// Inspects a deferred (or direct) MCP tool's sanitized schema by exposed wire name or
@@ -209,17 +210,16 @@ pub(crate) async fn invoke_mcp_tool(
     let out =
         crate::mcp::call_mcp_tool_rich_with_vault(&services.mcp_http, srv, &services.vault, &req)
             .await?;
-    Ok(ToolExecutionOutput {
-        tool_name: tool_label.to_owned(),
-        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
-        ok: !out.is_error,
-        summary: format!("{} ({})", remote_name, srv.name),
-        output_text: crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
-        diff_text: None,
-        checkpoint_id: None,
-        duration_ms: i64::try_from(started.elapsed().as_millis()).unwrap_or(0),
-        media_attachments: out.media_attachments,
-    })
+    let mut res = ToolExecutionOutput::simple(
+        tool_label,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        !out.is_error,
+        format!("{} ({})", remote_name, srv.name),
+        crate::mcp_era::wrap_mcp_result(&srv.name, remote_name, &out.text),
+    )
+    .with_duration(started);
+    res.media_attachments = out.media_attachments;
+    Ok(res)
 }
 
 fn find_exposed_by_server_and_tool<'a>(

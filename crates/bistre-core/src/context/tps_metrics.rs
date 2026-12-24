@@ -212,56 +212,36 @@ pub(crate) fn insert_stream_usage_meta(
     } else {
         fallback_elapsed_ms
     };
-    let tps = compute_tps_breakdown(dialect, outcome);
-    map.insert(
-        "input_tokens".to_owned(),
-        Value::from(outcome.usage.input_tokens),
-    );
-    map.insert(
-        "output_tokens".to_owned(),
-        Value::from(outcome.usage.output_tokens),
-    );
-    map.insert(
-        "cached_input_tokens".to_owned(),
-        Value::from(outcome.usage.cached_input_tokens),
-    );
-    map.insert(
-        "cache_creation_input_tokens".to_owned(),
-        Value::from(outcome.usage.cache_creation_input_tokens),
-    );
-    map.insert(
-        "reasoning_tokens".to_owned(),
-        Value::from(outcome.usage.reasoning_tokens),
-    );
-    map.insert(
-        "first_token_ms".to_owned(),
-        Value::from(outcome.usage.first_token_ms),
-    );
-    map.insert(
-        "first_visible_ms".to_owned(),
-        Value::from(outcome.usage.first_visible_ms),
-    );
-    map.insert(
-        "usage_estimated".to_owned(),
-        Value::from(outcome.usage.usage_estimated),
-    );
-    map.insert(
-        "cost_micros".to_owned(),
-        Value::from(outcome.usage.estimated_cost_micros.as_micros()),
-    );
-    map.insert("cost_known".to_owned(), Value::from(cost_known));
-    map.insert("elapsed_ms".to_owned(), Value::from(elapsed_ms));
-    map.insert("decode_ms".to_owned(), Value::from(tps.effective_decode_ms));
-    map.insert("decode_tokens".to_owned(), Value::from(tps.decode_tokens));
-    map.insert("decode_tokens_net".to_owned(), Value::Bool(true));
-    map.insert(
-        "generated_output_tokens".to_owned(),
-        Value::from(tps.generated_output_tokens),
-    );
-    map.insert(
-        "output_chunks".to_owned(),
-        Value::from(tps.effective_chunks),
-    );
+    let (u, tps) = (&outcome.usage, compute_tps_breakdown(dialect, outcome));
+    for (k, v) in [
+        ("input_tokens", Value::from(u.input_tokens)),
+        ("output_tokens", Value::from(u.output_tokens)),
+        ("cached_input_tokens", Value::from(u.cached_input_tokens)),
+        (
+            "cache_creation_input_tokens",
+            Value::from(u.cache_creation_input_tokens),
+        ),
+        ("reasoning_tokens", Value::from(u.reasoning_tokens)),
+        ("first_token_ms", Value::from(u.first_token_ms)),
+        ("first_visible_ms", Value::from(u.first_visible_ms)),
+        ("usage_estimated", Value::from(u.usage_estimated)),
+        (
+            "cost_micros",
+            Value::from(u.estimated_cost_micros.as_micros()),
+        ),
+        ("cost_known", Value::from(cost_known)),
+        ("elapsed_ms", Value::from(elapsed_ms)),
+        ("decode_ms", Value::from(tps.effective_decode_ms)),
+        ("decode_tokens", Value::from(tps.decode_tokens)),
+        ("decode_tokens_net", Value::Bool(true)),
+        (
+            "generated_output_tokens",
+            Value::from(tps.generated_output_tokens),
+        ),
+        ("output_chunks", Value::from(tps.effective_chunks)),
+    ] {
+        map.insert(k.to_owned(), v);
+    }
 }
 
 #[cfg(test)]

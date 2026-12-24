@@ -5,11 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
 use serde_json::{Value, json};
 
-use crate::agent_tools::ActiveToolCatalog;
-use crate::tools::ToolExecutionOutput;
+use crate::{agent_tools::ActiveToolCatalog, tools::ToolExecutionOutput};
 
 /// Anthropic native BM25 tool search server tool version (`4B-3`).
 pub(crate) const ANTHROPIC_TOOL_SEARCH_BM25: &str = "tool_search_tool_bm25_20251119";
@@ -30,10 +29,7 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
     let mut keys: Vec<&String> = deferred.keys().collect();
     keys.sort_unstable();
     let mut out = Vec::with_capacity(keys.len().saturating_add(1));
-    out.push(json!({
-        "type": ANTHROPIC_TOOL_SEARCH_BM25,
-        "name": "tool_search",
-    }));
+    out.push(json!({ "type": ANTHROPIC_TOOL_SEARCH_BM25, "name": "tool_search" }));
     for key in keys {
         if let Some(schema) = deferred.get(key) {
             let name = schema.get("name").and_then(Value::as_str).unwrap_or(key);
@@ -45,12 +41,7 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
                 .get("parameters")
                 .cloned()
                 .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-            out.push(json!({
-                "name": name,
-                "description": description,
-                "input_schema": input_schema,
-                "defer_loading": true,
-            }));
+            out.push(json!({ "name": name, "description": description, "input_schema": input_schema, "defer_loading": true }));
         }
     }
     out
@@ -66,7 +57,7 @@ pub(crate) fn dispatch_mcp_search(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "mcp_search_query"))?;
+        .ok_or_else(|| crate::tool_spill::err_invalid("mcp_search_query"))?;
     let server_filter = args
         .get("server")
         .and_then(Value::as_str)
@@ -84,12 +75,9 @@ pub(crate) fn dispatch_mcp_search(
         .take(MAX_SEARCH_RESULTS)
         .filter_map(|(name, score)| {
             let schema = catalog.deferred_mcp_schemas.get(name.as_str())?;
-            Some(json!({
-                "tool_name": name,
-                "score": format!("{score:.2}"),
-                "description": schema.get("description").and_then(Value::as_str).unwrap_or(""),
-                "parameters": schema.get("parameters").cloned().unwrap_or_else(|| json!({})),
-            }))
+            let desc = schema.get("description").and_then(Value::as_str).unwrap_or("");
+            let params = schema.get("parameters").cloned().unwrap_or_else(|| json!({}));
+            Some(json!({ "tool_name": name, "score": format!("{score:.2}"), "description": desc, "parameters": params }))
         })
         .collect();
 

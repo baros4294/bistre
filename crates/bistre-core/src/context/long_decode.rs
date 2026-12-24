@@ -336,10 +336,7 @@ where
         && state.out.thinking_text.is_empty()
         && state.out.tool_calls.is_empty()
     {
-        return Err(bistre_protocol::BistreError::with_detail(
-            bistre_protocol::DiagnosticKey::ProviderStreamInterrupted,
-            "eof_before_output",
-        ));
+        return Err(crate::tool_spill::err_stream("eof_before_output"));
     }
     if bg_ctx.dialect == ProviderDialect::GoogleGemini && !disable_continuation {
         run_gemini_continuation_hops(

@@ -230,15 +230,17 @@ fn flush_pending_dangling(
             media_attachments: Vec::new(),
         };
         let meta_json = serde_json::json!({ "tool_result": &tool_result }).to_string();
-        out_nodes.push(NodeRecord {
-            id: format!("{}:did-not-run:{}", item.turn_id, tool_result.call_id),
-            thread_id: item.thread_id,
-            parent_id: Some(item.turn_id),
-            role: NodeRole::Tool,
-            content: TOOL_CALL_DID_NOT_RUN.to_owned(),
-            provider_meta_json: Some(meta_json),
-            created_at_ms: item.created_at_ms,
-        });
+        out_nodes.push(crate::events::make_node(
+            (
+                format!("{}:did-not-run:{}", item.turn_id, tool_result.call_id),
+                &item.thread_id,
+                Some(item.turn_id),
+            ),
+            NodeRole::Tool,
+            TOOL_CALL_DID_NOT_RUN.to_owned(),
+            Some(meta_json),
+            item.created_at_ms,
+        ));
         out_metas.push(ParsedTurnWireMeta {
             tool_result: Some(tool_result),
             ..ParsedTurnWireMeta::default()

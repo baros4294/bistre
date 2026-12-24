@@ -62,9 +62,10 @@ pub(crate) fn run_boot_housekeeping(
     preseeded_http: Option<&reqwest::Client>,
 ) -> BistreResult<Arc<registry::PricingRegistry>> {
     storage.release_all_wallet_reservations()?;
-    if let Err(err) = media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()) {
-        tracing::warn!(key = err.key.as_key(), "cut-off video jobs not booked");
-    }
+    crate::events::note_write(
+        "cut_off_video_jobs",
+        media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
+    );
     let pricing_auto_refresh = match storage.load_settings() {
         Ok(settings) => {
             power.update_policy(PowerLeasePolicy {
@@ -81,13 +82,10 @@ pub(crate) fn run_boot_housekeeping(
             false
         }
     };
-    if let Err(err) = ota_install::clear_finished_updates(dir, CORE_VERSION) {
-        tracing::warn!(
-            key = err.key.as_key(),
-            detail = err.detail_code.as_deref().unwrap_or(""),
-            "finished update files not cleared"
-        );
-    }
+    crate::events::note_write(
+        "clear_finished_updates",
+        ota_install::clear_finished_updates(dir, CORE_VERSION),
+    );
     crate::remote_cleanup::spawn_startup_drain(
         Arc::clone(storage),
         Arc::clone(vault),
@@ -124,13 +122,7 @@ pub(crate) fn recover_interrupted_on_boot(
 ) {
     let fault_tx = events_tx.clone();
     storage.set_integrity_fault_listener(Arc::new(move |err| {
-        crate::engine::events::emit(
-            &fault_tx,
-            bistre_protocol::EngineEvent::DiagnosticRaised {
-                key: err.key,
-                detail_code: err.detail_code.clone(),
-            },
-        );
+        crate::events::emit_diag(&fault_tx, err.key, err.detail_code.clone());
     }));
     match crate::durability::recover_interrupted_runs(storage, events_tx) {
         Ok(report) => {
