@@ -20,7 +20,6 @@ import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
-import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -116,72 +115,40 @@ void main() {
     },
   );
 
-  testWidgets(
-    'ActivityRowTap and StudioGoalSection expose expanded instead of toggled',
-    (tester) async {
-      await _withSemantics(tester, () async {
-        var open = false;
-        await pumpFresh(
-          tester,
-          StatefulBuilder(
-            builder: (_, setState) => Column(
-              children: [
-                ActivityRowTap(
-                  semanticsLabel: 'Tool step',
-                  expanded: open,
-                  onPressed: () => setState(() => open = !open),
-                  child: const Text('Tool step'),
-                ),
-                StudioGoalSection(
-                  goal: const EngineThreadGoal(
-                    objective: 'Ship semantics',
-                    verification: 'flutter test',
-                    completed: false,
-                  ),
-                  onClear: () async {},
-                ),
-              ],
-            ),
+  testWidgets('ActivityRowTap exposes expanded instead of toggled', (
+    tester,
+  ) async {
+    await _withSemantics(tester, () async {
+      var open = false;
+      await pumpFresh(
+        tester,
+        StatefulBuilder(
+          builder: (_, setState) => ActivityRowTap(
+            semanticsLabel: 'Tool step',
+            expanded: open,
+            onPressed: () => setState(() => open = !open),
+            child: const Text('Tool step'),
           ),
-        );
+        ),
+      );
 
-        final tapFinder = find.byType(ActivityRowTap);
-        expect(
-          _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
-          Tristate.isFalse,
-        );
-        expect(
-          _buttonDataOf(tester, tapFinder).flagsCollection.isToggled,
-          Tristate.none,
-        );
-        await tester.tap(tapFinder);
-        await tester.pumpAndSettle();
-        expect(
-          _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
-          Tristate.isTrue,
-        );
-
-        final goalFinder = find.ancestor(
-          of: find.text('Ship semantics'),
-          matching: find.byType(BistreInteractive),
-        );
-        expect(
-          _buttonDataOf(tester, goalFinder).flagsCollection.isExpanded,
-          Tristate.isFalse,
-        );
-        expect(
-          _buttonDataOf(tester, goalFinder).flagsCollection.isToggled,
-          Tristate.none,
-        );
-        await tester.tap(goalFinder);
-        await tester.pumpAndSettle();
-        expect(
-          _buttonDataOf(tester, goalFinder).flagsCollection.isExpanded,
-          Tristate.isTrue,
-        );
-      });
-    },
-  );
+      final tapFinder = find.byType(ActivityRowTap);
+      expect(
+        _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
+        Tristate.isFalse,
+      );
+      expect(
+        _buttonDataOf(tester, tapFinder).flagsCollection.isToggled,
+        Tristate.none,
+      );
+      await tester.tap(tapFinder);
+      await tester.pumpAndSettle();
+      expect(
+        _buttonDataOf(tester, tapFinder).flagsCollection.isExpanded,
+        Tristate.isTrue,
+      );
+    });
+  });
 
   testWidgets(
     'Code fold, DiagnosticLogCard, and BistreColorPickerButton expose expanded state',

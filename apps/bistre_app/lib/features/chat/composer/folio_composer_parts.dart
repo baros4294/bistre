@@ -25,11 +25,10 @@ export 'composer_slash_commands.dart'
 
 /// Bottom composer controls, measured rather than guessed (any locale, any text size). The
 /// first form that fits in one row wins:
-/// 0. full labels;
-/// 1. the context ring without its numbers (they stay in its hover card);
-/// 2. icon-only Tools and Live;
-/// 3. the short thinking label too;
-/// then two rows, or two rows on phones while a reply streams (Stop / Queue / Steer).
+/// 0. full labels and context ring numbers;
+/// 1. full labels and the context ring without its numbers (they stay in its hover card);
+/// 2. compact icon-only chips and the label-less ring, then two rows (or two rows on
+///    phones while a reply streams: Stop / Queue / Steer).
 /// Each form's width is measured whenever it is on screen and remembered for the current
 /// text size, locale, and reply state, so widening the window brings the fuller form back.
 class ComposerToolbar extends StatefulWidget {
@@ -44,7 +43,7 @@ class ComposerToolbar extends StatefulWidget {
   /// Anything that changes the controls' widths (text size, locale, streaming, which
   /// chips the model shows).
   final Object measureKey;
-  final List<Widget> Function(bool compact, bool shortThinking) leading;
+  final List<Widget> Function(bool compact) leading;
   final List<Widget> Function(bool compact) trailing;
   final Widget Function(bool compact) gauge;
 
@@ -53,8 +52,8 @@ class ComposerToolbar extends StatefulWidget {
 }
 
 class _ComposerToolbarState extends State<ComposerToolbar> {
-  /// Forms measured so far: full labels, the ring without numbers, icon-only Tools and Live.
-  static const int _measuredForms = 3;
+  /// Forms measured so far: full labels, then compact icon-only chips and label-less ring.
+  static const int _measuredForms = 2;
 
   /// Bound on remembered states (text size x locale x replying), cleared when exceeded.
   static const int _maxKeys = 8;
@@ -105,7 +104,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
         );
     return ComposerToolbarLayout(
       onMeasured: _onMeasured,
-      leading: wrap(widget.leading(compact, form >= 3)),
+      leading: wrap(widget.leading(compact)),
       gauge: widget.gauge(form >= 1),
       // Wraps (end-aligned) when even its own row is too narrow: Steer, Queue, and Stop
       // on a phone.
@@ -284,7 +283,6 @@ const _idleSpecs = [
 const _mentionSpecs = [
   ('@mount', L10nKey.composerMentionMountDesc, BistreUiIcon.folder),
   ('@file ', L10nKey.composerMentionFileDesc, BistreUiIcon.document),
-  ('@diff ', L10nKey.composerMentionDiffDesc, BistreUiIcon.code),
   ('@memory ', L10nKey.composerMentionMemoryDesc, BistreUiIcon.memory),
   ('@thread ', L10nKey.composerMentionThreadDesc, BistreUiIcon.chat),
   ('@mcp ', L10nKey.composerMentionMcpDesc, BistreUiIcon.server),
@@ -309,8 +307,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   final items = prefix == '/'
       ? <ComposerTriggerItem>[
           for (final (t, d, i) in [
-            ('/plan', L10nKey.composerSlashPlanDesc, BistreUiIcon.document),
-            ('/act', L10nKey.composerSlashBuildDesc, BistreUiIcon.code),
             ('/compact', L10nKey.composerSlashCompactDesc, BistreUiIcon.think),
             ('/tree', L10nKey.composerSlashTreeDesc, BistreUiIcon.branchTree),
             ('/diff', L10nKey.composerSlashDiffDesc, BistreUiIcon.code),

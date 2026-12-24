@@ -180,7 +180,12 @@ pub(crate) fn run_online_fts_repair(
 ) {
     if !crate::search::rebuild_stale_search_index(conn) {
         match enable_fts5_secure_delete(conn) {
-            Ok(status) => fts_repair.set_secure_delete_status(status),
+            Ok(status) => {
+                fts_repair.set_secure_delete_status(status);
+                if let Err(err) = crate::boot_snapshot::record_bootstrap_version_on(conn, status) {
+                    tracing::warn!(key = err.key.as_key(), "bootstrap_version persist failed");
+                }
+            }
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "FTS5 secure-delete re-apply failed");
             }
@@ -189,10 +194,8 @@ pub(crate) fn run_online_fts_repair(
         *repair_attempts = 0;
         match is_forensic_scrub_pending(conn) {
             Ok(true) => {
-                let mut g = lock_or_recover(scrub_deadline, "forensic_scrub_deadline");
-                if g.is_none() {
-                    *g = Some(Instant::now() + FORENSIC_SCRUB_COALESCE_DELAY);
-                }
+                lock_or_recover(scrub_deadline, "forensic_scrub_deadline")
+                    .get_or_insert_with(|| Instant::now() + FORENSIC_SCRUB_COALESCE_DELAY);
             }
             Ok(false) => {}
             Err(err) => tracing::warn!(

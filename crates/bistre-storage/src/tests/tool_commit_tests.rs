@@ -65,7 +65,7 @@ fn atomic_pre_and_post_dispatch_updates_tables_fts5_and_ring() -> TestRes {
         Some(ToolIntentState::Executing)
     );
 
-    let cursor_before = storage.latest_event_cursor()?;
+    let cursor_before = storage.latest_event_cursor()?.cursor;
     let before_post = storage.write_commit_count();
     let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
         run_id: run_id.clone(),
@@ -123,7 +123,7 @@ fn assert_post_dispatch_state(
             .map(|h| h.node_id.as_str()),
         Some(node_id)
     );
-    assert!(storage.latest_event_cursor()? > cursor_before);
+    assert!(storage.latest_event_cursor()?.cursor > cursor_before);
     let persisted = storage.read_engine_events_after(cursor_before, 10)?;
     assert!(matches!(
         persisted.first().map(|r| &r.event),
@@ -558,7 +558,7 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     let batch_at_cap = storage.recover_interrupted_runs_atomic(&[])?;
     assert_eq!(batch_at_cap.recovered_runs.len(), 1);
     assert_eq!(
-        storage.latest_event_cursor()?,
+        storage.latest_event_cursor()?.cursor,
         u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS)?
     );
     assert!(exists(&storage, 0)?);
@@ -574,7 +574,7 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     let batch_above_cap = storage.recover_interrupted_runs_atomic(&[])?;
     assert_eq!(batch_above_cap.recovered_runs.len(), 1);
     assert_eq!(
-        storage.latest_event_cursor()?,
+        storage.latest_event_cursor()?.cursor,
         u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS + 128)?
     );
     assert!(!exists(&storage, 128)?);

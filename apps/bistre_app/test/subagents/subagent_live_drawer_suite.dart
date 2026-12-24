@@ -7,11 +7,11 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
-import 'package:bistre_app/features/subagents/subagent_inspector_section.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
-import 'package:bistre_app/features/subagents/subagent_models.dart';
+import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -427,9 +427,7 @@ void registerSubagentLiveDrawerTests() {
 
       final l10n = await pumpThemed(
         t,
-        SingleChildScrollView(
-          child: SubagentInspectorSection(controller: ctrl, subagents: [run]),
-        ),
+        SingleChildScrollView(child: ChatInlineHelperStrip(controller: ctrl)),
         size: const Size(760, 760),
       );
       await pumpFrames(t, 4);

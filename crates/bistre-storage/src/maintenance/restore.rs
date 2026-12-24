@@ -18,7 +18,7 @@ use crate::durability::{
     verify_db_integrity,
 };
 use crate::schema::{
-    ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations_staged,
+    ensure_default_assistant_if_empty, ensure_default_workspace, run_migrations,
     run_reclaim_storage,
 };
 use crate::{
@@ -160,7 +160,7 @@ fn validate_and_migrate_staged(
         return Err(invalid_err("restore_not_bistre_db"));
     }
     verify_db_integrity(&conn, staged_path)?;
-    let _migrated = run_migrations_staged(&mut conn, staged_path)?;
+    let _migrated = run_migrations(&mut conn, staged_path, true)?;
     ensure_default_workspace(&conn)?;
     ensure_default_assistant_if_empty(&conn)?;
     for (key, value) in kv_overrides {
@@ -275,6 +275,10 @@ fn reopen_restored_writer(
     let mut fresh = open_configured_writer(db_path, false)?;
     verify_db_integrity(&fresh, db_path)?;
     crate::maintenance::post_boot::clear_clean_shutdown_on(&fresh)?;
+    crate::boot_snapshot::delete_kv_meta_on(
+        &fresh,
+        crate::boot_snapshot::KV_BOOTSTRAP_VERSION_KEY,
+    )?;
     crate::maintenance::post_boot::record_full_integrity_verified_on(&fresh, now_unix_ms())?;
     // Rebuild stale FTS5 indexes BEFORE enabling `secure-delete = 1` so rebuild never resets it.
     let fts_stale = search::rebuild_stale_search_index(&mut fresh);
