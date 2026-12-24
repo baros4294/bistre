@@ -251,5 +251,6 @@ pub(crate) fn rebuild_fts5_manifest_tx(tx: &mut Transaction<'_>) -> BistreResult
         tx.execute_batch(entry.create_triggers_sql)
             .map_err(map_sqlite_err)?;
     }
+    crate::boot_snapshot::delete_kv_meta_on(tx, crate::boot_snapshot::KV_BOOTSTRAP_VERSION_KEY)?;
     crate::boot_snapshot::delete_kv_meta_on(tx, "search.fts_stale")
 }
