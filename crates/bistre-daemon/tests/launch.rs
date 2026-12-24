@@ -2,12 +2,13 @@
 //! detached, talks to it, reuses it while it runs, and the daemon exits by itself once the
 //! app has left and no work is live.
 
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-use bistre_core::process_util::{desktop_host_command, spawn_contained};
+use bistre_core::process_util::{desktop_host_command, run_bounded, spawn_contained};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -289,5 +290,85 @@ async fn linux_stalled_secret_service_binds_ipc_before_start_wait() -> TestResul
         stdout_buf.contains("secret_service_timeout"),
         "expected secret_service_timeout detail in stdout: {stdout_buf}"
     );
+    Ok(())
+}
+
+async fn assert_cli_rejected_without_side_effects(exe: &Path, args: &[&str]) -> TestResult {
+    let xdg_dir = tempfile::tempdir()?;
+    let work_dir = tempfile::tempdir()?;
+
+    let mut cmd = desktop_host_command(exe);
+    cmd.args(args)
+        .current_dir(work_dir.path())
+        .env("XDG_DATA_HOME", xdg_dir.path())
+        .env("HOME", xdg_dir.path())
+        .env("LOCALAPPDATA", xdg_dir.path())
+        .env("USERPROFILE", xdg_dir.path());
+
+    let output = run_bounded(cmd, Duration::from_secs(5)).await?;
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "expected exit code 2 for args {args:?}, stdout={}, stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).trim().is_empty(),
+        "expected non-empty stderr for args {args:?}"
+    );
+    assert_eq!(
+        std::fs::symlink_metadata(xdg_dir.path().join("bistre"))
+            .err()
+            .map(|e| e.kind()),
+        Some(ErrorKind::NotFound),
+        "must not create XDG_DATA_HOME/bistre for args {args:?}"
+    );
+    assert_eq!(
+        std::fs::read_dir(work_dir.path())?.count(),
+        0,
+        "must not create files in working dir for args {args:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_rejects_malformed_data_dir() -> TestResult {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let valid_dir = tempfile::tempdir()?;
+    let valid_str = valid_dir.path().to_string_lossy().into_owned();
+
+    let cases: &[&[&str]] = &[
+        &["--health-check", "--data-dir"],
+        &["--stop", "--data-dir"],
+        &["--data-dir", "--health-check"],
+        &["--health-check", "--data-dir", ""],
+        &["--health-check", "--data-dir", "   "],
+        &["--data-dir", &valid_str, "--data-dir"],
+    ];
+    for args in cases {
+        assert_cli_rejected_without_side_effects(&exe, args).await?;
+    }
+    assert_eq!(
+        std::fs::read_dir(valid_dir.path())?.count(),
+        0,
+        "repeated --data-dir with missing value must not touch first valid dir"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_rejects_invalid_seed_synthetic() -> TestResult {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let cases: &[&[&str]] = &[
+        &["--seed-synthetic"],
+        &["--seed-synthetic", "--health-check"],
+        &["--seed-synthetic", "0"],
+        &["--seed-synthetic", "abc"],
+        &["--seed-synthetic", "-5"],
+    ];
+    for args in cases {
+        assert_cli_rejected_without_side_effects(&exe, args).await?;
+    }
     Ok(())
 }
