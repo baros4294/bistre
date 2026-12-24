@@ -132,92 +132,99 @@ class StorageExportImportSection extends StatelessWidget {
     if (p != null && p.isNotEmpty) await onPicked(p);
   }());
 
+  Widget _buildChatsRow(BistreLocalizationController l10n) {
+    final tr = l10n.t, c = controller;
+    return BistreSettingRow(
+      anchorKey: 'updates.export_chats',
+      label: tr(L10nKey.settingsStorageChatsDataLabel),
+      bottom: BistreActionBar(
+        secondary: [
+          for (final f in ChatExportFormat.values)
+            _btn(
+              tr(f.settingsKey),
+              c.activeThread == null
+                  ? null
+                  : () => _save(
+                      l10n,
+                      L10nKey.settingsStorageExportCurrent,
+                      'bistre-chat.${f.ext}',
+                      f.filterKey,
+                      '*.${f.ext}',
+                      (p) => c.exportCurrentThreadToFile(
+                        p,
+                        format: f.name,
+                        notifySuccess: false,
+                      ),
+                    ),
+            ),
+          _btn(
+            tr(L10nKey.settingsStorageExportAll),
+            () => _save(
+              l10n,
+              L10nKey.settingsStorageExportAll,
+              'bistre-chats.zip',
+              L10nKey.fileFilterZip,
+              '*.zip',
+              (p) => c.exportChatsZip(p, notifySuccess: false),
+            ),
+          ),
+          _btn(
+            tr(L10nKey.settingsStorageImportChats),
+            () => _pick(
+              l10n,
+              L10nKey.settingsStorageImportChats,
+              L10nKey.fileFilterZip,
+              '*.zip;*.json',
+              (p) => p.toLowerCase().endsWith('.zip')
+                  ? c.importChatsZip(p)
+                  : c.importThreadsFromFile(p),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettingsRow(BistreLocalizationController l10n) {
+    final tr = l10n.t, c = controller;
+    return BistreSettingRow(
+      anchorKey: 'updates.export_settings',
+      label: tr(L10nKey.settingsStorageSettingsDataLabel),
+      bottom: BistreActionBar(
+        secondary: [
+          _btn(
+            tr(L10nKey.settingsStorageExportSettings),
+            () => _save(
+              l10n,
+              L10nKey.settingsStorageExportSettings,
+              'bistre-settings.json',
+              L10nKey.fileFilterJson,
+              '*.json',
+              (p) => c.exportSettingsToFile(p, notifySuccess: false),
+            ),
+          ),
+          _btn(
+            tr(L10nKey.settingsStorageImportSettings),
+            () => _pick(
+              l10n,
+              L10nKey.settingsStorageImportSettings,
+              L10nKey.fileFilterJson,
+              '*.json',
+              c.importSettingsFromFile,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context), tr = l10n.t, c = controller;
+    final l10n = BistreLocalizations.of(context);
     return BistreSettingsSection(
-      title: tr(L10nKey.settingsStorageExportImportTitle),
-      subtitle: tr(L10nKey.settingsStorageExportImportHint),
-      children: [
-        BistreSettingRow(
-          anchorKey: 'updates.export_chats',
-          label: tr(L10nKey.settingsStorageChatsDataLabel),
-          bottom: BistreActionBar(
-            secondary: [
-              for (final f in ChatExportFormat.values)
-                _btn(
-                  tr(f.settingsKey),
-                  c.activeThread == null
-                      ? null
-                      : () => _save(
-                          l10n,
-                          L10nKey.settingsStorageExportCurrent,
-                          'bistre-chat.${f.ext}',
-                          f.filterKey,
-                          '*.${f.ext}',
-                          (p) => c.exportCurrentThreadToFile(
-                            p,
-                            format: f.name,
-                            notifySuccess: false,
-                          ),
-                        ),
-                ),
-              _btn(
-                tr(L10nKey.settingsStorageExportAll),
-                () => _save(
-                  l10n,
-                  L10nKey.settingsStorageExportAll,
-                  'bistre-chats.zip',
-                  L10nKey.fileFilterZip,
-                  '*.zip',
-                  (p) => c.exportChatsZip(p, notifySuccess: false),
-                ),
-              ),
-              _btn(
-                tr(L10nKey.settingsStorageImportChats),
-                () => _pick(
-                  l10n,
-                  L10nKey.settingsStorageImportChats,
-                  L10nKey.fileFilterZip,
-                  '*.zip;*.json',
-                  (p) => p.toLowerCase().endsWith('.zip')
-                      ? c.importChatsZip(p)
-                      : c.importThreadsFromFile(p),
-                ),
-              ),
-            ],
-          ),
-        ),
-        BistreSettingRow(
-          anchorKey: 'updates.export_settings',
-          label: tr(L10nKey.settingsStorageSettingsDataLabel),
-          bottom: BistreActionBar(
-            secondary: [
-              _btn(
-                tr(L10nKey.settingsStorageExportSettings),
-                () => _save(
-                  l10n,
-                  L10nKey.settingsStorageExportSettings,
-                  'bistre-settings.json',
-                  L10nKey.fileFilterJson,
-                  '*.json',
-                  (p) => c.exportSettingsToFile(p, notifySuccess: false),
-                ),
-              ),
-              _btn(
-                tr(L10nKey.settingsStorageImportSettings),
-                () => _pick(
-                  l10n,
-                  L10nKey.settingsStorageImportSettings,
-                  L10nKey.fileFilterJson,
-                  '*.json',
-                  c.importSettingsFromFile,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+      title: l10n.t(L10nKey.settingsStorageExportImportTitle),
+      subtitle: l10n.t(L10nKey.settingsStorageExportImportHint),
+      children: [_buildChatsRow(l10n), _buildSettingsRow(l10n)],
     );
   }
 }
