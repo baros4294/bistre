@@ -43,6 +43,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
   static const double _tilePadH = 9.0, _compactPadH = 5.0, _tileGap = 2.0;
   static final Map<Object, double> _widthCache = {};
 
+  /// Clears cached segment widths (e.g. after dynamic font loading in tests).
+  static void debugClearWidthCache() => _widthCache.clear();
+
   double _measureContentWidth(
     BistreSegmentedOption<T> opt,
     TextStyle style,

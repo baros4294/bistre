@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
@@ -41,6 +42,7 @@ Future<void> _warmSharedTestAssets() async {
 }
 
 void _resetIsolatedState() {
+  BistreSegmentedControl.debugClearWidthCache();
   HoverHint.resetOverlaySuppression();
   MarkdownFolioView.debugClearParseCache();
   InlineRichTextState.debugResetCacheStats();
