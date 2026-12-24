@@ -396,6 +396,43 @@ class CiSummaryTests(unittest.TestCase):
         self.assertTrue(out_file.is_file())
         self.assertIn("Rust Core & FFI", out_file.read_text(encoding="utf-8"))
 
+    def test_android_perf_summary_and_terminal_reporter_parsing(self) -> None:
+        perf_log = self.tmp / "android-perf.log"
+        perf_log.write_text(
+            "Android emulator perf environment: api=35 tag=default arch=x86_64 kvm=enabled\n"
+            "[--release AOT] android_perf: runs_ms=[780,710,735] median_total_time_ms=735 "
+            "total_pss_kb=98304 total_pss_mib=96.00\n"
+            "  [warn]  [--release AOT] android_cold_start_total_time  ############  735ms / budget 650ms\n"
+            "  [ok]  [--release AOT] android_total_pss_after_10s  ##########--  96MB / budget 110MB\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        rows = ci_summary.parse_perf_log(str(perf_log))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].status, "OVER")
+        self.assertEqual(rows[0].measured, "735 ms")
+        self.assertEqual(rows[0].budget, "650 ms")
+        self.assertEqual(rows[1].status, "OK")
+        self.assertEqual(rows[1].measured, "96 MB")
+
+        md, _, _ = ci_summary.dispatch(["android", "--perf-log", str(perf_log)])
+        self.assertIn("\u2713 PASS", md)
+        self.assertIn("Android Emulator Cold Start & Memory (`TOTAL PSS`)", md)
+        self.assertIn("`735 ms`", md)
+        self.assertIn("`96.00 MiB` (`98,304 KB`)", md)
+        self.assertIn("runs: 780 ms, 710 ms, 735 ms", md)
+        self.assertIn("KVM `enabled`", md)
+
+        ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("run-android-emulator-perf.sh", ci_yml)
+        self.assertIn("--target-platform android-x64", ci_yml)
+        self.assertIn("--perf-log \"${ci_dir}/android-perf.log\"", ci_yml)
+        self.assertIn("name: android-perf-measurements", ci_yml)
+
+        emu_script = (SCRIPTS_DIR / "run-android-emulator-perf.sh").read_text(encoding="utf-8")
+        self.assertIn("--android-report-only", emu_script)
+        self.assertIn("with-download-retry.sh", emu_script)
+
 
 class RenderReleaseNotesTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1874,7 +1911,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         step_marker = "      - name: Run Android Kotlin unit tests\n"
-        next_step = "      - name: Publish Android arm64 summary\n"
+        next_step = "\n      - name: "
         step_block = ci_yml.split(step_marker, 1)[1].split(next_step, 1)[0]
         self.assertNotIn("with-download-retry.sh", step_block)
         self.assertIn("MavenArtifactFetcher", step_block)
@@ -1970,8 +2007,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             REPO_ROOT / "apps" / "bistre_app" / "android" / "gradle" / "verification-metadata.xml"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("https://maven-central.storage-download.googleapis.com/maven2", root_gradle)
-        self.assertIn('includeModule("org.robolectric", "android-all-instrumented")', root_gradle)
+        google_mirror = "https://maven-central.storage-download.googleapis.com/maven2"
+        self.assertIn(google_mirror, root_gradle)
+        self.assertLess(root_gradle.index(google_mirror), root_gradle.index("mavenCentral"))
+        self.assertNotIn('excludeGroup("org.robolectric")', root_gradle)
         self.assertIn("stageRobolectricSdks", app_gradle)
         self.assertIn('"robolectric.dependency.dir"', app_gradle)
         self.assertIn('"robolectric.offline"', app_gradle)
