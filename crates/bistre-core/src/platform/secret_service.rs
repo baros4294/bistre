@@ -6,11 +6,7 @@
 
 #![cfg(target_os = "linux")]
 
-use std::collections::HashMap;
-use std::future::poll_fn;
-use std::path::Path;
-use std::pin::Pin;
-use std::time::Duration;
+use std::{collections::HashMap, future::poll_fn, path::Path, pin::Pin, time::Duration};
 
 use bistre_crypto::VaultKey;
 use bistre_protocol::BistreResult;
@@ -19,7 +15,10 @@ use zbus::{
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
-use super::{VAULT_PASSPHRASE_ENV, canonical_vault_dir_key, vault_err};
+use super::{
+    VAULT_PASSPHRASE_ENV, allow_secret_service_key_creation, canonical_vault_dir_key,
+    resolve_key_from_passphrase_or_ss, resolve_vault_key_inner, run_blocking_isolated, vault_err,
+};
 use crate::events::{debug_err as debug_vault_err, warn_err as warn_vault_err};
 
 pub(super) const SECRET_SERVICE_OP_TIMEOUT: Duration = Duration::from_millis(1_500);
@@ -30,13 +29,16 @@ pub(super) const SECRET_SERVICE_TIMEOUT_DETAIL: &str = "secret_service_timeout";
 
 const DEST: &str = "org.freedesktop.secrets";
 const SERVICE_PATH: &str = "/org/freedesktop/secrets";
-const DEFAULT_COLLECTION: &str = "/org/freedesktop/secrets/aliases/default";
+const DEFAULT_ALIAS: &str = "default";
+const DEFAULT_COLLECTION_LABEL: &str = "Default keyring";
 const SERVICE_IFACE: &str = "org.freedesktop.Secret.Service";
 const COLLECTION_IFACE: &str = "org.freedesktop.Secret.Collection";
 const ITEM_IFACE: &str = "org.freedesktop.Secret.Item";
 pub(super) const SECRET_CONTENT_TYPE: &str = "application/octet-stream";
 
 pub(super) type SecretPayload = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
+pub(super) type OutgoingSecret<'a> = (&'a OwnedObjectPath, &'a [u8], &'a [u8], &'a str);
+pub(super) type CreateItemRequest<'a> = (HashMap<&'a str, Value<'a>>, OutgoingSecret<'a>, bool);
 
 fn ss_err(msg: &str) -> zbus::Error {
     zbus::Error::Failure(msg.to_owned())
@@ -44,6 +46,36 @@ fn ss_err(msg: &str) -> zbus::Error {
 
 pub(super) fn is_prompt_path(path: &str) -> bool {
     !path.is_empty() && path != "/"
+}
+
+pub(super) fn parse_alias_collection(path: OwnedObjectPath) -> Option<OwnedObjectPath> {
+    is_prompt_path(path.as_str()).then_some(path)
+}
+
+pub(super) fn parse_prompt_object_path(value: OwnedValue) -> zbus::Result<OwnedObjectPath> {
+    let path = OwnedObjectPath::try_from(value)
+        .map_err(|_| ss_err("prompt completed without collection path"))?;
+    parse_alias_collection(path).ok_or_else(|| ss_err("prompt completed with root collection path"))
+}
+
+pub(super) fn create_item_request<'a>(
+    session: &'a OwnedObjectPath,
+    attrs: &HashMap<&'static str, &'a str>,
+    key: &'a VaultKey,
+) -> CreateItemRequest<'a> {
+    let props = HashMap::from([
+        (
+            "org.freedesktop.Secret.Item.Label",
+            Value::from("Bistre secret vault key"),
+        ),
+        (
+            "org.freedesktop.Secret.Item.Attributes",
+            Value::from(attrs.clone()),
+        ),
+    ]);
+    let payload: OutgoingSecret<'a> =
+        (session, &[], key.as_bytes().as_slice(), SECRET_CONTENT_TYPE);
+    (props, payload, true)
 }
 
 pub(super) fn parse_prompt_completed(dismissed: bool) -> zbus::Result<()> {
@@ -159,6 +191,10 @@ impl SecretServiceClient {
         zbus::Proxy::new(&self.conn, DEST, path, iface).await
     }
 
+    async fn service(&self) -> zbus::Result<zbus::Proxy<'_>> {
+        self.proxy(SERVICE_PATH, SERVICE_IFACE).await
+    }
+
     async fn close(self) {
         let fut = async {
             let p = self
@@ -174,9 +210,9 @@ impl SecretServiceClient {
         }
     }
 
-    async fn run_prompt(&self, prompt: &OwnedObjectPath) -> zbus::Result<()> {
+    async fn run_prompt(&self, prompt: &OwnedObjectPath) -> zbus::Result<OwnedValue> {
         if !is_prompt_path(prompt.as_str()) {
-            return Ok(());
+            return Err(ss_err("invalid prompt path"));
         }
         let proxy = self.proxy(prompt, "org.freedesktop.Secret.Prompt").await?;
         let mut completed = proxy.receive_signal("Completed").await?;
@@ -184,8 +220,9 @@ impl SecretServiceClient {
         let msg = poll_fn(|cx| Pin::new(&mut completed).poll_next(cx))
             .await
             .ok_or_else(|| ss_err("prompt stream closed"))?;
-        let (dismissed, _): (bool, OwnedValue) = msg.body().deserialize()?;
-        parse_prompt_completed(dismissed)
+        let (dismissed, result): (bool, OwnedValue) = msg.body().deserialize()?;
+        parse_prompt_completed(dismissed)?;
+        Ok(result)
     }
 
     async fn finish_prompt(
@@ -195,15 +232,52 @@ impl SecretServiceClient {
         msg: &str,
     ) -> zbus::Result<()> {
         if is_prompt_path(prompt.as_str()) {
-            return self.run_prompt(prompt).await;
+            self.run_prompt(prompt).await?;
+            return Ok(());
         }
         ok.then_some(()).ok_or_else(|| ss_err(msg))
+    }
+
+    async fn read_default_collection(&self) -> BistreResult<Option<OwnedObjectPath>> {
+        self.run("secret_service_unavailable", async {
+            let svc = self.service().await?;
+            let path: OwnedObjectPath = svc.call("ReadAlias", &(DEFAULT_ALIAS,)).await?;
+            Ok(parse_alias_collection(path))
+        })
+        .await
+    }
+
+    async fn default_collection(&self) -> BistreResult<OwnedObjectPath> {
+        if let Some(collection) = self.read_default_collection().await? {
+            return Ok(collection);
+        }
+        let (collection, prompt): (OwnedObjectPath, OwnedObjectPath) = self
+            .run("secret_service_unavailable", async {
+                let svc = self.service().await?;
+                let props = HashMap::from([(
+                    "org.freedesktop.Secret.Collection.Label",
+                    Value::from(DEFAULT_COLLECTION_LABEL),
+                )]);
+                svc.call("CreateCollection", &(props, DEFAULT_ALIAS)).await
+            })
+            .await?;
+        if is_prompt_path(prompt.as_str()) {
+            if self.mode == SecretServiceMode::Startup {
+                return Err(vault_err("secret_service_locked"));
+            }
+            let result = self
+                .run("secret_service_locked", self.run_prompt(&prompt))
+                .await?;
+            return parse_prompt_object_path(result)
+                .map_err(|_| vault_err("secret_service_locked"));
+        }
+        parse_alias_collection(collection).ok_or_else(|| vault_err("secret_service_unavailable"))
     }
 
     async fn unlock(&self, path: &str) -> BistreResult<()> {
         self.run("secret_service_locked", async {
             let target = ObjectPath::try_from(path)?;
-            let svc = self.proxy(SERVICE_PATH, SERVICE_IFACE).await?;
+            let svc = self.service().await?;
             let (unlocked, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) =
                 svc.call("Unlock", &(&[&target][..],)).await?;
             self.finish_prompt(&prompt, !unlocked.is_empty(), "unlock returned no objects")
@@ -231,32 +305,27 @@ impl SecretServiceClient {
 
     async fn search(
         &self,
+        collection: &OwnedObjectPath,
         attrs: &HashMap<&'static str, &str>,
     ) -> BistreResult<Vec<OwnedObjectPath>> {
         self.run("secret_service_search", async {
-            let col = self.proxy(DEFAULT_COLLECTION, COLLECTION_IFACE).await?;
+            let col = self.proxy(collection, COLLECTION_IFACE).await?;
             col.call("SearchItems", &(attrs,)).await
         })
         .await
     }
 
-    async fn store(&self, attrs: &HashMap<&'static str, &str>, key: &VaultKey) -> BistreResult<()> {
+    async fn store(
+        &self,
+        collection: &OwnedObjectPath,
+        attrs: &HashMap<&'static str, &str>,
+        key: &VaultKey,
+    ) -> BistreResult<()> {
         self.run("secret_service_store", async {
-            let col = self.proxy(DEFAULT_COLLECTION, COLLECTION_IFACE).await?;
-            let props: HashMap<&str, Value<'_>> = HashMap::from([
-                (
-                    "org.freedesktop.Secret.Item.Label",
-                    Value::from("Bistre secret vault key"),
-                ),
-                (
-                    "org.freedesktop.Secret.Item.Attributes",
-                    Value::from(attrs.clone()),
-                ),
-            ]);
-            let empty: &[u8] = &[];
-            let payload = (&self.session, empty, key.as_bytes(), SECRET_CONTENT_TYPE);
+            let col = self.proxy(collection, COLLECTION_IFACE).await?;
+            let request = create_item_request(&self.session, attrs, key);
             let (item, prompt): (OwnedObjectPath, OwnedObjectPath) =
-                col.call("CreateItem", &(props, payload, true)).await?;
+                col.call("CreateItem", &request).await?;
             self.finish_prompt(&prompt, is_prompt_path(item.as_str()), "CreateItem failed")
                 .await
         })
@@ -279,50 +348,12 @@ impl SecretServiceClient {
         self.run("secret_service_delete", async {
             let proxy = self.proxy(item, ITEM_IFACE).await?;
             let prompt: OwnedObjectPath = proxy.call("Delete", &()).await?;
-            self.run_prompt(&prompt).await
+            if is_prompt_path(prompt.as_str()) {
+                self.run_prompt(&prompt).await?;
+            }
+            Ok(())
         })
         .await
-    }
-}
-
-pub(super) async fn resolve_key_from_passphrase_or_ss<F, Fut>(
-    data_dir: &Path,
-    passphrase: Option<std::ffi::OsString>,
-    secret_service_lookup: F,
-) -> BistreResult<VaultKey>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = BistreResult<VaultKey>>,
-{
-    if let Some(passphrase) = passphrase.filter(|v| !v.is_empty()) {
-        let passphrase = zeroize::Zeroizing::new(passphrase.into_encoded_bytes());
-        let dir = data_dir.to_path_buf();
-        return crate::off_worker::blocking(move || {
-            bistre_crypto::sealed::passphrase_vault_key(&dir, &passphrase)
-        })
-        .await;
-    }
-    secret_service_lookup().await
-}
-
-pub(super) async fn resolve_vault_key_inner<F, Fut>(
-    data_dir: &Path,
-    passphrase: Option<std::ffi::OsString>,
-    secret_service_lookup: F,
-) -> Option<VaultKey>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = BistreResult<VaultKey>>,
-{
-    match resolve_key_from_passphrase_or_ss(data_dir, passphrase, secret_service_lookup).await {
-        Ok(key) => Some(key),
-        Err(err) => {
-            warn_vault_err(
-                &err,
-                "vault key unavailable; new API keys cannot be stored until one is available",
-            );
-            None
-        }
     }
 }
 
@@ -344,8 +375,12 @@ pub async fn resolve_vault_key_interactive(data_dir: &Path) -> BistreResult<Vaul
     .await
 }
 
-async fn delete_vault_key_for_dir(client: &SecretServiceClient, dir: &str) -> bool {
-    let items = match client.search(&vault_attrs(dir)).await {
+async fn delete_vault_key_for_dir(
+    client: &SecretServiceClient,
+    collection: &OwnedObjectPath,
+    dir: &str,
+) -> bool {
+    let items = match client.search(collection, &vault_attrs(dir)).await {
         Ok(items) => items,
         Err(err) => {
             warn_vault_err(
@@ -374,51 +409,30 @@ async fn delete_vault_key(data_dir: &Path) {
             return;
         }
     };
-    if let Err(err) = client.unlock(DEFAULT_COLLECTION).await {
-        debug_vault_err(&err, "Secret Service locked during wipe");
-    } else {
-        let canonical = canonical_vault_dir_key(data_dir);
-        let raw = data_dir.to_string_lossy().into_owned();
-        if delete_vault_key_for_dir(&client, &canonical).await && raw != canonical {
-            let _completed = delete_vault_key_for_dir(&client, &raw).await;
+    match client.read_default_collection().await {
+        Ok(Some(collection)) => {
+            if let Err(err) = client.unlock(collection.as_str()).await {
+                debug_vault_err(&err, "Secret Service locked during wipe");
+            } else {
+                let canonical = canonical_vault_dir_key(data_dir);
+                let raw = data_dir.to_string_lossy().into_owned();
+                if delete_vault_key_for_dir(&client, &collection, &canonical).await
+                    && raw != canonical
+                {
+                    let _completed = delete_vault_key_for_dir(&client, &collection, &raw).await;
+                }
+            }
         }
+        Ok(None) => {}
+        Err(err) => debug_vault_err(&err, "Secret Service default collection lookup failed"),
     }
     client.close().await;
-}
-
-pub(super) fn run_blocking_isolated<F, Fut>(f: F)
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: Future<Output = ()>,
-{
-    let run = move || match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt.block_on(f()),
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to build isolated runtime for vault cleanup");
-        }
-    };
-    if tokio::runtime::Handle::try_current().is_ok() {
-        if std::thread::spawn(run).join().is_err() {
-            tracing::warn!("isolated vault cleanup thread panicked");
-        }
-    } else {
-        run();
-    }
 }
 
 /// Removes the Linux Secret Service key from synchronous wipe paths.
 pub(crate) fn delete_vault_key_blocking(data_dir: &Path) {
     let dir = data_dir.to_path_buf();
     run_blocking_isolated(move || async move { delete_vault_key(&dir).await });
-}
-
-pub(super) fn allow_secret_service_key_creation(data_dir: &Path) -> BistreResult<()> {
-    (!bistre_crypto::local_vault_exists(data_dir))
-        .then_some(())
-        .ok_or_else(|| vault_err("secret_service_key_missing"))
 }
 
 async fn secret_service_key_with_client(
@@ -428,23 +442,24 @@ async fn secret_service_key_with_client(
     let canonical_dir = canonical_vault_dir_key(data_dir);
     let raw_dir = data_dir.to_string_lossy().into_owned();
     let attributes = vault_attrs(&canonical_dir);
+    let collection = client.default_collection().await?;
     client
-        .ensure_unlocked(DEFAULT_COLLECTION, COLLECTION_IFACE)
+        .ensure_unlocked(collection.as_str(), COLLECTION_IFACE)
         .await?;
-    let mut items = client.search(&attributes).await?;
+    let mut items = client.search(&collection, &attributes).await?;
     if items.is_empty() && raw_dir != canonical_dir {
-        let legacy = client.search(&vault_attrs(&raw_dir)).await?;
+        let legacy = client.search(&collection, &vault_attrs(&raw_dir)).await?;
         if let Some(old_item) = legacy.first() {
             let key = client.read_key(old_item).await?;
-            client.store(&attributes, &key).await?;
+            client.store(&collection, &attributes, &key).await?;
             return Ok(key);
         }
     }
     if items.is_empty() {
         allow_secret_service_key_creation(data_dir)?;
         let key = VaultKey::generate()?;
-        client.store(&attributes, &key).await?;
-        items = client.search(&attributes).await?;
+        client.store(&collection, &attributes, &key).await?;
+        items = client.search(&collection, &attributes).await?;
     }
     let item = items
         .first()
