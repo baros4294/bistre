@@ -3,13 +3,15 @@ use std::sync::atomic::AtomicBool;
 
 use bistre_core::VaultKey;
 use bistre_core::daemon_serve::serve_ipc_connection;
-use bistre_core::ipc_client::{read_ipc_frame, write_ipc_frame};
+use bistre_core::ipc_client::{daemon_ipc_endpoint, read_ipc_frame, write_ipc_frame};
 use bistre_protocol::{
-    DaemonEventFrame, DaemonRpcRequest, EngineEvent, IPC_PROTOCOL_VERSION, lock_or_recover,
+    DaemonEventFrame, DaemonRpcRequest, DaemonRpcResponse, EngineEvent, IPC_PROTOCOL_VERSION,
+    ThreadMode, lock_or_recover,
 };
 use ksni::Tray as _;
 
 use super::*;
+use crate::ipc_server::{remove_stale_socket, spawn_ipc_server_task};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type TestRuntime = (
@@ -18,7 +20,10 @@ type TestRuntime = (
     watch::Receiver<bool>,
 );
 
-fn test_runtime(dir: &std::path::Path) -> Result<TestRuntime, Box<dyn std::error::Error>> {
+fn test_runtime_with_timeout(
+    dir: &std::path::Path,
+    quit_detach_timeout: Duration,
+) -> Result<TestRuntime, Box<dyn std::error::Error>> {
     let engine = InProcessEngine::open(dir, Some(VaultKey::generate()?))?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (tray_tx, tray_rx) = watch::channel(false);
@@ -29,10 +34,16 @@ fn test_runtime(dir: &std::path::Path) -> Result<TestRuntime, Box<dyn std::error
             apps: Arc::new(AttachedApps::default()),
             shutdown: Arc::new(shutdown_tx),
             tray_active: Arc::new(tray_tx),
+            quit_in_progress: AtomicBool::new(false),
+            quit_detach_timeout,
         }),
         shutdown_rx,
         tray_rx,
     ))
+}
+
+fn test_runtime(dir: &std::path::Path) -> Result<TestRuntime, Box<dyn std::error::Error>> {
+    test_runtime_with_timeout(dir, TRAY_QUIT_DETACH_TIMEOUT)
 }
 
 #[derive(Default)]
@@ -78,45 +89,66 @@ impl TrayBackend for MockTrayBackend {
     }
 }
 
-#[tokio::test]
-async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let (runtime, shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
-    let mut rx = runtime.engine.subscribe_events();
+fn test_tray(runtime: &Arc<TrayRuntime>, labels: TrayLabels) -> BistreTray {
+    BistreTray {
+        runtime: Arc::clone(runtime),
+        labels,
+        watcher_state: Arc::new(AtomicU8::new(WATCHER_UNREGISTERED)),
+    }
+}
 
-    // Attach a live IPC event subscriber so `runtime.apps.any()` is true.
-    let (mut client, server) = tokio::io::duplex(4096);
-    let eng = Arc::clone(&runtime.engine);
-    let apps = Arc::clone(&runtime.apps);
-    let attach_task = tokio::spawn(async move {
-        serve_ipc_connection(eng.as_ref(), server, &apps).await;
-    });
-    let sub_req = DaemonRpcRequest {
+async fn subscribe_on<S>(stream: &mut S) -> TestResult
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let req = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 1,
         method: "subscribe_events".to_owned(),
         params: serde_json::json!([0]),
     };
-    write_ipc_frame(&mut client, &sub_req).await?;
-    let ready: DaemonEventFrame = read_ipc_frame(&mut client).await?;
+    write_ipc_frame(stream, &req).await?;
+    let ready: DaemonEventFrame = read_ipc_frame(stream).await?;
     assert!(ready.event.is_none());
-    assert!(runtime.apps.any());
+    Ok(())
+}
 
-    let tray = BistreTray {
-        runtime: Arc::clone(&runtime),
-        labels: TrayLabels {
+async fn attach_duplex_client(
+    rt: &TrayRuntime,
+) -> Result<(tokio::io::DuplexStream, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let (mut client, server) = tokio::io::duplex(4096);
+    let (eng, apps) = (Arc::clone(&rt.engine), Arc::clone(&rt.apps));
+    let task = tokio::spawn(async move { serve_ipc_connection(eng.as_ref(), server, &apps).await });
+    subscribe_on(&mut client).await?;
+    assert!(rt.apps.any());
+    Ok((client, task))
+}
+
+#[tokio::test]
+async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let (runtime, mut shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
+    let mut rx = runtime.engine.subscribe_events();
+    let (client, attach_task) = attach_duplex_client(&runtime).await?;
+
+    let tray = test_tray(
+        &runtime,
+        TrayLabels {
             quick_ask: "Quick_Ask".to_owned(),
             open: "Open".to_owned(),
             quit: "Quit".to_owned(),
         },
-        watcher_state: Arc::new(AtomicU8::new(WATCHER_UNREGISTERED)),
-    };
-    assert_eq!(tray.id(), "dev.bistre.test");
-    assert_eq!(tray.title(), "Bistre");
-    assert_eq!(tray.icon_name(), "bistre");
-    assert_eq!(tray.icon_pixmap().len(), 1);
+    );
+    assert_eq!(
+        (
+            tray.id().as_str(),
+            tray.title().as_str(),
+            tray.icon_name().as_str()
+        ),
+        ("dev.bistre.test", "Bistre", "bistre")
+    );
+    assert_eq!((tray.icon_pixmap().len(), tray.menu().len()), (1, 3));
     assert!(tray.watcher_offline(ksni::OfflineReason::No));
-    assert_eq!(tray.menu().len(), 3);
 
     dispatch_quick_ask(&runtime.engine, &runtime.apps, Some("tok-1".to_owned()));
     let ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
@@ -137,14 +169,124 @@ async fn bistre_tray_metadata_menu_and_actions_dispatch_when_attached() -> TestR
             activation_token: None,
         }
     );
+    assert!(!*shutdown_rx.borrow());
+    tray.trigger_quit();
+    assert!(rx.try_recv().is_err());
+
+    drop(client);
+    attach_task.await?;
+    tokio::time::timeout(Duration::from_secs(2), shutdown_rx.wait_for(|&s| s)).await??;
     assert!(*shutdown_rx.borrow());
+    Ok(())
+}
+
+#[tokio::test]
+async fn trigger_quit_headless_signals_shutdown() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let (runtime, shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
+    assert!(!runtime.apps.any());
+    test_tray(&runtime, TrayLabels::default()).trigger_quit();
+    assert!(*shutdown_rx.borrow());
+    Ok(())
+}
+
+#[tokio::test]
+async fn trigger_quit_hung_client_timeout() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let (runtime, mut shutdown_rx, _tray_rx) =
+        test_runtime_with_timeout(dir.path(), Duration::from_millis(80))?;
+    let mut rx = runtime.engine.subscribe_events();
+    let (client, attach_task) = attach_duplex_client(&runtime).await?;
+
+    test_tray(&runtime, TrayLabels::default()).trigger_quit();
+    let quit_ev = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
+    assert_eq!(
+        quit_ev,
+        EngineEvent::WindowActionRequested {
+            action: "quit".to_owned(),
+            activation_token: None,
+        }
+    );
+    assert!(!*shutdown_rx.borrow());
+    tokio::time::timeout(Duration::from_secs(2), shutdown_rx.wait_for(|&s| s)).await??;
+    assert!(*shutdown_rx.borrow() && runtime.apps.any());
+
     drop(client);
     attach_task.await?;
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_daemon_flushes_after_tray_quit() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let (runtime, mut shutdown_rx, _tray_rx) = test_runtime(dir.path())?;
+    let thread = runtime.engine.storage().create_thread(
+        None,
+        "Tray quit flush",
+        ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let endpoint = daemon_ipc_endpoint(dir.path());
+    let (ipc_stop_tx, ready_rx, ipc_task) = spawn_ipc_server_task(
+        Arc::clone(&runtime.engine),
+        endpoint.clone(),
+        Arc::clone(&runtime.apps),
+        Arc::clone(&runtime.shutdown),
+    );
+    ready_rx.await?;
+
+    let mut sub_client = tokio::net::UnixStream::connect(&endpoint).await?;
+    subscribe_on(&mut sub_client).await?;
+    assert!(runtime.apps.any());
+
+    test_tray(&runtime, TrayLabels::default()).trigger_quit();
+    let quit_frame: DaemonEventFrame =
+        tokio::time::timeout(Duration::from_secs(2), read_ipc_frame(&mut sub_client)).await??;
+    assert_eq!(
+        quit_frame.event,
+        Some(EngineEvent::WindowActionRequested {
+            action: "quit".to_owned(),
+            activation_token: None,
+        })
+    );
+    assert!(!*shutdown_rx.borrow());
+
+    let mut write_client = tokio::net::UnixStream::connect(&endpoint).await?;
+    let save_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 2,
+        method: "save_draft".to_owned(),
+        params: serde_json::json!([thread.id, "unsaved draft before quit"]),
+    };
+    write_ipc_frame(&mut write_client, &save_req).await?;
+    let resp: DaemonRpcResponse =
+        tokio::time::timeout(Duration::from_secs(2), read_ipc_frame(&mut write_client)).await??;
+    assert!(resp.error.is_none());
+    drop(write_client);
+
+    drop(sub_client);
+    tokio::time::timeout(Duration::from_secs(2), shutdown_rx.wait_for(|&s| s)).await??;
+    assert!(*shutdown_rx.borrow());
+
+    ipc_stop_tx.send_replace(Some(crate::ShutdownBudget::normal()));
+    tokio::time::timeout(Duration::from_secs(2), ipc_task).await??;
+    remove_stale_socket(std::path::Path::new(&endpoint));
+    assert_eq!(
+        runtime
+            .engine
+            .storage()
+            .load_draft(&thread.id)?
+            .map(|d| d.text)
+            .as_deref(),
+        Some("unsaved draft before quit")
+    );
+    runtime.engine.shutdown().await?;
+    Ok(())
+}
+
 #[tokio::test]
-async fn watcher_callbacks_update_tray_active_and_keep_retrying() -> TestResult {
+async fn watcher_callbacks_toggle_tray_active() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, _shutdown_rx, mut tray_rx) = test_runtime(dir.path())?;
     let watcher_state = Arc::new(AtomicU8::new(WATCHER_UNREGISTERED));
@@ -172,25 +314,23 @@ async fn watcher_callbacks_update_tray_active_and_keep_retrying() -> TestResult 
 }
 
 #[tokio::test]
-async fn reconcile_tray_spawns_updates_respawns_on_close_and_shuts_down() -> TestResult {
+async fn reconcile_tray_lifecycle_transitions() -> TestResult {
     let dir = tempfile::tempdir()?;
     let (runtime, _shutdown_rx, tray_rx) = test_runtime(dir.path())?;
     let (_stop_tx, mut stop_rx) = watch::channel(false);
     let backend = MockTrayBackend::default();
     let mut handle = None;
-
     let active = &runtime.tray_active;
+
     reconcile_tray_with(
         &backend,
         active,
-        true,
-        TrayLabels::default(),
+        Some(TrayLabels::default()),
         &mut handle,
         &mut stop_rx,
     )
     .await;
-    assert!(*tray_rx.borrow());
-    assert!(handle.is_some());
+    assert!(*tray_rx.borrow() && handle.is_some());
 
     let updated = TrayLabels {
         quick_ask: "Ask".to_owned(),
@@ -200,8 +340,7 @@ async fn reconcile_tray_spawns_updates_respawns_on_close_and_shuts_down() -> Tes
     reconcile_tray_with(
         &backend,
         active,
-        true,
-        updated.clone(),
+        Some(updated.clone()),
         &mut handle,
         &mut stop_rx,
     )
@@ -210,39 +349,27 @@ async fn reconcile_tray_spawns_updates_respawns_on_close_and_shuts_down() -> Tes
     assert_eq!(lock_or_recover(&backend.updates, "updates").len(), 1);
 
     backend.handle_closed.store(true, Ordering::SeqCst);
-    reconcile_tray_with(&backend, active, true, updated, &mut handle, &mut stop_rx).await;
+    reconcile_tray_with(&backend, active, Some(updated), &mut handle, &mut stop_rx).await;
     assert_eq!(lock_or_recover(&backend.spawns, "spawns").len(), 2);
 
-    reconcile_tray_with(
-        &backend,
-        active,
-        false,
-        TrayLabels::default(),
-        &mut handle,
-        &mut stop_rx,
-    )
-    .await;
-    assert!(!*tray_rx.borrow());
-    assert!(handle.is_none());
-    assert!(backend.shutdowns.load(Ordering::SeqCst));
+    reconcile_tray_with(&backend, active, None, &mut handle, &mut stop_rx).await;
+    assert!(!*tray_rx.borrow() && handle.is_none() && backend.shutdowns.load(Ordering::SeqCst));
 
     backend.fail_spawn.store(true, Ordering::SeqCst);
     reconcile_tray_with(
         &backend,
         active,
-        true,
-        TrayLabels::default(),
+        Some(TrayLabels::default()),
         &mut handle,
         &mut stop_rx,
     )
     .await;
-    assert!(!*tray_rx.borrow());
-    assert!(handle.is_none());
+    assert!(!*tray_rx.borrow() && handle.is_none());
     Ok(())
 }
 
 #[tokio::test]
-async fn pre_cancelled_watch_exits_tray_task_immediately() -> TestResult {
+async fn pre_cancelled_watch_exits_tray_task() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let (shutdown_tx, _shutdown_rx) = watch::channel(false);

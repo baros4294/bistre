@@ -18,6 +18,7 @@ import '../support/shell_harness.dart';
 import '../support/studio_fixtures.dart' show tapVisible;
 import '../support/test_helpers.dart';
 import 'event_stream_reconnect_cases.dart';
+import 'tray_quit_cases.dart';
 
 Finder _txt(String s) => find.text(s);
 const _tap = tapVisible, _do = pumpAct;
@@ -536,6 +537,8 @@ void main() {
       });
     },
   );
+
+  registerTrayQuitTests();
 }
 
 class _SteppableStopwatch implements Stopwatch {
