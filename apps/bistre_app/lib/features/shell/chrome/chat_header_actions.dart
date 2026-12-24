@@ -21,30 +21,22 @@ enum ChatExportFormat {
     BistreUiIcon.exportIcon,
     L10nKey.chatInspectorExportMd,
     L10nKey.paletteExportMarkdown,
-    L10nKey.settingsStorageExportCurrentMd,
   ),
   html(
     BistreUiIcon.document,
     L10nKey.chatInspectorExportHtml,
     L10nKey.paletteExportHtml,
-    L10nKey.settingsStorageExportCurrentHtml,
   ),
   json(
     BistreUiIcon.code,
     L10nKey.chatInspectorExportJson,
     L10nKey.paletteExportJson,
-    L10nKey.settingsStorageExportCurrentJson,
   );
 
-  const ChatExportFormat(
-    this.icon,
-    this.inspectorKey,
-    this.paletteKey,
-    this.settingsKey,
-  );
+  const ChatExportFormat(this.icon, this.inspectorKey, this.paletteKey);
 
   final BistreUiIcon icon;
-  final L10nKey inspectorKey, paletteKey, settingsKey;
+  final L10nKey inspectorKey, paletteKey;
 
   String get ext => exportFileExtension(name);
   L10nKey get filterKey => exportFileFilterKey(name);

@@ -10104,34 +10104,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "settings.storage.export_current": {
-      "message": "Export current chat",
-      "context": "Save dialog title for exporting the active chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_html": {
-      "message": "Chat as HTML",
-      "context": "Button exporting the current chat as print-ready HTML",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_json": {
-      "message": "Chat as file",
-      "context": "Button exporting the current chat as JSON",
-      "tone": "concise_action",
-      "max_chars": 25,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_md": {
-      "message": "Chat as Markdown",
-      "context": "Button exporting the current chat as Markdown",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
     "settings.storage.export_import_hint": {
       "message": "Export or restore chats and non-secret settings locally as portable files.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",

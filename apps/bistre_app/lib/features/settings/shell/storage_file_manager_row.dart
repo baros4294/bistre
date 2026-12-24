@@ -11,7 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
 
 /// File manager row for inspecting and deleting local Bistre storage files.
@@ -137,24 +136,6 @@ class StorageExportImportSection extends StatelessWidget {
       label: tr(L10nKey.settingsStorageChatsDataLabel),
       bottom: BistreActionBar(
         secondary: [
-          for (final f in ChatExportFormat.values)
-            _btn(
-              tr(f.settingsKey),
-              c.activeThread == null
-                  ? null
-                  : () => _save(
-                      l10n,
-                      L10nKey.settingsStorageExportCurrent,
-                      'bistre-chat.${f.ext}',
-                      f.filterKey,
-                      '*.${f.ext}',
-                      (p) => c.exportCurrentThreadToFile(
-                        p,
-                        format: f.name,
-                        notifySuccess: false,
-                      ),
-                    ),
-            ),
           _btn(
             tr(L10nKey.settingsStorageExportAll),
             () => _save(
