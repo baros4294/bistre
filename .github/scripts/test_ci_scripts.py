@@ -1605,6 +1605,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.actor.login == 'github-actions[bot]'", stitch_wf)
         self.assertIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
         self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
+        self.assertIn('branches: ["dependabot/**"]', dep_wf.split("\njobs:\n", 1)[0])
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
 
         val_job, merge_job = dep_wf.split("\n  merge:\n", 1)
@@ -1821,6 +1822,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
                     "    sha105 = f'{105:040x}'\n"
+                    "    sha108 = f'{108:040x}'\n"
                     "    sha157 = f'{157:040x}'\n"
                     "    sha158 = f'{158:040x}'\n"
                     "    sha159 = f'{159:040x}'\n"
@@ -1828,6 +1830,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha105}/pulls' in ep:\n"
                     "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha108}/pulls' in ep:\n"
+                    "        payload = [{'number': 108, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/pending-ci', 'sha': sha108, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha157}/pulls' in ep:\n"
                     "        payload = [{'number': 157, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'github-actions[bot]'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha158}/pulls' in ep:\n"
@@ -1846,6 +1850,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
                     "    elif '/pulls/105/files' in ep:\n"
                     "        payload = [[{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]]\n"
+                    "    elif ep.endswith('/pulls/108'):\n"
+                    "        payload = {'number': 108, 'state': 'open', 'draft': False, 'title': 'fix: pending ci', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/pending-ci', 'sha': sha108, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/108/commits' in ep:\n"
+                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "    elif '/pulls/108/files' in ep:\n"
+                    "        payload = [[{'filename': 'docs/pending.md', 'patch': '+pending'}]]\n"
                     "    elif ep.endswith('/pulls/157'):\n"
                     "        payload = {'number': 157, 'state': 'open', 'draft': False, 'title': 'chore(goldens): sync Linux UI gallery baselines (1 PNGs)', 'user': {'login': 'github-actions[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/157/commits' in ep:\n"
@@ -1864,6 +1874,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = {'object': {'sha': 'f' * 40}}\n"
                     "    elif '/actions/workflows/ci.yml/runs?branch=main' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
+                    "    elif f'/actions/workflows/ci.yml/runs?head_sha={sha108}' in ep:\n"
+                    "        payload = {'workflow_runs': [{'created_at': '2026-12-22T20:00:00Z', 'event': 'pull_request', 'status': 'in_progress', 'conclusion': None}]}\n"
                     "    elif '/actions/workflows/mutants.yml/runs' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
                     "    elif '/actions/workflows/' in ep:\n"
@@ -1910,42 +1922,59 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("workflow run ci.yml")), 1)
         self.assertLess(len(sched_calls), 20)
 
-        # 2. workflow_run: scoped strictly to TESTED_SHA, zero GraphQL calls, merges #101 and dispatches CI once
+        # 2. workflow_run: prioritizes TESTED_SHA (#101) without duplicates, sweeps via GraphQL once, merges #101 and dispatches CI once
         wf_proc, wf_calls = run_stitch("workflow_run", tested_sha=f"{101:040x}")
         self.assertEqual(wf_proc.returncode, 0, msg=wf_proc.stderr)
-        self.assertEqual(sum(1 for c in wf_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in wf_calls if f"/commits/{101:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in wf_calls if "/pulls/101/files" in c), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 105")), 0)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 3. workflow_run for metadata-only release PR #105: merges cleanly and dispatches CI once
+        # 3. workflow_run for metadata-only release PR #105: prioritized ahead of #101 without duplicates, merges #105 cleanly
         rel_proc, rel_calls = run_stitch("workflow_run", tested_sha=f"{105:040x}")
         self.assertEqual(rel_proc.returncode, 0, msg=rel_proc.stderr)
-        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in rel_calls if f"/commits/{105:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in rel_calls if "/pulls/105/files" in c), 1)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 105")), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 101")), 0)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 4. workflow_run for valid github-actions[bot] golden-sync PR #157: merges cleanly and dispatches CI once
+        # 4. workflow_run for valid github-actions[bot] golden-sync PR #157: prioritized first, merges #157 cleanly
         gold_proc, gold_calls = run_stitch("workflow_run", tested_sha=f"{157:040x}")
         self.assertEqual(gold_proc.returncode, 0, msg=gold_proc.stderr)
-        self.assertEqual(sum(1 for c in gold_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in gold_calls if f"/commits/{157:040x}/pulls" in c), 1)
         self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 157")), 1)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 101")), 0)
         self.assertEqual(sum(1 for c in gold_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 5. workflow_run for github-actions[bot] PR #158 on non-golden branch: filtered out before REST fetch
+        # 5. workflow_run for github-actions[bot] PR #158 on non-golden branch: #158 filtered out before REST fetch, fallback sweeps #101
         bad_branch_proc, bad_branch_calls = run_stitch("workflow_run", tested_sha=f"{158:040x}")
         self.assertEqual(bad_branch_proc.returncode, 0, msg=bad_branch_proc.stderr)
-        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("pr merge")), 0)
         self.assertEqual(sum(1 for c in bad_branch_calls if "/pulls/158" in c), 0)
+        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 6. workflow_run for github-actions[bot] golden-sync PR #159 touching workflow file: rejected by REST validator
+        # 6. workflow_run for tampered golden-sync PR #159: rejected by REST validator, then sweep falls back and merges #101
         bad_file_proc, bad_file_calls = run_stitch("workflow_run", tested_sha=f"{159:040x}")
         self.assertEqual(bad_file_proc.returncode, 0, msg=bad_file_proc.stderr)
         self.assertIn("REJECT:golden-sync PR modifies disallowed file '.github/workflows/ci.yml'", bad_file_proc.stdout)
-        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge")), 0)
-        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("workflow run ci.yml")), 0)
+        self.assertEqual(sum(1 for c in bad_file_calls if "/pulls/159/files" in c), 1)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge 159")), 0)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 7. Surviving workflow_run on unready PR #108 (e.g. CodeQL completed while CI is in_progress) still merges green CLEAN PR #101
+        unready_proc, unready_calls = run_stitch("workflow_run", tested_sha=f"{108:040x}")
+        self.assertEqual(unready_proc.returncode, 0, msg=unready_proc.stderr)
+        self.assertIn("Waiting for ci.yml to succeed on PR #108", unready_proc.stdout)
+        self.assertEqual(sum(1 for c in unready_calls if "/pulls/108/files" in c), 1)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("pr merge 108")), 0)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("workflow run ci.yml")), 1)
 
     def test_stitch_automerge_enforces_freshness_serializes_merges_and_coalesces_main_ci(self) -> None:
         if os.name == "nt":
@@ -2237,6 +2266,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             event_name: str = "workflow_run",
             tested_sha: str = "",
             update_token: str = "",
+            advance_main_on_merge: bool = False,
         ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
             with tempfile.TemporaryDirectory() as td:
                 td_path = pathlib.Path(td)
@@ -2244,7 +2274,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 bin_dir.mkdir()
                 actions_log = td_path / "actions.jsonl"
                 state_path = td_path / "state.json"
-                state_path.write_text(json.dumps({"prs": prs, "main_sha": "f" * 40}), encoding="utf-8", newline="\n")
+                state_path.write_text(
+                    json.dumps(
+                        {
+                            "prs": prs,
+                            "main_sha": "f" * 40,
+                            "advance_main_on_merge": advance_main_on_merge,
+                        }
+                    ),
+                    encoding="utf-8",
+                    newline="\n",
+                )
                 (td_path / "mutants.yml").write_text(
                     (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
                     encoding="utf-8",
@@ -2275,7 +2315,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "    else:\n"
                     "        sys.stdout.write(raw)\n"
                     "if args[:2] == ['pr', 'merge']:\n"
-                    "    log({'op': 'merge', 'pr': int(args[2]), 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    merged_num = int(args[2])\n"
+                    "    log({'op': 'merge', 'pr': merged_num, 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    if state.get('advance_main_on_merge'):\n"
+                    "        for p in state['prs']:\n"
+                    "            if p['number'] != merged_num:\n"
+                    "                p['behind_by'] = p['behind_by'] + 1\n"
+                    "        with open(state_file, 'w', encoding='utf-8') as f:\n"
+                    "            json.dump(state, f)\n"
                     "    sys.exit(0)\n"
                     "if args[:2] == ['workflow', 'run']:\n"
                     "    log({'op': 'workflow_run', 'args': args[2:]})\n"
@@ -2585,7 +2632,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             ],
         )
 
-        # 4. Queue serialization skips update-branch on workflow_run when another PR is already clean & behind_by == 0.
+        # 4. workflow_run on stale PR #205 sweeps queue, merges clean PR #206, dispatches main CI, and hands off by refreshing #205.
         proc, actions = run_scenario(
             [
                 make_scenario_pr(205, "5", state="behind", behind_by=2, post_update_sha="c" * 40),
@@ -2596,8 +2643,68 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             update_token="pat-update-token",
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(actions, [])
-        self.assertIn("Queue serialization: PR #206", proc.stdout)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 206, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                {
+                    "op": "update_branch",
+                    "pr": 205,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": "5" * 40},
+                },
+            ],
+        )
+
+        # 4b. Post-merge handoff skips refresh when another eligible PR (besides the merged PR) is already fresh or actively testing.
+        proc, actions = run_scenario(
+            [
+                make_scenario_pr(205, "5", state="behind", behind_by=2, post_update_sha="c" * 40),
+                make_scenario_pr(206, "6", state="clean", behind_by=0),
+                make_scenario_pr(213, "c", state="clean", behind_by=0),
+            ],
+            event_name="workflow_run",
+            tested_sha="5" * 40,
+            update_token="pat-update-token",
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 206, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+            ],
+        )
+        self.assertIn("Queue serialization: PR #213", proc.stdout)
+
+        # 4c. Post-merge handoff scans remaining green PRs after merging the first clean PR and refreshes the next stale candidate via GITHUB_TOKEN fallback.
+        proc, actions = run_scenario(
+            [
+                make_scenario_pr(214, "4", state="clean", behind_by=0),
+                make_scenario_pr(215, "5", state="clean", behind_by=0, post_update_sha="d" * 40),
+            ],
+            event_name="workflow_run",
+            tested_sha="4" * 40,
+            update_token="",
+            advance_main_on_merge=True,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 214, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                {
+                    "op": "update_branch",
+                    "pr": 215,
+                    "token": "gh-default-token",
+                    "fields": {"expected_head_sha": "5" * 40},
+                },
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
+                {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
+            ],
+        )
 
         # 5. Queue serialization skips update-branch when another refreshed PR has an active workflow_dispatch run.
         proc, actions = run_scenario(
