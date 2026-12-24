@@ -645,7 +645,7 @@ async fn worker_worktree_prompts_edit_ask_writes() -> TestRes {
     assert!(applied.applied);
     assert_file_missing(&h.repo.join("subagent_perm_bypass.txt"));
     assert_eq!(
-        std::fs::read_to_string(h.repo.join("secret.txt"))?,
+        std::fs::read_to_string(h.repo.join("secret.txt"))?.replace("\r\n", "\n"),
         "APPROVED_EDIT\n"
     );
     let recorded = server.finish().await;

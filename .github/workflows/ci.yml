@@ -794,6 +794,7 @@ jobs:
           impacted_list=()
           if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
             while IFS= read -r crate; do
+              crate="${crate%$'\r'}"
               [ -n "$crate" ] && impacted_list+=("$crate")
             done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
           fi
@@ -1057,6 +1058,7 @@ jobs:
           impacted_list=()
           if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
             while IFS= read -r crate; do
+              crate="${crate%$'\r'}"
               [ -n "$crate" ] && impacted_list+=("$crate")
             done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
           fi

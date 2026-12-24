@@ -468,7 +468,7 @@ async fn parent_worktree_tool_checks_ownership() -> TestResult {
     assert!(prev.ok && prev.output_text.contains("from-child"));
     assert!(call("apply", &child.id).await?.ok);
     assert_eq!(
-        std::fs::read_to_string(repo.join("base.txt"))?,
+        std::fs::read_to_string(repo.join("base.txt"))?.replace("\r\n", "\n"),
         "hello\nfrom-child\n"
     );
     assert!(std::fs::symlink_metadata(wt_path).is_err());

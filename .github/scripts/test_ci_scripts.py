@@ -6496,6 +6496,38 @@ sys.exit(0)
                 list(ci_planner.ALL_JOBS),
             )
 
+    def test_rust_jobs_strip_cr_from_impacted_crates(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+
+        expected_loop = (
+            "while IFS= read -r crate; do\n"
+            "              crate=\"${crate%$'\\r'}\"\n"
+            "              [ -n \"$crate\" ] && impacted_list+=(\"$crate\")\n"
+            "            done < <(jq -r '.[]' <<<\"$IMPACTED_CRATES\")"
+        )
+        self.assertIn(expected_loop, rust_lint_job)
+        self.assertIn(expected_loop, rust_test_job)
+
+        bash_probe = (
+            "set -euo pipefail\n"
+            "impacted_list=()\n"
+            "while IFS= read -r crate; do\n"
+            "  crate=\"${crate%$'\\r'}\"\n"
+            "  [ -n \"$crate\" ] && impacted_list+=(\"$crate\")\n"
+            "done < <(printf 'bistre-core\\r\\nbistre-storage\\r\\n\\r\\n')\n"
+            "printf '%s|' \"${impacted_list[@]}\"\n"
+        )
+        proc = subprocess.run(
+            ["bash", "-c", bash_probe],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout, "bistre-core|bistre-storage|")
+
     def test_ci_workflow_duration_optimizations_and_main_diff_planning(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
