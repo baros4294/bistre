@@ -28,9 +28,13 @@ class ChatInspectorDrawer extends StatefulWidget {
 
 class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
   final _promptCtrl = TextEditingController(),
+      _prefillCtrl = TextEditingController(),
       _chatLimitCtrl = TextEditingController();
-  final _promptFocus = FocusNode(), _chatLimitFocus = FocusNode();
+  final _promptFocus = FocusNode(),
+      _prefillFocus = FocusNode(),
+      _chatLimitFocus = FocusNode();
   String? _syncedThreadId, _pendingPromptTid, _pendingPromptText;
+  String _syncedPrefill = '';
   int? _syncedChatCap;
   bool _chatLimitInvalid = false, _generationOpen = false, _actionsOpen = false;
   final List<int?> _preview = <int?>[null, null, null];
@@ -64,6 +68,8 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     widget.controller.removeListener(_syncFromThread);
     _promptCtrl.dispose();
     _promptFocus.dispose();
+    _prefillCtrl.dispose();
+    _prefillFocus.dispose();
     _chatLimitCtrl.dispose();
     _chatLimitFocus.dispose();
     super.dispose();
@@ -102,6 +108,17 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     }
   }
 
+  void _syncPrefillInput({required bool threadChanged}) {
+    final prefill = widget.controller.replyPrefill;
+    final changed = threadChanged || prefill != _syncedPrefill;
+    if (changed) _syncedPrefill = prefill;
+    if ((changed || !_prefillFocus.hasFocus) &&
+        _prefillCtrl.text != prefill &&
+        !isImeComposing(_prefillCtrl.value)) {
+      _prefillCtrl.text = prefill;
+    }
+  }
+
   void _syncFromThread() {
     final t = widget.controller.activeThread;
     if (t == null) return;
@@ -111,6 +128,7 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
     }
     final threadChanged = t.id != _syncedThreadId;
     _syncSpendLimitInput(threadChanged: threadChanged);
+    _syncPrefillInput(threadChanged: threadChanged);
     if (!threadChanged) return;
     _flushPendingPrompt();
     _syncedThreadId = t.id;
@@ -371,6 +389,15 @@ class _ChatInspectorDrawerState extends State<ChatInspectorDrawer> {
                       _flushPendingPrompt,
                     );
                   },
+                ),
+                const SizedBox(height: 12),
+                buildInspectorReplyBehavior(
+                  theme,
+                  l10n,
+                  ctrl,
+                  _prefillCtrl,
+                  _prefillFocus,
+                  hasThread: thread != null,
                 ),
                 if (thread != null) ...[
                   BistreSpacing.symV(16).pad(const FolioDivider()),

@@ -134,48 +134,62 @@ Widget buildComposerSteeringBanner(
         label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
         status: WaxSealStatus.warn,
       ).align(AlignmentDirectional.centerStart),
-      for (final item in items)
-        Row(
-          spacing: 5,
-          children: [
-            WaxSealBadge(
-              key: ValueKey('steering_lane_${item.id}'),
-              label: l.t(
-                item.isSteerLane
-                    ? L10nKey.composerSteerLaneSteer
-                    : L10nKey.composerSteerLaneFollowUp,
+      for (final (i, item) in items.indexed) ...[
+        if (i > 0) const FolioDivider(),
+        bistreColumn([
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              WaxSealBadge(
+                key: ValueKey('steering_lane_${item.id}'),
+                label: l.t(
+                  item.isSteerLane
+                      ? L10nKey.composerSteerLaneSteer
+                      : L10nKey.composerSteerLaneFollowUp,
+                ),
+                status: item.isSteerLane
+                    ? WaxSealStatus.warn
+                    : WaxSealStatus.neutral,
               ),
-              status: item.isSteerLane
-                  ? WaxSealStatus.warn
-                  : WaxSealStatus.neutral,
-            ),
-            InkText.caption(
-              item.content,
-              color: t.inkPrimary,
-              singleLine: true,
-            ).exp,
-            EngravedButton(
-              key: ValueKey('steering_edit_${item.id}'),
-              label: l.t(L10nKey.chatActionEdit),
-              compact: true,
-              onPressed: () => onEdit(item.id),
-            ),
-            if (!item.isSteerLane)
+              InkText.caption(
+                item.content,
+                color: t.inkPrimary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ).exp,
+            ],
+          ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
               EngravedButton(
-                key: ValueKey('steering_promote_${item.id}'),
-                label: l.t(L10nKey.composerSteerNextAction),
+                key: ValueKey('steering_edit_${item.id}'),
+                label: l.t(L10nKey.chatActionEdit),
                 compact: true,
-                onPressed: () =>
-                    unawaited(controller.promoteQueuedSteering(item)),
+                onPressed: () => onEdit(item.id),
               ),
-            bistreCloseButton(
-              l.t(L10nKey.shellRemove),
-              () => unawaited(controller.removeSteeringMessage(item.id)),
-              size: 12,
-              dimension: 22,
-            ),
-          ],
-        ),
+              if (!item.isSteerLane)
+                EngravedButton(
+                  key: ValueKey('steering_promote_${item.id}'),
+                  label: l.t(L10nKey.composerSteerNextAction),
+                  compact: true,
+                  onPressed: () =>
+                      unawaited(controller.promoteQueuedSteering(item)),
+                ),
+              bistreCloseButton(
+                l.t(L10nKey.shellRemove),
+                () => unawaited(controller.removeSteeringMessage(item.id)),
+                size: 12,
+                dimension: 22,
+              ),
+            ],
+          ),
+        ], spacing: 4),
+      ],
     ], spacing: 5),
   );
 }

@@ -426,7 +426,6 @@ enum L10nKey {
   chatToolsResetToGlobal('chat.tools.reset_to_global'),
   chatToolsTitle('chat.tools.title'),
   chatToolsWebSearch('chat.tools.web_search'),
-  chatToolsWorkspace('chat.tools.workspace'),
   chatTreeEmpty('chat.tree.empty'),
   chatTreeJumpPrompt('chat.tree.jump_prompt'),
   chatTreeTitle('chat.tree.title'),
