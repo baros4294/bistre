@@ -118,7 +118,6 @@ async fn saturated_unix_ipc_exits_accept_loop_without_blocking_on_acquire_owned(
     }
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let started = Instant::now();
     stop_tx.send_replace(Some(crate::ShutdownBudget::with_total(
         Duration::from_millis(400),
         Duration::from_millis(200),
@@ -133,9 +132,8 @@ async fn saturated_unix_ipc_exits_accept_loop_without_blocking_on_acquire_owned(
         "saturated serve_unix_domain_socket stalled on acquire_owned"
     );
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "saturated Unix IPC shutdown took {:?}",
-        started.elapsed()
+        matches!(joined, Ok(Ok(()))),
+        "saturated serve_unix_domain_socket task did not exit cleanly: {joined:?}"
     );
     Ok(())
 }
@@ -175,7 +173,6 @@ async fn saturated_windows_ipc_exits_accept_loop_without_blocking_on_acquire_own
     }
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    let started = Instant::now();
     stop_tx.send_replace(Some(crate::ShutdownBudget::with_total(
         Duration::from_millis(400),
         Duration::from_millis(200),
@@ -189,9 +186,8 @@ async fn saturated_windows_ipc_exits_accept_loop_without_blocking_on_acquire_own
         "saturated serve_windows_named_pipe stalled on acquire_owned"
     );
     assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "saturated Windows IPC shutdown took {:?}",
-        started.elapsed()
+        matches!(joined, Ok(Ok(()))),
+        "saturated serve_windows_named_pipe task did not exit cleanly: {joined:?}"
     );
     Ok(())
 }
