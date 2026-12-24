@@ -16,7 +16,7 @@ use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 use crate::mcp::http_transport::is_content_type;
-use crate::mcp::mcp_support::mcp_err;
+use crate::mcp::mcp_support::{CancelBridgeGuard, mcp_err};
 use crate::mcp::{McpHttpTransport, McpServerConfig};
 use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
 
@@ -51,14 +51,6 @@ pub(crate) const LISTEN_REQUEST_ID: u64 = 1;
 struct Listener {
     fingerprint: String,
     task: tokio::task::AbortHandle,
-}
-
-struct AbortOnDrop(tokio::task::AbortHandle);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
 }
 
 static LISTENERS: LazyLock<Mutex<HashMap<String, Listener>>> =
@@ -219,7 +211,7 @@ async fn listen_loop(
     let mut last_event_id: Option<String> = None;
     let current_bearer = Arc::new(Mutex::new(bearer));
     let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
-    let _debouncer = AbortOnDrop(
+    let _debouncer = CancelBridgeGuard(Some(
         tokio::spawn(run_change_debouncer(
             change_rx,
             LIST_CHANGED_DEBOUNCE,
@@ -243,7 +235,7 @@ async fn listen_loop(
             },
         ))
         .abort_handle(),
-    );
+    ));
     let on_change = || {
         crate::mcp_refresh::note_list_changed(&server.id);
         if let Err(err) = change_tx.try_send(()) {
@@ -354,20 +346,6 @@ fn on_message(msg: &Value, acked: &mut bool, on_change: &(dyn Fn() + Sync)) -> O
     }
 }
 
-fn dispatch_sse_payload(
-    payload: &str,
-    acked: &mut bool,
-    on_change: &(dyn Fn() + Sync),
-) -> Option<StreamEnd> {
-    match serde_json::from_str::<Value>(payload) {
-        Ok(msg) => on_message(&msg, acked, on_change),
-        Err(err) => {
-            tracing::debug!(%err, "mcp listen event is not json");
-            None
-        }
-    }
-}
-
 fn drain_sse_payloads(
     payloads: &[String],
     framer: &crate::sse::SseFramer,
@@ -380,7 +358,13 @@ fn drain_sse_payloads(
     }
     payloads
         .iter()
-        .find_map(|p| dispatch_sse_payload(p, acked, on_change))
+        .find_map(|p| match serde_json::from_str::<Value>(p) {
+            Ok(msg) => on_message(&msg, acked, on_change),
+            Err(err) => {
+                tracing::debug!(%err, "mcp listen event is not json");
+                None
+            }
+        })
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
@@ -394,15 +378,11 @@ pub(crate) async fn listen_once(
 ) -> BistreResult<StreamEnd> {
     let mut resp =
         crate::mcp::open_listen_stream(transport, server, bearer, last_event_id.as_deref()).await?;
-    let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Ok(StreamEnd::Unauthorized);
-    }
-    if status.is_client_error() {
-        return Ok(StreamEnd::Declined);
-    }
-    if !status.is_success() {
-        return Err(mcp_err("mcp_listen_status"));
+    match resp.status() {
+        reqwest::StatusCode::UNAUTHORIZED => return Ok(StreamEnd::Unauthorized),
+        s if s.is_client_error() => return Ok(StreamEnd::Declined),
+        s if !s.is_success() => return Err(mcp_err("mcp_listen_status")),
+        _ => {}
     }
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;

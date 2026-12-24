@@ -14,9 +14,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
-use crate::tool_spill::err_net_blocked;
-use crate::tool_spill::err_provider;
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Method, StatusCode, Url};
 
@@ -61,7 +59,7 @@ impl Default for PublicWebTransport {
 }
 
 fn blocked(detail: &str) -> BistreError {
-    err_net_blocked(detail)
+    BistreError::with_detail(DiagnosticKey::NetworkDestinationBlocked, detail)
 }
 
 impl PublicWebTransport {
@@ -119,7 +117,9 @@ impl PublicWebTransport {
                 .headers(active_headers.clone())
                 .send()
                 .await
-                .map_err(|_| err_provider("web_fetch"))?;
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_fetch")
+                })?;
             if resp.status().is_redirection() {
                 let location = resp
                     .headers()
@@ -182,7 +182,9 @@ impl PublicWebTransport {
                 )
                 .body(encode_form_urlencoded(pairs)),
         };
-        let resp = req.send().await.map_err(|_| err_provider("mcp_connect"))?;
+        let resp = req.send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        })?;
         let status = resp.status();
         if status.is_redirection() {
             return Err(blocked("redirect_refused"));
@@ -207,11 +209,9 @@ impl PublicWebTransport {
             Some(b) => client.post(parsed).headers(headers).json(b),
             None => client.get(parsed).headers(headers),
         };
-        let resp = req
-            .timeout(max_open)
-            .send()
-            .await
-            .map_err(|_| err_provider("mcp_connect"))?;
+        let resp = req.timeout(max_open).send().await.map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "mcp_connect")
+        })?;
         if resp.status().is_redirection() {
             return Err(blocked("redirect_refused"));
         }
@@ -247,11 +247,18 @@ pub(crate) async fn read_capped_mode(
         .unwrap_or_default();
     let mut body = Vec::new();
     let mut truncated = false;
-    while let Some(chunk) = resp.chunk().await.map_err(|_| err_provider("body_read"))? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "body_read"))?
+    {
         let room = cap.saturating_sub(body.len());
         if chunk.len() > room {
             if fail_on_truncate {
-                return Err(err_provider("response_too_large"));
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "response_too_large",
+                ));
             }
             if let Some(head) = chunk.get(..room) {
                 body.extend_from_slice(head);
@@ -456,7 +463,6 @@ impl Resolve for PublicOnlyDnsResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bistre_protocol::DiagnosticKey;
 
     #[test]
     fn url_validation_rejects_local_credential_and_scoped_targets() {

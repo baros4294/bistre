@@ -81,6 +81,74 @@ fn mock_stdio_server(
     })
 }
 
+fn open_vault() -> Result<(tempfile::TempDir, LocalSecretVault), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    Ok((dir, vault))
+}
+
+fn cancel_after(ms: u64) -> CancellationToken {
+    let cancel = CancellationToken::new();
+    let bg = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        bg.cancel();
+    });
+    cancel
+}
+
+fn call_req<'a>(
+    tool_name: &'a str,
+    arguments: &'a Value,
+    cancel: CancellationToken,
+) -> McpCallRequest<'a> {
+    McpCallRequest {
+        tool_name,
+        arguments,
+        data_dir: None,
+        cancel,
+    }
+}
+
+fn oauth_token_resp(access: &str, refresh: &str) -> Scripted {
+    Scripted::json(
+        200,
+        &json!({
+            "access_token": access,
+            "refresh_token": refresh,
+            "token_type": "Bearer",
+            "expires_in": 3600
+        }),
+    )
+}
+
+fn save_test_oauth(
+    vault: &LocalSecretVault,
+    id: &str,
+    access: &str,
+    refresh: &str,
+    resource: &str,
+    base: &str,
+    expires_at_unix_ms: i64,
+) -> TestResult {
+    save_oauth_tokens(
+        vault,
+        id,
+        &OAuthTokenSet {
+            access_token: access.to_owned(),
+            refresh_token: Some(refresh.to_owned()),
+            token_type: "Bearer".to_owned(),
+            expires_at_unix_ms: Some(expires_at_unix_ms),
+            scope: None,
+            resource: resource.to_owned(),
+            issuer: base.to_owned(),
+            token_endpoint: format!("{base}/token"),
+            client_id: "https://client.example.test/meta.json".to_owned(),
+        },
+    )?;
+    Ok(())
+}
+
 fn modern_discover() -> Scripted {
     Scripted::json(
         200,
@@ -195,8 +263,7 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     ])
     .await?;
     let cfg = http_server("cancel-sse", sse_mock.base());
-    let dir = tempdir()?;
-    let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    let (_dir, vault) = open_vault()?;
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
     let cancel_bg = cancel.clone();
@@ -205,12 +272,8 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
         cancel_bg.cancel();
     });
     let started = Instant::now();
-    let req = McpCallRequest {
-        tool_name: "slow_stream",
-        arguments: &json!({}),
-        data_dir: None,
-        cancel,
-    };
+    let empty = json!({});
+    let req = call_req("slow_stream", &empty, cancel);
     let res = call_mcp_tool_rich_with_vault(&McpHttpTransport::new(), &cfg, &vault, &req).await;
     assert_eq!(
         res.err().and_then(|e| e.detail_code).as_deref(),
@@ -224,12 +287,7 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
     let mut rpc = HangingTaskRpc {
         cancel_calls: Arc::clone(&cancel_calls),
     };
-    let task_cancel = CancellationToken::new();
-    let task_cancel_bg = task_cancel.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        task_cancel_bg.cancel();
-    });
+    let task_cancel = cancel_after(30);
     let t0 = Instant::now();
     let task_err = await_task(
         &mut rpc,
@@ -251,21 +309,8 @@ async fn cancel_aborts_sse_task_poll_promptly() -> TestResult {
 
 #[tokio::test]
 async fn http_401_refreshes_oauth_retries_calls() -> TestResult {
-    let dir = tempdir()?;
-    let vault = Arc::new(LocalSecretVault::open(
-        dir.path(),
-        Some(VaultKey::generate()?),
-    )?);
-    let auth_mock = MockServer::start(vec![Scripted::json(
-        200,
-        &json!({
-            "access_token": "tok-fresh-2",
-            "refresh_token": "ref-2",
-            "token_type": "Bearer",
-            "expires_in": 3600
-        }),
-    )])
-    .await?;
+    let (_dir, vault) = open_vault()?;
+    let auth_mock = MockServer::start(vec![oauth_token_resp("tok-fresh-2", "ref-2")]).await?;
     let mcp_mock = MockServer::start(vec![
         modern_discover(),
         Scripted::status(401),
@@ -290,27 +335,17 @@ async fn http_401_refreshes_oauth_retries_calls() -> TestResult {
     .await?;
     let cfg = http_server("oauth-401-srv", mcp_mock.base());
     let now = crate::engine_runs::utc_now_unix_ms();
-    save_oauth_tokens(
+    save_test_oauth(
         &vault,
         &cfg.id,
-        &OAuthTokenSet {
-            access_token: "tok-stale-1".to_owned(),
-            refresh_token: Some("ref-1".to_owned()),
-            token_type: "Bearer".to_owned(),
-            expires_at_unix_ms: Some(now + 300_000),
-            scope: None,
-            resource: cfg.url.clone(),
-            issuer: auth_mock.base().to_owned(),
-            token_endpoint: format!("{}/token", auth_mock.base()),
-            client_id: "https://client.example.test/meta.json".to_owned(),
-        },
+        "tok-stale-1",
+        "ref-1",
+        &cfg.url,
+        auth_mock.base(),
+        now + 300_000,
     )?;
-    let req = McpCallRequest {
-        tool_name: "build",
-        arguments: &json!({}),
-        data_dir: None,
-        cancel: CancellationToken::new(),
-    };
+    let empty = json!({});
+    let req = call_req("build", &empty, CancellationToken::new());
     let out = call_mcp_tool_rich_with_vault(&McpHttpTransport::new(), &cfg, &vault, &req).await?;
     assert_eq!(out.text, "recovered-401");
     assert_eq!(auth_mock.finish().await.len(), 1);
@@ -329,36 +364,17 @@ async fn http_401_refreshes_oauth_retries_calls() -> TestResult {
 
 #[tokio::test]
 async fn force_refresh_none_bearer_dedups_callers() -> TestResult {
-    let dir = tempdir()?;
-    let vault = Arc::new(LocalSecretVault::open(
-        dir.path(),
-        Some(VaultKey::generate()?),
-    )?);
-    let auth_mock = MockServer::start(vec![Scripted::json(
-        200,
-        &json!({
-            "access_token": "tok-rotated",
-            "refresh_token": "ref-new",
-            "token_type": "Bearer",
-            "expires_in": 3600
-        }),
-    )])
-    .await?;
+    let (_dir, vault) = open_vault()?;
+    let auth_mock = MockServer::start(vec![oauth_token_resp("tok-rotated", "ref-new")]).await?;
     let server_url = format!("{}/mcp", auth_mock.base());
-    save_oauth_tokens(
+    save_test_oauth(
         &vault,
         "oauth-none-dedup",
-        &OAuthTokenSet {
-            access_token: "tok-old".to_owned(),
-            refresh_token: Some("ref-old".to_owned()),
-            token_type: "Bearer".to_owned(),
-            expires_at_unix_ms: Some(9_000_000_000_000),
-            scope: None,
-            resource: server_url.clone(),
-            issuer: auth_mock.base().to_owned(),
-            token_endpoint: format!("{}/token", auth_mock.base()),
-            client_id: "https://client.example.test/meta.json".to_owned(),
-        },
+        "tok-old",
+        "ref-old",
+        &server_url,
+        auth_mock.base(),
+        9_000_000_000_000,
     )?;
     let transport = McpHttpTransport::new();
     let (a, b) = tokio::join!(
@@ -456,32 +472,16 @@ async fn single_cancel_keeps_shared_legacy_session() -> TestResult {
     ])
     .await?;
     let cfg = http_server("shared-legacy-keep", mock.base());
-    let dir = tempdir()?;
-    let vault = LocalSecretVault::open(dir.path(), Some(VaultKey::generate()?))?;
+    let (_dir, vault) = open_vault()?;
     let transport = McpHttpTransport::new();
+    let empty = json!({});
 
-    let warm_req = McpCallRequest {
-        tool_name: "warm",
-        arguments: &json!({}),
-        data_dir: None,
-        cancel: CancellationToken::new(),
-    };
+    let warm_req = call_req("warm", &empty, CancellationToken::new());
     let warm = call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &warm_req).await?;
     assert_eq!(warm.text, "warm");
     assert!(cached_http_era(&http_era_key(&cfg)).is_some());
 
-    let cancel = CancellationToken::new();
-    let cancel_bg = cancel.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        cancel_bg.cancel();
-    });
-    let cancelled_req = McpCallRequest {
-        tool_name: "slow",
-        arguments: &json!({}),
-        data_dir: None,
-        cancel,
-    };
+    let cancelled_req = call_req("slow", &empty, cancel_after(40));
     let err = call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &cancelled_req)
         .await
         .err();
@@ -491,12 +491,7 @@ async fn single_cancel_keeps_shared_legacy_session() -> TestResult {
     );
     assert!(cached_http_era(&http_era_key(&cfg)).is_some());
 
-    let ok_req = McpCallRequest {
-        tool_name: "fast",
-        arguments: &json!({}),
-        data_dir: None,
-        cancel: CancellationToken::new(),
-    };
+    let ok_req = call_req("fast", &empty, CancellationToken::new());
     let out = call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &ok_req).await?;
     assert_eq!(out.text, "still-alive");
     let seen = mock.finish().await;
@@ -539,12 +534,7 @@ async fn stdio_serializes_ping_era_retry_cancel() -> TestResult {
     assert_eq!(recovered.text, "ok-after-restart");
 
     // 4. Blocked stdio RPC aborts within 250ms when CancellationToken fires.
-    let rpc_cancel = CancellationToken::new();
-    let rpc_cancel_bg = rpc_cancel.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        rpc_cancel_bg.cancel();
-    });
+    let rpc_cancel = cancel_after(40);
     let t0 = Instant::now();
     let cancelled =
         call_stdio_mcp_tool_with_env(&cfg, &cfg.env, "slow", &json!({}), None, &rpc_cancel)
@@ -588,21 +578,13 @@ fn lru_eviction_drops_oldest_at_cap() {
 
     assert_eq!(epochs.get(&format!("{prefix}-1")), None);
     assert_eq!(eras.get(&format!("{prefix}-key-1")), None);
-    assert_eq!(epochs.get(&format!("{prefix}-0")).copied(), Some(1));
-    assert_eq!(
-        eras.get(&format!("{prefix}-key-0")).cloned(),
-        Some(HttpEra::Modern)
-    );
-    assert_eq!(epochs.get(&format!("{prefix}-63")).copied(), Some(1));
-    assert_eq!(
-        eras.get(&format!("{prefix}-key-63")).cloned(),
-        Some(HttpEra::Modern)
-    );
-    assert_eq!(epochs.get(&format!("{prefix}-64")).copied(), Some(1));
-    assert_eq!(
-        eras.get(&format!("{prefix}-key-64")).cloned(),
-        Some(HttpEra::Modern)
-    );
+    for idx in [0, 63, 64] {
+        assert_eq!(epochs.get(&format!("{prefix}-{idx}")).copied(), Some(1));
+        assert_eq!(
+            eras.get(&format!("{prefix}-key-{idx}")).cloned(),
+            Some(HttpEra::Modern)
+        );
+    }
 
     // Smoke-check the global AUTH_EPOCHS and HTTP_ERAS caches on a single isolated key.
     let _shared = HTTP_ERAS_TEST_LOCK.blocking_read();

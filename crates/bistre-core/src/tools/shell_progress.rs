@@ -91,15 +91,9 @@ pub(crate) async fn tool_shell_with_progress(
         .await
         .map_err(|err| {
             if err.detail_code.as_deref() == Some("process_timeout") {
-                bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::ProviderRequestFailed,
-                    "shell_timeout",
-                )
+                crate::tool_spill::err_provider("shell_timeout")
             } else {
-                bistre_protocol::BistreError::with_detail(
-                    bistre_protocol::DiagnosticKey::InternalError,
-                    "shell_spawn",
-                )
+                crate::tool_spill::err_internal("shell_spawn")
             }
         })?;
 

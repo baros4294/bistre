@@ -115,6 +115,25 @@ pub(crate) fn stdio_session_fingerprint(
     json!([server.command, server.args, env_digest]).to_string()
 }
 
+/// Legacy `initialize` request `params` shared by HTTP and stdio MCP handshakes.
+pub(super) fn init_params() -> Value {
+    json!({
+        "protocolVersion": crate::mcp::MCP_PROTOCOL_2025,
+        "capabilities": {},
+        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
+    })
+}
+
+/// Extracts the negotiated `protocolVersion` from an `initialize` JSON-RPC response.
+pub(super) fn parse_init_version(resp: &Value) -> BistreResult<String> {
+    complete_result(resp)?
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| mcp_err("mcp_initialize_no_version"))
+}
+
 /// The `_meta` every modern request carries.
 #[must_use]
 pub(crate) fn modern_meta() -> Value {
@@ -418,24 +437,24 @@ pub(crate) fn forget_http_era(key: &str) {
     drop(lock_or_recover(&HTTP_ERAS, "mcp_http_eras").remove(key));
 }
 
-/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
-pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
+fn drain_http_eras(mut pred: impl FnMut(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
     lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .remove_where(|_, e| e.server_id == server_id)
+        .remove_where(&mut pred)
         .into_iter()
         .map(|(k, e)| (k, e.era))
         .collect()
+}
+
+/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
+pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
+    drain_http_eras(|_, e| e.server_id == server_id)
 }
 
 /// Forgets the eras of servers whose key is not in `kept` and returns them so legacy sessions close.
 pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
     kept: Option<&std::collections::HashSet<String, S>>,
 ) -> Vec<(String, HttpEra)> {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .remove_where(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
-        .into_iter()
-        .map(|(k, e)| (k, e.era))
-        .collect()
+    drain_http_eras(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
 }
 
 #[cfg(test)]

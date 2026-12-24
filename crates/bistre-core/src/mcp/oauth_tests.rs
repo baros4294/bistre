@@ -168,11 +168,16 @@ fn parse_www_authenticate_handles_case_unquoted_and_malformed_headers() {
 
 #[test]
 fn parse_token_response_validates_bounds_and_applies_defaults() -> TestResult {
-    let binding = TokenBinding {
-        resource: "https://api.example.com/mcp",
-        issuer: "https://auth.example.com",
-        token_endpoint: "https://auth.example.com/token",
-        client_id: "https://client.example.test/oauth/client-metadata.json",
+    let binding = OAuthTokenSet {
+        access_token: String::new(),
+        refresh_token: None,
+        token_type: default_bearer_type(),
+        expires_at_unix_ms: None,
+        scope: None,
+        resource: "https://api.example.com/mcp".to_owned(),
+        issuer: "https://auth.example.com".to_owned(),
+        token_endpoint: "https://auth.example.com/token".to_owned(),
+        client_id: "https://client.example.test/oauth/client-metadata.json".to_owned(),
     };
 
     assert_eq!(

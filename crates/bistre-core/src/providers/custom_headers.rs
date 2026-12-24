@@ -115,23 +115,18 @@ pub(crate) fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>>
 
 /// Parses the `body_json` text: empty means no extra fields; otherwise a JSON object.
 pub(crate) fn parse_custom_body(raw: &str) -> BistreResult<Option<Map<String, Value>>> {
+    let bad = |d| BistreError::with_detail(DiagnosticKey::ProviderBodyInvalid, d);
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(None);
     }
     if trimmed.len() > MAX_CUSTOM_BODY {
-        return Err(BistreError::with_detail(
-            DiagnosticKey::ProviderBodyInvalid,
-            "body_too_large",
-        ));
+        return Err(bad("body_too_large"));
     }
     match serde_json::from_str::<Value>(trimmed) {
         Ok(Value::Object(m)) if m.is_empty() => Ok(None),
         Ok(Value::Object(m)) => Ok(Some(m)),
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::ProviderBodyInvalid,
-            "body_not_object",
-        )),
+        _ => Err(bad("body_not_object")),
     }
 }
 

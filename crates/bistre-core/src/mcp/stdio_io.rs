@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bistre_protocol::{BistreError, BistreResult, lock_or_recover};
+use bistre_protocol::{BistreResult, lock_or_recover};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -21,7 +21,7 @@ use crate::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
     ContainedStdout, apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
-use crate::tool_spill::err_mcp;
+pub(crate) use crate::tool_spill::err_mcp as stdio_err;
 use crate::{internal_err, invalid_input};
 
 const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
@@ -31,10 +31,6 @@ const STDIO_WRITER_QUEUE: usize = 64;
 pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// Hard deadline for writing and flushing one JSON-RPC line to child stdin.
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-
-pub(crate) fn stdio_err(detail: &str) -> BistreError {
-    err_mcp(detail)
-}
 
 type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
 
@@ -333,17 +329,13 @@ async fn run_writer_task(
             stdin.flush().await
         })
         .await;
-        match write_res {
-            Ok(Ok(())) => {}
-            Ok(Err(_)) => {
-                shared.fail_all("mcp_stdio_write", true);
-                break;
-            }
-            Err(_) => {
-                shared.fail_all("mcp_stdio_write_timeout", true);
-                break;
-            }
-        }
+        let err_detail = match write_res {
+            Ok(Ok(())) => continue,
+            Ok(Err(_)) => "mcp_stdio_write",
+            Err(_) => "mcp_stdio_write_timeout",
+        };
+        shared.fail_all(err_detail, true);
+        break;
     }
     drop(stdin);
 }
@@ -413,7 +405,7 @@ async fn handle_stdout_line(
             }
             true
         }
-        Ok(val) if val.get("id").and_then(Value::as_u64).is_some() => {
+        Ok(val) => {
             if let Some(id) = val.get("id").and_then(Value::as_u64)
                 && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
             {
@@ -421,7 +413,6 @@ async fn handle_stdout_line(
             }
             true
         }
-        Ok(_) => true,
         Err(_) => {
             let mut q = lock_or_recover(&shared.quarantined_stdout, "mcp_stdio_quarantine");
             if q.len() < MAX_QUARANTINED_STDOUT_LINES {

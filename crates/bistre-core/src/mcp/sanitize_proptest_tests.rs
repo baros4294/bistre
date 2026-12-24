@@ -242,6 +242,42 @@ fn extreme_depth_width_and_serialized_size_are_capped() {
     assert_eq!(clean_huge, json!({ "type": "object" }));
 }
 
+#[test]
+fn nested_nullable_union_depth_cap() {
+    fn wrap_nullable_unions(layers: usize) -> Value {
+        let mut node = json!({ "type": "string", "description": "leaf" });
+        for _ in 0..layers {
+            node = json!({ "anyOf": [node, { "type": "null" }] });
+        }
+        node
+    }
+
+    // Property value starts at depth = 1; (MAX_MCP_SCHEMA_DEPTH - 1) union layers land the leaf
+    // at depth == MAX_MCP_SCHEMA_DEPTH (kept), while MAX_MCP_SCHEMA_DEPTH layers land at
+    // MAX_MCP_SCHEMA_DEPTH + 1 (capped to minimal object).
+    let raw = json!({
+        "type": "object",
+        "properties": {
+            "within_cap": wrap_nullable_unions(MAX_MCP_SCHEMA_DEPTH - 1),
+            "past_cap": wrap_nullable_unions(MAX_MCP_SCHEMA_DEPTH),
+        }
+    });
+    let clean = sanitize_mcp_input_schema(Some(raw));
+    assert_eq!(
+        clean.pointer("/properties/within_cap/type"),
+        Some(&json!("string"))
+    );
+    assert_eq!(
+        clean.pointer("/properties/within_cap/description"),
+        Some(&json!("leaf"))
+    );
+    assert_eq!(
+        clean.pointer("/properties/past_cap/type"),
+        Some(&json!("object"))
+    );
+    assert!(clean.pointer("/properties/past_cap/description").is_none());
+}
+
 proptest! {
     #![proptest_config(Config {
         rng_seed: RngSeed::Fixed(0x00CF_5A11),

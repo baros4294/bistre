@@ -234,10 +234,7 @@ pub(super) fn mcp_headers(
 }
 
 pub(super) fn header_str<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
-    let Ok(s) = headers.get(name)?.to_str() else {
-        return None;
-    };
-    Some(s)
+    headers.get(name)?.to_str().ok()
 }
 
 pub(super) fn is_content_type(headers: &HeaderMap, expected_mime: &str) -> bool {
@@ -341,6 +338,14 @@ pub(super) async fn stream_mcp_sse_response(
     let mut framer = crate::sse::SseFramer::new();
     let mut read_bytes = 0_usize;
     let mut fallback: Option<Value> = None;
+    let mut check_batch = |framer: &crate::sse::SseFramer, payloads: &[String]| {
+        if let Some(eid) = framer.last_event_id() {
+            *last_event_id = Some(eid.to_owned());
+        }
+        payloads
+            .iter()
+            .find_map(|p| inspect_sse_event(p, expected_id, server_id, &mut fallback))
+    };
     while let Some(chunk) = next_http_chunk(
         &mut resp,
         MCP_CALL_TIMEOUT,
@@ -355,24 +360,12 @@ pub(super) async fn stream_mcp_sse_response(
             return Err(mcp_err("mcp_response_too_large"));
         }
         let payloads = framer.push_bytes(&chunk)?;
-        if let Some(eid) = framer.last_event_id() {
-            *last_event_id = Some(eid.to_owned());
-        }
-        if let Some(matched) = payloads
-            .iter()
-            .find_map(|p| inspect_sse_event(p, expected_id, server_id, &mut fallback))
-        {
+        if let Some(matched) = check_batch(&framer, &payloads) {
             return Ok(matched);
         }
     }
     let tail = framer.finish();
-    if let Some(eid) = framer.last_event_id() {
-        *last_event_id = Some(eid.to_owned());
-    }
-    if let Some(matched) = tail
-        .iter()
-        .find_map(|p| inspect_sse_event(p, expected_id, server_id, &mut fallback))
-    {
+    if let Some(matched) = check_batch(&framer, &tail) {
         return Ok(matched);
     }
     fallback.ok_or_else(|| mcp_err("mcp_sse_empty"))

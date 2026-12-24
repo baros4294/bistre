@@ -88,11 +88,12 @@ fn read_task_state(resp: &Value) -> BistreResult<TaskState> {
             .cloned()
             .map(TaskState::Done)
             .ok_or_else(|| mcp_err("mcp_task_no_result")),
-        Some("failed") => match task.get("error") {
-            Some(error) => crate::mcp::json_rpc_result(json!({ "error": error }))
-                .and(Err(mcp_err("mcp_task_failed"))),
-            None => Err(mcp_err("mcp_task_failed")),
-        },
+        Some("failed") => {
+            if let Some(error) = task.get("error") {
+                crate::mcp::json_rpc_result(json!({ "error": error }))?;
+            }
+            Err(mcp_err("mcp_task_failed"))
+        }
         Some("cancelled") => Err(mcp_err("mcp_task_cancelled")),
         Some("input_required") => Err(mcp_err("mcp_input_required")),
         _ => Err(mcp_err("mcp_task_status_unknown")),

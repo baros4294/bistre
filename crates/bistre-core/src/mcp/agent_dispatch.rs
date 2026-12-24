@@ -227,14 +227,12 @@ fn find_exposed_by_server_and_tool<'a>(
     server_id: &str,
     remote_tool: &str,
 ) -> Option<&'a str> {
-    let mut matches: Vec<&str> = catalog
+    catalog
         .mcp_dispatch
         .iter()
         .filter(|(_, (srv, remote))| srv.id == server_id && remote == remote_tool)
         .map(|(exposed, _)| exposed.as_str())
-        .collect();
-    matches.sort_unstable();
-    matches.first().copied()
+        .min()
 }
 
 pub(crate) fn resolve_mcp_call_target<'a>(

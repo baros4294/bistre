@@ -403,54 +403,45 @@ fn extract_openai_chat_reasoning_delta(val: &Value) -> Option<String> {
     (!text.is_empty() && !crate::reasoning_details::is_placeholder(&text)).then_some(text)
 }
 
-fn first_u64(u: &Value, keys: &[&str]) -> Option<u64> {
-    keys.iter().find_map(|k| u.get(*k).and_then(Value::as_u64))
-}
-
-fn apply_u64(dst: &mut u64, val: Option<u64>) {
-    if let Some(v) = val {
-        *dst = v;
-    }
-}
-
-fn apply_service_tier(tier: Option<&str>, usage: &mut UsageMetrics) {
-    if let Some(t) = tier {
-        if t.eq_ignore_ascii_case("priority") {
-            usage.priority_tier = true;
-        } else if t.eq_ignore_ascii_case("flex") {
-            usage.flex_tier = true;
-        }
-    }
-}
-
 fn merge_anthropic_usage_block(u: &Value, usage: &mut UsageMetrics) {
-    apply_u64(&mut usage.input_tokens, first_u64(u, &["input_tokens"]));
-    apply_u64(&mut usage.output_tokens, first_u64(u, &["output_tokens"]));
-    apply_u64(
-        &mut usage.cached_input_tokens,
-        first_u64(u, &["cache_read_input_tokens"]),
-    );
-    apply_u64(
-        &mut usage.cache_creation_input_tokens,
-        first_u64(u, &["cache_creation_input_tokens"]),
-    );
-    apply_u64(
-        &mut usage.cache_creation_1h_input_tokens,
-        u.pointer("/cache_creation/ephemeral_1h_input_tokens")
-            .and_then(Value::as_u64),
-    );
-    apply_u64(
-        &mut usage.web_searches,
-        u.pointer("/server_tool_use/web_search_requests")
-            .and_then(Value::as_u64),
-    );
+    if let Some(v) = u.get("input_tokens").and_then(Value::as_u64) {
+        usage.input_tokens = v;
+    }
+    if let Some(v) = u.get("output_tokens").and_then(Value::as_u64) {
+        usage.output_tokens = v;
+    }
+    if let Some(v) = u.get("cache_read_input_tokens").and_then(Value::as_u64) {
+        usage.cached_input_tokens = v;
+    }
+    if let Some(v) = u.get("cache_creation_input_tokens").and_then(Value::as_u64) {
+        usage.cache_creation_input_tokens = v;
+    }
+    if let Some(v) = u
+        .get("cache_creation")
+        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.cache_creation_1h_input_tokens = v;
+    }
+    if let Some(v) = u
+        .pointer("/server_tool_use/web_search_requests")
+        .and_then(Value::as_u64)
+    {
+        usage.web_searches = v;
+    }
     if u.get("speed")
         .and_then(Value::as_str)
         .is_some_and(|s| s.eq_ignore_ascii_case("fast"))
     {
         usage.fast_speed = true;
     }
-    apply_service_tier(u.get("service_tier").and_then(Value::as_str), usage);
+    if let Some(tier) = u.get("service_tier").and_then(Value::as_str) {
+        if tier.eq_ignore_ascii_case("priority") {
+            usage.priority_tier = true;
+        } else if tier.eq_ignore_ascii_case("flex") {
+            usage.flex_tier = true;
+        }
+    }
 }
 
 /// A reply's picture and sound tokens: `OpenAI` `completion_tokens_details` or
@@ -461,14 +452,12 @@ fn merge_media_output_tokens(u: &Value, usage: &mut UsageMetrics) {
         .get("completion_tokens_details")
         .or_else(|| u.get("output_tokens_details"))
     {
-        apply_u64(
-            &mut usage.output_image_tokens,
-            first_u64(d, &["image_tokens"]),
-        );
-        apply_u64(
-            &mut usage.output_audio_tokens,
-            first_u64(d, &["audio_tokens"]),
-        );
+        if let Some(v) = d.get("image_tokens").and_then(Value::as_u64) {
+            usage.output_image_tokens = v;
+        }
+        if let Some(v) = d.get("audio_tokens").and_then(Value::as_u64) {
+            usage.output_audio_tokens = v;
+        }
     }
     if let Some(list) = u
         .get("candidatesTokensDetails")
@@ -503,38 +492,46 @@ fn merge_openai_paid_calls(output: &[Value], usage: &mut UsageMetrics) {
 
 fn merge_openai_usage_block(u: &Value, usage: &mut UsageMetrics) {
     merge_media_output_tokens(u, usage);
-    apply_u64(
-        &mut usage.input_tokens,
-        first_u64(u, &["input_tokens", "prompt_tokens"]),
-    );
-    apply_u64(
-        &mut usage.output_tokens,
-        first_u64(u, &["output_tokens", "completion_tokens"]),
-    );
+    if let Some(v) = u
+        .get("input_tokens")
+        .or_else(|| u.get("prompt_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.input_tokens = v;
+    }
+    if let Some(v) = u
+        .get("output_tokens")
+        .or_else(|| u.get("completion_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.output_tokens = v;
+    }
     if let Some(d) = u
         .get("input_tokens_details")
         .or_else(|| u.get("prompt_tokens_details"))
     {
-        apply_u64(
-            &mut usage.cached_input_tokens,
-            first_u64(d, &["cached_tokens"]),
-        );
-        apply_u64(
-            &mut usage.cache_creation_input_tokens,
-            first_u64(d, &["cache_write_tokens"]),
-        );
-        apply_u64(
-            &mut usage.cache_creation_1h_input_tokens,
-            d.pointer("/cache_write_tokens_details/ttl_12h_tokens")
-                .and_then(Value::as_u64),
-        );
+        if let Some(v) = d.get("cached_tokens").and_then(Value::as_u64) {
+            usage.cached_input_tokens = v;
+        }
+        if let Some(v) = d.get("cache_write_tokens").and_then(Value::as_u64) {
+            usage.cache_creation_input_tokens = v;
+        }
+        if let Some(v) = d
+            .get("cache_write_tokens_details")
+            .and_then(|w| w.get("ttl_12h_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.cache_creation_1h_input_tokens = v;
+        }
     }
-    apply_u64(
-        &mut usage.reasoning_tokens,
-        u.get("output_tokens_details")
-            .or_else(|| u.get("completion_tokens_details"))
-            .and_then(|d| first_u64(d, &["reasoning_tokens"])),
-    );
+    if let Some(v) = u
+        .get("output_tokens_details")
+        .or_else(|| u.get("completion_tokens_details"))
+        .and_then(|d| d.get("reasoning_tokens"))
+        .and_then(Value::as_u64)
+    {
+        usage.reasoning_tokens = v;
+    }
 }
 
 /// Extracts exact integer token counts from SSE lifecycle frames across all 4 supported dialects.
@@ -553,12 +550,17 @@ pub(crate) fn merge_usage_of_frame(
 ) {
     match dialect {
         ProviderDialect::OpenAi => {
-            apply_service_tier(
-                val.pointer("/response/service_tier")
-                    .or_else(|| val.get("service_tier"))
-                    .and_then(Value::as_str),
-                usage,
-            );
+            if let Some(tier) = val
+                .pointer("/response/service_tier")
+                .or_else(|| val.get("service_tier"))
+                .and_then(Value::as_str)
+            {
+                if tier.eq_ignore_ascii_case("priority") {
+                    usage.priority_tier = true;
+                } else if tier.eq_ignore_ascii_case("flex") {
+                    usage.flex_tier = true;
+                }
+            }
             if let Some(output) = val.pointer("/response/output").and_then(Value::as_array) {
                 merge_openai_paid_calls(output, usage);
             }
@@ -596,12 +598,17 @@ pub(crate) fn merge_usage_of_frame(
 }
 
 fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
-    apply_service_tier(
-        val.pointer("/interaction/service_tier")
-            .or_else(|| val.get("service_tier"))
-            .and_then(Value::as_str),
-        usage,
-    );
+    if let Some(tier) = val
+        .pointer("/interaction/service_tier")
+        .or_else(|| val.get("service_tier"))
+        .and_then(Value::as_str)
+    {
+        if tier.eq_ignore_ascii_case("priority") {
+            usage.priority_tier = true;
+        } else if tier.eq_ignore_ascii_case("flex") {
+            usage.flex_tier = true;
+        }
+    }
     if let Some(queries) = val
         .pointer("/candidates/0/groundingMetadata/webSearchQueries")
         .or_else(|| val.pointer("/candidates/0/grounding_metadata/web_search_queries"))
@@ -646,36 +653,39 @@ fn merge_gemini_usage_frame(val: &Value, usage: &mut UsageMetrics) {
         .or_else(|| val.get("usage"));
     if let Some(u) = u {
         merge_media_output_tokens(u, usage);
-        apply_u64(
-            &mut usage.input_tokens,
-            first_u64(
-                u,
-                &["promptTokenCount", "total_input_tokens", "input_tokens"],
-            ),
-        );
-        apply_u64(
-            &mut usage.output_tokens,
-            first_u64(
-                u,
-                &[
-                    "candidatesTokenCount",
-                    "total_output_tokens",
-                    "output_tokens",
-                ],
-            ),
-        );
-        apply_u64(
-            &mut usage.cached_input_tokens,
-            first_u64(u, &["cachedContentTokenCount", "total_cached_tokens"]),
-        );
-        apply_u64(
-            &mut usage.reasoning_tokens,
-            first_u64(u, &["thoughtsTokenCount", "total_thought_tokens"]),
-        );
-        apply_u64(
-            &mut usage.initial_input_tokens,
-            first_u64(u, &["initial_input_tokens"]),
-        );
+        if let Some(v) = u
+            .get("promptTokenCount")
+            .or_else(|| u.get("total_input_tokens"))
+            .or_else(|| u.get("input_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.input_tokens = v;
+        }
+        if let Some(v) = u
+            .get("candidatesTokenCount")
+            .or_else(|| u.get("total_output_tokens"))
+            .or_else(|| u.get("output_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.output_tokens = v;
+        }
+        if let Some(v) = u
+            .get("cachedContentTokenCount")
+            .or_else(|| u.get("total_cached_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.cached_input_tokens = v;
+        }
+        if let Some(v) = u
+            .get("thoughtsTokenCount")
+            .or_else(|| u.get("total_thought_tokens"))
+            .and_then(Value::as_u64)
+        {
+            usage.reasoning_tokens = v;
+        }
+        if let Some(v) = u.get("initial_input_tokens").and_then(Value::as_u64) {
+            usage.initial_input_tokens = v;
+        }
     }
 }
 

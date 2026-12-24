@@ -37,13 +37,6 @@ fn refresh_lock_for(server_id: &str) -> Arc<AsyncMutex<()>> {
     )
 }
 
-struct TokenBinding<'a> {
-    resource: &'a str,
-    issuer: &'a str,
-    token_endpoint: &'a str,
-    client_id: &'a str,
-}
-
 #[derive(Deserialize)]
 struct WireTokenResponse {
     access_token: String,
@@ -59,7 +52,7 @@ struct WireTokenResponse {
 
 fn parse_token_response(
     body: &[u8],
-    binding: &TokenBinding<'_>,
+    current: &OAuthTokenSet,
     fallback_refresh: Option<&str>,
     now_unix_ms: i64,
 ) -> BistreResult<OAuthTokenSet> {
@@ -87,10 +80,10 @@ fn parse_token_response(
             .unwrap_or_else(default_bearer_type),
         expires_at_unix_ms,
         scope: wire.scope,
-        resource: binding.resource.to_owned(),
-        issuer: binding.issuer.to_owned(),
-        token_endpoint: binding.token_endpoint.to_owned(),
-        client_id: binding.client_id.to_owned(),
+        resource: current.resource.clone(),
+        issuer: current.issuer.clone(),
+        token_endpoint: current.token_endpoint.clone(),
+        client_id: current.client_id.clone(),
     })
 }
 
@@ -151,12 +144,18 @@ async fn get_oauth_access_token_inner(
     mode: RefreshMode<'_>,
 ) -> BistreResult<Option<String>> {
     let canonical = canonical_resource_uri(server_url)?;
-    let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
+    let load_bound = || -> BistreResult<Option<OAuthTokenSet>> {
+        let Some(tokens) = load_oauth_tokens(vault, server_id)? else {
+            return Ok(None);
+        };
+        if tokens.resource != canonical {
+            return Err(oauth_err("mcp_oauth_resource_mismatch"));
+        }
+        Ok(Some(tokens))
+    };
+    let Some(tokens) = load_bound()? else {
         return Ok(None);
     };
-    if tokens.resource != canonical {
-        return Err(oauth_err("mcp_oauth_resource_mismatch"));
-    }
     let expected_rejected: Option<String> = match mode {
         RefreshMode::Normal => None,
         RefreshMode::Force(rejected) => {
@@ -174,12 +173,9 @@ async fn get_oauth_access_token_inner(
     }
     let lock = refresh_lock_for(server_id);
     let _guard = lock.lock().await;
-    let Some(current) = load_oauth_tokens(vault, server_id)? else {
+    let Some(current) = load_bound()? else {
         return Ok(None);
     };
-    if current.resource != canonical {
-        return Err(oauth_err("mcp_oauth_resource_mismatch"));
-    }
     if !needs_refresh(&current) {
         return Ok(Some(current.access_token));
     }
@@ -211,13 +207,7 @@ async fn get_oauth_access_token_inner(
             status.as_u16()
         )));
     }
-    let binding = TokenBinding {
-        resource: &current.resource,
-        issuer: &current.issuer,
-        token_endpoint: &current.token_endpoint,
-        client_id: &current.client_id,
-    };
-    let refreshed = parse_token_response(&body, &binding, Some(refresh_tok), now_unix_ms)?;
+    let refreshed = parse_token_response(&body, &current, Some(refresh_tok), now_unix_ms)?;
     save_oauth_tokens(vault, server_id, &refreshed)?;
     crate::mcp_era::bump_auth_epoch(server_id);
     Ok(Some(refreshed.access_token))

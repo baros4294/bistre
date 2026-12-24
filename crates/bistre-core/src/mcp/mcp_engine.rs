@@ -83,9 +83,7 @@ fn scrub_url_arg(raw: &str) -> Option<String> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
     }
-    let Ok(mut parsed) = reqwest::Url::parse(trimmed) else {
-        return None;
-    };
+    let mut parsed = reqwest::Url::parse(trimmed).ok()?;
     let mut changed = false;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         if parsed.set_username("redacted").is_err() || parsed.set_password(None).is_err() {
@@ -158,13 +156,10 @@ pub(crate) fn scrub_mcp_server_for_export(srv: McpServerConfig) -> McpServerConf
 
 fn read_stored_servers(storage: &StorageHandle) -> Vec<McpServerConfig> {
     match storage.get_kv_meta("agent.mcp_servers") {
-        Ok(Some(raw)) => match serde_json::from_str::<Vec<McpServerConfig>>(&raw) {
-            Ok(servers) => servers,
-            Err(err) => {
-                tracing::warn!(%err, "stored mcp server list unreadable");
-                Vec::new()
-            }
-        },
+        Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_else(|err| {
+            tracing::warn!(%err, "stored mcp server list unreadable");
+            Vec::new()
+        }),
         Ok(None) => Vec::new(),
         Err(err) => {
             tracing::warn!(key = err.key.as_key(), "stored mcp server list unreadable");
@@ -245,9 +240,7 @@ pub(crate) fn rotate_mcp_token(
 }
 
 fn url_origin(url: &str) -> Option<(String, String, Option<u16>)> {
-    let Ok(parsed) = reqwest::Url::parse(url.trim()) else {
-        return None;
-    };
+    let parsed = reqwest::Url::parse(url.trim()).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
     Some((
         parsed.scheme().to_ascii_lowercase(),

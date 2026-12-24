@@ -156,20 +156,17 @@ pub(crate) fn read_vault_utf8(
     server_id: &str,
     label: &str,
 ) -> Option<String> {
-    match vault.get(vault_key) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(val) => Some(val),
-            Err(err) => {
-                tracing::warn!(%err, server = %server_id, label, "mcp vault utf8 decode failed");
-                None
-            }
-        },
-        Ok(None) => None,
+    let bytes = match vault.get(vault_key) {
+        Ok(val) => val?,
         Err(err) => {
             tracing::warn!(key = err.key.as_key(), server = %server_id, label, "mcp vault read failed");
-            None
+            return None;
         }
-    }
+    };
+    String::from_utf8(bytes.to_vec()).ok().or_else(|| {
+        tracing::warn!(server = %server_id, label, "mcp vault utf8 decode failed");
+        None
+    })
 }
 
 /// Resolves the effective Stage-2 stdio environment map for `server` from legacy inline `env`
@@ -219,10 +216,7 @@ pub(crate) fn seal_mcp_server_envs(
         let mut keys: BTreeSet<String> = srv
             .env_secret_keys
             .iter()
-            .filter_map(|k| match validate_env_key(k) {
-                Ok(valid) => Some(valid.to_owned()),
-                Err(_) => None,
-            })
+            .filter_map(|k| validate_env_key(k).ok().map(str::to_owned))
             .take(MAX_ENV_KEYS_PER_SERVER)
             .collect();
         let inline = std::mem::take(&mut srv.env);

@@ -21,12 +21,10 @@ pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
 use crate::mcp::sanitize::parse_mcp_call_result;
 pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
-use crate::mcp::{
-    MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig,
-};
+use crate::mcp::{MCP_CALL_TIMEOUT, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig};
 use crate::mcp_era::{
-    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, complete_result, probe_verdict,
-    with_modern_meta,
+    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, init_params, parse_init_version,
+    probe_verdict, with_modern_meta,
 };
 
 async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
@@ -65,13 +63,8 @@ async fn handshake(
     if verdict == ProbeVerdict::Modern {
         return Ok(MCP_PROTOCOL_2026.to_owned());
     }
-    let init_params = json!({
-        "protocolVersion": MCP_PROTOCOL_2025,
-        "capabilities": {},
-        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-    });
     let resp = match transport
-        .rpc("initialize", init_params, MCP_CALL_TIMEOUT, cancel)
+        .rpc("initialize", init_params(), MCP_CALL_TIMEOUT, cancel)
         .await
     {
         Ok(r) => r,
@@ -82,12 +75,7 @@ async fn handshake(
             return Err(err);
         }
     };
-    let negotiated = complete_result(&resp)?
-        .get("protocolVersion")
-        .and_then(Value::as_str)
-        .filter(|v| !v.is_empty())
-        .ok_or_else(|| stdio_err("mcp_initialize_no_version"))?
-        .to_owned();
+    let negotiated = parse_init_version(&resp)?;
     transport
         .send_line(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
         .await?;
@@ -207,29 +195,28 @@ pub(crate) async fn close_all_stdio_sessions_within(timeout: Duration) -> bool {
 }
 
 fn find_live_session(
-    slot: &Arc<SessionSlot>,
+    slot: &SessionSlot,
     fingerprint: &str,
     require_fresh: bool,
-) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
-    let existing = lock_or_recover(&slot.live, "mcp_stdio_live")
+) -> Option<Arc<StdioSession>> {
+    lock_or_recover(&slot.live, "mcp_stdio_live")
         .as_ref()
         .filter(|s| {
             s.fingerprint == fingerprint
                 && s.transport.is_alive()
                 && (!require_fresh || !is_transport_idle(&s.transport))
         })
-        .cloned()?;
-    Some((Arc::clone(slot), existing))
+        .cloned()
 }
 
 async fn try_reuse_live_session_locked(
-    slot: &Arc<SessionSlot>,
+    slot: &SessionSlot,
     fingerprint: &str,
     cancel: &CancellationToken,
-) -> Option<(Arc<SessionSlot>, Arc<StdioSession>)> {
-    let (slot_ref, existing) = find_live_session(slot, fingerprint, false)?;
+) -> Option<Arc<StdioSession>> {
+    let existing = find_live_session(slot, fingerprint, false)?;
     if verify_idle_liveness(&existing.transport, cancel).await {
-        return Some((slot_ref, existing));
+        return Some(existing);
     }
     if !cancel.is_cancelled() {
         drop_broken_session(slot, &existing);
@@ -247,16 +234,16 @@ async fn get_or_spawn_session(
     }
     let slot = session_slot(&server.id)?;
     let fingerprint = crate::mcp_era::stdio_session_fingerprint(server, resolved_env);
-    if let Some((s, sess)) = find_live_session(&slot, &fingerprint, true) {
-        return Ok((s, sess, true));
+    if let Some(sess) = find_live_session(&slot, &fingerprint, true) {
+        return Ok((slot, sess, true));
     }
     let _init = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(stdio_err("mcp_cancelled")),
         g = slot.init_lock.lock() => g,
     };
-    if let Some((s, sess)) = try_reuse_live_session_locked(&slot, &fingerprint, cancel).await {
-        return Ok((s, sess, true));
+    if let Some(sess) = try_reuse_live_session_locked(&slot, &fingerprint, cancel).await {
+        return Ok((Arc::clone(&slot), sess, true));
     }
     if cancel.is_cancelled() {
         return Err(stdio_err("mcp_cancelled"));

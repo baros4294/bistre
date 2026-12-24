@@ -236,7 +236,11 @@ fn poll_due_cron_jobs_with_misfire_inner(
                     next
                 }
                 Err(err) => {
-                    crate::events::warn_err(&err, "cron job has an invalid schedule; turned off");
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        detail = err.detail_code.as_deref().unwrap_or(""),
+                        "cron job has an invalid schedule; turned off"
+                    );
                     job.enabled = false;
                     "invalid_schedule".clone_into(&mut job.last_status);
                     let _disabled = storage.upsert_cron_job(job)?;

@@ -23,8 +23,8 @@ use super::mcp_support::{
     mcp_err,
 };
 use crate::mcp_era::{
-    HttpEra, ProbeVerdict, cached_http_era, complete_result, forget_http_era, http_era_key,
-    http_init_lock, probe_verdict, remember_http_era, with_modern_meta,
+    HttpEra, ProbeVerdict, cached_http_era, forget_http_era, http_era_key, http_init_lock,
+    init_params, parse_init_version, probe_verdict, remember_http_era, with_modern_meta,
 };
 
 /// Maximum total duration for an active streaming SSE MCP tool call (`10 min`, `D2-4`).
@@ -408,23 +408,9 @@ impl<'a> McpSession<'a> {
 
     async fn initialize(&mut self) -> BistreResult<Value> {
         MCP_PROTOCOL_2025.clone_into(&mut self.protocol_version);
-        let init_body = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": MCP_PROTOCOL_2025,
-                "capabilities": {},
-                "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-            }
-        });
+        let init_body = request(1, "initialize", &init_params());
         let resp = Box::pin(self.rpc("initialize", None, &init_body)).await?;
-        complete_result(&resp)?
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| mcp_err("mcp_initialize_no_version"))?
-            .clone_into(&mut self.protocol_version);
+        self.protocol_version = parse_init_version(&resp)?;
         let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         let bearer = self.resolve_bearer().await.unwrap_or(None);
         if let Ok(headers) = self.build_headers(
@@ -450,21 +436,19 @@ impl<'a> McpSession<'a> {
         let bearer = match self.resolve_bearer().await {
             Ok(b) => b,
             Err(err) => {
-                tracing::debug!(key = err.key.as_key(), "mcp session close auth skipped");
+                crate::events::debug_err(&err, "mcp session close auth skipped");
                 None
             }
         };
         let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
         self.session_id = None;
-        let headers = match headers {
-            Ok(h) => h,
-            Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "mcp session close skipped");
-                return;
+        match headers {
+            Ok(h) => {
+                if let Err(err) = self.transport.delete(self.url, h).await {
+                    crate::events::debug_err(&err, "mcp session close failed");
+                }
             }
-        };
-        if let Err(err) = self.transport.delete(self.url, headers).await {
-            tracing::debug!(key = err.key.as_key(), "mcp session close failed");
+            Err(err) => crate::events::warn_err(&err, "mcp session close skipped"),
         }
     }
 

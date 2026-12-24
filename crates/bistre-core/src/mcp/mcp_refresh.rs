@@ -169,20 +169,17 @@ fn listed_for_another_token(
 }
 
 fn fetched_ms(storage: &StorageHandle, server_id: &str) -> Option<i64> {
-    match storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")) {
-        Ok(None) => None,
-        Ok(Some(raw)) => match raw.parse() {
-            Ok(ms) => Some(ms),
-            Err(err) => {
-                tracing::warn!(%err, "mcp list time malformed; treated as old");
-                None
-            }
-        },
+    let raw = match storage.get_kv_meta(&format!("{FETCHED_KEY_PREFIX}{server_id}")) {
+        Ok(val) => val?,
         Err(err) => {
             crate::events::warn_err(&err, "mcp list time unreadable; treated as old");
-            None
+            return None;
         }
-    }
+    };
+    raw.parse().ok().or_else(|| {
+        tracing::warn!("mcp list time malformed; treated as old");
+        None
+    })
 }
 
 /// Lists `server`'s tools again in the background, resolving vault-sealed stdio env and OAuth

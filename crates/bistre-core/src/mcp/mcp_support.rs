@@ -3,7 +3,6 @@
 //! stdio era/restart-budget state.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -105,8 +104,8 @@ impl CancellationToken {
     }
 }
 
-/// Aborts the background `cancel_flag` bridge task when the scoped MCP call completes.
-pub(crate) struct CancelBridgeGuard(Option<tokio::task::AbortHandle>);
+/// Aborts a background task handle when dropped.
+pub(crate) struct CancelBridgeGuard(pub(super) Option<tokio::task::AbortHandle>);
 
 impl Drop for CancelBridgeGuard {
     fn drop(&mut self) {
@@ -121,13 +120,8 @@ fn boundary_nonce() -> String {
         Ok(key) => *key.as_bytes(),
         Err(_) => *blake3::hash(uuid::Uuid::now_v7().as_bytes()).as_bytes(),
     };
-    let mut out = String::with_capacity(24);
-    for b in bytes.iter().take(12) {
-        if write!(out, "{b:02x}").is_err() {
-            break;
-        }
-    }
-    out
+    let hex = blake3::Hash::from_bytes(bytes).to_hex();
+    hex.as_str().get(..24).unwrap_or(hex.as_str()).to_owned()
 }
 
 fn escape_xml_attr(raw: &str) -> String {
@@ -155,15 +149,11 @@ fn neutralize_closing_tags(text: &str, nonce: &str) -> String {
     let mut pos = 0_usize;
     while let Some(rel) = lower.get(pos..).and_then(|s| s.find(NEEDLE)) {
         let hit = pos + rel;
-        if let Some(prefix) = text.get(pos..hit) {
-            out.push_str(prefix);
-        }
+        out.push_str(text.get(pos..hit).unwrap_or_default());
         out.push_str("&lt;");
         pos = hit + 1;
     }
-    if let Some(tail) = text.get(pos..) {
-        out.push_str(tail);
-    }
+    out.push_str(text.get(pos..).unwrap_or_default());
     if !nonce.is_empty() && out.contains(nonce) {
         out = out.replace(nonce, "[redacted_nonce]");
     }
@@ -313,16 +303,11 @@ pub(super) async fn verify_idle_liveness(
     transport: &StdioTransport,
     cancel: &CancellationToken,
 ) -> bool {
-    if !is_transport_idle(transport) {
-        return true;
-    }
-    match transport
-        .rpc("ping", json!({}), STDIO_PING_TIMEOUT, cancel)
-        .await
-    {
-        Ok(_) => true,
-        Err(err) => is_rpc_answer(&err),
-    }
+    !is_transport_idle(transport)
+        || transport
+            .rpc("ping", json!({}), STDIO_PING_TIMEOUT, cancel)
+            .await
+            .map_or_else(|err| is_rpc_answer(&err), |_| true)
 }
 
 static RESTART_BUDGET: LazyLock<Mutex<HashMap<String, VecDeque<Instant>>>> =
