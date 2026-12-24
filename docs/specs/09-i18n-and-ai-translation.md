@@ -34,4 +34,4 @@ Standard Flutter `gen-l10n` compiles static Dart classes and cannot hot-load OTA
 - Switching locale (`en` ↔ `vi` ↔ `ar`) updates `Directionality` (`ltr`/`rtl`) and every visible string in 1 frame with zero restart. Track-A `minisign`-verified JSON locale packs hot-load directly into `BistreLocalizations.applyHotLocalePack(...)` without restarting.
 
 - `diag.tool.path_denied`: a path outside what a tool or import may use (a skill outside the workspace or an archive entry escaping its folder) has its own key rather than reusing the edit hash-mismatch key.
-- Zero orphan strings: `just dead-code --strict` and `just i18n-check` enforce exact key parity across all 3 shipped catalogs (`en`, `vi`, `ar`; `1,762` keys each) with zero unused `L10nKey` entries.
+- Zero orphan strings: `just dead-code --strict` and `just i18n-check` enforce exact key parity across all 3 shipped catalogs (`en`, `vi`, `ar`; `1,761` keys each) with zero unused `L10nKey` entries.

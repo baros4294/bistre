@@ -267,7 +267,11 @@ void registerPlanModeTests() {
         final ctrl = s.controller;
         await tapSettled(t, find.byType(ComposerToolsControl));
         expect(find.byType(BistreSegmentedControl<String>), findsNothing);
-        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsNothing);
+        expect(
+          find.text(s.t(L10nKey.settingsTrustPresetHeading)),
+          findsOneWidget,
+        );
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
 

@@ -568,10 +568,10 @@ void main() {
   });
 
   testWidgets(
-    'Project chat composer folder button and Tools popover pick folder inline via saveProject',
+    'Project chat composer folder button picks folder inline; Tools popover shows only execution controls',
     (t) async {
       const desktopHostChannel = MethodChannel('bistre/desktop_host');
-      var nextPick = '/books/picked-from-composer';
+      const nextPick = '/books/picked-from-composer';
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             desktopHostChannel,
@@ -596,20 +596,97 @@ void main() {
         expect(projects.single.folderPath, '/books/picked-from-composer');
         expect(c.toastKey, L10nKey.toastSettingsSaved);
 
-        nextPick = '/books/picked-from-tools';
-        await tapSettled(t, find.byType(ComposerToolsControl));
-        await tapSettled(
-          t,
-          find.widgetWithText(
-            EngravedButton,
-            s.t(L10nKey.settingsAgentChooseFolder),
+        ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
+          find.descendant(
+            of: find.byType(ComposerToolsControl),
+            matching: find.byType(ComposerGhostChip),
           ),
         );
-        expect(c.settingsOpen, isFalse);
-        expect(c.projectEditorOpen, isFalse);
-        expect(c.workspaceRootPath, '/books/picked-from-tools');
-        expect(projects.single.folderPath, '/books/picked-from-tools');
+        expect(toolsChip().active, isFalse);
+
+        await tapSettled(t, find.byType(ComposerToolsControl));
+        expect(
+          find.byKey(const ValueKey<String>('composer_tool_access_dropdown')),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.modeAct)), findsNothing);
+        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsNothing);
+        expect(find.byType(ComposerFolderButton), findsOneWidget);
+        expect(find.text(s.t(L10nKey.chatToolsPrefillLabel)), findsNothing);
+
+        await c.setEffectiveWebSearchEndpoint('auto');
+        await t.pumpAndSettle();
+        expect(toolsChip().active, isTrue);
       });
+    },
+  );
+
+  testWidgets(
+    'ChatInspectorDrawer persists Persistent and Start the reply with per thread',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thA = gw.seedThread(title: 'Chat A', updatedAtMs: 2000);
+      final thB = gw.seedThread(title: 'Chat B', updatedAtMs: 1000);
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        await c.selectThread(thA.id);
+        c.toggleInspector();
+        await t.pumpAndSettle();
+
+        expect(find.text(s.t(L10nKey.chatToolsPrefillLabel)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.chatPersistentMode)), findsOneWidget);
+
+        final prefillInput = find.descendant(
+          of: find.bySemanticsLabel(s.t(L10nKey.chatToolsPrefillLabel)),
+          matching: find.byType(EditableText),
+        );
+        await t.enterText(prefillInput, 'Summary:');
+        await t.pumpAndSettle();
+        expect(c.replyPrefill, 'Summary:');
+
+        final persistSwitch = find.byWidgetPredicate(
+          (w) =>
+              w is BistreSwitch &&
+              w.semanticsLabel == s.t(L10nKey.chatPersistentMode),
+        );
+        await tapSettled(t, persistSwitch);
+        expect(c.isPersistentMode, isFalse);
+
+        await c.selectThread(thB.id);
+        await t.pumpAndSettle();
+        expect(c.replyPrefill, isEmpty);
+        expect(c.isPersistentMode, isTrue);
+
+        await c.selectThread(thA.id);
+        await t.pumpAndSettle();
+        expect(c.replyPrefill, 'Summary:');
+        expect(c.isPersistentMode, isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerToolbar renders cleanly across 720dp, 960dp, 1280dp, and 200% text scale',
+    (t) async {
+      for (final (width, scale) in const [
+        (720.0, 1.0),
+        (960.0, 1.0),
+        (1280.0, 1.0),
+        (720.0, 2.0),
+        (960.0, 2.0),
+      ]) {
+        await withShell(t, scale: scale, (s) async {
+          t.view.physicalSize = Size(width, 820);
+          await t.pumpAndSettle();
+          expect(find.byType(ComposerToolsControl), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey<String>('composer_plan_mode_pill')),
+            findsOneWidget,
+          );
+          expect(t.takeException(), isNull);
+        });
+      }
     },
   );
 

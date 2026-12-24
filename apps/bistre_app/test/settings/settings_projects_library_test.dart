@@ -517,7 +517,14 @@ void main() {
           _in(drawer, find.text(s.t(L10nKey.chatInspectorExportMd))),
           findsNothing,
         );
-        final limitQuill = _in(drawer, find.byType(QuillInput)).at(1);
+        final limitQuill = _in(
+          drawer,
+          find.byWidgetPredicate(
+            (w) =>
+                w is QuillInput &&
+                w.semanticsLabel == s.t(L10nKey.settingsBudgetChatLimit),
+          ),
+        );
         final limitField = _in(limitQuill, find.byType(EditableText));
         final applyBtn = _in(
           drawer,

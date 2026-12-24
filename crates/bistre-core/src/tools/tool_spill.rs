@@ -69,9 +69,6 @@ pub(crate) fn write_blob_atomically(
 /// Spills outputs larger than `TOOL_OUTPUT_SPILL_BYTES` (`32 KiB`) to `<data_dir>/tool_blobs/`
 /// and returns a metadata-first head + tail preview referencing `blob:<filename>`.
 fn spill_large_output(data_dir: &Path, thread_id: &str, call_id: &str, text: &str) -> String {
-    if text.len() <= TOOL_OUTPUT_SPILL_BYTES {
-        return text.to_owned();
-    }
     let dir = data_dir.join("tool_blobs");
     let safe_id: String = call_id
         .chars()
@@ -134,18 +131,14 @@ pub(crate) fn read_thread_blob(
     let requested_to = end_line.unwrap_or_else(|| from.saturating_add(399));
     let (body, actual_to, reached_eof, stopped_at) =
         stream_blob_line_window(file, from, requested_to)?;
-    let header = if reached_eof {
-        format!("# blob:{name} (lines {from}..={actual_to} of {actual_to})\n")
+    let suffix = if reached_eof {
+        format!(" of {actual_to}")
     } else {
-        format!("# blob:{name} (lines {from}..={actual_to}+)\n")
+        "+".to_owned()
     };
-    let mut out = String::with_capacity(header.len().saturating_add(body.len()));
-    out.push_str(&header);
-    out.push_str(&body);
+    let mut out = format!("# blob:{name} (lines {from}..={actual_to}{suffix})\n{body}");
     if let Some(stop_line) = stopped_at {
-        out.push_str("[stopped at line ");
-        out.push_str(&stop_line.to_string());
-        out.push_str("]\n");
+        out.extend(["[stopped at line ", &stop_line.to_string(), "]\n"]);
     }
     Ok(ToolExecutionOutput::readonly(
         "read",
@@ -226,21 +219,13 @@ def_err!(
     err_stale_read => ToolStaleRead,
 );
 
-/// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
-/// without buffering the entire file in RAM.
-fn stream_blob_line_window(
+fn scan_blob_lines(
     file: cap_std::fs::File,
-    from: usize,
-    requested_to: usize,
-) -> BistreResult<(String, usize, bool, Option<usize>)> {
+    mut on_line: impl FnMut(usize, &str) -> std::ops::ControlFlow<()>,
+) -> BistreResult<(usize, bool)> {
     let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
     let mut line_buf = Vec::with_capacity(1024);
-    let mut body = String::new();
     let mut line_no = 0_usize;
-    let mut last_emitted = 0_usize;
-    let mut reached_eof = false;
-    let mut stopped_at = None;
-
     loop {
         line_buf.clear();
         let read = (&mut reader)
@@ -248,30 +233,43 @@ fn stream_blob_line_window(
             .read_until(b'\n', &mut line_buf)
             .map_err(|_| err_io("blob_read_failed"))?;
         if read == 0 {
-            reached_eof = true;
-            break;
+            return Ok((line_no, true));
         }
         line_no = line_no.saturating_add(1);
-        if line_no < from {
-            continue;
-        }
-        if line_no > requested_to {
-            break;
-        }
         while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
             line_buf.pop();
         }
-        let line_text = String::from_utf8_lossy(&line_buf);
-        body.push_str(&line_no.to_string());
-        body.push_str(": ");
-        body.push_str(&line_text);
-        body.push('\n');
+        if on_line(line_no, &String::from_utf8_lossy(&line_buf)).is_break() {
+            return Ok((line_no, false));
+        }
+    }
+}
+
+/// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
+/// without buffering the entire file in RAM.
+fn stream_blob_line_window(
+    file: cap_std::fs::File,
+    from: usize,
+    requested_to: usize,
+) -> BistreResult<(String, usize, bool, Option<usize>)> {
+    let mut body = String::new();
+    let mut last_emitted = 0_usize;
+    let mut stopped_at = None;
+    let (line_no, reached_eof) = scan_blob_lines(file, |line_no, line_text| {
+        if line_no < from {
+            return std::ops::ControlFlow::Continue(());
+        }
+        if line_no > requested_to {
+            return std::ops::ControlFlow::Break(());
+        }
+        body.extend([&line_no.to_string(), ": ", line_text, "\n"]);
         last_emitted = line_no;
         if body.len() >= MAX_BLOB_READ_BYTES {
             stopped_at = Some(line_no);
-            break;
+            return std::ops::ControlFlow::Break(());
         }
-    }
+        std::ops::ControlFlow::Continue(())
+    })?;
     let display_to = if last_emitted > 0 {
         last_emitted
     } else {
@@ -336,42 +334,26 @@ pub(crate) fn grep_thread_blob(
     let limit = max_matches
         .unwrap_or(DEFAULT_BLOB_GREP_MATCHES)
         .clamp(1, MAX_BLOB_GREP_MATCHES);
-    let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
-    let mut line_buf = Vec::with_capacity(1024);
     let mut out = format!("# blob_grep blob:{name} /{pattern}/\n");
-    let mut line_no = 0_usize;
     let mut matched = 0_usize;
     let mut truncated = false;
-
-    loop {
-        line_buf.clear();
-        let read = (&mut reader)
-            .take(u64::try_from(MAX_SINGLE_LINE_BYTES).unwrap_or(u64::MAX))
-            .read_until(b'\n', &mut line_buf)
-            .map_err(|_| err_io("blob_read_failed"))?;
-        if read == 0 {
-            break;
-        }
-        line_no = line_no.saturating_add(1);
-        while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
-            line_buf.pop();
-        }
-        let line_text = String::from_utf8_lossy(&line_buf);
-        if !regex.is_match(&line_text) {
-            continue;
+    scan_blob_lines(file, |line_no, line_text| {
+        if !regex.is_match(line_text) {
+            return std::ops::ControlFlow::Continue(());
         }
         let formatted = format!("{line_no}: {line_text}\n");
         if out.len().saturating_add(formatted.len()) > MAX_BLOB_READ_BYTES {
             truncated = true;
-            break;
+            return std::ops::ControlFlow::Break(());
         }
         out.push_str(&formatted);
         matched = matched.saturating_add(1);
         if matched >= limit {
             truncated = true;
-            break;
+            return std::ops::ControlFlow::Break(());
         }
-    }
+        std::ops::ControlFlow::Continue(())
+    })?;
     if matched == 0 {
         out.push_str("(no matches)\n");
     } else if truncated {
