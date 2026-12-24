@@ -10,19 +10,15 @@ use bistre_protocol::{
 };
 use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
-use super::engine_runs::{DurableRun, PreparedStep, StreamErrOutcome};
+use super::engine_runs::{DurableRun, PreparedStep};
 use crate::continuation::{IncompleteReason, classify_incomplete};
+use crate::engine::run_machine::interpreter::compute_retry_backoff;
+use crate::engine::run_machine::{RunEvent, RunMachineState};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
 use crate::events::{emit, note_write};
-use crate::provider_backoff::ProviderBackoff;
-use crate::turn_context::{
-    DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request, utc_now_unix_ms,
-};
+use crate::turn_context::{DELTA_FRAME, emit_delta, reserve_paid_request, utc_now_unix_ms};
 use crate::wallet::SpendReservation;
 use crate::{Arc, DiagnosticKey, EngineEvent, compaction, providers};
-
-/// Maximum transport retries per step before abandoning retry backoff.
-const MAX_TRANSPORT_RETRIES: u32 = 6;
 
 impl DurableRun<'_> {
     fn build_stream_options<'a>(
@@ -42,11 +38,13 @@ impl DurableRun<'_> {
         );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
         let chain_prev = step.chain.as_ref().map(|c| c.previous_id.as_str());
-        let (continuation_token, previous_server_id) =
-            match step.continuation_dispatch.gemini_token() {
-                Some((tok, prev_id)) => (Some(tok), prev_id.or(chain_prev)),
-                None => (None, chain_prev),
-            };
+        let (continuation_token, previous_server_id) = match &step.continuation_dispatch {
+            crate::engine::run_machine::continuation::ContinuationDispatch::GeminiContinuationToken {
+                token,
+                previous_interaction_id,
+            } => (Some(token.as_str()), previous_interaction_id.as_deref().or(chain_prev)),
+            _ => (None, chain_prev),
+        };
         providers::StreamRequestOptions {
             replay_ctx: Some(&step.replay_ctx),
             tools_wire: (!step.tools_wire.is_empty()).then_some(step.tools_wire.as_slice()),
@@ -62,7 +60,6 @@ impl DurableRun<'_> {
             auth_mode: step.prov_adv.auth_mode,
             disable_legacy_fallback: !step.prov_adv.use_legacy_fallback,
             reply_prefill,
-            anthropic_beta_headers: Vec::new(),
             extra_headers: step.prov_overrides.headers.clone(),
             extra_body_fields: step.prov_overrides.body_fields.clone(),
             media_out: self.media_out,
@@ -94,11 +91,9 @@ impl DurableRun<'_> {
             model_supports_reasoning: self.model_rates.as_ref().and_then(|r| r.reasoning),
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
             cached_caps,
-            disable_continuation: false,
-            disable_prompt_cache: false,
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
             continuation_token,
-            gemini_cached_content: None,
+            ..providers::StreamRequestOptions::default()
         }
     }
 
@@ -316,76 +311,65 @@ impl DurableRun<'_> {
         (outcome, elapsed_ms)
     }
 
-    pub(super) async fn handle_stream_err(
+    pub(super) fn handle_stream_err(
         &mut self,
+        state: &RunMachineState,
         step: &mut PreparedStep,
-        request_id: &str,
-        step_rec_id: Option<&str>,
-        elapsed_ms: i64,
+        (request_id, step_rec_id, elapsed_ms): (&str, Option<&str>, i64),
         err: BistreError,
-    ) -> StreamErrOutcome {
+    ) -> RunEvent {
         drop(step.reservation.take());
         step.extra_reservations.clear();
-        if err.key == DiagnosticKey::ProviderContextOverflow && self.can_compact() {
-            return self.handle_overflow_err(step, request_id, step_rec_id, elapsed_ms, err);
+        if err.key == DiagnosticKey::ProviderContextOverflow && self.can_compact(state.step_index) {
+            return self.handle_overflow_err(
+                state,
+                step,
+                (request_id, step_rec_id, elapsed_ms),
+                err,
+            );
         }
         // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
         // continuation hops retry without dropping progress or bumping `auto_continue_count`.
-        if is_auto_retryable(&err)
-            && self.retry_attempt < MAX_TRANSPORT_RETRIES
-            && !self.cancel_flag.load(Ordering::SeqCst)
-        {
-            let scope_key =
-                ProviderBackoff::scope_key(&self.provider.id, self.model, self.keys.primary());
-            match crate::reactive_wakeup::wait_retry_backoff(
-                self.storage,
-                self.services,
-                self.events_tx,
-                self.cancel_flag,
-                self.thread_id,
+        if !self.cancel_flag.load(Ordering::SeqCst)
+            && let Some(wait_ms) = compute_retry_backoff(
+                &err,
+                state.retry_attempt,
+                state.config.max_transport_retries,
+                &mut self.retry_started,
                 self.run_id,
-                &scope_key,
+            )
+        {
+            self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms, Some(wait_ms));
+            self.pending_retry_err = Some(err.clone());
+            return RunEvent::stream_failed(err.key, err.detail_code, Some(wait_ms));
+        }
+        if let Some(partial) = self.accumulated_res.take() {
+            let reason = self.commit_partial_on_err(
+                state,
+                step,
+                request_id,
                 step_rec_id,
                 elapsed_ms,
                 &err,
-                &mut self.retry_attempt,
-                &mut self.retry_started,
-            )
-            .await
-            {
-                crate::reactive_wakeup::RetryWaitOutcome::Retry => {
-                    return StreamErrOutcome::RetryLoop;
-                }
-                crate::reactive_wakeup::RetryWaitOutcome::BudgetExhausted => {
-                    self.failed_key = Some(err.key.as_key().to_owned());
-                }
-                crate::reactive_wakeup::RetryWaitOutcome::Cancelled => self.cancelled = true,
-            }
+                partial,
+            );
+            return RunEvent::StreamInterruptedPartial { reason };
         }
-        if let Some(partial) = self.accumulated_res.take() {
-            self.commit_partial_on_err(step, request_id, step_rec_id, elapsed_ms, &err, partial);
-            return StreamErrOutcome::Stop;
-        }
-        if !self.cancelled && self.failed_key.is_none() {
-            self.failed_key = Some(err.key.as_key().to_owned());
-            self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms);
-            self.emit_diagnostic(err.key, err.detail_code);
-        }
-        StreamErrOutcome::Stop
+        self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms, None);
+        RunEvent::stream_failed(err.key, err.detail_code, None)
     }
 
     fn handle_overflow_err(
         &mut self,
+        state: &RunMachineState,
         step: &PreparedStep,
-        request_id: &str,
-        step_rec_id: Option<&str>,
-        elapsed_ms: i64,
+        (request_id, step_rec_id, elapsed_ms): (&str, Option<&str>, i64),
         err: BistreError,
-    ) -> StreamErrOutcome {
-        self.record_compaction();
+    ) -> RunEvent {
+        self.record_compaction(state.step_index);
         if let Some(mut partial) = self.accumulated_res.take() {
             partial.interrupted = true;
-            if let Some(saved_id) = self.commit_reply_if_nonempty(
+            if let (Some(id), _) = self.commit_reply_if_nonempty(
                 Some(step),
                 request_id,
                 elapsed_ms,
@@ -395,15 +379,12 @@ impl DurableRun<'_> {
                 None,
                 None,
             ) {
-                self.current_parent_id = saved_id;
+                self.current_parent_id = id;
             }
-            self.auto_continue_count = 0;
-            self.short_retry_count = 0;
-            self.incomplete_reason = None;
             self.reset_turn_wal();
         }
-        self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms);
-        let fatal = match compaction::recover_overflow_compaction(
+        self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms, None);
+        match compaction::recover_overflow_compaction(
             self.storage,
             self.events_tx,
             self.thread_id,
@@ -411,37 +392,40 @@ impl DurableRun<'_> {
         ) {
             Ok(Some(summary_id)) => {
                 self.current_parent_id = summary_id;
-                return StreamErrOutcome::RetryLoop;
+                RunEvent::ContextCompacted
             }
-            Ok(None) => err,
-            Err(read_err) => read_err,
-        };
-        self.emit_fatal(fatal, None);
-        StreamErrOutcome::Stop
+            Ok(None) => RunEvent::stream_failed(err.key, err.detail_code, None),
+            Err(read_err) => RunEvent::stream_failed(read_err.key, read_err.detail_code, None),
+        }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Commits partial continuation outcome atomically on stream error."
+    )]
     fn commit_partial_on_err(
         &mut self,
+        state: &RunMachineState,
         step: &PreparedStep,
         request_id: &str,
         step_rec_id: Option<&str>,
         elapsed_ms: i64,
         err: &BistreError,
         mut partial: providers::StreamOutcome,
-    ) {
-        partial.cancelled |= self.cancelled;
-        partial.interrupted |= !self.cancelled;
-        self.complete_error_step(step_rec_id, "incomplete", err, elapsed_ms);
-        let reason = self
+    ) -> IncompleteReason {
+        partial.cancelled |= state.cancelled;
+        partial.interrupted |= !state.cancelled;
+        self.complete_error_step(step_rec_id, "incomplete", err, elapsed_ms, None);
+        let reason = state
             .incomplete_reason
             .or_else(|| classify_incomplete(&partial))
             .unwrap_or(IncompleteReason::StreamInterrupted);
-        self.incomplete_reason = Some(reason);
-        self.emit_diagnostic(
+        self.emit_diagnostic_logged(
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        let completion = self.current_atomic_completion();
+        let completion =
+            Self::current_atomic_completion(state, false, Some(reason), crate::MoneyMicros::ZERO);
         drop(self.commit_reply_if_nonempty(
             Some(step),
             request_id,
@@ -453,23 +437,29 @@ impl DurableRun<'_> {
             None,
         ));
         self.reset_turn_wal();
+        reason
     }
 
     fn complete_error_step(
         &self,
-        step_rec_id: Option<&str>,
+        id: Option<&str>,
         status: &str,
         err: &BistreError,
-        elapsed_ms: i64,
+        ms: i64,
+        retry_ms: Option<u64>,
     ) {
-        if let Some(id) = step_rec_id {
+        if let Some(id) = id {
+            let out = match retry_ms {
+                Some(w) => serde_json::json!({ "error": err.key.as_key(), "retry_in_ms": w }),
+                None => serde_json::json!({ "error": err.key.as_key() }),
+            };
             note_write(
                 "run_step_complete",
                 self.storage.complete_run_step(
                     id.to_owned(),
                     status.to_owned(),
-                    serde_json::json!({ "error": err.key.as_key() }).to_string(),
-                    elapsed_ms,
+                    out.to_string(),
+                    ms,
                 ),
             );
         }

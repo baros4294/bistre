@@ -1,8 +1,11 @@
 //! Pure state, event, effect, and tool replay safety data structures for [`super::AgentRunMachine`].
 
+use std::collections::VecDeque;
+
 use serde::{Deserialize, Serialize};
 
 use super::continuation_types::{ContinuationPlan, IncompleteReason};
+use super::stream_stitch::{canonical_tool_batch_signature, detect_tool_cycle};
 use crate::replay_types::StoredToolCall;
 use crate::{DiagnosticKey, MoneyMicros, RunStatus};
 
@@ -113,6 +116,7 @@ pub struct RunMachineState {
     pub failed_key: Option<String>,
     pub incomplete_reason: Option<IncompleteReason>,
     pub pending_continuation: Option<ContinuationPlan>,
+    pub tool_batch_history: VecDeque<String>,
 }
 
 impl RunMachineState {
@@ -134,7 +138,25 @@ impl RunMachineState {
             failed_key: None,
             incomplete_reason: None,
             pending_continuation: None,
+            tool_batch_history: VecDeque::new(),
         }
+    }
+
+    /// Returns `true` when the machine will reject `calls` or `paused_turn` due to `max_steps`
+    /// or a detected tool-call cycle, allowing callers to strip unexecuted tool calls on commit.
+    #[must_use]
+    pub fn will_gate_tools(&self, calls: &[StoredToolCall], paused_turn: bool) -> bool {
+        if self.config.max_steps > 0
+            && self.step_index >= self.config.max_steps
+            && (!calls.is_empty() || paused_turn)
+        {
+            return true;
+        }
+        if !calls.is_empty() {
+            let sig = canonical_tool_batch_signature(calls);
+            return detect_tool_cycle(&self.tool_batch_history, &sig);
+        }
+        false
     }
 
     /// Computes the deterministic LLM `request_id` and `run_steps` idempotency key for the
@@ -163,7 +185,7 @@ pub fn llm_step_idempotency_key(
 }
 
 /// Summary of one completed LLM hop fed into [`super::AgentRunMachine::step`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamHopResult {
     pub assistant_node_id: Option<String>,
     pub pending_tool_calls: Vec<StoredToolCall>,
@@ -172,6 +194,7 @@ pub struct StreamHopResult {
     pub cost_delta: MoneyMicros,
     pub incomplete_reason: Option<IncompleteReason>,
     pub continuation_plan: Option<ContinuationPlan>,
+    pub check_steering: bool,
 }
 
 /// Summary of one completed tool batch fed into [`super::AgentRunMachine::step`].
@@ -179,12 +202,13 @@ pub struct StreamHopResult {
     clippy::struct_excessive_bools,
     reason = "Independent outcome flags summarizing one tool batch."
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ToolBatchResult {
     pub any_succeeded: bool,
     pub all_failed: bool,
     pub cancelled: bool,
     pub waiting_for_user: bool,
+    pub steered: bool,
 }
 
 /// Events consumed by [`super::AgentRunMachine::step`].
@@ -194,8 +218,17 @@ pub enum RunEvent {
     StreamCompleted(StreamHopResult),
     StreamFailed {
         error_key: DiagnosticKey,
+        detail_code: Option<String>,
         retryable: bool,
         backoff_ms: Option<u64>,
+    },
+    StreamInterruptedPartial {
+        reason: IncompleteReason,
+    },
+    ContextCompacted,
+    StepFailed {
+        error_key: DiagnosticKey,
+        detail_code: Option<String>,
     },
     BackoffElapsed,
     ToolApprovalRequested,
@@ -208,8 +241,38 @@ pub enum RunEvent {
         has_work: bool,
         cancelled: bool,
     },
+    SteeringResolved {
+        has_work: bool,
+        cancelled: bool,
+        failed_key: Option<String>,
+    },
     CancelRequested,
     FinalizeCompleted,
+}
+
+impl RunEvent {
+    #[must_use]
+    pub const fn stream_failed(
+        error_key: DiagnosticKey,
+        detail_code: Option<String>,
+        backoff_ms: Option<u64>,
+    ) -> Self {
+        Self::StreamFailed {
+            error_key,
+            detail_code,
+            retryable: backoff_ms.is_some(),
+            backoff_ms,
+        }
+    }
+
+    #[must_use]
+    pub const fn steering(has_work: bool, cancelled: bool, failed_key: Option<String>) -> Self {
+        Self::SteeringResolved {
+            has_work,
+            cancelled,
+            failed_key,
+        }
+    }
 }
 
 /// Typed side effects emitted by [`super::AgentRunMachine::step`] for the runtime executor.
@@ -238,6 +301,7 @@ pub enum RunEffect {
         key: DiagnosticKey,
         detail_code: Option<String>,
     },
+    ResolveSteering,
     FinalizeRun {
         final_status: RunStatus,
         error_key: Option<String>,

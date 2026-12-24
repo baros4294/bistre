@@ -226,17 +226,14 @@ impl InProcessEngine {
                 .get_agent_run(run_id)?
                 .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
             let turn = self.prepare_thread_turn(thread_id, (None, None))?;
-            let parent_node_id = match durable_run.root_node_id.clone() {
-                Some(id) => id,
-                None => self
-                    .storage
-                    .list_nodes(thread_id)?
-                    .last()
-                    .map(|n| n.id.clone())
-                    .ok_or_else(|| {
-                        crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
-                    })?,
-            };
+            let nodes = self.storage.list_nodes(thread_id)?;
+            let parent_node_id = resolve_latest_branch_node(
+                &nodes,
+                durable_run.root_node_id.as_deref(),
+            )
+            .ok_or_else(|| {
+                crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
+            })?;
             Ok((turn, durable_run, parent_node_id))
         })();
         match prepared {
@@ -269,6 +266,26 @@ impl InProcessEngine {
     ) {
         fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, err);
     }
+}
+
+fn resolve_latest_branch_node(nodes: &[NodeRecord], root_id: Option<&str>) -> Option<String> {
+    let Some(root) = root_id else {
+        return nodes.last().map(|n| n.id.clone());
+    };
+    let mut reachable = std::collections::HashSet::new();
+    reachable.insert(root);
+    let mut latest = root.to_owned();
+    for node in nodes {
+        if node
+            .parent_id
+            .as_deref()
+            .is_some_and(|parent| reachable.contains(parent))
+        {
+            reachable.insert(node.id.as_str());
+            latest.clone_from(&node.id);
+        }
+    }
+    Some(latest)
 }
 
 fn fail_auto_resume_with(

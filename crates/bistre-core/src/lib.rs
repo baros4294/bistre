@@ -692,6 +692,13 @@ impl InProcessEngine {
         let pending_id = Uuid::now_v7().to_string();
         let run_id = durable_run.id.clone();
         let max_steps = durable_run.max_steps;
+        let run_step_seq =
+            u32::try_from(self.storage.list_run_steps(&run_id)?.len()).unwrap_or(u32::MAX);
+        let hydration = run_machine::interpreter::RunMachineHydration {
+            step_index: durable_run.step_index,
+            run_step_seq,
+            total_cost: durable_run.cost_micros,
+        };
         let (done_tx, cancel_flag, wake, power_lease) =
             self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
 
@@ -730,6 +737,7 @@ impl InProcessEngine {
                 stateless_default,
                 max_steps,
                 continuation_seed,
+                hydration,
             ))
             .await;
             lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);

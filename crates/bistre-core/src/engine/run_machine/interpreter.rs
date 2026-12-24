@@ -1,0 +1,192 @@
+//! Shared production `RunEffect` interpreter for primary and subagent [`AgentRunMachine`] runs.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
+};
+use bistre_storage::{AgentRunUpdate, StorageHandle};
+use tokio::sync::broadcast;
+
+use crate::engine::run_machine::transitions::{
+    transition_agent_run, transition_agent_run_emitting,
+};
+use crate::engine::run_machine::{AgentRunMachine, RunEffect, RunEvent, RunMachineState, RunPhase};
+use crate::events::emit_logged;
+use crate::providers::until_cancelled;
+use crate::turn_context::{StreamServices, is_auto_retryable, utc_now_unix_ms};
+
+/// Hydrated counters restored from SQLite when resuming an existing durable run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RunMachineHydration {
+    pub(crate) step_index: u32,
+    pub(crate) run_step_seq: u32,
+    pub(crate) total_cost: MoneyMicros,
+}
+
+/// Runtime adapter parameterized for primary (`DurableRun`) and subagent (`Helper`) loops.
+pub(crate) trait RunEffectAdapter {
+    fn is_cancelled(&self) -> bool;
+    async fn handle_effect(
+        &mut self,
+        state: &mut RunMachineState,
+        effect: RunEffect,
+    ) -> BistreResult<Option<RunEvent>>;
+}
+
+/// Executes [`AgentRunMachine`] from `state` to [`RunPhase::is_terminal`].
+pub(crate) async fn run_effect_loop<A: RunEffectAdapter>(
+    mut state: RunMachineState,
+    adapter: &mut A,
+) -> BistreResult<RunMachineState> {
+    while !state.phase.is_terminal() {
+        let ev = match state.phase {
+            RunPhase::Preparing if adapter.is_cancelled() => RunEvent::CancelRequested,
+            RunPhase::Preparing => RunEvent::StartStep,
+            RunPhase::Finalizing => RunEvent::FinalizeCompleted,
+            _ => break,
+        };
+        let (next, effects) = AgentRunMachine::step(state, ev);
+        let mut queue = VecDeque::from(effects);
+        state = next;
+        while let Some(effect) = queue.pop_front() {
+            if let Some(ev) = adapter.handle_effect(&mut state, effect).await? {
+                let (next_state, follow) = AgentRunMachine::step(state, ev);
+                state = next_state;
+                queue.extend(follow);
+            }
+        }
+    }
+    Ok(state)
+}
+
+/// Computes retry backoff milliseconds for an auto-retryable transport error.
+pub(crate) fn compute_retry_backoff(
+    err: &BistreError,
+    attempt: u32,
+    max_retries: u32,
+    started: &mut Option<Instant>,
+    seed: &str,
+) -> Option<u64> {
+    if !is_auto_retryable(err) || attempt >= max_retries {
+        return None;
+    }
+    let hint = crate::error_policy::retry_after_from_detail(err.detail_code.as_deref())
+        .map(|ms| ms.div_ceil(1000));
+    let waited = started.get_or_insert_with(Instant::now).elapsed().as_secs();
+    crate::agent::compute_backoff_wait_ms(
+        attempt,
+        hint,
+        waited,
+        crate::agent::RETRY_WATCHDOG_MAX_WAIT_SECS,
+        crate::agent::jitter_seed(seed),
+    )
+}
+
+pub(crate) fn persist_status_patch(
+    st: &StorageHandle,
+    tx: Option<(&broadcast::Sender<EngineEvent>, Option<&str>, bool)>,
+    run_id: &str,
+    patch: AgentRunUpdate,
+) {
+    let res = match tx {
+        Some((tx, tid, logged)) => {
+            transition_agent_run_emitting(st, tx, tid.map(ToOwned::to_owned), run_id, patch, logged)
+        }
+        None => transition_agent_run(st, run_id, patch),
+    };
+    if let Err(err) = res {
+        tracing::warn!(run_id, key = err.key.as_key(), "run status update failed");
+    }
+}
+
+/// Persists a live non-backoff `RunStatus` transition on `agent_runs` via `transition_agent_run`.
+pub(crate) fn persist_live_status(
+    st: &StorageHandle,
+    tx: Option<(&broadcast::Sender<EngineEvent>, Option<&str>)>,
+    run_id: &str,
+    to: RunStatus,
+    error_key: Option<String>,
+) {
+    if to == RunStatus::BackoffWait {
+        return;
+    }
+    let patch = AgentRunUpdate {
+        status: Some(to),
+        retry_after_ms: (to == RunStatus::Running).then_some(None),
+        error_key: error_key.map(Some),
+        ..AgentRunUpdate::default()
+    };
+    persist_status_patch(
+        st,
+        tx.map(|(tx, tid)| (tx, tid, tid.is_some())),
+        run_id,
+        patch,
+    );
+}
+
+/// Waits reactively until `wait` elapses, `cancel` fires, or `svc.wake` is notified.
+pub(crate) async fn sleep_or_wake(
+    svc: &StreamServices,
+    cancel: &Arc<AtomicBool>,
+    scope: &str,
+    wait: Duration,
+) -> bool {
+    tokio::select! {
+        biased;
+        () = until_cancelled(cancel) => {}
+        () = tokio::time::sleep(wait) => {}
+        () = svc.wake.notified() => if !cancel.load(Ordering::SeqCst) {
+            svc.provider_backoff.clear(scope);
+        }
+    }
+    cancel.load(Ordering::SeqCst)
+}
+
+/// Persists `RunStatus::BackoffWait` + `retry_after_ms`, emits `RunBackoffWaiting`, and waits.
+pub(crate) async fn wait_persisted_backoff(
+    st: &StorageHandle,
+    svc: &StreamServices,
+    tx: &broadcast::Sender<EngineEvent>,
+    cancel: &Arc<AtomicBool>,
+    target: (&str, Option<&str>, &str, bool),
+    retry: (Option<&BistreError>, u64, u32),
+) -> RunEvent {
+    let ((tid, run_id, scope, logged), (err, wait_ms, attempt)) = (target, retry);
+    let until = utc_now_unix_ms().saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX));
+    if let Some(id) = run_id {
+        let patch = AgentRunUpdate {
+            status: Some(RunStatus::BackoffWait),
+            retry_after_ms: Some(Some(until)),
+            ..AgentRunUpdate::default()
+        };
+        persist_status_patch(st, Some((tx, Some(tid), logged)), id, patch);
+    }
+    if let Some(err) = err {
+        let d = err.detail_code.as_deref().filter(|s| !s.trim().is_empty());
+        let suffix = d.map_or_default(|s| format!(";detail={s}"));
+        let detail = format!(
+            "retry_in_ms={wait_ms};attempt={attempt};reason={}{suffix}",
+            err.key.as_key()
+        );
+        let ev = EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::RunBackoffWaiting,
+            detail_code: Some(detail),
+        };
+        emit_logged(st, tx, Some(tid.to_owned()), ev);
+    }
+    let wait = Duration::from_millis(wait_ms);
+    svc.provider_backoff.note(scope, Instant::now(), wait);
+    if sleep_or_wake(svc, cancel, scope, wait).await {
+        RunEvent::CancelRequested
+    } else {
+        RunEvent::BackoffElapsed
+    }
+}
+
+#[cfg(test)]
+#[path = "interpreter_tests.rs"]
+mod tests;

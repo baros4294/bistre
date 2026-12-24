@@ -118,6 +118,19 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                         tracing::debug!(%err, "no diagnostic event subscribers");
                     }
                 }
+                RunEffect::ResolveSteering => {
+                    let (next, follow_effects) = AgentRunMachine::step(
+                        st.machine.clone(),
+                        RunEvent::SteeringResolved {
+                            has_work: false,
+                            cancelled: false,
+                            failed_key: None,
+                        },
+                    );
+                    st.machine = next;
+                    st.record_trace();
+                    Box::pin(self.execute_effects(st, follow_effects)).await?;
+                }
                 RunEffect::FinalizeRun {
                     final_status,
                     error_key,
@@ -240,6 +253,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                     st.machine.clone(),
                     RunEvent::StreamFailed {
                         error_key: err.key,
+                        detail_code: err.detail_code,
                         retryable,
                         backoff_ms: retryable.then_some(10),
                     },
@@ -323,6 +337,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
             cost_delta,
             incomplete_reason: step_incomplete,
             continuation_plan: next_plan,
+            check_steering: false,
         };
         let (next, follow) =
             AgentRunMachine::step(st.machine.clone(), RunEvent::StreamCompleted(hop));
@@ -365,6 +380,7 @@ impl<C: Clock, I: IdGen, L: LlmTransport, T: ToolRuntime> KernelDriver<C, I, L, 
                 all_failed,
                 cancelled: false,
                 waiting_for_user: false,
+                steered: false,
             }),
         );
         st.machine = next;

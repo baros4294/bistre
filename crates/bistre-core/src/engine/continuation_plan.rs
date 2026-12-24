@@ -61,7 +61,6 @@ fn plan_continuation_tier(inputs: &ContinuationInputs<'_>) -> ContinuationTier {
     if let Some(tier) = plan_transport_or_token_tier(inputs, clean_sid) {
         return tier;
     }
-    // CRITICAL GATE: Completed tool calls never enter plain-user Tiers 1A..1D.
     if inputs.acc.background_in_progress || !inputs.acc.tool_calls.is_empty() {
         return ContinuationTier::Stop;
     }
@@ -72,12 +71,13 @@ fn plan_continuation_tier(inputs: &ContinuationInputs<'_>) -> ContinuationTier {
             .continuation_segments
             .iter()
             .any(|s| has_signed_reasoning(&s.reasoning_blocks));
+    let chain_dialect = matches!(
+        inputs.dialect,
+        ProviderDialect::OpenAi | ProviderDialect::GoogleGemini
+    );
     if inputs.store_enabled
         && inputs.can_use_server_chain
-        && matches!(
-            inputs.dialect,
-            ProviderDialect::OpenAi | ProviderDialect::GoogleGemini
-        )
+        && chain_dialect
         && let Some(sid) = clean_sid
         && (has_text || has_signed)
     {
@@ -110,18 +110,19 @@ fn plan_transport_or_token_tier(
             token: token.to_owned(),
             previous_interaction_id: inputs
                 .store_enabled
-                .then(|| clean_sid.map(ToOwned::to_owned))
-                .flatten(),
+                .then_some(clean_sid)
+                .flatten()
+                .map(ToOwned::to_owned),
         });
     }
-    // Tier 0: Evaluated BEFORE `acc.tool_calls.is_empty()`, gated strictly on `store_enabled`.
+    let chain_dialect = matches!(
+        inputs.dialect,
+        ProviderDialect::OpenAi | ProviderDialect::GoogleGemini
+    );
     if inputs.store_enabled
         && inputs.background_long_decode
         && inputs.reason == IncompleteReason::StreamInterrupted
-        && matches!(
-            inputs.dialect,
-            ProviderDialect::OpenAi | ProviderDialect::GoogleGemini
-        )
+        && chain_dialect
         && let Some(sid) = clean_sid
     {
         return Some(ContinuationTier::Tier0TransportResume {
@@ -188,84 +189,132 @@ pub(crate) fn stream_outcome_from_seed(
 }
 
 impl super::engine_runs::DurableRun<'_> {
-    pub(super) fn current_atomic_completion(&self) -> bistre_storage::AtomicRunCompletion {
+    pub(super) fn continuation_inputs<'a>(
+        &'a self,
+        state: &crate::engine::run_machine::RunMachineState,
+        acc: &'a StreamOutcome,
+        reason: IncompleteReason,
+        prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
+        (auto_continue_count, store_enabled, remaining_context_tokens, can_use_server_chain): (
+            u32,
+            bool,
+            Option<u64>,
+            bool,
+        ),
+    ) -> ContinuationInputs<'a> {
+        ContinuationInputs {
+            dialect: self.provider.dialect,
+            is_openrouter: bistre_protocol::dialect::is_openrouter_base(&self.provider.base_url),
+            store_enabled,
+            background_long_decode: prov_adv.background_long_decode,
+            acc,
+            reason,
+            auto_continue_count,
+            max_auto_continuations: crate::continuation::MAX_AUTO_CONTINUATIONS,
+            short_retry_count: state.short_retry_count,
+            remaining_context_tokens,
+            can_use_server_chain,
+            server_id: acc.provider_response_id.as_deref(),
+        }
+    }
+
+    pub(super) fn current_atomic_completion(
+        state: &crate::engine::run_machine::RunMachineState,
+        cancelled_override: bool,
+        incomplete_override: Option<IncompleteReason>,
+        cost_delta: crate::MoneyMicros,
+    ) -> bistre_storage::AtomicRunCompletion {
         let disp = crate::continuation::RunDisposition::classify(
-            self.cancelled,
-            self.failed_key.clone(),
-            self.incomplete_reason,
+            state.cancelled || cancelled_override,
+            state.failed_key.clone(),
+            incomplete_override.or(state.incomplete_reason),
         );
         bistre_storage::AtomicRunCompletion {
             status: disp.run_status(),
-            step_index: self.step_index,
-            cost_micros: self.total_cost,
+            step_index: state.step_index,
+            cost_micros: state.total_cost.saturating_add(cost_delta),
             error_key: disp.error_key(),
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Evaluates atomic commit eligibility from step and machine state."
+    )]
     pub(super) fn terminal_completion_for_step(
         &self,
+        state: &crate::engine::run_machine::RunMachineState,
         step: &super::engine_runs::PreparedStep,
         pending_tools: &[crate::replay_policy::StoredToolCall],
         paused_turn: bool,
         abnormal_stop: bool,
+        hop_cancelled: bool,
+        step_incomplete: Option<IncompleteReason>,
+        cost_delta: crate::MoneyMicros,
     ) -> Option<bistre_storage::AtomicRunCompletion> {
         if !pending_tools.is_empty() || paused_turn {
             return None;
         }
-        let will_stop = self.cancelled
-            || self.failed_key.is_some()
+        let bg = &self.services.bg_tasks;
+        let tid = self.thread_id;
+        let will_stop = state.cancelled
+            || hop_cancelled
+            || state.failed_key.is_some()
             || (!self
                 .storage
-                .list_pending_steering(self.thread_id)
+                .list_pending_steering(tid)
                 .is_ok_and(|p| !p.is_empty())
-                && !self.services.bg_tasks.has_pending_wakeups(self.thread_id)
-                && !self
-                    .services
-                    .bg_tasks
-                    .has_active_non_daemon_tasks(self.thread_id)
+                && !bg.has_pending_wakeups(tid)
+                && !bg.has_active_non_daemon_tasks(tid)
                 && (!self.persistent_mode
                     || abnormal_stop
                     || crate::goal::tools_wire_has_goal_complete(&step.tools_wire)));
-        will_stop.then(|| self.current_atomic_completion())
+        will_stop.then(|| {
+            Self::current_atomic_completion(state, hop_cancelled, step_incomplete, cost_delta)
+        })
     }
 
-    pub(super) async fn finalize(mut self) -> (String, bool, bool) {
+    pub(super) async fn finalize_from_machine(
+        &mut self,
+        state: &crate::engine::run_machine::RunMachineState,
+        step_index: u32,
+        total_cost: crate::MoneyMicros,
+    ) {
         if let Some(mut partial) = self.accumulated_res.take()
             && (!partial.full_text.trim().is_empty() || !partial.thinking_text.trim().is_empty())
         {
             partial.interrupted = true;
-            let request_id = format!("{}:llm:{}:partial", self.run_id, self.step_index);
-            let elapsed_ms =
-                i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
-            let completion = self.current_atomic_completion();
+            let req = format!("{}:llm:{step_index}:partial", self.run_id);
+            let ms = i64::try_from(self.run_started.elapsed().as_millis()).unwrap_or(i64::MAX);
+            let comp =
+                Self::current_atomic_completion(state, false, None, crate::MoneyMicros::ZERO);
             drop(self.commit_reply_if_nonempty(
                 None,
-                &request_id,
-                elapsed_ms,
+                &req,
+                ms,
                 self.any_cost_known,
                 &mut partial,
                 true,
-                Some(completion),
+                Some(comp),
                 None,
             ));
         }
         self.services.host_actions.clear_run(self.run_id);
-        if !self.cancelled {
+        if !state.cancelled {
             crate::agent_approvals::run_end_hooks_for_thread(
                 self.storage,
                 self.events_tx,
                 self.thread_id,
-                self.last_workspace_root,
-                self.failed_key.is_some(),
+                self.last_workspace_root.take(),
+                state.failed_key.is_some(),
             )
             .await;
         }
         let disp = crate::continuation::RunDisposition::classify(
-            self.cancelled,
-            self.failed_key,
-            self.incomplete_reason,
+            state.cancelled,
+            state.failed_key.clone(),
+            state.incomplete_reason,
         );
-        let failed = disp.is_failed();
         if self.run_finalized_in_commit {
             if disp.is_stopped_or_failed() {
                 crate::goal::mark_stopped_if_open(self.storage, self.events_tx, self.thread_id);
@@ -277,10 +326,10 @@ impl super::engine_runs::DurableRun<'_> {
                 self.thread_id,
                 self.run_id,
                 &disp,
-                self.step_index,
-                self.total_cost,
+                step_index,
+                total_cost,
             );
+            self.run_finalized_in_commit = true;
         }
-        (self.current_stream_node_id, self.cancelled, failed)
     }
 }

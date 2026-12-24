@@ -1,12 +1,14 @@
 //! Step preparation, continuation materialization, and budget reservation for
 //! [`super::engine_runs::DurableRun`].
 
-use bistre_protocol::{MoneyMicros, NodeRecord, SpendPurpose, ThreadMode, TrustPreset};
+use bistre_protocol::{
+    BistreError, MoneyMicros, NodeRecord, SpendPurpose, ThreadMode, TrustPreset,
+};
 
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep};
 use crate::agent_tools::ActiveToolCatalog;
-use crate::continuation::MAX_AUTO_CONTINUATIONS;
 use crate::engine::continuation_plan::{ContinuationPlan, ContinuationTier};
+use crate::engine::run_machine::RunMachineState;
 use crate::engine::run_machine::continuation::ContinuationDispatch;
 use crate::events::note_write;
 use crate::provider_prefs::ProviderAdvancedPrefs;
@@ -19,18 +21,6 @@ use crate::turn_context::{
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 use crate::{AgentRunUpdate, compaction};
 
-#[derive(Clone, Copy)]
-struct StepTokenEstimate {
-    branch_tokens: u64,
-    schema_tokens: u64,
-}
-
-impl StepTokenEstimate {
-    const fn total(self) -> u64 {
-        self.branch_tokens.saturating_add(self.schema_tokens)
-    }
-}
-
 struct LoadedStep {
     mode: ThreadMode,
     history: Vec<NodeRecord>,
@@ -40,23 +30,25 @@ struct LoadedStep {
 }
 
 impl DurableRun<'_> {
-    pub(super) async fn prepare_step(&mut self) -> StepPrep {
+    pub(super) async fn prepare_step(
+        &mut self,
+        state: &RunMachineState,
+        pending_continuation: Option<ContinuationPlan>,
+    ) -> StepPrep {
         let prov_adv =
             crate::provider_prefs::load_provider_advanced(self.storage, &self.provider.id);
         let snap = self.services.pricing.snapshot();
         let ctx_window = prov_adv
             .context_tokens(self.model, snap.lookup(&self.scope, self.model))
             .map(u64::from);
-        let Some((mut loaded, base_catalog)) = self.load_step_context(ctx_window).await else {
-            return StepPrep::Stop;
+        let (mut loaded, base_catalog) = match self.load_step_context(ctx_window).await {
+            Ok(v) => v,
+            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
-        let (tool_catalog, mut token_est, tool_notices) =
+        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) =
             self.build_tool_catalog(base_catalog, &loaded, ctx_window);
         let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
         let tools_canonical = tool_catalog.canonical_json();
-        // Inject dynamic tool availability notices, saved memory deltas, skill unloads, and
-        // `[Goal for this chat]` OUTSIDE `frozen_system_prompt` so `system_hash`, `tools_hash`,
-        // and provider KV prefixes remain immutable (`PM-P1-12`, `D4-4`).
         let delta = self.frozen_prefix.inject_trailing_context(
             self.storage,
             self.thread_id,
@@ -64,18 +56,21 @@ impl DurableRun<'_> {
             &tool_notices,
             &mut loaded.history,
         );
-        token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
+        branch_tokens = branch_tokens.saturating_add(delta);
         self.inject_step_goal_reminder(
             &mut loaded,
             tool_catalog.trust_preset,
             &tools_wire,
-            &mut token_est,
+            &mut branch_tokens,
         );
-        if self.accumulated_res.is_none() && self.maybe_precompact(ctx_window, token_est.total()) {
-            return StepPrep::RetryLoop;
+        let total_tokens = branch_tokens.saturating_add(schema_tokens);
+        if self.accumulated_res.is_none()
+            && self.maybe_precompact(state.step_index, ctx_window, total_tokens)
+        {
+            return StepPrep::PreCompacted;
         }
         if !self.wait_shared_provider_backoff().await {
-            return StepPrep::Stop;
+            return StepPrep::Cancelled;
         }
         let replay_ctx = ReplayContext::new(
             self.provider.dialect,
@@ -91,18 +86,26 @@ impl DurableRun<'_> {
         );
         let (active_continuation_plan, continuation_dispatch, hop_is_continuation, chain) = self
             .plan_and_resolve_chain(
+                state,
+                pending_continuation,
                 &prov_adv,
                 ctx_window,
                 &mut loaded.history,
-                &mut token_est,
+                (&mut branch_tokens, schema_tokens),
                 &replay_ctx,
                 store_enabled,
             );
-        let Some((reservation, extra_reservations, estimated_input_tokens)) = self
-            .reserve_step_budget(&prov_adv, &loaded.history, &tool_catalog, token_est)
+        let (reservation, extra_reservations, estimated_input_tokens) = match self
+            .reserve_step_budget(
+                &prov_adv,
+                &loaded.history,
+                &tool_catalog,
+                (branch_tokens, schema_tokens),
+            )
             .await
-        else {
-            return StepPrep::Stop;
+        {
+            Ok(v) => v,
+            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
         };
         StepPrep::Ready(Box::new(PreparedStep {
             prov_adv,
@@ -125,19 +128,12 @@ impl DurableRun<'_> {
         }))
     }
 
-    fn ok_or_fatal<T>(
-        &mut self,
+    fn map_fatal<T>(
+        &self,
         res: bistre_protocol::BistreResult<T>,
         with_run_id: bool,
-    ) -> Option<T> {
-        match res {
-            Ok(v) => Some(v),
-            Err(err) => {
-                let run_id = with_run_id.then(|| self.run_id.to_owned());
-                self.emit_fatal(err, run_id);
-                None
-            }
-        }
+    ) -> Result<T, (BistreError, Option<String>)> {
+        res.map_err(|err| (err, with_run_id.then(|| self.run_id.to_owned())))
     }
 
     fn cache_ratio_permille(&self) -> u64 {
@@ -149,7 +145,7 @@ impl DurableRun<'_> {
         loaded: &mut LoadedStep,
         trust_preset: TrustPreset,
         tools_wire: &[serde_json::Value],
-        token_est: &mut StepTokenEstimate,
+        branch_tokens: &mut u64,
     ) {
         let len_before = loaded.history.len();
         let replaced_tokens = loaded
@@ -171,26 +167,23 @@ impl DurableRun<'_> {
             && !added.is_empty()
         {
             let delta = compaction::estimate_history_tokens_for_model(added, Some(self.model));
-            token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
+            *branch_tokens = branch_tokens.saturating_add(delta);
         } else if let (Some(old), Some(last)) = (replaced_tokens, loaded.history.last()) {
             let new_t = compaction::estimate_node_tokens_for_model(last, Some(self.model));
-            token_est.branch_tokens = token_est
-                .branch_tokens
-                .saturating_sub(old)
-                .saturating_add(new_t);
+            *branch_tokens = branch_tokens.saturating_sub(old).saturating_add(new_t);
         }
     }
 
     async fn load_step_context(
         &mut self,
         ctx_window: Option<u64>,
-    ) -> Option<(LoadedStep, ActiveToolCatalog)> {
-        let mode = self.ok_or_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
-        let catalog = self.ok_or_fatal(
+    ) -> Result<(LoadedStep, ActiveToolCatalog), (BistreError, Option<String>)> {
+        let mode = self.map_fatal(load_thread_mode(self.storage, self.thread_id), false)?;
+        let catalog = self.map_fatal(
             resolve_turn_tool_catalog_strict(self.storage, self.thread_id, mode),
             false,
         )?;
-        let overrides = self.ok_or_fatal(
+        let overrides = self.map_fatal(
             crate::provider_prefs::load_provider_overrides(self.storage, &self.provider.id),
             false,
         )?;
@@ -200,7 +193,7 @@ impl DurableRun<'_> {
             mode,
             self.system_prompt,
         );
-        let (prompt, base_tokens) = self.ok_or_fatal(resolved, false)?;
+        let (prompt, base_tokens) = self.map_fatal(resolved, false)?;
         let opts = TurnHistoryOptions {
             keep_assistant_tail: core::mem::take(&mut self.resume_paused),
             is_continuing: self.accumulated_res.is_some(),
@@ -210,7 +203,7 @@ impl DurableRun<'_> {
             history_open_available: None,
             history_open_permitted: Some(history_open_permitted(&catalog)),
         };
-        let mut history = self.ok_or_fatal(
+        let mut history = self.map_fatal(
             project_turn_history_with_mode(
                 self.storage,
                 self.thread_id,
@@ -236,7 +229,7 @@ impl DurableRun<'_> {
             base_tokens,
             overrides,
         };
-        Some((loaded, catalog))
+        Ok((loaded, catalog))
     }
 
     #[expect(
@@ -245,10 +238,12 @@ impl DurableRun<'_> {
     )]
     fn plan_and_resolve_chain(
         &mut self,
+        state: &RunMachineState,
+        pending: Option<ContinuationPlan>,
         prov_adv: &ProviderAdvancedPrefs,
         ctx_window: Option<u64>,
         history: &mut Vec<NodeRecord>,
-        token_est: &mut StepTokenEstimate,
+        (branch_tokens, schema_tokens): (&mut u64, u64),
         replay_ctx: &ReplayContext,
         store_enabled: bool,
     ) -> (
@@ -258,35 +253,46 @@ impl DurableRun<'_> {
         Option<ChainPlan>,
     ) {
         if let Some(ref acc) = self.accumulated_res {
-            let ctx = crate::engine::run_machine::continuation::AccumulatedContinuationCtx {
-                thread_id: self.thread_id,
-                provider_id: &self.provider.id,
-                base_url: &self.provider.base_url,
-                dialect: self.provider.dialect,
-                model: self.model,
-                store_enabled,
-                background_long_decode: prov_adv.background_long_decode,
-                allow_server_chain: prov_adv.use_stateful_chaining && !self.disable_chain_next_step,
-                auto_continue_count: self.auto_continue_count,
-                max_auto_continuations: MAX_AUTO_CONTINUATIONS,
-                short_retry_count: self.short_retry_count,
-                remaining_context_tokens: ctx_window
-                    .map(|win| win.saturating_sub(token_est.total())),
-                incomplete_reason: self.incomplete_reason,
-                system_hash: &replay_ctx.system_hash,
-                tools_hash: &replay_ctx.tools_hash,
-                now_ms: utc_now_unix_ms(),
-            };
-            let pending = self.pending_continuation_plan.take();
+            let fallback = crate::run_commit::fallback_origin(
+                self.provider,
+                self.model,
+                replay_ctx.system_hash.clone(),
+                replay_ctx.tools_hash.clone(),
+            );
+            let reason = state
+                .incomplete_reason
+                .unwrap_or(crate::continuation::IncompleteReason::StreamInterrupted);
+            let can_chain = prov_adv.use_stateful_chaining
+                && !self.disable_chain_next_step
+                && acc.origin.as_ref().is_none_or(|o| *o == fallback);
+            let rem = ctx_window
+                .map(|win| win.saturating_sub(branch_tokens.saturating_add(schema_tokens)));
+            let inputs = self.continuation_inputs(
+                state,
+                acc,
+                reason,
+                prov_adv,
+                (
+                    state.auto_continue_count.saturating_sub(1),
+                    store_enabled,
+                    rem,
+                    can_chain,
+                ),
+            );
             let (plan, dispatch, hop_is_continuation, tier_chain, delta) =
                 crate::engine::run_machine::continuation::resolve_accumulated_continuation(
-                    &ctx, pending, acc, history,
+                    &inputs,
+                    pending,
+                    &fallback,
+                    self.thread_id,
+                    utc_now_unix_ms(),
+                    history,
                 );
             if plan.tier == ContinuationTier::Tier1DCleanRetry {
                 self.clear_abandoned_wal_retry();
                 return (Some(plan), dispatch, false, None);
             }
-            token_est.branch_tokens = token_est.branch_tokens.saturating_add(delta);
+            *branch_tokens = branch_tokens.saturating_add(delta);
             return (Some(plan), dispatch, hop_is_continuation, tier_chain);
         }
         let chain = self.resolve_fresh_chain_plan(prov_adv, history, replay_ctx, store_enabled);
@@ -321,20 +327,19 @@ impl DurableRun<'_> {
             .flatten()
     }
 
-    pub(super) fn can_compact(&self) -> bool {
+    pub(super) fn can_compact(&self, step_index: u32) -> bool {
         self.compaction_count < 3
             && self
                 .last_compaction_step
-                .is_none_or(|last| self.step_index.saturating_sub(last) >= 2)
+                .is_none_or(|last| step_index.saturating_sub(last) >= 2)
     }
 
-    pub(super) fn record_compaction(&mut self) {
+    pub(super) fn record_compaction(&mut self, step_index: u32) {
         self.compaction_count = self.compaction_count.saturating_add(1);
-        self.last_compaction_step = Some(self.step_index);
+        self.last_compaction_step = Some(step_index);
     }
 
     fn clear_abandoned_wal_retry(&mut self) {
-        self.short_retry_count = self.short_retry_count.saturating_add(1);
         self.reset_turn_wal();
         let patch = AgentRunUpdate {
             partial_text_buffer: Some(String::new()),
@@ -353,10 +358,11 @@ impl DurableRun<'_> {
 
     pub(super) fn maybe_precompact(
         &mut self,
+        step_index: u32,
         ctx_window: Option<u64>,
         estimated_tokens: u64,
     ) -> bool {
-        if !self.can_compact() {
+        if !self.can_compact(step_index) {
             return false;
         }
         let Some(ctx_limit) = ctx_window else {
@@ -376,21 +382,22 @@ impl DurableRun<'_> {
         ) else {
             return false;
         };
-        self.record_compaction();
+        self.record_compaction(step_index);
         self.last_ctx_tokens = 0;
         self.current_parent_id = id;
         true
     }
 
     async fn reserve_step_budget(
-        &mut self,
+        &self,
         prov_adv: &ProviderAdvancedPrefs,
         history: &[NodeRecord],
         tool_catalog: &ActiveToolCatalog,
-        token_est: StepTokenEstimate,
-    ) -> Option<(Option<SpendReservation>, Vec<SpendReservation>, u64)> {
+        (branch_tokens, schema_tokens): (u64, u64),
+    ) -> Result<(Option<SpendReservation>, Vec<SpendReservation>, u64), (BistreError, Option<String>)>
+    {
         if self.is_local {
-            return Some((None, Vec::new(), 0));
+            return Ok((None, Vec::new(), 0));
         }
         let res = reserve_paid_request(
             self.storage,
@@ -399,31 +406,30 @@ impl DurableRun<'_> {
             self.provider,
             prov_adv,
             self.model,
-            PromptBudget::Tokens(token_est.branch_tokens),
+            PromptBudget::Tokens(branch_tokens),
             history,
             SpendPurpose::Chat,
         )
         .await;
-        let (base_res, base_est) = self.ok_or_fatal(res, true)?;
-        let extra = self.reserve_preflight_surcharge(
-            prov_adv,
-            tool_catalog,
-            base_est,
-            token_est.schema_tokens,
-        )?;
-        let total = base_est.saturating_add(token_est.schema_tokens);
-        Some((Some(base_res), extra, total))
+        let (base_res, base_est) = self.map_fatal(res, true)?;
+        let extra =
+            self.reserve_preflight_surcharge(prov_adv, tool_catalog, base_est, schema_tokens)?;
+        Ok((
+            Some(base_res),
+            extra,
+            base_est.saturating_add(schema_tokens),
+        ))
     }
 
     fn reserve_preflight_surcharge(
-        &mut self,
+        &self,
         prov_adv: &ProviderAdvancedPrefs,
         tool_catalog: &ActiveToolCatalog,
         base_est: u64,
         schema_tokens: u64,
-    ) -> Option<Vec<SpendReservation>> {
+    ) -> Result<Vec<SpendReservation>, (BistreError, Option<String>)> {
         let Some(rates) = self.model_rates.as_ref() else {
-            return Some(Vec::new());
+            return Ok(Vec::new());
         };
         let paid_tools = crate::paid_tools::paid_tools(
             prov_adv,
@@ -440,12 +446,12 @@ impl DurableRun<'_> {
             prov_adv.service_tier,
         );
         if surcharge <= MoneyMicros::ZERO {
-            return Some(Vec::new());
+            return Ok(Vec::new());
         }
         let ceiling = self
-            .ok_or_fatal(self.storage.load_settings(), true)?
+            .map_fatal(self.storage.load_settings(), true)?
             .wallet_daily_ceiling_micros;
-        let extra = self.ok_or_fatal(
+        let extra = self.map_fatal(
             SpendReservation::reserve(
                 self.storage,
                 Some(self.thread_id.to_owned()),
@@ -457,7 +463,7 @@ impl DurableRun<'_> {
             ),
             true,
         )?;
-        Some(vec![extra])
+        Ok(vec![extra])
     }
 
     fn build_tool_catalog(
@@ -465,7 +471,7 @@ impl DurableRun<'_> {
         mut live_catalog: ActiveToolCatalog,
         loaded: &LoadedStep,
         ctx_window: Option<u64>,
-    ) -> (ActiveToolCatalog, StepTokenEstimate, Vec<String>) {
+    ) -> (ActiveToolCatalog, (u64, u64), Vec<String>) {
         if let Some(root) = &self.run_policy.sandbox {
             live_catalog.workspace_root = Some(root.clone());
             live_catalog.workspace_roots = vec![root.clone()];
@@ -488,13 +494,6 @@ impl DurableRun<'_> {
                 &mut self.task_control_offered,
                 &mut self.prune_offered,
             );
-        (
-            catalog,
-            StepTokenEstimate {
-                branch_tokens,
-                schema_tokens,
-            },
-            notices,
-        )
+        (catalog, (branch_tokens, schema_tokens), notices)
     }
 }

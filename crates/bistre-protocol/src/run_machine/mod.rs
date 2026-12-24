@@ -14,6 +14,9 @@ use crate::{DiagnosticKey, RunStatus};
 pub use continuation_types::{
     ContinuationPlan, ContinuationTier, IncompleteReason, MAX_AUTO_CONTINUATIONS, RunDisposition,
 };
+use stream_stitch::{
+    canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
+};
 pub use transitions::{RunTransitionError, validate_run_status_transition};
 pub use types::{
     REPLAY_SAFE_TOOLS, RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, RunPhase,
@@ -32,14 +35,34 @@ impl AgentRunMachine {
         if state.phase.is_terminal() {
             return (state, Vec::new());
         }
+        if state.phase == RunPhase::Finalizing {
+            return match event {
+                RunEvent::FinalizeCompleted => Self::complete_finalization(state),
+                RunEvent::CancelRequested => {
+                    state.cancelled = true;
+                    (state, Vec::new())
+                }
+                _ => (state, Vec::new()),
+            };
+        }
         match event {
             RunEvent::StartStep => Self::on_start_step(state),
             RunEvent::StreamCompleted(hop) => Self::on_stream_completed(state, hop),
             RunEvent::StreamFailed {
                 error_key,
+                detail_code,
                 retryable,
                 backoff_ms,
-            } => Self::on_stream_failed(state, error_key, retryable, backoff_ms),
+            } => Self::on_stream_failed(state, error_key, detail_code, retryable, backoff_ms),
+            RunEvent::StreamInterruptedPartial { reason } => {
+                state.incomplete_reason = Some(reason);
+                Self::enter_finalizing(state)
+            }
+            RunEvent::ContextCompacted => Self::on_context_compacted(state),
+            RunEvent::StepFailed {
+                error_key,
+                detail_code,
+            } => Self::on_step_failed(state, error_key, detail_code),
             RunEvent::BackoffElapsed => Self::on_backoff_elapsed(state),
             RunEvent::ToolApprovalRequested => Self::transition_phase(
                 state,
@@ -71,6 +94,11 @@ impl AgentRunMachine {
                 has_work,
                 cancelled,
             } => Self::on_tasks_woke_up(state, has_work, cancelled),
+            RunEvent::SteeringResolved {
+                has_work,
+                cancelled,
+                failed_key,
+            } => Self::on_steering_resolved(state, has_work, cancelled, failed_key),
             RunEvent::CancelRequested => {
                 state.cancelled = true;
                 Self::enter_finalizing(state)
@@ -128,27 +156,68 @@ impl AgentRunMachine {
         if hop.pending_tool_calls.is_empty() && hop.paused_turn {
             return Self::advance_step_or_finalize(state);
         }
-        if !hop.pending_tool_calls.is_empty()
-            && let Some(asst_id) = hop.assistant_node_id
-        {
+        if !hop.pending_tool_calls.is_empty() {
             if state.config.max_steps > 0 && state.step_index >= state.config.max_steps {
                 return Self::fail_step_limit(state);
             }
-            state.phase = RunPhase::ExecutingTools;
-            return (
-                state,
-                vec![RunEffect::ExecuteToolBatch {
-                    assistant_node_id: asst_id,
-                    calls: hop.pending_tool_calls,
-                }],
-            );
+            let sig = canonical_tool_batch_signature(&hop.pending_tool_calls);
+            if detect_tool_cycle(&state.tool_batch_history, &sig) {
+                return Self::on_step_failed(
+                    state,
+                    DiagnosticKey::InternalError,
+                    Some("tool_loop_breaker".to_owned()),
+                );
+            }
+            if let Some(asst_id) = hop.assistant_node_id {
+                record_tool_batch_signature(&mut state.tool_batch_history, sig);
+                state.phase = RunPhase::ExecutingTools;
+                return (
+                    state,
+                    vec![RunEffect::ExecuteToolBatch {
+                        assistant_node_id: asst_id,
+                        calls: hop.pending_tool_calls,
+                    }],
+                );
+            }
+        }
+        if hop.check_steering && state.failed_key.is_none() {
+            state.phase = RunPhase::WaitingForTasks;
+            return (state, vec![RunEffect::ResolveSteering]);
         }
         Self::enter_finalizing(state)
+    }
+
+    fn on_context_compacted(mut state: RunMachineState) -> (RunMachineState, Vec<RunEffect>) {
+        state.auto_continue_count = 0;
+        state.short_retry_count = 0;
+        state.retry_attempt = 0;
+        state.incomplete_reason = None;
+        state.pending_continuation = None;
+        state.phase = RunPhase::Preparing;
+        (state, Vec::new())
+    }
+
+    fn on_step_failed(
+        mut state: RunMachineState,
+        error_key: DiagnosticKey,
+        detail_code: Option<String>,
+    ) -> (RunMachineState, Vec<RunEffect>) {
+        state.failed_key = Some(error_key.as_key().to_owned());
+        let (next, mut effects) = Self::enter_finalizing(state);
+        effects.insert(
+            0,
+            RunEffect::EmitDiagnostic {
+                key: error_key,
+                detail_code,
+            },
+        );
+        (next, effects)
     }
 
     fn on_stream_failed(
         mut state: RunMachineState,
         error_key: DiagnosticKey,
+        detail_code: Option<String>,
         retryable: bool,
         backoff_ms: Option<u64>,
     ) -> (RunMachineState, Vec<RunEffect>) {
@@ -173,16 +242,7 @@ impl AgentRunMachine {
             ];
             return (state, effects);
         }
-        state.failed_key = Some(error_key.as_key().to_owned());
-        let (next, mut effects) = Self::enter_finalizing(state);
-        effects.insert(
-            0,
-            RunEffect::EmitDiagnostic {
-                key: error_key,
-                detail_code: None,
-            },
-        );
-        (next, effects)
+        Self::on_step_failed(state, error_key, detail_code)
     }
 
     fn on_backoff_elapsed(mut state: RunMachineState) -> (RunMachineState, Vec<RunEffect>) {
@@ -226,7 +286,35 @@ impl AgentRunMachine {
         if state.cancelled || batch.waiting_for_user {
             return Self::enter_finalizing(state);
         }
+        if batch.steered {
+            let next_step = state.step_index.saturating_add(1);
+            if state.config.max_steps > 0 && next_step >= state.config.max_steps {
+                return Self::fail_step_limit(state);
+            }
+            state.phase = RunPhase::WaitingForTasks;
+            return (state, vec![RunEffect::ResolveSteering]);
+        }
         Self::advance_step_or_finalize(state)
+    }
+
+    fn on_steering_resolved(
+        mut state: RunMachineState,
+        has_work: bool,
+        cancelled: bool,
+        failed_key: Option<String>,
+    ) -> (RunMachineState, Vec<RunEffect>) {
+        if cancelled {
+            state.cancelled = true;
+            return Self::enter_finalizing(state);
+        }
+        if let Some(key) = failed_key {
+            state.failed_key = Some(key);
+            return Self::enter_finalizing(state);
+        }
+        if has_work {
+            return Self::advance_step_or_finalize(state);
+        }
+        Self::enter_finalizing(state)
     }
 
     fn on_tasks_woke_up(
@@ -350,3 +438,7 @@ impl AgentRunMachine {
         (state, effects)
     }
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
