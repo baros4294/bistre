@@ -382,6 +382,100 @@ async fn gc_protects_review_pending_worktrees() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn subagent_summary_caps_utf8_boundary() {
+    let raw = "héllo ".repeat(2000);
+    let capped = bistre_protocol::stage_handoff::cap_subagent_summary(&raw);
+    assert!(capped.len() <= bistre_protocol::stage_handoff::MAX_SUBAGENT_SUMMARY_BYTES);
+    assert!(capped.ends_with("...[truncated]"));
+}
+
+fn make_test_agent_run_params(
+    thread_id: &str,
+    parent_run_id: Option<String>,
+    worktree_path: Option<String>,
+) -> bistre_storage::CreateAgentRunParams {
+    bistre_storage::CreateAgentRunParams {
+        thread_id: thread_id.to_owned(),
+        parent_run_id,
+        root_node_id: None,
+        mode: bistre_protocol::ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::DenyTier2AndContinue,
+        worktree_path,
+    }
+}
+
+#[tokio::test]
+async fn parent_worktree_tool_checks_ownership() -> TestResult {
+    let dir = tempdir()?;
+    let (repo, data) = (dir.path().join("repo"), dir.path().join("data"));
+    std::fs::create_dir_all(&data)?;
+    init_test_repo(&repo, &[("base.txt", b"hello\n")]).await?;
+    let engine =
+        crate::InProcessEngine::open_for_test(&data, crate::http_clients::provider_client()?)?;
+    engine.storage.set_kv_meta(
+        "agent.workspace_root".to_owned(),
+        repo.to_string_lossy().into_owned(),
+    )?;
+    let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let thread =
+        engine
+            .storage
+            .create_thread(None, "WT", bistre_protocol::ThreadMode::Act, None, None)?;
+    let parent = engine
+        .storage
+        .create_agent_run(make_test_agent_run_params(&thread.id, None, None))?;
+    let session = prepare_overlay_worktree(&repo, &data, "wt-tool-child").await?;
+    let wt_path = Path::new(&session.worktree_path);
+    write_files(wt_path, &[("base.txt", b"hello\nfrom-child\n")])?;
+    let child = engine.storage.create_agent_run(make_test_agent_run_params(
+        &thread.id,
+        Some(parent.id.clone()),
+        Some(session.worktree_path.clone()),
+    ))?;
+    engine.storage.update_agent_run(
+        child.id.clone(),
+        bistre_storage::AgentRunUpdate {
+            base_commit_sha: Some(Some(session.base_commit_sha.clone())),
+            ..bistre_storage::AgentRunUpdate::default()
+        },
+    )?;
+    let foreign = engine.storage.create_agent_run(make_test_agent_run_params(
+        &thread.id,
+        None,
+        Some(session.worktree_path.clone()),
+    ))?;
+    let call = |action: &'static str, sub_run_id: &str| {
+        let args = serde_json::json!({"action": action, "sub_run_id": sub_run_id});
+        let (storage, services, events_tx, tid, pid) = (
+            &engine.storage,
+            &services,
+            &engine.events_tx,
+            &thread.id,
+            &parent.id,
+        );
+        async move {
+            crate::agent::subagent::worktree_ops::dispatch_subagent_worktree_tool(
+                storage, services, events_tx, tid, pid, &args,
+            )
+            .await
+        }
+    };
+    assert!(call("preview", &foreign.id).await.is_err());
+    let prev = call("preview", &child.id).await?;
+    assert!(prev.ok && prev.output_text.contains("from-child"));
+    assert!(call("apply", &child.id).await?.ok);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("base.txt"))?,
+        "hello\nfrom-child\n"
+    );
+    assert!(std::fs::symlink_metadata(wt_path).is_err());
+    engine.storage.shutdown()?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn non_git_workspace_fails_closed() -> TestResult {
     let dir = tempdir()?;

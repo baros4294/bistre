@@ -168,6 +168,10 @@ pub fn classify_tool_risk(tool_name: &str, args: &Value) -> ToolRiskTier {
             Some("inspect") | None => ToolRiskTier::Tier0ReadOnly,
             _ => ToolRiskTier::Tier1ReversibleEdit,
         },
+        "subagent_worktree" => match args.get("action").and_then(Value::as_str) {
+            Some("preview") | None => ToolRiskTier::Tier0ReadOnly,
+            _ => ToolRiskTier::Tier1ReversibleEdit,
+        },
         "task_control" => match args.get("action").and_then(Value::as_str) {
             Some("list" | "status") | None => ToolRiskTier::Tier0ReadOnly,
             Some("send_input") => ToolRiskTier::Tier2ExternalSideEffect,

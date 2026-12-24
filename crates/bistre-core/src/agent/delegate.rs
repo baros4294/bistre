@@ -9,7 +9,7 @@ use std::{
 
 use bistre_protocol::{
     BistreResult, EngineEvent, MoneyMicros, ProviderProfile, ThreadMode, ToolRiskTier,
-    UnattendedPolicy,
+    UnattendedPolicy, stage_handoff::format_helper_results,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use serde_json::{Value, json};
@@ -17,8 +17,8 @@ use tokio::sync::broadcast;
 
 use crate::agent::subagent::profiles::ChildCapabilities;
 use crate::agent::subagent::runtime::{
-    Infra, ResolvedSubagentSpec, SubagentResumeEnv, finish_helper_outcome, resolve_subagent_spec,
-    run_worktree_helper_task, subagent_wakeup,
+    Infra, ResolvedSubagentSpec, SubagentResumeEnv, resolve_subagent_spec,
+    run_worktree_helper_task, subagent_wakeup, writer_semaphore_for,
 };
 use crate::engine::run_machine::transitions::apply_run_metadata_update;
 use crate::{
@@ -28,7 +28,6 @@ use crate::{
     compaction::StageHandoffLedgers,
     engine_runs::StreamServices,
     events::{emit, note_write},
-    subagents::format_helper_results,
     tools::ToolExecutionOutput,
 };
 
@@ -64,11 +63,33 @@ impl HelperRunOutcome {
     }
 }
 
-/// Builds an attenuated child `ActiveToolCatalog` preserving parent permissions and trust preset.
+/// Builds an attenuated child `ActiveToolCatalog` preserving parent permissions, trust preset,
+/// and attenuated MCP dispatch tables.
 pub(crate) fn build_child_catalog(
     parent: &ActiveToolCatalog,
     caps: &ChildCapabilities,
 ) -> ActiveToolCatalog {
+    let allow_mcp_call = caps.allowed_tools.iter().any(|a| a == "mcp_call");
+    let allow_mcp_schema = allow_mcp_call
+        || caps
+            .allowed_tools
+            .iter()
+            .any(|a| a == "mcp_schema" || a == "mcp_search");
+    let mcp_dispatch = if allow_mcp_call {
+        parent.mcp_dispatch.clone()
+    } else {
+        parent
+            .mcp_dispatch
+            .iter()
+            .filter(|(k, _)| caps.allowed_tools.iter().any(|a| a == *k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    };
+    let deferred_mcp_schemas = if allow_mcp_schema {
+        parent.deferred_mcp_schemas.clone()
+    } else {
+        std::collections::HashMap::new()
+    };
     ActiveToolCatalog {
         canonical_schemas: parent
             .canonical_schemas
@@ -79,6 +100,9 @@ pub(crate) fn build_child_catalog(
             })
             .cloned()
             .collect(),
+        mcp_dispatch,
+        deferred_mcp_schemas,
+        disabled_mcp_tools: parent.disabled_mcp_tools.clone(),
         workspace_roots: parent.workspace_roots.clone(),
         workspace_root: parent.workspace_root.clone(),
         hook_roots: parent.effective_hook_roots().to_vec(),
@@ -187,9 +211,8 @@ pub(crate) async fn run_helpers(
         .iter()
         .map(|t| start_helper_run_record(storage, events_tx, (thread_id, run_id, t), lim, None))
         .collect();
-    let writer_sem = spec
-        .use_worktree
-        .then(|| Arc::new(tokio::sync::Semaphore::new(spec.writer_cap.max(1))));
+    let writer_sem =
+        writer_semaphore_for(services, &spec.tools, spec.use_worktree, spec.writer_cap);
     let child_ctx = HelperContext {
         model: &spec.effective_model,
         ..*ctx
@@ -206,34 +229,23 @@ pub(crate) async fn run_helpers(
                 writer_sem.clone(),
                 spec.use_worktree,
             );
+            let env_guard = services.workspace_env.acquire_parent_guard(run_id);
             async move {
-                let (out, ov) = match acquire_writer_permit(sem, ctx.cancel_flag).await {
-                    Ok(_permit) => {
-                        let ids = (
-                            thread_id,
-                            run_id,
-                            sub_rid.as_deref(),
-                            i + 1,
-                            use_wt,
-                            task.as_str(),
-                        );
-                        run_worktree_helper_task(infra, &child_ctx, (tools_base, cfg), ids).await
-                    }
-                    Err(err) => (HelperRunOutcome::err(err, MoneyMicros::ZERO), None),
-                };
-                finish_helper_outcome(
-                    storage,
-                    events_tx,
+                let _keep_env = env_guard;
+                let ids = (
+                    thread_id,
+                    run_id,
                     sub_rid.as_deref(),
-                    ctx.cancel_flag,
-                    &out,
-                    ov,
+                    i + 1,
+                    use_wt,
+                    task.as_str(),
                 );
+                let (out, _, _) =
+                    run_worktree_helper_task(infra, &child_ctx, (tools_base, cfg, sem), ids).await;
                 out.result
             }
         });
     let results = join_all_ordered(runs).await;
-    services.workspace_env.clear_parent(run_id);
     let (any_ok, text) =
         format_helper_results(&spec.tasks, results, ctx.cancel_flag.load(Ordering::SeqCst));
     Ok(delegate_tool_output(
@@ -281,10 +293,17 @@ fn launch_background_helpers(
         catalog: spec.tools,
         parent_cancel_flag: Arc::clone(ctx.cancel_flag),
     };
+    let writer_sem = writer_semaphore_for(
+        services,
+        &base_env.catalog,
+        spec.use_worktree,
+        spec.writer_cap,
+    );
     let mut lines = Vec::with_capacity(spec.tasks.len());
     for (index, task) in spec.tasks.into_iter().enumerate() {
-        // register notifier & RAII active_subagents guard BEFORE persisting or spawning.
+        // register notifier & RAII guards BEFORE persisting or spawning.
         let guard = services.bg_tasks.track_async_subagent_start(thread_id);
+        let env_guard = services.workspace_env.acquire_parent_guard(run_id);
         let sub_id =
             start_helper_run_record(storage, events_tx, (thread_id, run_id, &task), lim, None);
         let label: String = task.chars().take(72).collect();
@@ -292,32 +311,39 @@ fn launch_background_helpers(
             .clone()
             .unwrap_or_else(|| format!("helper_{}", index + 1));
         lines.push(format!("- {display_id} ({label})"));
-        let (env, cfg, use_wt) = (base_env.clone(), spec.cfg.clone(), spec.use_worktree);
-        let (tid, pid) = (thread_id.to_owned(), run_id.to_owned());
-        tokio::spawn(async move {
-            let h_started = Instant::now();
-            let ids = (
-                tid.as_str(),
-                pid.as_str(),
-                sub_id.as_deref(),
-                index + 1,
-                use_wt,
-                task.as_str(),
-            );
-            let h_ctx = env.helper_ctx(&env.model);
-            let env_infra = (&env.storage, &env.services, &env.events_tx);
-            let (out, ov) =
-                run_worktree_helper_task(env_infra, &h_ctx, (env.catalog.clone(), cfg), ids).await;
-            let (st, summary) = finish_helper_outcome(
-                &env.storage,
-                &env.events_tx,
-                ids.2,
-                &env.parent_cancel_flag,
-                &out,
-                ov,
-            );
-            guard.finish_with_wakeup(subagent_wakeup(display_id, label, st, h_started, summary));
-        });
+        let (env, cfg, use_wt, sem) = (
+            base_env.clone(),
+            spec.cfg.clone(),
+            spec.use_worktree,
+            writer_sem.clone(),
+        );
+        let (thread_key, parent_key, sub_key) =
+            (thread_id.to_owned(), run_id.to_owned(), display_id.clone());
+        services
+            .subagent_registry
+            .spawn_supervised(thread_id, &sub_key, async move {
+                let _env_guard = env_guard;
+                let h_started = Instant::now();
+                let ids = (
+                    thread_key.as_str(),
+                    parent_key.as_str(),
+                    sub_id.as_deref(),
+                    index + 1,
+                    use_wt,
+                    task.as_str(),
+                );
+                let h_ctx = env.helper_ctx(&env.model);
+                let env_infra = (&env.storage, &env.services, &env.events_tx);
+                let (_, st, summary) = run_worktree_helper_task(
+                    env_infra,
+                    &h_ctx,
+                    (env.catalog.clone(), cfg, sem),
+                    ids,
+                )
+                .await;
+                guard
+                    .finish_with_wakeup(subagent_wakeup(display_id, label, st, h_started, summary));
+            });
     }
     delegate_tool_output(
         true,
@@ -373,23 +399,6 @@ pub(crate) fn start_helper_run_record(
     }
     emit(events_tx, EngineEvent::RunStateChanged { run });
     Some(id)
-}
-
-async fn acquire_writer_permit(
-    semaphore: Option<Arc<tokio::sync::Semaphore>>,
-    cancel_flag: &AtomicBool,
-) -> BistreResult<Option<tokio::sync::OwnedSemaphorePermit>> {
-    let Some(sem) = semaphore else {
-        return Ok(None);
-    };
-    let permit = sem
-        .acquire_owned()
-        .await
-        .map_err(|_| crate::tool_spill::err_internal("writer_semaphore_closed"))?;
-    if cancel_flag.load(Ordering::SeqCst) {
-        return Err(crate::agent::subagent::runner::cancelled());
-    }
-    Ok(Some(permit))
 }
 
 #[cfg(test)]
