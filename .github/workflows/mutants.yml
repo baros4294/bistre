@@ -37,6 +37,17 @@ on:
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: "Optional 40-char base commit SHA for diff-scoped PR mutation testing"
+        required: false
+        type: string
+        default: ""
+      head_sha:
+        description: "Optional 40-char head commit SHA for diff-scoped PR mutation testing (must match github.sha)"
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -69,16 +80,38 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/mutants_manifest.py validate
+      - name: Validate workflow_dispatch diff SHA inputs
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          (
+            (inputs.base_sha != '' && inputs.head_sha == '') ||
+            (inputs.base_sha == '' && inputs.head_sha != '')
+          )
+        shell: bash
+        run: |
+          echo "ERROR: workflow_dispatch requires both base_sha and head_sha or neither." >&2
+          exit 1
       - name: Detect Linux manifest diff
         id: detect-linux
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          GITHUB_SHA_ACTUAL: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: invalid workflow_dispatch base_sha or head_sha." >&2
+              exit 1
+            fi
+            if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+              echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
+              exit 1
+            fi
+          elif ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "run_linux=true" >> "$GITHUB_OUTPUT"
             echo "Invalid PR commit SHAs; deferring fail-closed check to cargo-mutants."
             exit 0
@@ -97,7 +130,9 @@ jobs:
   cargo-mutants:
     name: cargo-mutants (PR diff shard ${{ matrix.shard }})
     needs: [validate-manifest]
-    if: github.event_name == 'pull_request' && needs.validate-manifest.outputs.run_linux == 'true'
+    if: >-
+      (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')) &&
+      needs.validate-manifest.outputs.run_linux == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -136,14 +171,20 @@ jobs:
       - name: Run diff-scoped cargo-mutants on manifest targets
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          GITHUB_SHA_ACTUAL: ${{ github.sha }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: "4"
         run: |
           set -euo pipefail
           if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Invalid PR commit SHAs."
+            echo "Invalid PR commit SHAs." >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+            echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
             exit 1
           fi
           mapfile -t paths < <(python3 .github/scripts/mutants_manifest.py list --platform linux)
@@ -179,7 +220,7 @@ jobs:
   cargo-mutants-nightly:
     name: cargo-mutants (Nightly shard ${{ matrix.shard }})
     needs: [validate-manifest]
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base_sha == '' && inputs.head_sha == '')
     strategy:
       fail-fast: false
       matrix:
@@ -252,7 +293,7 @@ jobs:
 
   detect-windows-diff:
     name: Detect Windows bistre-crypto diff
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -268,10 +309,22 @@ jobs:
         id: detect
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          GITHUB_SHA_ACTUAL: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: invalid workflow_dispatch base_sha or head_sha." >&2
+              exit 1
+            fi
+            if [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+              echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
+              exit 1
+            fi
+          fi
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             mapfile -t win_paths < <(python3 .github/scripts/mutants_manifest.py list --platform windows)
             changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}")"
@@ -290,7 +343,11 @@ jobs:
     needs: [validate-manifest, detect-windows-diff]
     if: >-
       !failure() && !cancelled() &&
-      (github.event_name != 'pull_request' || needs.detect-windows-diff.outputs.run_windows == 'true')
+      (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && inputs.base_sha == '' && inputs.head_sha == '') ||
+        needs.detect-windows-diff.outputs.run_windows == 'true'
+      )
     runs-on: windows-2025
     timeout-minutes: 45
     permissions:
@@ -319,8 +376,9 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base_sha }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head_sha }}
+          GITHUB_SHA_ACTUAL: ${{ github.sha }}
         run: |
           set -euo pipefail
           py=""
@@ -339,7 +397,15 @@ jobs:
             echo "No Windows targets in manifest." >&2
             exit 1
           fi
-          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          if [ "$EVENT_NAME" = "pull_request" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && { [ -n "$BASE_SHA" ] || [ -n "$HEAD_SHA" ]; }; }; then
+            if ! [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: invalid PR diff base_sha or head_sha." >&2
+              exit 1
+            fi
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$HEAD_SHA" != "$GITHUB_SHA_ACTUAL" ]; then
+              echo "ERROR: workflow_dispatch head_sha (${HEAD_SHA}) does not match github.sha (${GITHUB_SHA_ACTUAL})." >&2
+              exit 1
+            fi
             diff_file="$(mktemp "${RUNNER_TEMP:-/tmp}/mutants-windows-XXXXXX.diff")"
             trap 'rm -f "$diff_file"' EXIT
             git diff "$BASE_SHA...$HEAD_SHA" -- "${win_paths[@]}" > "$diff_file"

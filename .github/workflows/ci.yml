@@ -13,7 +13,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -46,18 +46,48 @@ jobs:
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
       android: ${{ steps.plan.outputs.android }}
     steps:
-      - name: Checkout repository history
+      - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
+      - name: Fetch PR base commit for diff planning
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git_fetch() {
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+                git fetch --no-tags "$@"
+            }
+            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
+            depth=20
+            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
+              if [ "$depth" -ge 320 ]; then
+                git_fetch --unshallow origin || true
+                break
+              fi
+              depth=$((depth * 2))
+            done
+          fi
       - name: Plan affected jobs from changed paths
         id: plan
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -82,9 +112,15 @@ jobs:
             printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[]},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true"}}\n' > "$plan_json"
             exit 0
           }
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          is_non_main_dispatch=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            is_non_main_dispatch=true
+            BASE_SHA="$(git rev-parse --verify origin/main 2>/dev/null || true)"
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$is_non_main_dispatch" != "true" ]; then
             python3 tools/bistre_guard/scripts/ci_planner.py \
               --event "$EVENT_NAME" \
+              --ref "${GITHUB_REF:-}" \
               --github-output "$GITHUB_OUTPUT" | tee "$plan_json"
             exit 0
           fi
@@ -98,6 +134,7 @@ jobs:
           if [ ! -s "$changed" ]; then all; fi
           python3 tools/bistre_guard/scripts/ci_planner.py \
             --event "$EVENT_NAME" \
+            --ref "${GITHUB_REF:-}" \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
             --changed-file "$changed" \
@@ -122,11 +159,40 @@ jobs:
     permissions:
       contents: read # checkout repository for static guards, analysis, and workflow linting
     steps:
-      - name: Checkout repository history
+      - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
+      - name: Fetch PR base commit for assertion-delta check
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git_fetch() {
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+                git fetch --no-tags "$@"
+            }
+            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
+            depth=20
+            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
+              if [ "$depth" -ge 320 ]; then
+                git_fetch --unshallow origin || true
+                break
+              fi
+              depth=$((depth * 2))
+            done
+          fi
       - name: Install pinned Rust toolchain
         shell: bash
         run: |
@@ -134,7 +200,14 @@ jobs:
           echo "::group::Install Rust toolchain (rustfmt)"
           bash .github/scripts/install-rust.sh --component rustfmt
           echo "::endgroup::"
+      - name: Restore cached bistre-lint-ast binary
+        id: ast-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-lint-ast
+          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Restore Rust AST linter cache
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-ast-lint-v2-ubuntu-24.04
@@ -162,6 +235,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -198,13 +272,21 @@ jobs:
             fi
           }
 
-          run_gate "Build bistre-lint-ast" "cargo build --locked --release -p bistre-lint-ast" \
-            "Build bistre-lint-ast (release)" \
-            cargo build --locked --release -p bistre-lint-ast
+          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
+            printf 'Build bistre-lint-ast\tskip\t0\tcargo build --locked --release -p bistre-lint-ast\tcached binary\n' >> "$gates_tsv"
+          else
+            run_gate "Build bistre-lint-ast" "cargo build --locked --release -p bistre-lint-ast" \
+              "Build bistre-lint-ast (release)" \
+              cargo build --locked --release -p bistre-lint-ast
+          fi
 
-          run_gate "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
-            "Test bistre-lint-ast" \
-            cargo test --locked -p bistre-lint-ast
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
+            printf 'AST Linter Unit Tests\tskip\t0\tcargo test --locked -p bistre-lint-ast\tunchanged (cached)\n' >> "$gates_tsv"
+          else
+            run_gate "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
+              "Test bistre-lint-ast" \
+              cargo test --locked -p bistre-lint-ast
+          fi
 
           run_gate "Policy Lock Verification" "just policy-verify" \
             "Verify .guard/policy.lock.json" \
@@ -255,6 +337,12 @@ jobs:
           run_gate "Tooling Unit Tests" "just test-tools" \
             "Run Dart tooling unit tests" \
             dart test tools/bistre_lints tools/bistre_i18n tools/bistre_guard
+      - name: Save cached bistre-lint-ast binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.ast-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-lint-ast
+          key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Install zizmor workflow auditor
         if: needs.plan.outputs.security == 'true'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
@@ -332,8 +420,8 @@ jobs:
             --emit-annotations \
             --output "$GITHUB_STEP_SUMMARY" || true
 
-  rust-and-ffi:
-    name: Rust Core & FFI (${{ matrix.os }})
+  rust-lint:
+    name: Rust Lint & Boundaries (${{ matrix.os }})
     needs: [plan]
     if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
     strategy:
@@ -341,17 +429,46 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
-      contents: read # checkout repository for Rust tests and FFI round-trip checks
+      contents: read # checkout repository for Rust formatting, Clippy, cargo-deny, and boundary checks
     steps:
-      - name: Checkout repository history
+      - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
+      - name: Fetch PR base commit for diff-scoped Clippy
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git_fetch() {
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+                git fetch --no-tags "$@"
+            }
+            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
+            depth=20
+            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
+              if [ "$depth" -ge 320 ]; then
+                git_fetch --unshallow origin || true
+                break
+              fi
+              depth=$((depth * 2))
+            done
+          fi
       - name: Install mold fast linker (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -393,24 +510,202 @@ jobs:
           echo "::group::Install Rust toolchain (rustfmt, clippy)"
           bash .github/scripts/install-rust.sh --component rustfmt,clippy
           echo "::endgroup::"
-      - name: Restore Rust cargo cache
+      - name: Restore Rust lint cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
-          cache-workspace-crates: false
+          shared-key: rust-lint-v1-${{ matrix.os }}
+          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
           cache-bin: false
-      - name: Install cargo-nextest and cargo-deny
+      - name: Install cargo-deny (Linux)
+        if: runner.os == 'Linux'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: ${{ runner.os == 'Linux' && 'cargo-nextest@0.9.152,cargo-deny@0.22.0' || 'cargo-nextest@0.9.152' }}
-      - name: Run Rust format, clippy, deny, nextest, and boundary checks
+          tool: cargo-deny@0.22.0
+      - name: Run Rust format, clippy, deny, and boundary checks
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir"
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+
+          run_gate() {
+            local name="$1" repro="$2" title="$3"
+            shift 3
+            local t0 t1 dur rc log_tmp
+            t0="$(date +%s)"
+            log_tmp="$(mktemp)"
+            echo "::group::${title}"
+            set +e
+            "$@" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            echo "::endgroup::"
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -eq 0 ]; then
+              printf '%s\tpass\t%s\t%s\tok\n' "$name" "$dur" "$repro" >> "$gates_tsv"
+              rm -f "$log_tmp"
+            else
+              printf '%s\tfail\t%s\t%s\texit %s\n' "$name" "$dur" "$repro" "$rc" >> "$gates_tsv"
+              tail -n 60 "$log_tmp" > "$fail_log"
+              rm -f "$log_tmp"
+              return "$rc"
+            fi
+          }
+
+          run_crate_boundaries() {
+            local pkg
+            for pkg in bistre-protocol bistre-crypto bistre-ipc-client bistre-storage bistre-core; do
+              if cargo tree --locked -p "$pkg" | grep -E "flutter_rust_bridge|openssl-sys|native-tls|ksni|tray-icon|winit|tao|gtk"; then
+                echo "ERROR: Forbidden dependency leaked into $pkg"
+                return 1
+              fi
+            done
+          }
+
+          run_gate "Rust Format" "cargo fmt --all -- --check" \
+            "Check Rust formatting (rustfmt)" \
+            cargo fmt --all -- --check
+
+          clippy_diff_args=()
+          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            clippy_diff_args=(--base-sha "$BASE_SHA" --head-sha "$HEAD_SHA")
+          fi
+
+          run_gate "Clippy (Workspace)" "just lint-rust" \
+            "Clippy workspace complexity & warnings" \
+            dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --no-prune "${clippy_diff_args[@]}"
+
+          run_gate "Clippy (FFI In-Process)" "just lint-rust" \
+            "Clippy bistre-ffi (in-process-engine)" \
+            dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --no-prune -p bistre-ffi --features in-process-engine "${clippy_diff_args[@]}"
+
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            run_gate "Cargo Deny" "cargo deny --locked check" \
+              "Supply-chain audit (cargo deny)" \
+              cargo deny --locked check
+          else
+            printf 'Cargo Deny\tskip\t0\tcargo deny --locked check\tLinux only\n' >> "$gates_tsv"
+          fi
+
+          run_gate "Crate Boundaries" "just lint-rust" \
+            "Check forbidden dependency leaks (cargo tree)" \
+            run_crate_boundaries
+
+          run_gate "FFI Isolation Gate" "dart run tools/bistre_guard/bin/bistre_guard.dart ffi-isolation" \
+            "Verify desktop IPC-only FFI isolation" \
+            dart run tools/bistre_guard/bin/bistre_guard.dart ffi-isolation
+      - name: Publish Rust Lint & Boundaries summary
+        if: always()
+        shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          py=""
+          for cand in python3 python; do
+            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+              py="$cand"
+              break
+            fi
+          done
+          [ -n "$py" ] || exit 0
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          "$py" .github/scripts/ci_summary.py rust \
+            --os "${MATRIX_OS} (lint)" \
+            --gates "${ci_dir}/gates.tsv" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  rust-test:
+    name: Rust Tests & FFI (${{ matrix.os }})
+    needs: [plan]
+    if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+    permissions:
+      contents: read # checkout repository for Rust tests and FFI round-trip checks
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install mold fast linker (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install mold via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mold
+          echo "::endgroup::"
+      - name: Enable Windows symlink privilege (Developer Mode)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Ensure unzip shim (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
+      - name: Setup Flutter SDK (FFI round-trip only)
+        if: needs.plan.outputs.ffi_roundtrip == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) }}
+      - name: Resolve Dart workspace dependencies (FFI round-trip only)
+        if: needs.plan.outputs.ffi_roundtrip == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::flutter pub get --enforce-lockfile"
+          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          echo "::endgroup::"
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh
+          echo "::endgroup::"
+      - name: Restore Rust cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rust-fortress-v3-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
+          cache-workspace-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-bin: false
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Run Rust nextest, doctests, and daemon/FFI build
+        shell: bash
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -470,41 +765,6 @@ jobs:
             fi
           }
 
-          run_crate_boundaries() {
-            local pkg
-            for pkg in bistre-protocol bistre-crypto bistre-ipc-client bistre-storage bistre-core; do
-              if cargo tree --locked -p "$pkg" | grep -E "flutter_rust_bridge|openssl-sys|native-tls|ksni|tray-icon|winit|tao|gtk"; then
-                echo "ERROR: Forbidden dependency leaked into $pkg"
-                return 1
-              fi
-            done
-          }
-
-          run_gate "Rust Format" "cargo fmt --all -- --check" \
-            "Check Rust formatting (rustfmt)" \
-            cargo fmt --all -- --check
-
-          clippy_diff_args=()
-          if [ "$EVENT_NAME" = "pull_request" ] && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            clippy_diff_args=(--base-sha "$BASE_SHA" --head-sha "$HEAD_SHA")
-          fi
-
-          run_gate "Clippy (Workspace)" "just lint-rust" \
-            "Clippy workspace complexity & warnings" \
-            dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --no-prune "${clippy_diff_args[@]}"
-
-          run_gate "Clippy (FFI In-Process)" "just lint-rust" \
-            "Clippy bistre-ffi (in-process-engine)" \
-            dart run tools/bistre_guard/bin/bistre_guard.dart clippy-check --no-lock --no-prune -p bistre-ffi --features in-process-engine "${clippy_diff_args[@]}"
-
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            run_gate "Cargo Deny" "cargo deny --locked check" \
-              "Supply-chain audit (cargo deny)" \
-              cargo deny --locked check
-          else
-            printf 'Cargo Deny\tskip\t0\tcargo deny --locked check\tLinux only\n' >> "$gates_tsv"
-          fi
-
           # --workspace executes all five fuzz, allocator-cap, and OS confinement suites
           # (office_text_alloc, sandbox_confinement_redteam, skill_zip_fuzz,
           # storage_resilience_fuzz, privacy_fail_closed_proptest) under workflow-level PROPTEST_CASES="32".
@@ -516,19 +776,11 @@ jobs:
             "Run workspace doctests" \
             cargo test --doc --locked --workspace
 
-          run_gate "Crate Boundaries" "just lint-rust" \
-            "Check forbidden dependency leaks (cargo tree)" \
-            run_crate_boundaries
-
-          run_gate "FFI Isolation Gate" "dart run tools/bistre_guard/bin/bistre_guard.dart ffi-isolation" \
-            "Verify desktop IPC-only FFI isolation" \
-            dart run tools/bistre_guard/bin/bistre_guard.dart ffi-isolation
-
           run_gate "Build Daemon & FFI" "cargo build --locked -p bistre-daemon -p bistre-ffi" \
             "Build bistre-daemon and bistre-ffi" \
             cargo build --locked -p bistre-daemon -p bistre-ffi
       - name: Run live Rust FRB v2 Native Assets round-trip test
-        if: runner.os == 'Linux' || needs.plan.outputs.ffi_roundtrip == 'true'
+        if: needs.plan.outputs.ffi_roundtrip == 'true'
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -564,7 +816,7 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
-      - name: Publish Rust Core & FFI summary
+      - name: Publish Rust Tests & FFI summary
         if: always()
         shell: bash
         env:
@@ -582,7 +834,7 @@ jobs:
           [ -n "$py" ] || exit 0
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           "$py" .github/scripts/ci_summary.py rust \
-            --os "$MATRIX_OS" \
+            --os "${MATRIX_OS} (test)" \
             --junit-dir "${ci_dir}/junit" \
             --gates "${ci_dir}/gates.tsv" \
             --callgrind "${ci_dir}/callgrind.json" \
@@ -972,20 +1224,49 @@ jobs:
             --status "$JOB_STATUS" \
             --output "$GITHUB_STEP_SUMMARY" || true
 
-  android-arm64-16kb:
-    name: Android arm64 & 16 KiB Check
+  android-apk-verify:
+    name: Android arm64 APK & 16 KiB Verify
     needs: [plan]
     if: needs.plan.outputs.android == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
-      contents: read # checkout repository for Android arm64 APK build and ELF verification
+      contents: read # checkout repository for Android arm64 APK build, ELF verification, and Kotlin tests
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
+      - name: Fetch PR base commit for diff-scoped Android Clippy
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          valid_sha='^[0-9a-f]{40}$'
+          if [[ "$BASE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git_fetch() {
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+                git fetch --no-tags "$@"
+            }
+            git_fetch --depth=2 origin "$BASE_SHA" "$HEAD_SHA"
+            depth=20
+            while ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1; do
+              git_fetch --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA" || break
+              if [ "$depth" -ge 320 ]; then
+                git_fetch --unshallow origin || true
+                break
+              fi
+              depth=$((depth * 2))
+            done
+          fi
       - name: Setup Temurin JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -1007,12 +1288,12 @@ jobs:
           set -euo pipefail
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
-      - name: Install pinned Rust toolchain (aarch64-linux-android, x86_64-linux-android)
+      - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install Rust toolchain (clippy, aarch64-linux-android, x86_64-linux-android)"
-          bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android,x86_64-linux-android
+          echo "::group::Install Rust toolchain (clippy, aarch64-linux-android)"
+          bash .github/scripts/install-rust.sh --component clippy --target aarch64-linux-android
           echo "::endgroup::"
       - name: Restore Rust Android cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -1222,6 +1503,114 @@ jobs:
             rm -f "$log_tmp"
             exit "$rc"
           fi
+      - name: Save Gradle cache on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+      - name: Publish Android arm64 APK & 16 KiB summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          python3 .github/scripts/ci_summary.py android \
+            --gates "${ci_dir}/gates.tsv" \
+            --apk "${ci_dir}/app-arm64-release.apk" \
+            --verify-log "${ci_dir}/android-verify.log" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  android-emulator-perf:
+    name: Android x86_64 Emulator Perf
+    needs: [plan]
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout repository for x86_64 APK build and headless emulator perf measurement
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Setup Temurin JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-gradle-
+      - name: Install Gradle Maven Central mirror init script
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
+      - name: Install pinned Rust toolchain (x86_64-linux-android)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain (x86_64-linux-android)"
+          bash .github/scripts/install-rust.sh --target x86_64-linux-android
+          echo "::endgroup::"
+      - name: Restore Rust Android x86_64 cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: android-x64-v1
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+          cache-bin: false
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: true
+      - name: Prepare writable Android SDK cache directories
+        shell: bash
+        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
+      - name: Restore pinned Android SDK and NDK cache
+        id: ndk-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
+      - name: Provision Android SDK API 36 and pinned NDK r30
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Provision Android SDK & NDK"
+          bash .github/scripts/provision-android-sdk.sh
+          echo "::endgroup::"
+      - name: Resolve Dart workspace dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::flutter pub get --enforce-lockfile"
+          bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          echo "::endgroup::"
       - name: Build Android x86_64 emulator release APK
         working-directory: apps/bistre_app
         shell: bash
@@ -1233,6 +1622,8 @@ jobs:
           mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
           t0="$(date +%s)"
           log_tmp="$(mktemp)"
           echo "::group::flutter build apk --release --target-platform android-x64"
@@ -1288,17 +1679,7 @@ jobs:
           path: ${{ runner.temp }}/bistre-ci/android-perf.log
           if-no-files-found: ignore
           retention-days: 14
-      - name: Save Gradle cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            !~/.gradle/caches/**/*.lock
-            !~/.gradle/caches/**/gc.properties
-          key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-      - name: Publish Android arm64 summary
+      - name: Publish Android x86_64 emulator perf summary
         if: always()
         shell: bash
         env:
@@ -1308,8 +1689,6 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py android \
             --gates "${ci_dir}/gates.tsv" \
-            --apk "${ci_dir}/app-arm64-release.apk" \
-            --verify-log "${ci_dir}/android-verify.log" \
             --perf-log "${ci_dir}/android-perf.log" \
             --log-tail "${ci_dir}/failure.log" \
             --status "$JOB_STATUS" \
@@ -1401,7 +1780,7 @@ jobs:
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
-    if: github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -1577,26 +1956,30 @@ jobs:
       - plan
       - guard-and-lint
       - packaging-validate
-      - rust-and-ffi
+      - rust-lint
+      - rust-test
       - rust-bench-stress
       - flutter-test
       - flutter-desktop
-      - android-arm64-16kb
+      - android-apk-verify
+      - android-emulator-perf
     env:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
-      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true' }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
-      RES_RUST: ${{ needs.rust-and-ffi.result }}
+      RES_RUST_LINT: ${{ needs.rust-lint.result }}
+      RES_RUST_TEST: ${{ needs.rust-test.result }}
       RES_BENCH_STRESS: ${{ needs.rust-bench-stress.result }}
       RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_DESKTOP: ${{ needs.flutter-desktop.result }}
-      RES_ANDROID: ${{ needs.android-arm64-16kb.result }}
+      RES_ANDROID_APK: ${{ needs.android-apk-verify.result }}
+      RES_ANDROID_PERF: ${{ needs.android-emulator-perf.result }}
     steps:
       - name: Enforce all planned CI gates passed
         shell: bash
@@ -1610,11 +1993,13 @@ jobs:
           require plan "$RES_PLAN"
           require guard-and-lint "$RES_GUARD"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
-          optional rust-and-ffi "$PLAN_RUST" "$RES_RUST"
+          optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"
+          optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
-          optional android-arm64-16kb "$PLAN_ANDROID" "$RES_ANDROID"
+          optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"
+          optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"
           echo "OK: all Bistre CI gates passed."
       - name: Publish CI Gate Rollup summary
         if: always()
@@ -1628,11 +2013,13 @@ jobs:
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("guard-and-lint", True, os.environ.get("RES_GUARD", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
-              ("rust-and-ffi", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST", "")),
+              ("rust-lint", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_LINT", "")),
+              ("rust-test", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_TEST", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
               ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
-              ("android-arm64-16kb", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID", "")),
+              ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
+              ("android-emulator-perf", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_PERF", "")),
           ]
           planned = sum(1 for _, p, _ in rows if p)
           passed = sum(1 for _, p, r in rows if p and r == "success")
@@ -1709,6 +2096,9 @@ jobs:
               m = re.match(r"^(android-sdk-v\d+-[^-]+)-", key)
               if m:
                   return m.group(1)
+              m = re.match(r"^(bistre-lint-ast-bin-v\d+-[^-]+)-", key)
+              if m:
+                  return re.sub(r"-v\d+", "", m.group(1))
               if key.startswith("noto-arabic-font-"):
                   return "noto-arabic-font"
               return ""
