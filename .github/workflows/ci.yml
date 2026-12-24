@@ -288,7 +288,7 @@ jobs:
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .dart_tool/bistre_tools/bistre_guard
+          path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
       - name: Setup Flutter SDK
         if: needs.plan.outputs.dart_guard == 'true' || steps.guard-bin-cache.outputs.cache-hit != 'true'
@@ -537,7 +537,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.guard-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .dart_tool/bistre_tools/bistre_guard
+          path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
       - name: Install zizmor workflow auditor
         if: needs.plan.outputs.security == 'true'
@@ -1223,7 +1223,7 @@ jobs:
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .dart_tool/bistre_tools/bistre_guard
+          path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
       - name: Run 4-shard Flutter suite, runtime budget, and gallery goldens
         working-directory: apps/bistre_app
@@ -1236,7 +1236,6 @@ jobs:
           mkdir -p "$ci_dir" .dart_tool
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
-          raw_report_json="${ci_dir}/flutter-raw-report.json"
           report_json="${ci_dir}/flutter-report.json"
           : > "$gates_tsv"
           : > "$fail_log"
@@ -1251,11 +1250,9 @@ jobs:
 
           t0="$(date +%s)"
           set +e
-          # Run the 4 shards and gallery_test.dart in one flutter test invocation (-j 3 on
-          # 4-vCPU runners) to share a single kernel compile and avoid redundant asset bundling
-          # while leaving 1 vCPU headroom for Dart VM/GC threads under the <= 10.0s suite budget.
-          env BISTRE_GOLDENS=compare flutter test --no-pub -j 3 --run-skipped --exclude-tags ffi \
-            test/shards/ test/gallery_test.dart --reporter json > "$raw_report_json" 2>"$fail_log"
+          # Run 2 shards concurrently on 4-vCPU runners without gallery_test.dart so Dart VM/GC
+          # and Skia raster threads do not oversubscribe and inflate per-suite durations past <= 10.0s.
+          flutter test --no-pub -j 2 --exclude-tags ffi test/shards/ --reporter json > "$report_json" 2>"$fail_log"
           rc=$?
           set -e
           if [ -s "$fail_log" ]; then
@@ -1263,97 +1260,30 @@ jobs:
           fi
           t1="$(date +%s)"
           dur=$((t1 - t0))
-
-          split_rc=0
-          gallery_meta="$(python3 - "$raw_report_json" "$report_json" <<'PY'
-          import json, sys
-
-          raw_path, shards_path = sys.argv[1], sys.argv[2]
-          gallery_suite_ids = set()
-          gallery_test_ids = set()
-          gallery_starts = {}
-          gallery_passed = 0
-          gallery_failed = 0
-          gallery_dur_ms = 0
-          tests, prints, failures = {}, {}, []
-
-          with open(raw_path, encoding="utf-8") as src, open(shards_path, "w", encoding="utf-8", newline="\n") as dst:
-              for line in src:
-                  s = line.strip()
-                  if not s.startswith("{"):
-                      continue
-                  try:
-                      ev = json.loads(s)
-                  except json.JSONDecodeError:
-                      continue
-                  t = ev.get("type")
-                  if t == "suite":
-                      suite = ev.get("suite") or {}
-                      path = str(suite.get("path", "")).replace("\\", "/")
-                      if path.endswith("test/gallery_test.dart"):
-                          gallery_suite_ids.add(suite.get("id"))
-                          continue
-                  elif t == "group":
-                      grp = ev.get("group") or {}
-                      if grp.get("suiteID") in gallery_suite_ids:
-                          continue
-                  elif t == "testStart":
-                      test = ev.get("test") or {}
-                      tid = test.get("id")
-                      name = str(test.get("name", ""))
-                      tests[tid] = name
-                      if test.get("suiteID") in gallery_suite_ids:
-                          gallery_test_ids.add(tid)
-                          if not name.startswith("loading "):
-                              gallery_starts[tid] = int(ev.get("time", 0) or 0)
-                          continue
-                  elif t == "print":
-                      tid = ev.get("testID")
-                      prints.setdefault(tid, []).append(str(ev.get("message", "")))
-                      if tid in gallery_test_ids:
-                          continue
-                  elif t == "error":
-                      tid = ev.get("testID")
-                      body = "\n".join(prints.get(tid, [])[-40:])
-                      failures.append(f"FAIL {tests.get(tid, tid)}:\n{body}\n{ev.get('error', '')}\n{ev.get('stackTrace', '')}")
-                      if tid in gallery_test_ids:
-                          continue
-                  elif t == "testDone":
-                      tid = ev.get("testID")
-                      if tid in gallery_test_ids:
-                          if not ev.get("hidden", False):
-                              start_ms = gallery_starts.get(tid)
-                              if start_ms is not None:
-                                  end_ms = int(ev.get("time", start_ms) or start_ms)
-                                  gallery_dur_ms += max(0, end_ms - start_ms)
-                              if ev.get("result") == "success":
-                                  gallery_passed += 1
-                              else:
-                                  gallery_failed += 1
-                          continue
-                  dst.write(line)
-
-          for msg in failures:
-              print(msg, file=sys.stderr)
-          print(f"{gallery_passed}\t{gallery_failed}\t{int(round(gallery_dur_ms / 1000.0))}")
-          PY
-          )" || split_rc=$?
-
-          IFS=$'\t' read -r gallery_passed gallery_failed gallery_dur <<<"${gallery_meta:-0	0	0}"
-          if [ "$rc" -ne 0 ] || [ "$split_rc" -ne 0 ]; then
+          if [ "$rc" -ne 0 ]; then
             printf '4-Shard Unit & Widget Suite\tfail\t%s\tjust test-flutter\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
-            if [ "${gallery_failed:-0}" -gt 0 ]; then
-              printf 'Gallery Golden Bijection\tfail\t%s\tjust ui-gallery\t%s failed\n' "${gallery_dur:-0}" "$gallery_failed" >> "$gates_tsv"
-            fi
-            exit "${rc:-1}"
-          fi
-          if [ "${gallery_passed:-0}" -lt 1 ] || [ "${gallery_failed:-0}" -gt 0 ]; then
-            echo "ERROR: gallery_test.dart did not pass (passed=${gallery_passed:-0}, failed=${gallery_failed:-0})" >&2
-            printf 'Gallery Golden Bijection\tfail\t%s\tjust ui-gallery\t0 passed\n' "${gallery_dur:-0}" >> "$gates_tsv"
-            exit 1
+            python3 - "$report_json" <<'PY' >&2
+          import json, sys
+          tests, prints = {}, {}
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              for line in fh:
+                  line = line.strip()
+                  if not line.startswith("{"):
+                      continue
+                  ev = json.loads(line)
+                  t = ev.get("type")
+                  if t == "testStart":
+                      tests[ev["test"]["id"]] = ev["test"].get("name", "")
+                  elif t == "print":
+                      prints.setdefault(ev["testID"], []).append(ev.get("message", ""))
+                  elif t == "error":
+                      tid = ev["testID"]
+                      body = "\n".join(prints.get(tid, [])[-40:])
+                      print(f"FAIL {tests.get(tid, tid)}:\n{body}\n{ev.get('error', '')}\n{ev.get('stackTrace', '')}")
+          PY
+            exit "$rc"
           fi
           printf '4-Shard Unit & Widget Suite\tpass\t%s\tjust test-flutter\t4 shards\n' "$dur" >> "$gates_tsv"
-          printf 'Gallery Golden Bijection\tpass\t%s\tjust ui-gallery\tok\n' "${gallery_dur:-0}" >> "$gates_tsv"
 
           run_gate() {
             local name="$1" repro="$2" title="$3"
@@ -1390,6 +1320,10 @@ jobs:
           run_gate "<=10.0s Suite Runtime Budget" "just test-flutter" \
             "Verify per-suite <=10.0s runtime budget" \
             "${guard_cmd[@]}" check-test-runtimes "$report_json"
+
+          run_gate "Gallery Golden Bijection" "just ui-gallery" \
+            "Compare UI gallery golden PNGs" \
+            env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

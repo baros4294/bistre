@@ -6506,9 +6506,12 @@ sys.exit(0)
         self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
 
         flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
-        self.assertIn("flutter test --no-pub -j 3 --run-skipped --exclude-tags ffi", flutter_job)
-        self.assertIn("test/shards/ test/gallery_test.dart", flutter_job)
-        self.assertIn("gallery_test.dart did not pass", flutter_job)
+        self.assertIn("id: guard-bin-cache", flutter_job)
+        self.assertIn("flutter test --no-pub -j 2 --exclude-tags ffi test/shards/", flutter_job)
+        self.assertIn(
+            "env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart",
+            flutter_job,
+        )
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("needs.plan.outputs.rust_linux == 'true'", bench_job)
