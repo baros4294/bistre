@@ -2,13 +2,15 @@
 //! detached, talks to it, reuses it while it runs, and the daemon exits by itself once the
 //! app has left and no work is live.
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-use bistre_core::process_util::{desktop_host_command, run_bounded, spawn_contained};
+use bistre_core::process_util::{
+    ContainedStdioConfig, desktop_host_command, run_bounded, spawn_contained,
+    spawn_contained_with_stdio,
+};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -300,6 +302,7 @@ async fn assert_cli_rejected_without_side_effects(exe: &Path, args: &[&str]) -> 
     let mut cmd = desktop_host_command(exe);
     cmd.args(args)
         .current_dir(work_dir.path())
+        .env_remove("BISTRE_DATA_DIR")
         .env("XDG_DATA_HOME", xdg_dir.path())
         .env("HOME", xdg_dir.path())
         .env("LOCALAPPDATA", xdg_dir.path())
@@ -318,11 +321,9 @@ async fn assert_cli_rejected_without_side_effects(exe: &Path, args: &[&str]) -> 
         "expected non-empty stderr for args {args:?}"
     );
     assert_eq!(
-        std::fs::symlink_metadata(xdg_dir.path().join("bistre"))
-            .err()
-            .map(|e| e.kind()),
-        Some(ErrorKind::NotFound),
-        "must not create XDG_DATA_HOME/bistre for args {args:?}"
+        std::fs::read_dir(xdg_dir.path())?.count(),
+        0,
+        "must not create files in default data dir root for args {args:?}"
     );
     assert_eq!(
         std::fs::read_dir(work_dir.path())?.count(),
@@ -370,6 +371,113 @@ async fn cli_rejects_invalid_seed_synthetic() -> TestResult {
     for args in cases {
         assert_cli_rejected_without_side_effects(&exe, args).await?;
     }
+    Ok(())
+}
+
+fn production_layout_paths(root: &Path) -> (PathBuf, PathBuf, &'static str) {
+    #[cfg(windows)]
+    {
+        (
+            root.join("Bistre"),
+            root.join("Bistre").join("data"),
+            "LOCALAPPDATA",
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        (
+            root.join("dev.bistre.bistre_app").join("bistre_data"),
+            root.join("bistre"),
+            "XDG_DATA_HOME",
+        )
+    }
+}
+
+/// Bare `bistre-daemon --stop` and `--health-check` (without `--data-dir`) must resolve the
+/// desktop app's production data directory layout on both Unix and Windows without creating
+/// stray legacy `bistre` or `Bistre\data` directories.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bare_cli_targets_production_data_dir() -> TestResult {
+    use tokio::io::AsyncReadExt;
+
+    let root = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let (prod_dir, stray_dir, env_key) = production_layout_paths(root.path());
+    let endpoint = daemon_ipc_endpoint(&prod_dir);
+
+    let mut daemon_cmd = desktop_host_command(&exe);
+    daemon_cmd
+        .arg("--data-dir")
+        .arg(&prod_dir)
+        .env_remove("BISTRE_DATA_DIR");
+    let (mut child, _daemon_guard) = spawn_contained(&mut daemon_cmd)?;
+    assert!(
+        wait_for(true, &endpoint).await,
+        "daemon did not start in production layout"
+    );
+
+    let desktop = open_desktop_engine(&prod_dir, None).await?;
+    assert!(matches!(desktop, DesktopEngine::Daemon(_)));
+    let (app, _) = desktop.into_parts();
+    app.create_thread(
+        None,
+        "Default data dir check".to_owned(),
+        ThreadMode::Act,
+        None,
+        None,
+    )
+    .await?;
+    app.shutdown().await?;
+    drop(app);
+
+    let mut stop_cmd = desktop_host_command(&exe);
+    stop_cmd
+        .arg("--stop")
+        .env_remove("BISTRE_DATA_DIR")
+        .env(env_key, root.path());
+    let (mut stop_child, _stop_guard) = spawn_contained(&mut stop_cmd)?;
+    assert!(
+        stop_child.wait().await?.success(),
+        "bare --stop must exit 0"
+    );
+    assert!(
+        child.wait().await?.success(),
+        "daemon must exit cleanly after bare --stop"
+    );
+    let wal_len = std::fs::metadata(prod_dir.join("bistre.sqlite-wal")).map_or(0, |m| m.len());
+    assert_eq!(wal_len, 0, "bare --stop must truncate -wal");
+
+    let mut health_cmd = desktop_host_command(&exe);
+    health_cmd
+        .arg("--health-check")
+        .env_remove("BISTRE_DATA_DIR")
+        .env(env_key, root.path());
+    let (mut health_child, _health_guard) =
+        spawn_contained_with_stdio(&mut health_cmd, ContainedStdioConfig([false, true, false]))?;
+    let mut stdout_buf = String::new();
+    health_child
+        .stdout
+        .take()
+        .ok_or("missing health-check stdout pipe")?
+        .read_to_string(&mut stdout_buf)
+        .await?;
+    assert!(
+        health_child.wait().await?.success(),
+        "bare --health-check must exit 0"
+    );
+    assert!(
+        stdout_buf.contains("\"status_key\":\"diag.ok\""),
+        "expected diag.ok in health output: {stdout_buf}"
+    );
+    assert!(
+        stdout_buf.contains("\"thread_count\":1"),
+        "expected thread_count 1 in health output: {stdout_buf}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&stray_dir).is_err(),
+        "bare commands must not create stray legacy data dir at {}",
+        stray_dir.display()
+    );
     Ok(())
 }
 
