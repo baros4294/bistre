@@ -112,7 +112,7 @@ pub use engine::run_machine;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
-use engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms};
+use engine_runs::utc_day_start_unix_ms;
 pub use platform::diag_log::{
     format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
     record_slow_cold_start, record_slow_query,
@@ -694,89 +694,6 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
-    pub(crate) fn spawn_durable_run_worker(
-        &self,
-        turn: engine::engine_queries::PreparedTurn,
-        durable_run: AgentRunRecord,
-        parent_user_node_id: String,
-        continuation_seed: Option<continuation::ContinuationSeed>,
-    ) -> BistreResult<String> {
-        let engine::engine_queries::PreparedTurn {
-            thread,
-            provider,
-            api_key,
-            model,
-            system_prompt,
-            gen_params,
-            stateless_default,
-        } = turn;
-        let pending_id = Uuid::now_v7().to_string();
-        let run_id = durable_run.id.clone();
-        let max_steps = durable_run.max_steps;
-        let (done_tx, cancel_flag, wake, power_lease) =
-            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
-
-        let services = self.stream_services(&wake)?;
-        let (storage, power, wakers) = (
-            Arc::clone(&self.storage),
-            Arc::clone(&self.power),
-            Arc::clone(&self.wakers),
-        );
-        let (events_tx, active_runs, cancellations) = (
-            self.events_tx.clone(),
-            Arc::clone(&self.active_runs),
-            Arc::clone(&self.cancellations),
-        );
-        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
-
-        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-        // Reap finished runs so the set stays bounded by the number of live runs.
-        while tasks.try_join_next().is_some() {}
-        tasks.spawn(async move {
-            let lease_guard = power_lease;
-            let final_node_id = Box::pin(execute_durable_stream_loop(
-                &storage,
-                &services,
-                &events_tx,
-                &cancel_flag,
-                &thread_id,
-                &run_id,
-                parent_user_node_id,
-                stream_node_id,
-                &provider,
-                &api_key,
-                &model,
-                &system_prompt,
-                gen_params,
-                stateless_default,
-                max_steps,
-                continuation_seed,
-            ))
-            .await;
-            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-            services.host_actions.clear_run(&run_id);
-            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-            active_runs.fetch_sub(1, Ordering::SeqCst);
-            drop(lease_guard);
-            let status = power.status();
-            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-            let (node_id, cancelled, failed) = final_node_id;
-            let fin = EngineEvent::RunFinished {
-                thread_id: thread_id.clone(),
-                node_id,
-                cancelled,
-                failed,
-            };
-            emit_logged(&storage, &events_tx, Some(thread_id), fin);
-            // Signal completion only after all cleanup and RunFinished are committed.
-            done_tx.send_replace(true);
-        });
-
-        Ok(pending_id)
-    }
-
     pub(crate) fn stage_verified_update(
         &self,
         expected_version: String,
@@ -811,17 +728,5 @@ impl InProcessEngine {
             )
             .await
         })
-    }
-}
-
-fn remove_if_same_arc<T>(
-    map: &Mutex<HashMap<String, Arc<T>>>,
-    label: &'static str,
-    key: &str,
-    expected: &Arc<T>,
-) {
-    let mut guard = lock_or_recover(map, label);
-    if guard.get(key).is_some_and(|cur| Arc::ptr_eq(cur, expected)) {
-        guard.remove(key);
     }
 }

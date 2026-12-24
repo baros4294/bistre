@@ -7,7 +7,6 @@ use bistre_protocol::{
     BistreResult, EngineEvent, GenerationParams, MoneyMicros, NodeRecord, RunStatus,
     ToolApprovalDecision, ToolRiskTier, TrustPreset, lock_or_recover,
 };
-use bistre_storage::AgentRunUpdate;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -20,7 +19,7 @@ use crate::{
 };
 use crate::{
     agent::subagent::runner::{ChildStopScope, Helper, cancelled},
-    agent::subagent::runtime::persist_run_state,
+    engine::run_machine::interpreter::persist_live_status,
     events::emit_logged,
     replay_policy::StoredToolCall,
     tool_spill::{err_invalid, err_not_found, err_step_limit, err_tier},
@@ -189,11 +188,13 @@ impl Helper<'_> {
     }
 
     fn set_status(&self, child_id: &str, status: RunStatus) {
-        let p = AgentRunUpdate {
-            status: Some(status),
-            ..AgentRunUpdate::default()
-        };
-        persist_run_state(self.storage, self.events_tx, child_id, p, "subagent_status");
+        persist_live_status(
+            self.storage,
+            Some((self.events_tx, None)),
+            child_id,
+            status,
+            None,
+        );
     }
 
     async fn request_interactive_permit(
