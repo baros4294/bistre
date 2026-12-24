@@ -45,8 +45,6 @@ FutureOr<void> Function()? _bareCommandAction(
 ) {
   final canAct = !ctrl.isStreaming && ctrl.visibleBranchNodes.isNotEmpty;
   return switch (trimmed) {
-    '/plan' => () => ctrl.setActiveThreadMode('plan'),
-    '/act' || '/build' => () => ctrl.setActiveThreadMode('act'),
     '/compact' => ctrl.compactActiveThread,
     '/tree' => ctrl.openSessionTree,
     '/diff' => ctrl.openStudioDiff,

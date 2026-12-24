@@ -90,11 +90,14 @@ impl EngineRewindClient for InProcessEngine {
             } else {
                 let (tid, tgt) = (thread_id.clone(), target.clone());
                 let (ov, sk): (HashSet<_>, HashSet<_>) = (overwrite_conflict_paths.into_iter().collect(), skip_paths.into_iter().collect());
-                crate::off_worker::off_worker(&self.storage, move |s| tools::rewind::execute_workspace_rewind(s, Path::new(&workspace_root), &tid, &tgt, &ov, &sk)).await?
+                let (rewind_result, touched_files) = crate::off_worker::off_worker(&self.storage, move |s| {
+                    Ok(tools::rewind::execute_workspace_rewind_tracked(s, Path::new(&workspace_root), &tid, &tgt, &ov, &sk))
+                }).await?;
+                for rel_path in &touched_files {
+                    self.read_ledger.invalidate_path(rel_path);
+                }
+                rewind_result?
             };
-            for rel_path in &result.restored_files {
-                self.read_ledger.invalidate_path(rel_path);
-            }
             if mode != RewindMode::CodeOnly && let RewindTarget::Turn { node_id } = target {
                 self.storage.delete_from_node(thread_id, node_id)?;
                 result.conversation_rewound = true;

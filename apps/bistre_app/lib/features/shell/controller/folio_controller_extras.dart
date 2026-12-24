@@ -125,6 +125,7 @@ mixin FolioExtrasMixin on FolioControllerBase {
   String get activeGitBranch => threadStore.activeGitBranch;
   bool get splitViewOpen => prefs.splitViewOpen;
   String? get splitSecondaryThreadId => prefs.splitSecondaryThreadId;
+  SplitDiffTarget? get splitDiffTarget => prefs.splitDiffTarget;
 
   Future<void> loadExtendedKvPrefs() => nonFatalVoid(
     'load_extended_prefs',
@@ -344,8 +345,10 @@ mixin FolioExtrasMixin on FolioControllerBase {
     if (prefs.splitViewOpen && secondaryThreadId == null) {
       prefs.splitViewOpen = false;
       prefs.splitSecondaryThreadId = null;
+      prefs.splitDiffTarget = null;
     } else {
       prefs.splitViewOpen = true;
+      prefs.splitDiffTarget = null;
       prefs.splitSecondaryThreadId =
           secondaryThreadId ??
           threadStore.threads
@@ -359,9 +362,20 @@ mixin FolioExtrasMixin on FolioControllerBase {
 
   void setSplitSecondaryThread(String threadId) {
     if (!threadStore.threads.any((t) => t.id == threadId)) return;
-    if (prefs.splitViewOpen && prefs.splitSecondaryThreadId == threadId) return;
+    if (prefs.splitViewOpen &&
+        prefs.splitDiffTarget == null &&
+        prefs.splitSecondaryThreadId == threadId) {
+      return;
+    }
     prefs.splitViewOpen = true;
+    prefs.splitDiffTarget = null;
     prefs.splitSecondaryThreadId = threadId;
+    notify(StoreMask.prefs);
+  }
+
+  void openSplitDiff(SplitDiffTarget target) {
+    prefs.splitViewOpen = true;
+    prefs.splitDiffTarget = target;
     notify(StoreMask.prefs);
   }
 

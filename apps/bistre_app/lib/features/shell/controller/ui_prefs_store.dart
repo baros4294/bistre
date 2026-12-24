@@ -33,7 +33,8 @@ class UiPrefsStore extends ChangeNotifier {
 
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
-  bool inspectorOpen = false, studioPaneOpen = false;
+  bool workbenchOpen = false;
+  WorkbenchTab workbenchTab = WorkbenchTab.work;
   String studioFilesFilter = 'all';
   int studioFilesRevealVersion = 0;
   SidebarTab sidebarTab = SidebarTab.chat;
@@ -63,6 +64,7 @@ class UiPrefsStore extends ChangeNotifier {
   bool sessionTreePromptsOnly = false, rewindMenuOpen = false;
   bool splitViewOpen = false;
   String? rewindCheckpointId, splitSecondaryThreadId;
+  SplitDiffTarget? splitDiffTarget;
 
   String profileAvatarPath = '';
   String? highlightedSettingKey, pendingSettingsSectionKey;
@@ -120,6 +122,29 @@ class UiPrefsStore extends ChangeNotifier {
 
   String? lastWindowTitleKey;
   int historyMessageLimit = 0;
+
+  bool get studioPaneOpen => workbenchOpen && workbenchTab != WorkbenchTab.chat;
+  bool get inspectorOpen => workbenchOpen && workbenchTab == WorkbenchTab.chat;
+
+  bool toggleWorkbenchState({WorkbenchTab? tab}) {
+    if (tab == null) {
+      workbenchOpen = !workbenchOpen;
+    } else if (workbenchOpen && workbenchTab == tab) {
+      workbenchOpen = false;
+    } else {
+      workbenchOpen = true;
+      workbenchTab = tab;
+    }
+    return workbenchOpen;
+  }
+
+  bool openWorkbenchState(WorkbenchTab tab) {
+    final changed = !workbenchOpen || workbenchTab != tab;
+    workbenchOpen = true;
+    workbenchTab = tab;
+    return changed;
+  }
+
   MediaOptions mediaOptions = const MediaOptions();
   Set<String> disabledThinkingLevels = const <String>{};
 

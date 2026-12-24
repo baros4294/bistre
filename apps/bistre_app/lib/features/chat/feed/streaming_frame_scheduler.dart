@@ -56,8 +56,6 @@ final class LiveTextRope {
     return lo;
   }
 
-  int _chunkStart(int index) => index == 0 ? 0 : _chunkEnds[index - 1];
-
   /// Returns only characters from [offset] to [length] in `O(length - offset)` without flattening prefix chunks.
   String sliceFrom(int offset) {
     final total = length;
@@ -67,11 +65,12 @@ final class LiveTextRope {
       return _tail.substring(offset - _committedLength);
     }
     final lo = _chunkIndexFor(offset);
-    final localOffset = offset - _chunkStart(lo);
-    final buf = StringBuffer()
-      ..write(
-        localOffset > 0 ? _chunks[lo].substring(localOffset) : _chunks[lo],
-      );
+    final buf = StringBuffer();
+    final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
+    final localOffset = offset - firstStart;
+    buf.write(
+      localOffset > 0 ? _chunks[lo].substring(localOffset) : _chunks[lo],
+    );
     for (var i = lo + 1; i < _chunkCount; i++) {
       buf.write(_chunks[i]);
     }
@@ -85,7 +84,8 @@ final class LiveTextRope {
       return _tail.codeUnitAt(index - _committedLength);
     }
     final lo = _chunkIndexFor(index);
-    return _chunks[lo].codeUnitAt(index - _chunkStart(lo));
+    final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
+    return _chunks[lo].codeUnitAt(index - firstStart);
   }
 
   /// Returns characters in `[start, end)` in `O(end - start)` without flattening the rope.
@@ -101,7 +101,7 @@ final class LiveTextRope {
       );
     }
     final lo = _chunkIndexFor(clampedStart);
-    final firstStart = _chunkStart(lo);
+    final firstStart = lo == 0 ? 0 : _chunkEnds[lo - 1];
     final firstEnd = _chunkEnds[lo];
     if (clampedEnd <= firstEnd) {
       return _chunks[lo].substring(
@@ -171,7 +171,7 @@ final class ChunkedPendingQueue {
       clear();
       return head;
     }
-    final buf = StringBuffer()..write(head);
+    final buf = StringBuffer(head);
     for (var i = _headIdx + 1; i < _chunks.length; i++) {
       buf.write(_chunks[i]);
     }
