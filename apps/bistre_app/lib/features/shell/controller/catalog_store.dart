@@ -111,17 +111,24 @@ class CatalogStore extends ChangeNotifier {
   List<EngineCronJob> cronJobs = const [];
 
   EngineSkillStateEntry? skillStateFor(String nameOrSlug) {
-    final needle = nameOrSlug.trim().toLowerCase();
-    for (final s in skillsState) {
-      if (s.slug.toLowerCase() == needle || s.name.toLowerCase() == needle) {
-        return s;
-      }
-    }
-    return null;
+    final n = nameOrSlug.trim().toLowerCase();
+    return skillsState
+        .where((s) => s.slug.toLowerCase() == n || s.name.toLowerCase() == n)
+        .firstOrNull;
   }
 
   bool isSkillEnabled(String nameOrSlug) =>
       skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
+
+  /// All enabled skills invokable via `/<skill>`, with workspace skills
+  /// taking precedence over installed app skills when names collide.
+  List<EngineSkillIndex> get enabledInvokableSkills {
+    final seen = <String>{};
+    return [
+      for (final s in [...discoveredSkills, ...library.appSkills])
+        if (isSkillEnabled(s.name) && seen.add(s.name.toLowerCase())) s,
+    ];
+  }
 
   final CatalogPendingDeletes pendingDeletes = CatalogPendingDeletes();
   int providerKeysRevision = 0;

@@ -25,7 +25,6 @@ import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
-import 'prompt_library_ops.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
 /// Unified floating composer sheet respecting user reading width:
@@ -113,7 +112,7 @@ class _FolioComposerState extends State<FolioComposer> {
     if (nextTrigger == '@' && _triggerPrefix != '@') {
       unawaited(widget.controller.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && _triggerPrefix != '/') {
-      unawaited(widget.controller.ensurePromptsLoaded());
+      unawaited(widget.controller.ensureLibraryLoaded());
     }
     if (nextTrigger == _triggerPrefix && nextQuery == _triggerQuery) return;
     setState(() {

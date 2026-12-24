@@ -292,7 +292,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         (
           'agent_hub_skills',
           BistreUiIcon.bookOpen,
-          L10nKey.skillsTitle,
+          L10nKey.skillsHubTitle,
           L10nKey.settingsAgentSkillsHubHint,
           _AgentPage.skills,
         ),

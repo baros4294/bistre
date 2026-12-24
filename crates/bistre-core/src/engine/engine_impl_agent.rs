@@ -37,7 +37,7 @@ impl InProcessEngine {
         self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
         self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
         self.discover_workspace_skills(workspace_root: String) -> Vec<skills::SkillIndexEntry> => Ok(in_place(|| skills::discover_workspace_skills(Path::new(&workspace_root))));
-        self.load_skill_body(workspace_root: String, skill_path: String) -> String => in_place(|| skills::load_skill_body(Path::new(&workspace_root), Path::new(&skill_path)));
+        self.load_skill_body(workspace_root: String, skill_path: String) -> String => in_place(|| self.load_skill_body_inner(&workspace_root, &skill_path));
         self.workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus> => in_place(|| self.workspace_hooks_status_inner(Path::new(&workspace_root)));
         self.approve_workspace_hooks(workspace_root: String, digest: String) -> () => in_place(|| self.approve_workspace_hooks_inner(Path::new(&workspace_root), &digest));
         self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
@@ -70,6 +70,28 @@ impl InProcessEngine {
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let prices = self.pricing.snapshot(); let key = (thread_id.clone(), leaf_node_id.clone(), self.storage.non_draft_revision()); if let Some(cached) = self.breakdown_cache.get(&key, &prices) { return Ok(cached.with_draft(&draft)); } let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); let inv = std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &rates)?); let b = inv.with_draft(&draft); cache.insert(key, prices, inv); Ok(b) }).await };
+    }
+
+    fn load_skill_body_inner(
+        &self,
+        workspace_root: &str,
+        skill_path: &str,
+    ) -> BistreResult<String> {
+        let skill = Path::new(skill_path);
+        let ws = workspace_root.trim();
+        let ws_err = if ws.is_empty() {
+            None
+        } else {
+            match skills::load_skill_body(Path::new(ws), skill) {
+                Ok(body) => return Ok(body),
+                Err(err) => Some(err),
+            }
+        };
+        let app_root = crate::skill_install::skills_dir(&self.data_dir);
+        match skills::load_skill_body(&app_root, skill) {
+            Ok(body) => Ok(body),
+            Err(app_err) => Err(ws_err.unwrap_or(app_err)),
+        }
     }
 
     fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
@@ -432,5 +454,61 @@ fn remove_if_same_arc<T>(
         .is_some_and(|cur| std::sync::Arc::ptr_eq(cur, expected))
     {
         guard.remove(key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn load_skill_body_confines_app_skills() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let ws = tempfile::tempdir()?;
+        let outside = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+
+        let app_skill_dir = crate::skill_install::skills_dir(data.path()).join("release-notes");
+        std::fs::create_dir_all(&app_skill_dir)?;
+        let app_skill_file = app_skill_dir.join("SKILL.md");
+        bistre_protocol::atomic_write_bytes(
+            &app_skill_file,
+            b"---\nname: release-notes\ndescription: Draft notes\n---\nSummarize the changelog.",
+        )?;
+
+        let outside_skill = outside.path().join("SKILL.md");
+        bistre_protocol::atomic_write_bytes(&outside_skill, b"Should never load")?;
+
+        let app_path = app_skill_file.to_string_lossy().into_owned();
+        let ws_path = ws.path().to_string_lossy().into_owned();
+        let outside_path = outside_skill.to_string_lossy().into_owned();
+
+        let body_no_ws = engine
+            .load_skill_body(String::new(), app_path.clone())
+            .await?;
+        assert!(body_no_ws.contains("Summarize the changelog."));
+
+        let body_with_ws = engine.load_skill_body(ws_path.clone(), app_path).await?;
+        assert!(body_with_ws.contains("Summarize the changelog."));
+
+        let err_no_ws = engine
+            .load_skill_body(String::new(), outside_path.clone())
+            .await
+            .map_err(|e| e.key);
+        assert_eq!(
+            err_no_ws,
+            Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
+        );
+
+        let err_with_ws = engine
+            .load_skill_body(ws_path, outside_path)
+            .await
+            .map_err(|e| e.key);
+        assert_eq!(
+            err_with_ws,
+            Err(bistre_protocol::DiagnosticKey::ToolPathDenied)
+        );
+        Ok(())
     }
 }
