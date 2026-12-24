@@ -1,10 +1,12 @@
 //! Bounded persistent read-only SQLite connection pool with explicit WAL-quiesce support.
 //!
-//! Keeps 2 to 4 warm `SQLITE_OPEN_READ_ONLY` connections configured via
+//! Keeps up to 4 warm `SQLITE_OPEN_READ_ONLY` connections configured via
 //! [`crate::configure_sqlite_connection`] (`ConnectionRole::ReadOnly`) with per-connection
-//! prepared-statement caches (`prepare_cached`). Before any `PRAGMA wal_checkpoint(TRUNCATE)`
-//! (forensic delete, reclaim, or shutdown), callers acquire [`ReadPoolQuiesceGuard`] so all
-//! cached statements and read handles are dropped cleanly and never leave `busy = 1`.
+//! prepared-statement caches (`prepare_cached`). Connections are opened lazily on demand and
+//! warmed asynchronously to [`INITIAL_READ_POOL_SIZE`] during post-boot maintenance. Before any
+//! `PRAGMA wal_checkpoint(TRUNCATE)` (forensic delete, reclaim, or shutdown), callers acquire
+//! [`ReadPoolQuiesceGuard`] so all cached statements and read handles are dropped cleanly and
+//! never leave `busy = 1`.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -65,24 +67,31 @@ fn lock_state(inner: &ReadPoolInner) -> std::sync::MutexGuard<'_, PoolState> {
     bistre_protocol::lock_or_recover(&inner.state, "read_pool")
 }
 
+fn wait_cvar<'a>(
+    inner: &'a ReadPoolInner,
+    state: std::sync::MutexGuard<'a, PoolState>,
+) -> std::sync::MutexGuard<'a, PoolState> {
+    inner
+        .cvar
+        .wait(state)
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
 impl ReadPool {
-    /// Creates a bounded read-only pool and pre-warms [`INITIAL_READ_POOL_SIZE`] readers.
-    pub(crate) fn new(db_path: PathBuf) -> BistreResult<Self> {
-        let mut idle = Vec::with_capacity(MAX_READ_POOL_SIZE);
-        for _ in 0..INITIAL_READ_POOL_SIZE {
-            idle.push(open_pooled_reader(&db_path)?);
-        }
-        Ok(Self {
+    /// Creates a bounded read-only pool with zero synchronous reader opens; readers are created
+    /// lazily on [`Self::checkout`] and warmed asynchronously via [`Self::rewarm`].
+    pub(crate) fn new(db_path: PathBuf) -> Self {
+        Self {
             inner: Arc::new(ReadPoolInner {
                 db_path,
                 state: Mutex::new(PoolState {
-                    idle,
+                    idle: Vec::with_capacity(MAX_READ_POOL_SIZE),
                     checked_out: 0,
                     quiescing: 0,
                 }),
                 cvar: Condvar::new(),
             }),
-        })
+        }
     }
 
     /// Borrows a warm read-only connection, blocking cleanly when saturated or quiescing.
@@ -92,11 +101,7 @@ impl ReadPool {
             while state.quiescing > 0
                 || (state.idle.is_empty() && state.checked_out >= MAX_READ_POOL_SIZE)
             {
-                state = self
-                    .inner
-                    .cvar
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner);
+                state = wait_cvar(&self.inner, state);
             }
             state.checked_out += 1;
             state.idle.pop()
@@ -128,11 +133,7 @@ impl ReadPool {
         let mut state = lock_state(&self.inner);
         state.quiescing = state.quiescing.saturating_add(1);
         while state.checked_out > 0 {
-            state = self
-                .inner
-                .cvar
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            state = wait_cvar(&self.inner, state);
         }
         drop(state);
 

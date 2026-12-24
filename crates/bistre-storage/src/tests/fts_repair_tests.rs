@@ -669,6 +669,29 @@ fn enable_fts5_secure_delete_clears_per_table_flags_on_write_failure() -> TestRe
             memory_entries: false,
         }
     );
+    drop(ro_conn);
+
+    // When hardened tables already match (`1`) and only `nodes_fts_tri` mismatches (`1 != 0`),
+    // a write failure on `nodes_fts_tri` must not clear any of the three hardened flags.
+    {
+        let conn = open_writer_connection(&db_path, false)?;
+        conn.execute_batch(
+            "INSERT INTO nodes_fts(nodes_fts, rank) VALUES('secure-delete', 1);
+             INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('secure-delete', 1);
+             INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1);
+             INSERT INTO nodes_fts_tri(nodes_fts_tri, rank) VALUES('secure-delete', 1);",
+        )?;
+    }
+    let ro_conn = open_readonly_connection(&db_path)?;
+    let tri_only_status = enable_fts5_secure_delete(&ro_conn)?;
+    assert_eq!(
+        tri_only_status,
+        FtsSecureDeleteStatus {
+            nodes_word: true,
+            nodes_cjk: true,
+            memory_entries: true,
+        }
+    );
     Ok(())
 }
 
