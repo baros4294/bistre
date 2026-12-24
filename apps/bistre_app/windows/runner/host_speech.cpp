@@ -2,74 +2,11 @@
 
 #include <sapi.h>
 
-#include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <utility>
 
 namespace {
 
-// Wait for speech activity before timing out a silent mic, while allowing long answers up to
-// the hard safety bound without cutting them off at 12 seconds.
-constexpr ULONGLONG kDictationIdleTimeoutMs = 30000;
-constexpr ULONGLONG kDictationMaxDurationMs = 300000;
-constexpr ULONGLONG kDictationStopFlushMs = 500;
 constexpr DWORD kTtsStatusPollMs = 250;
-
-std::atomic<bool> g_dictation_running{false};
-
-struct ScopedDictationGuard {
-  bool acquired = false;
-  ScopedDictationGuard() { acquired = !g_dictation_running.exchange(true); }
-  ~ScopedDictationGuard() {
-    if (acquired) {
-      g_dictation_running.store(false);
-    }
-  }
-};
-
-void DrainRecoEvents(ISpRecoContext* context,
-                     std::wstring* heard,
-                     std::wstring* hypothesis,
-                     bool* stream_ended,
-                     bool* had_activity) {
-  if (context == nullptr) return;
-  SPEVENT event{};
-  ULONG fetched = 0;
-  while (SUCCEEDED(context->GetEvents(1, &event, &fetched)) && fetched == 1) {
-    if (event.eEventId == SPEI_END_SR_STREAM && stream_ended != nullptr) {
-      *stream_ended = true;
-    } else if (event.eEventId == SPEI_SOUND_START ||
-               event.eEventId == SPEI_PHRASE_START) {
-      if (had_activity != nullptr) *had_activity = true;
-    } else if ((event.eEventId == SPEI_RECOGNITION ||
-                event.eEventId == SPEI_HYPOTHESIS) &&
-               event.elParamType == SPET_LPARAM_IS_OBJECT &&
-               event.lParam != 0) {
-      auto* result = reinterpret_cast<ISpRecoResult*>(event.lParam);
-      if (had_activity != nullptr) *had_activity = true;
-      LPWSTR text = nullptr;
-      if (SUCCEEDED(result->GetText(static_cast<ULONG>(SP_GETWHOLEPHRASE),
-                                    static_cast<ULONG>(SP_GETWHOLEPHRASE), TRUE,
-                                    &text, nullptr)) &&
-          text != nullptr) {
-        if (*text != L'\0') {
-          if (event.eEventId == SPEI_RECOGNITION && heard != nullptr &&
-              heard->empty()) {
-            *heard = text;
-          } else if (event.eEventId == SPEI_HYPOTHESIS &&
-                     hypothesis != nullptr) {
-            *hypothesis = text;
-          }
-        }
-        CoTaskMemFree(text);
-      }
-    }
-    if (event.elParamType == SPET_LPARAM_IS_OBJECT && event.lParam != 0) {
-      reinterpret_cast<IUnknown*>(event.lParam)->Release();
-    }
-  }
-}
 
 bool IsEventSignaled(HANDLE event_handle) {
   return event_handle != nullptr &&
@@ -130,170 +67,9 @@ bool IsVoiceStreamDone(ISpVoice* voice, ULONG stream_num) {
 
 }  // namespace
 
-std::wstring DictateOnce(HANDLE cancel) {
-  if (IsEventSignaled(cancel)) {
-    return L"__bistre_status:cancelled";
-  }
-  ScopedDictationGuard guard;
-  if (!guard.acquired) {
-    return L"__bistre_status:cancelled";
-  }
-  if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-    return L"__bistre_status:mic_unavailable";
-  }
-
-  ISpRecognizer* recognizer = nullptr;
-  ISpObjectTokenCategory* category = nullptr;
-  ISpObjectToken* mic = nullptr;
-  ISpRecoContext* context = nullptr;
-  ISpRecoGrammar* grammar = nullptr;
-  LPWSTR mic_id = nullptr;
-  bool dictation_loaded = false;
-  bool dictation_active = false;
-
-  const ULONGLONG interest =
-      SPFEI(SPEI_RECOGNITION) | SPFEI(SPEI_HYPOTHESIS) |
-      SPFEI(SPEI_END_SR_STREAM) | SPFEI(SPEI_SOUND_START) |
-      SPFEI(SPEI_PHRASE_START);
-
-  // Keep the in-proc recognizer inactive while configuring audio input, context,
-  // and grammar so microphone capture never races setup.
-  const bool ready =
-      SUCCEEDED(CoCreateInstance(CLSID_SpInprocRecognizer, nullptr,
-                                 CLSCTX_INPROC_SERVER,
-                                 IID_PPV_ARGS(&recognizer))) &&
-      SUCCEEDED(recognizer->SetRecoState(SPRST_INACTIVE)) &&
-      SUCCEEDED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr,
-                                 CLSCTX_ALL, IID_PPV_ARGS(&category))) &&
-      SUCCEEDED(category->SetId(SPCAT_AUDIOIN, FALSE)) &&
-      SUCCEEDED(category->GetDefaultTokenId(&mic_id)) &&
-      SUCCEEDED(CoCreateInstance(CLSID_SpObjectToken, nullptr, CLSCTX_ALL,
-                                 IID_PPV_ARGS(&mic))) &&
-      SUCCEEDED(mic->SetId(nullptr, mic_id, FALSE)) &&
-      SUCCEEDED(recognizer->SetInput(mic, TRUE)) &&
-      SUCCEEDED(recognizer->CreateRecoContext(&context)) &&
-      SUCCEEDED(context->SetNotifyWin32Event()) &&
-      SUCCEEDED(context->SetInterest(interest, interest)) &&
-      SUCCEEDED(context->CreateGrammar(1, &grammar)) &&
-      SUCCEEDED(grammar->LoadDictation(nullptr, SPLO_STATIC));
-  if (ready) {
-    dictation_loaded = true;
-  }
-
-  std::wstring outcome;
-  if (!ready) {
-    outcome = L"__bistre_status:mic_unavailable";
-  } else if (IsEventSignaled(cancel)) {
-    outcome = L"__bistre_status:cancelled";
-  } else {
-    DrainRecoEvents(context, nullptr, nullptr, nullptr, nullptr);
-    const bool started =
-        SUCCEEDED(grammar->SetDictationState(SPRS_ACTIVE)) &&
-        SUCCEEDED(recognizer->SetRecoState(SPRST_ACTIVE));
-    if (!started) {
-      outcome = L"__bistre_status:mic_unavailable";
-    } else {
-      dictation_active = true;
-      std::wstring heard;
-      std::wstring hypothesis;
-      bool stream_ended = false;
-      bool cancelled = false;
-      HANDLE notify = context->GetNotifyEventHandle();
-      if (notify == nullptr || notify == INVALID_HANDLE_VALUE) {
-        outcome = L"__bistre_status:mic_unavailable";
-      } else {
-        const ULONGLONG start_ms = GetTickCount64();
-        const ULONGLONG hard_deadline = start_ms + kDictationMaxDurationMs;
-        ULONGLONG idle_deadline = start_ms + kDictationIdleTimeoutMs;
-        HANDLE waits[2] = {notify, cancel};
-        const DWORD count = cancel != nullptr ? 2 : 1;
-        while (heard.empty() && !stream_ended) {
-          const ULONGLONG now = GetTickCount64();
-          const ULONGLONG deadline = (std::min)(hard_deadline, idle_deadline);
-          if (now >= deadline) break;
-          const DWORD remaining = static_cast<DWORD>(deadline - now);
-          const DWORD wait_res =
-              WaitForMultipleObjects(count, waits, FALSE, remaining);
-          if (wait_res == WAIT_OBJECT_0) {
-            bool had_activity = false;
-            DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
-                            &had_activity);
-            if (had_activity) {
-              idle_deadline = GetTickCount64() + kDictationIdleTimeoutMs;
-            }
-          } else if (wait_res == WAIT_OBJECT_0 + 1) {
-            cancelled = true;
-            grammar->SetDictationState(SPRS_INACTIVE);
-            dictation_active = false;
-            DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
-                            nullptr);
-            // Allow SAPI to deliver a pending final recognition after deactivation.
-            const ULONGLONG flush_deadline =
-                GetTickCount64() + kDictationStopFlushMs;
-            while (heard.empty() && !stream_ended) {
-              const ULONGLONG flush_now = GetTickCount64();
-              if (flush_now >= flush_deadline) break;
-              const DWORD flush_wait =
-                  static_cast<DWORD>(flush_deadline - flush_now);
-              if (WaitForSingleObject(notify, flush_wait) != WAIT_OBJECT_0) {
-                break;
-              }
-              DrainRecoEvents(context, &heard, &hypothesis, &stream_ended,
-                              nullptr);
-            }
-            break;
-          } else {
-            break;
-          }
-        }
-        if (!heard.empty()) {
-          outcome = heard;
-        } else if (!hypothesis.empty()) {
-          // Keep partial hypothesis when a blank final recognition or early stop arrives.
-          outcome = hypothesis;
-        } else if (cancelled) {
-          outcome = L"__bistre_status:cancelled";
-        } else {
-          outcome = L"__bistre_status:no_speech";
-        }
-      }
-    }
-  }
-
-  // Stop grammar and purge buffered audio before releasing COM objects so SAPI
-  // teardown does not stall waiting on the audio capture thread.
-  if (grammar != nullptr) {
-    if (dictation_active) {
-      grammar->SetDictationState(SPRS_INACTIVE);
-    }
-    if (dictation_loaded) {
-      grammar->UnloadDictation();
-    }
-  }
-  if (recognizer != nullptr) {
-    recognizer->SetRecoState(SPRST_INACTIVE_WITH_PURGE);
-    recognizer->SetInput(nullptr, FALSE);
-  }
-  DrainRecoEvents(context, nullptr, nullptr, nullptr, nullptr);
-
-  if (grammar != nullptr) grammar->Release();
-  if (context != nullptr) context->Release();
-  if (mic != nullptr) mic->Release();
-  if (mic_id != nullptr) CoTaskMemFree(mic_id);
-  if (category != nullptr) category->Release();
-  if (recognizer != nullptr) recognizer->Release();
-  CoUninitialize();
-  return outcome;
-}
-
-HostSpeech::HostSpeech(HWND notify_hwnd,
-                       UINT tts_done_msg,
-                       UINT dictation_done_msg)
-    : notify_hwnd_(notify_hwnd),
-      tts_done_msg_(tts_done_msg),
-      dictation_done_msg_(dictation_done_msg) {
+HostSpeech::HostSpeech(CompletionCallback on_done)
+    : on_done_(std::move(on_done)) {
   tts_cancel_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  dictation_cancel_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 }
 
 HostSpeech::~HostSpeech() {
@@ -337,65 +113,6 @@ void HostSpeech::StopSpeaking() {
   tts_cv_.notify_one();
 }
 
-bool HostSpeech::StartDictation(uint32_t* out_generation) {
-  if (out_generation == nullptr) return false;
-  uint32_t gen = 0;
-  {
-    std::lock_guard<std::mutex> lock(dictation_mutex_);
-    if (dictation_shutdown_ || dictation_cancel_event_ == nullptr ||
-        dictation_in_call_ || dictation_pending_) {
-      return false;
-    }
-    if (!dictation_thread_started_) {
-      dictation_thread_started_ = true;
-      dictation_thread_ = std::thread([this]() { DictationWorkerLoop(); });
-    }
-    gen = ++dictation_generation_;
-    if (gen == 0) {
-      gen = ++dictation_generation_;
-    }
-    ResetEvent(dictation_cancel_event_);
-    dictation_pending_ = true;
-    dictation_pending_gen_ = gen;
-  }
-  *out_generation = gen;
-  dictation_cv_.notify_one();
-  return true;
-}
-
-void HostSpeech::StopDictation() {
-  bool idle_now = false;
-  {
-    std::lock_guard<std::mutex> lock(dictation_mutex_);
-    ++dictation_generation_;
-    dictation_pending_ = false;
-    idle_now = !dictation_in_call_;
-    if (dictation_cancel_event_ != nullptr) {
-      SetEvent(dictation_cancel_event_);
-    }
-  }
-  if (idle_now) {
-    dictation_idle_cv_.notify_all();
-  }
-  dictation_cv_.notify_one();
-}
-
-bool HostSpeech::IsDictationBusy() const {
-  std::lock_guard<std::mutex> lock(dictation_mutex_);
-  return dictation_in_call_ || dictation_pending_;
-}
-
-void HostSpeech::StopDictationAndWait(DWORD timeout_ms) {
-  StopDictation();
-  std::unique_lock<std::mutex> lock(dictation_mutex_);
-  if (!dictation_in_call_ && !dictation_pending_) {
-    return;
-  }
-  dictation_idle_cv_.wait_for(
-      lock, std::chrono::milliseconds(timeout_ms),
-      [this]() { return !dictation_in_call_ && !dictation_pending_; });
-}
-
 void HostSpeech::Shutdown() {
   {
     std::lock_guard<std::mutex> lock(tts_mutex_);
@@ -414,24 +131,6 @@ void HostSpeech::Shutdown() {
   if (tts_cancel_event_ != nullptr) {
     CloseHandle(tts_cancel_event_);
     tts_cancel_event_ = nullptr;
-  }
-
-  {
-    std::lock_guard<std::mutex> lock(dictation_mutex_);
-    dictation_shutdown_ = true;
-    ++dictation_generation_;
-    dictation_pending_ = false;
-    if (dictation_cancel_event_ != nullptr) {
-      SetEvent(dictation_cancel_event_);
-    }
-  }
-  dictation_cv_.notify_all();
-  if (dictation_thread_.joinable()) {
-    dictation_thread_.join();
-  }
-  if (dictation_cancel_event_ != nullptr) {
-    CloseHandle(dictation_cancel_event_);
-    dictation_cancel_event_ = nullptr;
   }
 }
 
@@ -459,11 +158,11 @@ void HostSpeech::TtsWorkerLoop() {
     }
 
     if (FAILED(com_hr)) {
-      PostMessageW(notify_hwnd_, tts_done_msg_, static_cast<WPARAM>(gen), 0);
+      if (on_done_) on_done_(gen, false);
       continue;
     }
     if (voice == nullptr && !CreateConfiguredVoice(&voice)) {
-      PostMessageW(notify_hwnd_, tts_done_msg_, static_cast<WPARAM>(gen), 0);
+      if (on_done_) on_done_(gen, false);
       continue;
     }
 
@@ -484,7 +183,7 @@ void HostSpeech::TtsWorkerLoop() {
       }
     }
     if (FAILED(hr) || voice == nullptr) {
-      PostMessageW(notify_hwnd_, tts_done_msg_, static_cast<WPARAM>(gen), 0);
+      if (on_done_) on_done_(gen, false);
       continue;
     }
 
@@ -524,9 +223,8 @@ void HostSpeech::TtsWorkerLoop() {
       }
     }
 
-    if (!cancelled) {
-      PostMessageW(notify_hwnd_, tts_done_msg_, static_cast<WPARAM>(gen),
-                   finished ? 1 : 0);
+    if (!cancelled && on_done_) {
+      on_done_(gen, finished);
     }
   }
 
@@ -537,44 +235,5 @@ void HostSpeech::TtsWorkerLoop() {
   }
   if (SUCCEEDED(com_hr)) {
     CoUninitialize();
-  }
-}
-
-void HostSpeech::DictationWorkerLoop() {
-  while (true) {
-    uint32_t gen = 0;
-    {
-      std::unique_lock<std::mutex> lock(dictation_mutex_);
-      dictation_cv_.wait(
-          lock, [this]() { return dictation_shutdown_ || dictation_pending_; });
-      if (dictation_shutdown_) {
-        dictation_in_call_ = false;
-        dictation_pending_ = false;
-        dictation_idle_cv_.notify_all();
-        break;
-      }
-      gen = dictation_pending_gen_;
-      dictation_pending_ = false;
-      if (gen != dictation_generation_) {
-        dictation_idle_cv_.notify_all();
-        continue;
-      }
-      dictation_in_call_ = true;
-    }
-
-    auto* heard = new std::wstring(DictateOnce(dictation_cancel_event_));
-
-    {
-      std::lock_guard<std::mutex> lock(dictation_mutex_);
-      dictation_in_call_ = false;
-    }
-    dictation_idle_cv_.notify_all();
-
-    // The window owns the string once posted; a destroyed window frees it here.
-    if (!PostMessageW(notify_hwnd_, dictation_done_msg_,
-                      static_cast<WPARAM>(gen),
-                      reinterpret_cast<LPARAM>(heard))) {
-      delete heard;
-    }
   }
 }

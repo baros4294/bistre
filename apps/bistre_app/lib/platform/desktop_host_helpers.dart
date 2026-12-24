@@ -19,7 +19,9 @@ Future<bool> invokeChannelBool(
   method,
   false,
   args: args,
-  onPlatformError: (e) => debugPrint('[bistre] $method failed: ${e.code}'),
+  onPlatformError: (e) => debugPrint(
+    '[bistre] $method failed: code=${e.code} message=${e.message} details=${e.details}',
+  ),
 );
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);

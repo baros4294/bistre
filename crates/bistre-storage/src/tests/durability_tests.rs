@@ -726,3 +726,58 @@ fn prune_pre_migration_backups_enforces_numeric_order_and_isolation() -> TestRes
     assert!(!exists("mig.sqlite.pre-v10.bak") && exists("mig.sqlite.pre-restore-100.bak"));
     Ok(())
 }
+
+/// `map_sqlite_err` maps `SQLITE_IOERR`, `SQLITE_BUSY`/`SQLITE_LOCKED`, `SQLITE_CORRUPT_VTAB`,
+/// and column-conversion/UTF-8 errors to their distinct typed `DiagnosticKey`s.
+#[test]
+fn map_sqlite_err_typed_diagnostics() -> TestResult {
+    let io_err = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR),
+        None,
+    ));
+    assert_eq!(io_err.key, DiagnosticKey::StorageIoError);
+    assert_eq!(
+        io_err.detail_code.as_deref(),
+        Some(format!("sqlite_{}", rusqlite::ffi::SQLITE_IOERR).as_str())
+    );
+
+    let busy = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+        None,
+    ));
+    assert_eq!(busy.key, DiagnosticKey::StorageBusy);
+
+    let locked = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_LOCKED),
+        None,
+    ));
+    assert_eq!(locked.key, DiagnosticKey::StorageBusy);
+
+    let corrupt_vtab = map_sqlite_err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(267),
+        None,
+    ));
+    assert_eq!(corrupt_vtab.key, DiagnosticKey::StorageSearchIndexCorrupt);
+
+    let invalid_bytes = vec![0xff_u8];
+    let Err(invalid_utf8) = std::str::from_utf8(&invalid_bytes) else {
+        return Err("0xff must be invalid UTF-8".into());
+    };
+    let conversion_cases = [
+        rusqlite::Error::FromSqlConversionFailure(
+            0,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::other("bad_value")),
+        ),
+        rusqlite::Error::InvalidColumnType(0, "col".to_owned(), rusqlite::types::Type::Null),
+        rusqlite::Error::IntegralValueOutOfRange(0, 1),
+        rusqlite::Error::Utf8Error(0, invalid_utf8),
+    ];
+    for case in conversion_cases {
+        assert_eq!(
+            classify_storage_error(&map_sqlite_err(case)),
+            StorageErrorKind::StorageCorrupt
+        );
+    }
+    Ok(())
+}

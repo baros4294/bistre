@@ -448,6 +448,20 @@ async fn subagent_executes_attenuated_mcp_schema_tool() -> TestRes {
 async fn sibling_worktree_overlap_reports_files() -> TestRes {
     let h = setup_harness()?;
     bistre_protocol::atomic_write_bytes_private(&h.ws.join("shared.txt"), b"v0\n")?;
+    let git_exe = crate::process_util::resolve_trusted_system_exe("git")
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "git"))?;
+    for args in [
+        &["init"][..],
+        &["config", "user.name", "bistre-test"],
+        &["config", "user.email", "test@bistre.local"],
+        &["add", "-A"],
+        &["commit", "--no-verify", "-m", "init"],
+    ] {
+        let mut cmd = crate::agent::subagent::worktree::git_cmd(&git_exe, &h.ws);
+        cmd.args(args);
+        let out = crate::process_util::run_bounded(cmd, Duration::from_secs(15)).await?;
+        assert!(out.status.success(), "git {args:?} failed");
+    }
     let s1 = prepare_overlay_worktree(&h.ws, &h.data, "sib-1").await?;
     let s2 = prepare_overlay_worktree(&h.ws, &h.data, "sib-2").await?;
     bistre_protocol::atomic_write_bytes_private(
@@ -473,6 +487,7 @@ async fn sibling_worktree_overlap_reports_files() -> TestRes {
         r1.id,
         bistre_storage::AgentRunUpdate {
             status: Some(RunStatus::ReviewPending),
+            base_commit_sha: Some(Some(s1.base_commit_sha)),
             ..bistre_storage::AgentRunUpdate::default()
         },
     )?;

@@ -17,7 +17,8 @@ use crate::agent::subagent::control::is_owned_descendant;
 use crate::agent::subagent::runtime::persist_run_state;
 use crate::agent::subagent::worktree::{
     SUBAGENT_WORKTREES_DIR, SubagentWorktreeState, WorktreeApplyOutcome as Outcome,
-    apply_worktree_diff, check_worktree_diff, cleanup_subagent_worktree, preview_worktree_diff,
+    apply_or_check_worktree_diff, cleanup_subagent_worktree, preview_worktree_diff,
+    require_base_commit_sha,
 };
 use crate::engine::run_machine::transitions::transition_agent_run;
 use crate::engine_runs::StreamServices;
@@ -47,24 +48,17 @@ pub(crate) fn wt_result(
     }
 }
 
-/// Detects whether a preserved worktree directory is a real Git worktree vs. a copy fallback.
-pub(crate) fn detect_used_git_worktree(wt_dir: &Path, base_commit_sha: Option<&str>) -> bool {
-    base_commit_sha.is_some() && std::fs::symlink_metadata(wt_dir.join(".git")).is_ok()
-}
-
 pub(crate) fn state_for(
     run: &AgentRunRecord,
     repo_root: &Path,
     wt_dir: &Path,
-) -> SubagentWorktreeState {
-    let used_git = detect_used_git_worktree(wt_dir, run.base_commit_sha.as_deref());
-    SubagentWorktreeState::new(
-        &run.id,
-        repo_root,
-        wt_dir,
-        run.base_commit_sha.clone(),
-        used_git,
-    )
+) -> BistreResult<SubagentWorktreeState> {
+    Ok(SubagentWorktreeState {
+        sub_run_id: run.id.clone(),
+        source_root: repo_root.display().to_string(),
+        worktree_path: wt_dir.display().to_string(),
+        base_commit_sha: require_base_commit_sha(run.base_commit_sha.as_deref())?,
+    })
 }
 
 pub(crate) fn resolve_subagent_worktree(
@@ -92,7 +86,7 @@ pub(crate) fn resolve_subagent_worktree(
         .as_deref()
         .filter(|p| !p.trim().is_empty())
         .map_or_else(default_wt, PathBuf::from);
-    let state = state_for(&run, &repo_root, &wt_dir);
+    let state = state_for(&run, &repo_root, &wt_dir)?;
     Ok((run, state))
 }
 
@@ -177,7 +171,7 @@ pub(crate) async fn apply_subagent_worktree(
     let (_, state) = resolve_subagent_worktree(st, data_dir, &id, false)?;
     let lock = scheduler.merge_lock(Path::new(&state.source_root));
     let _guard = lock.lock().await;
-    let (diff, msg) = match apply_worktree_diff(&state).await? {
+    let (diff, msg) = match apply_or_check_worktree_diff(&state, true).await? {
         Outcome::Clean { unified_diff, .. } => {
             (Some(unified_diff), "Applied subagent worktree diff.")
         }
@@ -307,7 +301,7 @@ pub(crate) async fn finalize_child_worktree_session(
         note_write("worktree_cleanup", cleanup_state(state).await);
         return None;
     }
-    let (status, conflict_diff, files) = match check_worktree_diff(state).await {
+    let (status, conflict_diff, files) = match apply_or_check_worktree_diff(state, false).await {
         Ok(Outcome::ConflictPreserved { unified_diff, .. }) => (
             Some(S::ConflictPreserved),
             Some(Some(unified_diff)),
@@ -378,7 +372,9 @@ pub(crate) async fn detect_sibling_worktree_overlaps(
         let Some(ref wt_path) = sib.worktree_path else {
             continue;
         };
-        let state = state_for(&sib, source_root, Path::new(wt_path));
+        let Ok(state) = state_for(&sib, source_root, Path::new(wt_path)) else {
+            continue;
+        };
         if let Ok(prev) = preview_worktree_diff(&state).await {
             let mut shared: Vec<_> = prev
                 .files_changed

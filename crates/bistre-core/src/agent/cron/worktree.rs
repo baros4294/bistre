@@ -21,7 +21,7 @@ use bistre_storage::StorageHandle;
 use uuid::Uuid;
 
 use crate::{
-    agent::subagent::worktree::{add_detached_git_worktree, cleanup_subagent_worktree},
+    agent::subagent::worktree::{add_detached_worktree, cleanup_subagent_worktree},
     agent::subagent::worktree_overlay::overlay_dirty_tree,
     process_util::resolve_trusted_system_exe,
 };
@@ -120,17 +120,20 @@ fn prepare_cron_worktree_dirs_sync(source_root: &Path, cron_root: &Path) -> Bist
 async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> BistreResult<()> {
     let git_exe = resolve_trusted_system_exe("git")
         .ok_or_else(|| crate::tool_spill::err_internal("cron_worktree_git_missing"))?;
-    let ok = add_detached_git_worktree(&git_exe, source_root, target_dir)
-        .await
-        .map_err(|_| crate::tool_spill::err_internal("cron_worktree_git_failed"))?;
-    if !ok {
+    let res = add_detached_worktree(
+        &git_exe,
+        source_root,
+        target_dir,
+        "cron_worktree_git_failed",
+    )
+    .await;
+    if res.is_err() {
         crate::events::note_write(
-            "cleanup_partial_cron_worktree",
+            "rollback_cron_worktree",
             cleanup_subagent_worktree(source_root, target_dir).await,
         );
-        return Err(crate::tool_spill::err_internal("cron_worktree_git_failed"));
     }
-    Ok(())
+    res
 }
 
 /// Creates a fail-closed isolated cron worktree under `<data_dir>/scheduled_worktrees/cron-worktrees/bistre-cron-<uuid>`
@@ -160,7 +163,7 @@ pub async fn create_isolated_cron_worktree(
                 .await
         {
             crate::events::note_write(
-                "cleanup_partial_cron_worktree",
+                "rollback_cron_worktree",
                 cleanup_subagent_worktree(source_root, &target_dir).await,
             );
             return Err(err);

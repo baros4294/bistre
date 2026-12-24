@@ -42,17 +42,8 @@ pub(crate) fn check_schema_version(conn: &Connection) -> BistreResult<Option<u32
 /// Runs Expand-Contract migrations from the current `PRAGMA user_version` up to
 /// [`CURRENT_SCHEMA_VERSION`] in one atomic `BEGIN IMMEDIATE` transaction with a single
 /// `PRAGMA integrity_check` before committing `CURRENT_SCHEMA_VERSION` (`D3-01`, `D3-02`).
-pub(crate) fn run_migrations(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
-    run_migrations_with_mode(conn, db_path, false)
-}
-
-/// Runs Expand-Contract migrations on a private staged database copy without acquiring a
-/// `.migrate.lock` file or writing `.pre-v*.bak` snapshots.
-pub(crate) fn run_migrations_staged(conn: &mut Connection, db_path: &Path) -> BistreResult<bool> {
-    run_migrations_with_mode(conn, db_path, true)
-}
-
-fn run_migrations_with_mode(
+/// When `staged` is true, skips `.migrate.lock` and `.pre-v*.bak` snapshot creation.
+pub(crate) fn run_migrations(
     conn: &mut Connection,
     db_path: &Path,
     staged: bool,
@@ -60,12 +51,9 @@ fn run_migrations_with_mode(
     if check_schema_version(conn)?.is_none() {
         return Ok(false);
     }
-    let _mig_lock = if staged {
-        None
-    } else {
-        // Serialize pre-migration backup + migration steps via an advisory lock file (`D3-01`).
-        Some(crate::backup::acquire_migration_lock(db_path)?)
-    };
+    let _mig_lock = (!staged)
+        .then(|| crate::backup::acquire_migration_lock(db_path))
+        .transpose()?;
     let Some(v) = check_schema_version(conn)? else {
         return Ok(false);
     };
@@ -118,7 +106,7 @@ pub(crate) fn apply_migration_step(tx: &Transaction<'_>, from_version: u32) -> B
         13 => batch("v13_to_v14", crate::bg_tasks::SCHEMA_V14_BG_TASKS_SQL),
         14 => batch(
             "v14_to_v15",
-            crate::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
+            super::wal_maintenance::SCHEMA_V15_AGENT_RUN_CHUNKS_SQL,
         ),
         15 => step("v15_to_v16", crate::schema_v16::apply_v15_to_v16_tx(tx)),
         16 => step("v16_to_v17", crate::schema_v17::apply_v16_to_v17_tx(tx)),
@@ -140,7 +128,7 @@ fn apply_v2_expand_tx(tx: &Transaction<'_>) -> BistreResult<()> {
     add_columns(
         tx,
         &[
-            ("threads", "is_pinned", "INTEGER NOT NULL DEFAULT 0"),
+            ("threads", "is_pinned", INT_DEF0),
             ("threads", "topic", "TEXT NOT NULL DEFAULT 'general'"),
             (
                 "threads",
@@ -162,11 +150,10 @@ fn apply_v4_cleanup_tx(tx: &Transaction<'_>) -> BistreResult<()> {
         |r| r.get(0),
     )?;
     if legacy_exists {
-        let now = now_unix_ms();
         exec_cached(
             tx,
             "INSERT OR IGNORE INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, COALESCE((SELECT created_at_ms FROM assistants WHERE id = 'bistre_archivist' LIMIT 1), ?2))",
-            params![DEFAULT_ASSISTANT_ID, now],
+            params![DEFAULT_ASSISTANT_ID, now_unix_ms()],
         )?;
     }
     exec_cached(
@@ -181,17 +168,10 @@ fn apply_v4_cleanup_tx(tx: &Transaction<'_>) -> BistreResult<()> {
             [DEFAULT_ASSISTANT_ID],
         )?;
     }
-    exec_cached(
-        tx,
-        "DELETE FROM assistants WHERE is_builtin = 1 AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist')",
-        [],
-    )?;
-    exec_cached(
-        tx,
-        "UPDATE threads SET title = 'New chat' WHERE title = 'First Folio' AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id)",
-        [],
+    tx.execute_batch(
+        "DELETE FROM assistants WHERE is_builtin = 1 AND id IN ('bistre_archivist', 'bistre_craftsman', 'bistre_scribe', 'bistre_linguist'); UPDATE threads SET title = 'New chat' WHERE title = 'First Folio' AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.thread_id = threads.id);",
     )
-    .map(|_| ())
+    .map_err(map_sqlite_err)
 }
 
 /// Idempotent v7->v8 migration (`D3-03`): checks `pragma_table_info('run_steps')` before `ALTER TABLE`.
@@ -297,60 +277,44 @@ pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResu
     .map(|_| ())
 }
 
-/// One starter provider: id, name, API format, base URL, icon.
-type StarterProvider = (
-    &'static str,
-    &'static str,
-    ProviderDialect,
-    &'static str,
-    &'static str,
-);
-
 /// Seeds the starter providers, each group strictly once per database: a group added in a later
 /// version (`OpenRouter`) arrives once on an existing database too. Once seeded, users may freely
 /// delete any provider and it is never forced back on restart.
 pub(crate) fn seed_builtin_providers_once(conn: &Connection) -> BistreResult<()> {
-    const fn native(id: &'static str, name: &'static str, d: ProviderDialect) -> StarterProvider {
-        (id, name, d, d.default_base_url(), d.default_icon_slug())
-    }
-    const BIG_THREE: [StarterProvider; 3] = [
-        native("openai", "OpenAI", ProviderDialect::OpenAi),
-        native(
+    let native = [
+        ("openai", "OpenAI", ProviderDialect::OpenAi),
+        (
             "google_gemini",
             "Google Gemini",
             ProviderDialect::GoogleGemini,
         ),
-        native("anthropic", "Anthropic", ProviderDialect::Anthropic),
-    ];
-    const OPENROUTER: [StarterProvider; 1] = [(
+        ("anthropic", "Anthropic", ProviderDialect::Anthropic),
+    ]
+    .map(|(id, name, d)| (id, name, d, d.default_base_url(), d.default_icon_slug()));
+    let openrouter = [(
         "openrouter",
         "OpenRouter",
         ProviderDialect::CustomOpenAi,
         bistre_protocol::dialect::OPENROUTER_BASE_URL,
         "openrouter",
     )];
-    seed_group_once(conn, KV_PROVIDERS_SEEDED_KEY, 1, &BIG_THREE)?;
-    seed_group_once(conn, KV_OPENROUTER_SEEDED_KEY, 4, &OPENROUTER)
-}
-
-/// Inserts `group` unless `seeded_key` says it was seeded before; `first_ts` orders the rows.
-fn seed_group_once(
-    conn: &Connection,
-    seeded_key: &str,
-    first_ts: i64,
-    group: &[StarterProvider],
-) -> BistreResult<()> {
-    if crate::boot_snapshot::get_kv_meta_on(conn, seeded_key)?.is_some() {
-        return Ok(());
+    for (key, first_ts, group) in [
+        (KV_PROVIDERS_SEEDED_KEY, 1, native.as_slice()),
+        (KV_OPENROUTER_SEEDED_KEY, 4, openrouter.as_slice()),
+    ] {
+        if crate::boot_snapshot::get_kv_meta_on(conn, key)?.is_some() {
+            continue;
+        }
+        for (ts, (id, name, d, url, icon)) in (first_ts..).zip(group) {
+            exec_cached(
+                conn,
+                "INSERT OR IGNORE INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, '', '', 1, 1, 0, ?5, '', ?6, ?6)",
+                params![id, name, d.as_str(), url, icon, ts],
+            )?;
+        }
+        crate::boot_snapshot::set_kv_meta_on(conn, key, "1")?;
     }
-    for (ts, (id, name, dialect, base_url, icon)) in (first_ts..).zip(group) {
-        exec_cached(
-            conn,
-            "INSERT OR IGNORE INTO providers (id, name, dialect, base_url, default_model, key_hint, is_enabled, is_builtin, use_server_state_cache, icon_slug, custom_icon_path, created_at_ms, updated_at_ms) VALUES (?1, ?2, ?3, ?4, '', '', 1, 1, 0, ?5, '', ?6, ?6)",
-            params![id, name, dialect.as_str(), base_url, icon, ts],
-        )?;
-    }
-    crate::boot_snapshot::set_kv_meta_on(conn, seeded_key, "1")
+    Ok(())
 }
 
 /// Runs `PRAGMA optimize` BEFORE `PRAGMA wal_checkpoint(TRUNCATE)` so stats writes

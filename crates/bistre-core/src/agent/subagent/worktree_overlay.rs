@@ -1,4 +1,4 @@
-//! Filtered Git-dirty overlay and non-Git fallback copy for isolated subagent worktrees.
+//! Filtered Git-dirty overlay for isolated subagent worktrees and cron sandboxes.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -218,64 +218,4 @@ pub(crate) fn overlay_dirty_tree(
         copy_regular_file(from, &to, len, copied_bytes, true)?;
         Ok(true)
     })
-}
-
-fn format_copy_file_diff(rel: &str, old: Option<&[u8]>, new: &[u8]) -> String {
-    let mut out = format!("--- a/{rel}\n+++ b/{rel}\n");
-    for (prefix, bytes) in old
-        .into_iter()
-        .map(|b| ('-', b))
-        .chain(std::iter::once(('+', new)))
-    {
-        for line in String::from_utf8_lossy(bytes).lines() {
-            out.push(prefix);
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
-}
-
-/// Computes changed files and unified diff for a non-Git fallback copy worktree, optionally
-/// applying changes atomically back to `source_root`.
-pub(super) fn diff_or_apply_copy_worktree_sync(
-    source_root: &Path,
-    worktree_root: &Path,
-    apply_patch: bool,
-) -> BistreResult<(String, Vec<String>)> {
-    let mut changed = Vec::new();
-    walk_filtered_tree(worktree_root, worktree_root, 0, &mut |path, rel, _| {
-        if let Ok(wt_bytes) = std::fs::read(path) {
-            let src_bytes = match std::fs::read(source_root.join(rel)) {
-                Ok(bytes) => Some(bytes),
-                Err(_) => None,
-            };
-            if src_bytes.as_deref() != Some(wt_bytes.as_slice()) {
-                changed.push((rel.to_path_buf(), wt_bytes, src_bytes));
-            }
-        }
-        Ok(true)
-    })?;
-    changed.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut unified_diff = String::new();
-    let mut files_changed = Vec::with_capacity(changed.len());
-    for (rel, wt_bytes, src_bytes) in changed {
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        unified_diff.push_str(&format_copy_file_diff(
-            &rel_str,
-            src_bytes.as_deref(),
-            &wt_bytes,
-        ));
-        if apply_patch {
-            let dest = source_root.join(&rel);
-            if let Some(parent) = dest.parent() {
-                bistre_protocol::ensure_private_dir(parent)
-                    .map_err(|_| wt_err("copy_apply_dir"))?;
-            }
-            bistre_protocol::atomic_write_bytes_private(&dest, &wt_bytes)
-                .map_err(|_| wt_err("copy_apply_write"))?;
-        }
-        files_changed.push(rel_str);
-    }
-    Ok((unified_diff, files_changed))
 }

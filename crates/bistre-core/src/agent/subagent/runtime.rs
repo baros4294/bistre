@@ -153,8 +153,15 @@ pub(crate) fn resolve_subagent_spec(
     })
 }
 
+fn bind_worktree_root(tools: &mut ActiveToolCatalog, wt_path: &str) {
+    let wt_pb = PathBuf::from(wt_path);
+    tools.workspace_root = Some(wt_pb.clone());
+    tools.workspace_roots = vec![wt_pb];
+}
+
 /// Probes git availability once per parent run and prepares an isolated overlay worktree,
 /// persisting `worktree_path` and `base_commit_sha` onto the child `agent_runs` record.
+/// Fails closed on missing workspace root, missing `sub_run_id`, or worktree setup error.
 pub(crate) async fn prepare_child_worktree_session(
     infra: (
         &StorageHandle,
@@ -164,42 +171,43 @@ pub(crate) async fn prepare_child_worktree_session(
     parent_run_id: &str,
     sub_run_id: Option<&str>,
     child_tools: &mut ActiveToolCatalog,
-) -> Option<SubagentWorktreeState> {
+) -> BistreResult<Option<SubagentWorktreeState>> {
     let (storage, services, events_tx) = infra;
-    let (repo_root, srid) = (child_tools.workspace_root.clone()?, sub_run_id?);
+    let repo_root = child_tools
+        .workspace_root
+        .clone()
+        .ok_or_else(|| crate::tool_spill::err_not_found("workspace_root_missing"))?;
+    let srid = sub_run_id.ok_or_else(|| crate::tool_spill::err_invalid("missing_sub_run_id"))?;
     let svc = &services.workspace_env;
     if svc.lookup(parent_run_id, "git").is_none() {
-        let gp = repo_root.join(".git");
-        let ok = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(gp))
+        let st = if tokio::fs::symlink_metadata(repo_root.join(".git"))
             .await
-            .is_ok_and(|res| res.is_ok());
-        let st = if ok {
+            .is_ok()
+        {
             EnvProbeStatus::Available
         } else {
             EnvProbeStatus::Unavailable("not_a_git_repo".into())
         };
         svc.record(parent_run_id, "git", st);
     }
-    let state = match prepare_overlay_worktree(&repo_root, &services.data_dir, srid).await {
-        Ok(state) => state,
-        Err(e) => {
+    let state = prepare_overlay_worktree(&repo_root, &services.data_dir, srid)
+        .await
+        .inspect_err(|e| {
             tracing::warn!(
                 key = e.key.as_key(),
                 sub_run_id = srid,
                 "overlay worktree failed"
             );
-            return None;
-        }
-    };
-    set_worktree_roots(child_tools, &state.worktree_path);
+        })?;
+    bind_worktree_root(child_tools, &state.worktree_path);
     let patch = AgentRunUpdate {
         worktree_path: Some(Some(state.worktree_path.clone())),
-        base_commit_sha: Some(state.base_commit_sha.clone()),
+        base_commit_sha: Some(Some(state.base_commit_sha.clone())),
         worktree_owner: Some(Some("subagent".to_owned())),
         ..AgentRunUpdate::default()
     };
     persist_run_state(storage, events_tx, srid, patch, "persist_worktree_meta");
-    Some(state)
+    Ok(Some(state))
 }
 
 pub(crate) type Infra<'a> = (
@@ -276,20 +284,21 @@ pub(crate) async fn run_worktree_helper_task(
 ) {
     let ((st, svc, tx), (mut tools, cfg, sem), (tid, pid, srid, idx, use_wt, task)) =
         (infra, tools_cfg, ids);
-    let (out, wt) = match acquire_writer_permit(sem, ctx.cancel_flag).await {
-        Ok(_permit) => {
-            let wt = if use_wt {
-                prepare_child_worktree_session((st, svc, tx), pid, srid, &mut tools).await
-            } else {
-                None
-            };
-            let out = make_helper(infra, ctx, &tools, cfg, (tid, pid, srid, idx))
-                .run_task(task)
-                .await;
-            (out, wt)
-        }
-        Err(err) => (HelperRunOutcome::err(err, MoneyMicros::ZERO), None),
-    };
+    let init_cost = cfg.initial_cost;
+    let res: BistreResult<_> = async {
+        let _permit = acquire_writer_permit(sem, ctx.cancel_flag).await?;
+        let wt = if use_wt {
+            prepare_child_worktree_session((st, svc, tx), pid, srid, &mut tools).await?
+        } else {
+            None
+        };
+        let out = make_helper(infra, ctx, &tools, cfg, (tid, pid, srid, idx))
+            .run_task(task)
+            .await;
+        Ok((out, wt))
+    }
+    .await;
+    let (out, wt) = res.unwrap_or_else(|err| (HelperRunOutcome::err(err, init_cost), None));
     complete_worktree_helper(st, tx, srid, ctx.cancel_flag, wt.as_ref(), out).await
 }
 
@@ -308,24 +317,27 @@ pub(crate) fn writer_semaphore_for(
     })
 }
 
-fn set_worktree_roots(tools: &mut ActiveToolCatalog, wt_path: &str) {
-    let wt_pb = PathBuf::from(wt_path);
-    tools.workspace_root = Some(wt_pb.clone());
-    tools.workspace_roots = vec![wt_pb];
-}
-
-async fn attach_or_prepare_resume_worktree(
+pub(crate) async fn attach_or_prepare_resume_worktree(
     env: &SubagentResumeEnv,
     run: &AgentRunRecord,
     parent_run_id: &str,
     spec: &mut ResolvedSubagentSpec,
-) -> Option<SubagentWorktreeState> {
-    if let Some(ref wt_path) = run.worktree_path
+) -> BistreResult<Option<SubagentWorktreeState>> {
+    if let Some(wt_path) = run
+        .worktree_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
         && tokio::fs::metadata(wt_path).await.is_ok_and(|m| m.is_dir())
-        && let Some(repo_root) = env.catalog.workspace_root.as_ref()
     {
-        set_worktree_roots(&mut spec.tools, wt_path);
-        return Some(state_for(run, repo_root, Path::new(wt_path)));
+        let repo_root = env
+            .catalog
+            .workspace_root
+            .as_ref()
+            .ok_or_else(|| crate::tool_spill::err_not_found("workspace_root_missing"))?;
+        let state = state_for(run, repo_root, Path::new(wt_path))?;
+        bind_worktree_root(&mut spec.tools, wt_path);
+        return Ok(Some(state));
     }
     if spec.use_worktree {
         let infra = (env.storage.as_ref(), &env.services, &env.events_tx);
@@ -337,7 +349,7 @@ async fn attach_or_prepare_resume_worktree(
         )
         .await;
     }
-    None
+    Ok(None)
 }
 
 fn load_resume_history(storage: &StorageHandle, sub_run_id: &str) -> Vec<NodeRecord> {
@@ -393,18 +405,22 @@ async fn run_resumed_subagent_task(
             );
             match acquire_writer_permit(sem, &env.parent_cancel_flag).await {
                 Ok(_permit) => {
-                    let wt = attach_or_prepare_resume_worktree(&env, &run, pid, &mut s).await;
-                    let h_ctx = env.helper_ctx(&s.effective_model);
-                    let out = make_helper(
-                        (st, svc, tx),
-                        &h_ctx,
-                        &s.tools,
-                        s.cfg,
-                        (&run.thread_id, pid, Some(&run.id), 1),
-                    )
-                    .run_loop(load_resume_history(st, &run.id), run.step_index)
-                    .await;
-                    (out, wt)
+                    match attach_or_prepare_resume_worktree(&env, &run, pid, &mut s).await {
+                        Ok(wt) => {
+                            let h_ctx = env.helper_ctx(&s.effective_model);
+                            let out = make_helper(
+                                (st, svc, tx),
+                                &h_ctx,
+                                &s.tools,
+                                s.cfg,
+                                (&run.thread_id, pid, Some(&run.id), 1),
+                            )
+                            .run_loop(load_resume_history(st, &run.id), run.step_index)
+                            .await;
+                            (out, wt)
+                        }
+                        Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
+                    }
                 }
                 Err(err) => (HelperRunOutcome::err(err, run.cost_micros), None),
             }
