@@ -3461,6 +3461,10 @@ sys.exit(2)
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn(
+            f"repos/baros4294/bistre/actions/workflows/release-tag.yml/runs?branch=main&head_sha={sha}&per_page=10",
+            [c[1] for c in calls if c[:1] == ["api"] and len(c) > 1],
+        )
+        self.assertIn(
             ["workflow", "run", "release-tag.yml", "--repo", "baros4294/bistre", "--ref", "main", "-f", f"tested_sha={sha}"],
             calls,
         )
@@ -3609,6 +3613,71 @@ sys.exit(2)
             ["workflow", "run", "release.yml", "--repo", "baros4294/bistre", "--ref", "v2.9.0"],
             calls_wfr,
         )
+
+    def test_release_tag_retries_release_dispatch_on_transient_failure(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "release-tag.yml").read_text(encoding="utf-8")
+        script = self._extract_run_script(wf)
+        sha = "c" * 40
+        cargo_b64 = "W3dvcmtzcGFjZS5wYWNrYWdlXQp2ZXJzaW9uID0gIjIuOS4wIgo="
+        gh_mock = """#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ["MOCK_GH_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(args) + "\\n")
+state_dir = pathlib.Path(os.environ["MOCK_GH_STATE"])
+if args[:1] == ["api"]:
+    endpoint = args[1]
+    if endpoint.endswith("/commits/main"):
+        print(os.environ["MOCK_MAIN_SHA"])
+        sys.exit(0)
+    if "/contents/Cargo.toml?ref=" in endpoint:
+        print(os.environ["MOCK_CARGO_B64"])
+        sys.exit(0)
+    if "/git/ref/tags/v2.9.0" in endpoint:
+        sys.exit(1)
+    if endpoint.endswith("/git/refs"):
+        sys.exit(0)
+if args[:2] == ["workflow", "run"]:
+    count_file = state_dir / "dispatch_count"
+    n = int(count_file.read_text(encoding="utf-8")) if count_file.exists() else 0
+    count_file.write_text(str(n + 1), encoding="utf-8")
+    fail_times = int(os.environ.get("MOCK_DISPATCH_FAILS", "0"))
+    sys.exit(1 if n < fail_times else 0)
+sys.exit(2)
+"""
+        proc_ok, calls_ok = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_SHA": sha,
+                "INPUT_TESTED_SHA": "",
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_DISPATCH_FAILS": "2",
+            },
+        )
+        self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+        dispatch_calls = [c for c in calls_ok if c[:2] == ["workflow", "run"]]
+        self.assertEqual(len(dispatch_calls), 3)
+
+        proc_exhausted, calls_exhausted = self._run_with_mock_gh(
+            script,
+            gh_mock,
+            {
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_SHA": sha,
+                "INPUT_TESTED_SHA": "",
+                "MOCK_MAIN_SHA": sha,
+                "MOCK_CARGO_B64": cargo_b64,
+                "MOCK_DISPATCH_FAILS": "10",
+            },
+        )
+        self.assertNotEqual(proc_exhausted.returncode, 0)
+        exhausted_calls = [c for c in calls_exhausted if c[:2] == ["workflow", "run"]]
+        self.assertEqual(len(exhausted_calls), 5)
 
 
 if __name__ == "__main__":

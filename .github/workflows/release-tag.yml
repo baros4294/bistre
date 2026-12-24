@@ -112,5 +112,19 @@ jobs:
             exit 0
           fi
           gh api "repos/${REPO}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${TESTED_SHA}" --silent
-          gh workflow run release.yml --repo "$REPO" --ref "$tag"
+          dispatched=false
+          for ((attempt = 1; attempt <= 5; attempt++)); do
+            if gh workflow run release.yml --repo "$REPO" --ref "$tag"; then
+              dispatched=true
+              break
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              echo "Retrying release.yml dispatch for ${tag} (${attempt}/5)..."
+              sleep 3
+            fi
+          done
+          if [ "$dispatched" != "true" ]; then
+            echo "ERROR: failed to dispatch release.yml for ${tag}" >&2
+            exit 1
+          fi
           echo "Tagged ${TESTED_SHA} as ${tag} and started its release."
