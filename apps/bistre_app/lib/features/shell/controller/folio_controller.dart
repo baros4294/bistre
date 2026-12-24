@@ -25,6 +25,7 @@ import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
 import 'session_store.dart';
 import 'stores/folio_controller_workbench.dart';
+import 'stores/folio_memory_mixin.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
@@ -55,6 +56,7 @@ class FolioController extends FolioControllerBase
         FolioChatMixin,
         FolioExtrasMixin,
         FolioLibraryMixin,
+        FolioMemoryMixin,
         FolioModelCatalogMixin,
         FolioMediaMixin,
         FolioNavigationMixin,
