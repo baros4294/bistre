@@ -133,13 +133,6 @@ class ChatHeaderActions extends StatelessWidget {
       controller.searchPanelOpen,
       'search',
     ),
-    (
-      BistreUiIcon.sliders,
-      L10nKey.chatInspectorTitle,
-      controller.toggleInspector,
-      controller.inspectorOpen,
-      null,
-    ),
     if (canDockInspector)
       (
         BistreUiIcon.bookOpen,
@@ -227,38 +220,44 @@ class ChatHeaderActions extends StatelessWidget {
     );
     final badge = subagentStudioBadgeSummary(controller);
     return SingleChildScrollView(
-      child: bistreColumn([
-        if (!isWide) ...[
-          for (final (i, t) in _headerTools().indexed)
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isWide) ...[
+            for (final (i, t) in _headerTools().indexed)
+              _menuRow(
+                ctx,
+                t.$1,
+                t.$2,
+                t.$3,
+                sc: t.$5,
+                active: t.$4,
+                auto: i == 0,
+              ),
             _menuRow(
               ctx,
-              t.$1,
-              t.$2,
-              t.$3,
-              sc: t.$5,
-              active: t.$4,
-              auto: i == 0,
+              BistreUiIcon.server,
+              L10nKey.studioTitle,
+              controller.toggleWorkbench,
+              active: controller.workbenchOpen,
+              trailing: badge.count > 0
+                  ? _studioBadgePill(context, badge)
+                  : null,
             ),
+            _menuDivider,
+          ],
           _menuRow(
             ctx,
-            BistreUiIcon.server,
-            L10nKey.studioTitle,
-            controller.toggleStudioPane,
-            active: controller.studioPaneOpen,
-            trailing: badge.count > 0 ? _studioBadgePill(context, badge) : null,
+            BistreUiIcon.keyboard,
+            L10nKey.shortcutPalette,
+            controller.toggleCommandPalette,
+            sc: 'palette',
+            auto: isWide,
           ),
-          _menuDivider,
+          ..._threadMenuRows(hostContext, ctx),
         ],
-        _menuRow(
-          ctx,
-          BistreUiIcon.keyboard,
-          L10nKey.shortcutPalette,
-          controller.toggleCommandPalette,
-          sc: 'palette',
-          auto: isWide,
-        ),
-        ..._threadMenuRows(hostContext, ctx),
-      ]),
+      ),
     );
   }
 
@@ -321,7 +320,7 @@ class ChatHeaderActions extends StatelessWidget {
             runSpacing: BistreSpacing.s4,
             children: items,
           )
-        : bistreRow(items);
+        : Row(mainAxisSize: MainAxisSize.min, children: items);
   }
 
   Widget _studioBadgePill(
@@ -353,11 +352,11 @@ class ChatHeaderActions extends StatelessWidget {
     final btn = BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
-      active: controller.studioPaneOpen,
-      toggled: controller.studioPaneOpen,
+      active: controller.workbenchOpen,
+      toggled: controller.workbenchOpen,
       semanticsLabel: lbl,
       tooltip: lbl,
-      onPressed: controller.toggleStudioPane,
+      onPressed: controller.toggleWorkbench,
     );
     return b.count == 0
         ? btn

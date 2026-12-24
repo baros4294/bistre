@@ -17,7 +17,6 @@ import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
-import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/chat_tab_strip.dart';
@@ -182,8 +181,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       if (ctrl.dismissActiveModal()) return true;
       for (final (open, dismiss) in [
         (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
-        (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
-        (ctrl.inspectorOpen, ctrl.toggleInspector),
+        (ctrl.workbenchOpen, ctrl.closeWorkbench),
         (ctrl.searchPanelOpen, _toggleSearch),
         if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
           (true, _mobileSidebarCtrl.close),
@@ -310,7 +308,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
-      ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
+      ((!canDockInspector && ctrl.workbenchOpen) ||
           hasFolioModalOverlayOpen(ctrl));
 
   @override
@@ -384,17 +382,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
     );
 
-    final panes = ListenableSelector<(bool, bool, bool, bool)>(
+    final panes = ListenableSelector<(bool, bool, bool)>(
       listenable: ctrl.prefs,
       selector: () => (
-        ctrl.studioPaneOpen,
-        ctrl.inspectorOpen,
+        ctrl.workbenchOpen,
         canDockInspector && ctrl.splitViewOpen,
         ctrl.reduceMotionOverride,
       ),
       child: workspace,
       builder: (context, d, ws) {
-        final (studioOpen, inspectorOpen, splitDocked, reduceMotion) = d;
+        final (workbenchOpen, splitDocked, reduceMotion) = d;
         final chatPanes = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -414,17 +411,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         );
         if (!canDockInspector) return chatPanes;
         return _trailingDock(
-          studioOpen,
+          workbenchOpen,
           reduceMotion,
           (_) => RunsDockPanel(controller: ctrl),
-          ctrl.toggleStudioPane,
-          _trailingDock(
-            inspectorOpen,
-            reduceMotion,
-            (_) => ChatInspectorDrawer(controller: ctrl),
-            ctrl.toggleInspector,
-            chatPanes,
-          ),
+          ctrl.closeWorkbench,
+          chatPanes,
         );
       },
     );

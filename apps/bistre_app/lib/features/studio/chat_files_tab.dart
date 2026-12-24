@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/folio_async_panel.dart';
@@ -12,16 +12,27 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/folio_message_feed.dart'
-    show attachmentIconFor, middleEllipsis;
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
+import 'chat_files_helpers.dart';
+
+export 'chat_files_helpers.dart' show resolveCheckpointLineRange;
 
 /// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
 const String kAbsentFileDigest = 'absent';
 
 /// Which files the Files tab shows.
 enum ChatFileFilter { all, sent, made, edited }
+
+typedef _FileChangesetGroup = ({
+  String filePath,
+  List<EngineCheckpoint> checkpoints,
+  EngineCheckpoint latest,
+  bool allCreated,
+  int added,
+  int removed,
+  String combinedDiff,
+});
 
 typedef _ChatFilesData = ({
   List<EngineChatFile> files,
@@ -99,25 +110,97 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     }
   }
 
+  List<_FileChangesetGroup> _groupCheckpoints(List<EngineCheckpoint> list) {
+    final byPath = <String, List<EngineCheckpoint>>{};
+    for (final cp in list) {
+      final path = cp.filePath.trim();
+      (byPath[path] ??= <EngineCheckpoint>[]).add(cp);
+    }
+    return [
+      for (final entry in byPath.entries)
+        _buildFileGroup(entry.key, entry.value),
+    ];
+  }
+
+  _FileChangesetGroup _buildFileGroup(
+    String filePath,
+    List<EngineCheckpoint> checkpoints,
+  ) {
+    var added = 0, removed = 0;
+    final diffs = <String>[];
+    for (final cp in checkpoints.reversed) {
+      final diff = _diffForCheckpoint(cp);
+      if (diff != null && diff.trim().isNotEmpty) {
+        final counts = memoizedDiffLineCounts(cp.id, diff);
+        added += counts.added;
+        removed += counts.removed;
+        diffs.add(diff.trimRight());
+      }
+    }
+    return (
+      filePath: filePath,
+      checkpoints: checkpoints,
+      latest: checkpoints.first,
+      allCreated: checkpoints.every(
+        (c) => c.preHashBlake3 == kAbsentFileDigest,
+      ),
+      added: added,
+      removed: removed,
+      combinedDiff: diffs.join('\n'),
+    );
+  }
+
+  void _openGroupDiff(BuildContext context, _FileChangesetGroup group) {
+    if (group.combinedDiff.isEmpty) return;
+    final ctrl = widget.controller;
+    final wide =
+        MediaQuery.sizeOf(context).width >= BistreBreakpoints.inspectorDock;
+    if (wide) {
+      ctrl.openSplitDiff(
+        SplitDiffTarget(
+          filePath: group.filePath,
+          diffText: group.combinedDiff,
+          callId: group.latest.id,
+          checkpointId: group.latest.id,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (!_expandedDiffIds.remove(group.latest.id)) {
+        _expandedDiffIds.add(group.latest.id);
+      }
+    });
+  }
+
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
     _ChatFilesData data,
-  ) => bistreColumn([
-    for (final f in data.files)
-      _chatFileRow(
-        BistreTheme.of(context),
-        BistreLocalizations.of(context),
-        f,
-        onOpen: () => ctrl.openSentAttachment(f.attachment),
-        onShowInChat: () {
-          if (ctrl.activeThread?.id case final threadId?) {
-            unawaited(ctrl.revealNode(threadId, f.nodeId));
-          }
-        },
-      ),
-    for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
-  ], spacing: BistreSpacing.s8);
+  ) {
+    final groups = _groupCheckpoints(data.checkpoints);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s8,
+      children: [
+        for (final f in data.files)
+          buildChatFileRow(
+            BistreTheme.of(context),
+            BistreLocalizations.of(context),
+            f,
+            onOpen: () => ctrl.openSentAttachment(f.attachment),
+            onShowInChat: () {
+              if (ctrl.activeThread?.id case final threadId?) {
+                unawaited(ctrl.revealNode(threadId, f.nodeId));
+              }
+            },
+          ),
+        for (final group in groups) _buildFileGroupCard(context, group),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -165,8 +248,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       padding: const EdgeInsetsDirectional.all(14),
       child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
-    final content = bistreColumn(
-      [
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: BistreSpacing.s12,
+      children: [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
           alignStart: true,
@@ -196,8 +281,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               : _buildItems(ctx, ctrl, data),
         ),
       ],
-      spacing: BistreSpacing.s12,
-      max: true,
     );
     if (widget.embedded) return content;
     return ScrollEdgeFade.singleChild(
@@ -207,15 +290,16 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
   }
 
-  Widget _buildCheckpointCard(BuildContext context, EngineCheckpoint cp) {
+  Widget _buildFileGroupCard(BuildContext context, _FileChangesetGroup group) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final isCreated = cp.preHashBlake3 == kAbsentFileDigest;
-    final accent = isCreated ? theme.statusOk : theme.accentBrass;
+    final ctrl = widget.controller;
+    final cp = group.latest;
+    final accent = group.allCreated ? theme.statusOk : theme.accentBrass;
     final range = resolveCheckpointLineRange(
       cp,
-      widget.controller.toolActivities,
-      widget.controller.visibleBranchNodes,
+      ctrl.toolActivities,
+      ctrl.visibleBranchNodes,
     );
     final meta = l10n.joinMeta(<String>[
       if (cp.createdAtMs > 0)
@@ -225,10 +309,11 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ),
       if (range.isNotEmpty) range,
     ]);
-    final diff = _diffForCheckpoint(cp);
-    final hasDiff = diff != null && diff.trim().isNotEmpty;
-    final counts = hasDiff ? memoizedDiffLineCounts(cp.id, diff) : null;
+    final hasDiff = group.combinedDiff.isNotEmpty;
+    final selected =
+        ctrl.splitViewOpen && ctrl.splitDiffTarget?.filePath == group.filePath;
     final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
+
     Widget btn(
       L10nKey k,
       VoidCallback onPressed, {
@@ -241,24 +326,32 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       leading: icon?.glyph(12, theme.inkSecondary),
       onPressed: onPressed,
     );
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      child: Column(
+
+    final headerContent = BistreSpacing.xy(2, 2).pad(
+      Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
+        spacing: 4,
         children: [
           Row(
             spacing: 7,
             children: [
-              (isCreated ? BistreUiIcon.document : BistreUiIcon.edit).glyph(
-                13,
-                accent,
-              ),
+              (group.allCreated ? BistreUiIcon.document : BistreUiIcon.edit)
+                  .glyph(13, accent),
               InkText.label(
-                cp.filePath,
+                group.filePath,
                 singleLine: true,
                 textDirection: TextDirection.ltr,
               ).exp,
+              if (hasDiff) ...[
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffAdded, {'count': group.added}),
+                  color: theme.statusOk,
+                ),
+                InkText.caption(
+                  l10n.t(L10nKey.toolDiffRemoved, {'count': group.removed}),
+                  color: theme.statusErr,
+                ),
+              ],
             ],
           ),
           Wrap(
@@ -268,199 +361,69 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             children: [
               InkText.caption(
                 l10n.t(
-                  isCreated
+                  group.allCreated
                       ? L10nKey.studioFilesMade
                       : L10nKey.studioFilesEdited,
                 ),
                 color: accent,
               ),
-              if (counts != null) ...[
-                InkText.caption(
-                  l10n.t(L10nKey.toolDiffAdded, {'count': counts.added}),
-                  color: theme.statusOk,
-                ),
-                InkText.caption(
-                  l10n.t(L10nKey.toolDiffRemoved, {'count': counts.removed}),
-                  color: theme.statusErr,
-                ),
-              ],
               if (meta.isNotEmpty) InkText.caption(meta),
             ],
           ),
+        ],
+      ),
+    );
+    final header = hasDiff
+        ? PressableArea(
+            key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
+            label: group.filePath,
+            selected: selected,
+            onPressed: () => _openGroupDiff(context, group),
+            child: headerContent,
+          )
+        : headerContent;
+
+    final card = FolioSurface(
+      tone: FolioTone.elevated,
+      bordered: !selected,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          header,
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              if (hasDiff)
-                btn(
-                  expanded
-                      ? L10nKey.studioFilesHideDiff
-                      : L10nKey.studioFilesShowDiff,
-                  () => setState(() {
-                    if (!_expandedDiffIds.remove(cp.id)) {
-                      _expandedDiffIds.add(cp.id);
-                    }
-                  }),
-                  key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
-                  icon: BistreUiIcon.code,
-                ),
               btn(
                 L10nKey.studioCommentAdd,
-                () => widget.controller.attachInlineFileComment(
-                  cp.filePath,
-                  range,
-                ),
+                () => ctrl.attachInlineFileComment(group.filePath, range),
               ),
               btn(
                 L10nKey.toolRewind,
-                () => widget.controller.openRewindMenu(checkpointId: cp.id),
+                () => ctrl.openRewindMenu(checkpointId: cp.id),
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
                 icon: BistreUiIcon.rewind,
               ),
             ],
           ),
           if (expanded)
-            ToolDiffViewer(diffText: diff, callId: cp.id, maxHeight: 240),
+            ToolDiffViewer(
+              diffText: group.combinedDiff,
+              callId: cp.id,
+              maxHeight: 240,
+            ),
         ],
       ),
     );
-  }
-}
-
-/// One sent or made file: its type, name, size and kind, Open, and Show in chat.
-Widget _chatFileRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  EngineChatFile file, {
-  required VoidCallback onOpen,
-  required VoidCallback onShowInChat,
-}) => FolioSurface(
-  tone: FolioTone.elevated,
-  borderRadius: BistreRadius.r8,
-  padding: BistreSpacing.steb(10, 6, 4, 6),
-  child: Row(
-    spacing: 8,
-    children: [
-      attachmentIconFor(file.mimeType, file.name).glyph(14, theme.accentBrass),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkText.label(middleEllipsis(file.name, max: 40), singleLine: true),
-          InkText.caption(
-            l10n.joinMeta(<String>[
-              l10n.t(
-                file.fromUser
-                    ? L10nKey.studioFilesSent
-                    : L10nKey.studioFilesMade,
-              ),
-              if (file.sizeBytes > 0) l10n.fileSize(file.sizeBytes),
-            ]),
-          ),
-        ],
-      ).exp,
-      BistreIconButton(
-        icon: BistreUiIcon.eye,
-        size: 13,
-        semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {'name': file.name}),
-        onPressed: onOpen,
+    if (!selected) return card;
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: bistreBox(
+        radius: BistreRadius.circular(BistreRadius.r10),
+        borderColor: theme.accentBrass,
       ),
-      BistreIconButton(
-        icon: BistreUiIcon.chat,
-        size: 13,
-        semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-        onPressed: onShowInChat,
-      ),
-    ],
-  ),
-);
-
-final RegExp _reUnifiedHunk = RegExp(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
-
-String _formatLineSpan(int start, int end) {
-  final s = start < 1 ? 1 : start, e = end < s ? s : end;
-  return s == e ? 'L$s' : 'L$s-L$e';
-}
-
-String? _rangeFromDiffText(String? diff) {
-  final match = diff == null || diff.isEmpty
-      ? null
-      : _reUnifiedHunk.firstMatch(diff);
-  final start = match == null ? null : int.tryParse(match.group(1) ?? '');
-  if (start == null || start < 1) return null;
-  final count = int.tryParse(match!.group(2) ?? '') ?? 1;
-  return _formatLineSpan(start, count <= 1 ? start : start + count - 1);
-}
-
-String? _rangeFromArgsJson(String rawJson, {String? requiredPath}) {
-  if (rawJson.trim().isEmpty) return null;
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(rawJson);
-  } on FormatException {
-    return null;
+      child: card,
+    );
   }
-  if (decoded is! Map<String, Object?>) return null;
-  if (requiredPath != null) {
-    final argPath = (decoded['path'] ?? decoded['file_path'] ?? decoded['file'])
-        ?.toString()
-        .replaceAll(r'\', '/');
-    final normTarget = requiredPath.replaceAll(r'\', '/');
-    if (argPath == null ||
-        (argPath != normTarget && !argPath.endsWith('/$normTarget'))) {
-      return null;
-    }
-  }
-  int? numField(Map<String, Object?> m, List<String> keys) {
-    for (final k in keys) {
-      final v = m[k];
-      final n = v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
-      if (n != null) return n;
-    }
-    return null;
-  }
-
-  final start = numField(decoded, const [
-    'start_line', 'line_start', 'startLine', 'offset', 'line', //
-  ]);
-  if (start == null || start < 1) return null;
-  final end = numField(decoded, const ['end_line', 'line_end', 'endLine']);
-  if (end != null && end >= start) return _formatLineSpan(start, end);
-  final limit = numField(decoded, const ['limit', 'lines', 'count']);
-  return _formatLineSpan(
-    start,
-    limit != null && limit > 0 ? start + limit - 1 : start,
-  );
-}
-
-/// Derives actual read/edited line bounds for [cp] from live tool activities or committed
-/// tool nodes, returning `''` when no explicit line bounds exist.
-String resolveCheckpointLineRange(
-  EngineCheckpoint cp,
-  List<ToolActivityEntry> activities,
-  List<EngineNode> nodes,
-) {
-  for (final e in activities.reversed) {
-    if (e.checkpointId != cp.id) continue;
-    final r =
-        _rangeFromDiffText(e.diffText) ?? _rangeFromArgsJson(e.argumentsJson);
-    if (r != null) return r;
-  }
-  final normPath = cp.filePath.replaceAll(r'\', '/');
-  for (final e in activities.reversed) {
-    final r =
-        _rangeFromArgsJson(e.argumentsJson, requiredPath: normPath) ??
-        (e.argumentsJson.replaceAll(r'\', '/').contains(normPath)
-            ? _rangeFromDiffText(e.diffText)
-            : null);
-    if (r != null) return r;
-  }
-  for (final node in nodes.reversed) {
-    final c = node.content;
-    if (c.isEmpty || !c.replaceAll(r'\', '/').contains(normPath)) continue;
-    final r =
-        _rangeFromDiffText(c) ?? _rangeFromArgsJson(c, requiredPath: normPath);
-    if (r != null) return r;
-  }
-  return '';
 }

@@ -14,7 +14,6 @@ import '../chat/timeline/tool_approval_controls.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
-import 'subagent_inspector_section.dart';
 import 'subagent_live_drawer.dart';
 import 'subagent_live_drawer_parts.dart' show subagentSurfaceBox;
 import 'subagent_models.dart';
@@ -168,34 +167,6 @@ List<Widget> buildSubagentRunButtons(
         ? L10nKey.subagentReviewOpen
         : L10nKey.subagentConflictOpen,
   );
-}
-
-/// Splits [subagents] into active-thread Helpers and a collapsed `Helpers in other chats` section.
-List<Widget> buildStudioSubagentSections(
-  FolioController ctrl,
-  List<EngineAgentRun> subagents, {
-  required Widget Function(Widget) padded,
-  required Widget Function(String, String, Widget, {int? count}) section,
-  required BistreLocalizationController l10n,
-}) {
-  final tid = ctrl.activeThread?.id;
-  final active = subagents.where((r) => r.threadId == tid).toList();
-  final other = subagents.where((r) => r.threadId != tid).toList();
-  return [
-    if (active.isNotEmpty)
-      padded(SubagentInspectorSection(controller: ctrl, subagents: active)),
-    if (other.isNotEmpty)
-      section(
-        'other_subagents',
-        l10n.t(L10nKey.subagentOtherChatsTitle),
-        SubagentInspectorSection(
-          controller: ctrl,
-          subagents: other,
-          showHeader: false,
-        ),
-        count: other.length,
-      ),
-  ];
 }
 
 /// Renders a subagent wakeup note with direct Inspect and Review conflict actions.
