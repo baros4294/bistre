@@ -487,14 +487,9 @@ Run `just guard` and `just phantom-recipe`.
     final tmp = Directory.systemTemp.createTempSync('bistre_planner_dispatch_');
     addTearDown(() => tmp.deleteSync(recursive: true));
 
-    final goldenOnly = runCiPlanner(
-      tmp,
-      'workflow_dispatch',
-      <String>[
-        'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
-      ],
-      ref: 'refs/heads/chore/sync-linux-goldens-1234567',
-    );
+    final goldenOnly = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ], ref: 'refs/heads/chore/sync-linux-goldens-1234567');
     expect(
       (goldenOnly['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'flutter-test-linux'],
@@ -508,14 +503,9 @@ Run `just guard` and `just phantom-recipe`.
     expect(goldenOut['android'], 'false');
     expect(goldenOut['packaging'], 'false');
 
-    final mainDispatch = runCiPlanner(
-      tmp,
-      'workflow_dispatch',
-      <String>[
-        'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
-      ],
-      ref: 'refs/heads/main',
-    );
+    final mainDispatch = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ], ref: 'refs/heads/main');
     expect(
       (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>[
@@ -532,13 +522,9 @@ Run `just guard` and `just phantom-recipe`.
       ],
     );
 
-    final omittedRef = runCiPlanner(
-      tmp,
-      'workflow_dispatch',
-      <String>[
-        'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
-      ],
-    );
+    final omittedRef = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ]);
     expect(
       (omittedRef['plan'] as Map<String, dynamic>)['selected_jobs'],
       (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
