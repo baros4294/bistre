@@ -335,3 +335,109 @@ pub fn join_remote_key(prefix: &str, rel_key: &str) -> crate::BistreResult<Strin
         Ok(format!("{prefix}/{clean_rel}"))
     }
 }
+
+/// Downloaded remote object bytes alongside its optional HTTP `ETag` validator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteObject {
+    pub bytes: Vec<u8>,
+    pub etag: Option<String>,
+}
+
+/// Conditional write precondition applied to remote `PUT` requests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PutPrecondition {
+    Unconditional,
+    IfNoneMatch,
+    IfMatch(String),
+}
+
+impl PutPrecondition {
+    /// Returns the conditional HTTP header `(name, value)` pair, or `None` when unconditional.
+    #[must_use]
+    pub fn header_pair(&self) -> Option<(&'static str, &str)> {
+        match self {
+            Self::Unconditional => None,
+            Self::IfNoneMatch => Some(("if-none-match", "*")),
+            Self::IfMatch(etag) => Some(("if-match", etag.as_str())),
+        }
+    }
+
+    /// Resolves the CAS write precondition for `manifest.json` from the fetched remote state.
+    pub fn for_manifest(
+        has_remote: bool,
+        etag: Option<&str>,
+        force_overwrite: bool,
+    ) -> crate::BistreResult<Self> {
+        match (has_remote, etag) {
+            (false, _) | (true, None) if force_overwrite => Ok(Self::Unconditional),
+            (false, _) => Ok(Self::IfNoneMatch),
+            (true, Some(tag)) => Ok(Self::IfMatch(tag.to_owned())),
+            (true, None) => Err(crate::BistreError::with_detail(
+                crate::DiagnosticKey::SyncFailed,
+                "sync_manifest_etag_missing",
+            )),
+        }
+    }
+}
+
+/// Reads from `entry` up to `cap + 1` bytes, failing closed with `large_detail` if `cap` is
+/// exceeded so growing files or oversized archive entries are never silently truncated.
+pub fn read_bounded_sync_entry(
+    entry: impl std::io::Read,
+    cap: u64,
+    read_detail: &'static str,
+    large_detail: &'static str,
+) -> crate::BistreResult<Vec<u8>> {
+    use std::io::Read as _;
+    let err = |detail: &'static str| {
+        crate::BistreError::with_detail(crate::DiagnosticKey::SyncFailed, detail)
+    };
+    let mut buf = Vec::new();
+    let read_n = entry
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| err(read_detail))?;
+    if u64::try_from(read_n).unwrap_or(u64::MAX) > cap {
+        return Err(err(large_detail));
+    }
+    Ok(buf)
+}
+
+/// Outcome of a remote object `PUT` operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PutOutcome {
+    Written,
+    PreconditionFailed,
+}
+
+/// Remaining entry count, total byte budget, and per-attachment cap for sync archive packaging.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncArchiveBudget {
+    pub entries_left: usize,
+    pub bytes_left: u64,
+    pub single_cap: u64,
+}
+
+impl SyncArchiveBudget {
+    /// Consumes `count` entries from the remaining archive entry budget.
+    pub fn consume_entries(&mut self, count: usize) -> crate::BistreResult<()> {
+        self.entries_left = self.entries_left.checked_sub(count).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::SyncFailed,
+                "sync_zip_too_many_entries",
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Consumes `added` bytes from the remaining uncompressed archive byte budget.
+    pub fn consume_bytes(&mut self, added: u64) -> crate::BistreResult<()> {
+        self.bytes_left = self.bytes_left.checked_sub(added).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::SyncFailed,
+                "sync_archive_too_large",
+            )
+        })?;
+        Ok(())
+    }
+}

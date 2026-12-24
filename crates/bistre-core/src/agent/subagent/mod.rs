@@ -17,3 +17,5 @@ pub(crate) use scheduler::{AdaptiveScheduler, WorkspaceEnvRegistry};
 
 #[cfg(test)]
 mod crash_resilience_tests;
+#[cfg(test)]
+mod tool_exec_policy_tests;

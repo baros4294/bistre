@@ -2,15 +2,19 @@
 //! (extracted from `delegate.rs`).
 
 use bistre_protocol::{
-    BackgroundTaskStatus as B, BistreResult, EngineEvent, MoneyMicros, RunStatus as R, ToolRiskTier,
+    BackgroundTaskStatus as B, BistreResult, EngineEvent, MoneyMicros, NodeRecord, NodeRole,
+    RunStatus as R, ToolRiskTier,
 };
 use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use tokio::sync::broadcast;
 
-use crate::agent::subagent::runtime::persist_run_state;
-use crate::events::note_write;
+use crate::agent::subagent::runner::Helper;
+use crate::engine::run_machine::interpreter::persist_status_patch;
+use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolCall;
 use crate::subagents::cap_subagent_summary;
+
+const MAX_MAILBOX_DRAIN_PER_STEP: usize = 8;
 
 #[derive(Clone, Copy)]
 pub(crate) struct HelperFinishMeta {
@@ -73,7 +77,7 @@ pub(crate) fn finish_helper_run_record(
             error_key: Some(err_key),
             ..AgentRunUpdate::default()
         };
-        persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
+        persist_status_patch(storage, Some((events_tx, None, false)), id, patch);
     }
     (bg, summary)
 }
@@ -117,4 +121,93 @@ pub(crate) fn journal_subagent_tool_finish(
         "subagent_tool_intent_finish",
         storage.transition_tool_execution_intent(sub_id.to_owned(), call_id.to_owned(), state, now),
     );
+}
+
+impl Helper<'_> {
+    pub(crate) fn persist_transcript_node(&self, node: &NodeRecord, step_index: u32) {
+        let Some(sub_id) = self.sub_run_id else {
+            return;
+        };
+        let res = self.storage.append_subagent_transcript_node(
+            sub_id.to_owned(),
+            self.thread_id.to_owned(),
+            node.role,
+            node.content.clone(),
+            node.provider_meta_json.clone(),
+        );
+        note_write("subagent_transcript_node", res);
+        emit(
+            self.events_tx,
+            EngineEvent::SubagentTranscriptUpdated {
+                thread_id: self.thread_id.to_owned(),
+                parent_run_id: self.run_id.to_owned(),
+                sub_run_id: sub_id.to_owned(),
+                role: node.role,
+                content: node.content.clone(),
+                step_index,
+            },
+        );
+    }
+
+    pub(crate) fn persist_reconciled_stop(
+        &self,
+        history: &mut Vec<NodeRecord>,
+        partial: Option<&str>,
+        step: u32,
+    ) {
+        let (before_len, before_meta) = (
+            history.len(),
+            history.last().and_then(|n| n.provider_meta_json.clone()),
+        );
+        crate::agent::subagent::reconcile_stopped_transcript(history, partial);
+        if history.len() > before_len {
+            for node in history.get(before_len..).unwrap_or_default() {
+                self.persist_transcript_node(node, step);
+            }
+        } else if let Some(sub_id) = self.sub_run_id
+            && let Some(last) = history.last()
+            && last.provider_meta_json != before_meta
+        {
+            note_write(
+                "reconcile_stopped_meta",
+                self.storage.update_last_subagent_transcript_meta(
+                    sub_id.to_owned(),
+                    last.provider_meta_json.clone(),
+                ),
+            );
+        }
+    }
+
+    pub(crate) fn drain_mailbox(&self, history: &mut Vec<NodeRecord>, step: u32) {
+        let Some(sub_id) = self.sub_run_id else {
+            return;
+        };
+        for _ in 0..MAX_MAILBOX_DRAIN_PER_STEP {
+            let msg = match self
+                .storage
+                .consume_next_subagent_mailbox(sub_id.to_owned(), i64::from(step))
+            {
+                Ok(Some(m)) => m,
+                Ok(None) => break,
+                Err(err) => {
+                    tracing::warn!(key = err.key.as_key(), "subagent mailbox drain failed");
+                    break;
+                }
+            };
+            let steer_node = self.node(NodeRole::User, msg.content, None);
+            self.persist_transcript_node(&steer_node, step);
+            history.push(steer_node);
+            emit(
+                self.events_tx,
+                EngineEvent::SubagentMailboxUpdated {
+                    thread_id: self.thread_id.to_owned(),
+                    sub_run_id: sub_id.to_owned(),
+                    seq: msg.seq,
+                    sender: msg.sender,
+                    delivery_mode: msg.delivery_mode,
+                    consumed: true,
+                },
+            );
+        }
+    }
 }

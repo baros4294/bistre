@@ -176,16 +176,15 @@ String? readLineRangeLabel(Map<String, Object?> args) {
   final start =
       (args['start_line'] as num?)?.toInt() ??
       (args['offset'] as num?)?.toInt();
+  if (start == null) return null;
   final end = (args['end_line'] as num?)?.toInt();
   final limit = (args['limit'] as num?)?.toInt();
-  if (start != null && end != null && end >= start) {
-    return start == end ? 'L$start' : 'L$start-$end';
-  }
-  if (start != null && limit != null && limit > 0) {
-    final computedEnd = start + limit - 1;
-    return start == computedEnd ? 'L$start' : 'L$start-$computedEnd';
-  }
-  return start != null ? 'L$start+' : null;
+  final resolvedEnd = end != null && end >= start
+      ? end
+      : (limit != null && limit > 0 ? start + limit - 1 : null);
+  return resolvedEnd == null
+      ? 'L$start+'
+      : (start == resolvedEnd ? 'L$start' : 'L$start-$resolvedEnd');
 }
 
 String? _rangeForEntry(

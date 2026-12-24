@@ -63,13 +63,10 @@ impl RunTurn<'_> {
 }
 
 pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -> bool {
-    match storage.has_pending_steering_in_lane(thread_id, SteeringLane::Steer) {
-        Ok(found) => found,
-        Err(err) => {
-            tracing::warn!(key = err.key.as_key(), thread_id, "steer-lane poll failed");
-            false
-        }
-    }
+    storage
+        .has_pending_steering_in_lane(thread_id, SteeringLane::Steer)
+        .inspect_err(|e| tracing::warn!(key = e.key.as_key(), thread_id, "steer-lane poll failed"))
+        .unwrap_or(false)
 }
 
 #[expect(
@@ -121,12 +118,12 @@ pub(crate) fn format_turn_meter(
     };
     let ctx_part = ctx_window.filter(|&w| w > 0).map_or_else(
         || format!("ctx {}", fmt_k(ctx_tokens)),
-        |win| {
+        |w| {
             format!(
                 "ctx {}/{} ({}%)",
                 fmt_k(ctx_tokens),
-                fmt_k(win),
-                ctx_tokens.saturating_mul(100) / win
+                fmt_k(w),
+                ctx_tokens.saturating_mul(100) / w
             )
         },
     );
@@ -135,8 +132,8 @@ pub(crate) fn format_turn_meter(
         .checked_div(cum_in)
         .unwrap_or(0);
     let cost_part = if show_cost {
-        let cents = total_cost.as_micros().max(0) / 10_000;
-        format!(" | ${}.{:02}", cents / 100, cents % 100)
+        let c = total_cost.as_micros().max(0) / 10_000;
+        format!(" | ${}.{:02}", c / 100, c % 100)
     } else {
         String::new()
     };

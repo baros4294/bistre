@@ -111,9 +111,11 @@ class AndroidHostContractTest {
         @Suppress("UNCHECKED_CAST")
         val payload = recorded[0].call.arguments as? Map<String, Any?>
         assertNotNull(payload)
-        assertEquals(AndroidHostContract.PENDING_PICKER_KEYS, payload!!.keys)
+        assertTrue(payload!!.keys.containsAll(AndroidHostContract.PENDING_PICKER_KEYS))
+        assertTrue(payload.containsKey(AndroidHostContract.HANDOFF_KEY_ID))
         assertEquals(AndroidHostContract.PICKER_KIND_FILE, payload[AndroidHostContract.PICKER_KEY_KIND])
         assertEquals("/data/user/0/note.md", payload[AndroidHostContract.PICKER_KEY_PATH])
+        assertTrue("Pending picker handoff must clear after Dart acknowledges", activity.consumePendingHandoffs().isEmpty())
     }
 
     @Test
@@ -153,9 +155,14 @@ class AndroidHostContractTest {
             add(AndroidHostContract.DESKTOP_HOST_CHANNEL)
             add(AndroidHostContract.POWER_GUARD_CHANNEL)
             add(AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT)
+            add(AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS)
             add(AndroidHostContract.METHOD_START_AGENT_SERVICE)
             add(AndroidHostContract.CALLBACK_POWER_EVENT)
             addAll(AndroidHostContract.DESKTOP_HOST_CALLBACKS)
+            addAll(AndroidHostContract.HANDOFF_KEYS)
+            addAll(AndroidHostContract.HANDOFF_KINDS)
+            add(AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT)
+            add(AndroidHostContract.HANDOFF_PAYLOAD_KEY_THREAD_ID)
             addAll(AndroidHostContract.PENDING_PICKER_KEYS)
             addAll(AndroidHostContract.WORKSPACE_SYNC_REPORT_KEYS)
             add(AndroidHostContract.SYNC_CONFLICT_KEY_PATH)

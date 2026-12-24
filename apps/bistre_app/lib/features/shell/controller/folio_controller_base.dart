@@ -387,6 +387,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     String? settingKey,
     String? providerId,
   });
+  void closeSettings();
   Future<void> openWebLink(String url);
   void openLink(String url) => unawaited(openWebLink(url));
   Future<void> copyText(String text);

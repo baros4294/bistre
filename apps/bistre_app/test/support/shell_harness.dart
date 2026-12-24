@@ -54,6 +54,7 @@ class ShellHarness {
     RecordingStubGateway? gateway,
     DateTime Function()? clock,
     bool settle = true,
+    bool bootstrapBeforeMount = true,
   }) async {
     configureTestView(tester, layout.size, textScale: textScale);
     BistreFontManager.debugSystemFontsOverride ??= const <LocalFontEntry>[];
@@ -67,19 +68,42 @@ class ShellHarness {
       isDevEnvironment: true,
       clock: clock ?? DateTime.now,
     );
-    await controller.bootstrap('memory');
+    if (bootstrapBeforeMount) {
+      await controller.bootstrap('memory');
+    }
     l10n.setLocale(locale);
     await tester.pumpWidget(
       BistreApp(l10nController: l10n, folioController: controller),
     );
-    if (settle) {
+    if (bootstrapBeforeMount && settle) {
       await tester.pumpAndSettle(const Duration(milliseconds: 250));
     } else {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      if (bootstrapBeforeMount) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
     }
     return ShellHarness._(tester, gw, controller, l10n);
   }
+
+  /// Mounts [BistreApp] before [FolioController.bootstrap] runs, matching real cold-start wiring.
+  static Future<ShellHarness> pumpPreBoot(
+    WidgetTester tester, {
+    ShellLayout layout = ShellLayout.desktop,
+    double textScale = 1.0,
+    String locale = 'en',
+    RecordingStubGateway? gateway,
+    DateTime Function()? clock,
+  }) => pump(
+    tester,
+    layout: layout,
+    textScale: textScale,
+    locale: locale,
+    gateway: gateway,
+    clock: clock,
+    settle: false,
+    bootstrapBeforeMount: false,
+  );
 
   /// Localized text for [key] in the active locale.
   String t(

@@ -482,9 +482,14 @@ void main() {
       AndroidHostContract.desktopHostChannel,
       AndroidHostContract.powerGuardChannel,
       AndroidHostContract.methodConsumePendingSharedText,
+      AndroidHostContract.methodConsumePendingHandoffs,
       AndroidHostContract.methodStartAgentService,
       AndroidHostContract.callbackPowerEvent,
       ...AndroidHostContract.androidDesktopHostCallbacks,
+      ...AndroidHostContract.handoffKeys,
+      ...AndroidHostContract.handoffKinds,
+      AndroidHostContract.handoffPayloadKeyText,
+      AndroidHostContract.handoffPayloadKeyThreadId,
       ...AndroidHostContract.startAgentServiceArgs,
     ];
     for (final literal in requiredLiterals) {

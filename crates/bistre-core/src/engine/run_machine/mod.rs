@@ -2,6 +2,7 @@
 //! `bistre-core` persistence/continuation/recovery adapters.
 
 pub mod continuation;
+pub(crate) mod interpreter;
 pub mod recovery;
 pub mod replay;
 pub mod transitions;

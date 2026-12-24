@@ -167,57 +167,47 @@ fn assistants_changed(
     if incoming.is_empty() {
         return false;
     }
-    let Ok(existing_list) = storage.list_assistants() else {
-        return true;
-    };
-    let by_id: HashMap<&str, &bistre_protocol::AssistantRecord> =
-        existing_list.iter().map(|a| (a.id.as_str(), a)).collect();
     let Ok(current_perms_val) = read_json_kv(storage, "agent.tool_permissions") else {
         return true;
     };
     let current_perms = parse_perm_map(current_perms_val.as_ref());
-    for item in incoming {
-        if let Some(ov) = item.tool_overrides.as_ref() {
-            if let Some(preset) = ov.trust_preset
-                && trust_looseness(preset) > trust_looseness(current.trust_preset)
-            {
+    collection_changed(
+        incoming,
+        storage.list_assistants(),
+        |a| a.id.trim(),
+        |item| item.record.id.trim(),
+        |cur, item| {
+            let loosens_ov = item.tool_overrides.as_ref().is_some_and(|ov| {
+                ov.trust_preset
+                    .is_some_and(|p| trust_looseness(p) > trust_looseness(current.trust_preset))
+                    || ov.tool_permissions.iter().any(|(k, v)| {
+                        perm_looseness(v) > current_perms.get(k).copied().unwrap_or(1)
+                    })
+            });
+            let (Ok(greeting), Ok(cur_ov)) = (
+                storage.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", cur.id)),
+                crate::assistant_tools::load_assistant_tool_overrides(storage, &cur.id),
+            ) else {
                 return true;
-            }
-            if ov
-                .tool_permissions
-                .iter()
-                .any(|(k, v)| perm_looseness(v) > current_perms.get(k).copied().unwrap_or(1))
-            {
-                return true;
-            }
-        }
-        let Some(cur) = by_id.get(item.record.id.as_str()) else {
-            return true;
-        };
-        let cur_greeting = match storage.get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", cur.id)) {
-            Ok(g) => g.unwrap_or_default(),
-            Err(_) => return true,
-        };
-        let Ok(cur_ov) = crate::assistant_tools::load_assistant_tool_overrides(storage, &cur.id)
-        else {
-            return true;
-        };
-        if cur.system_prompt != item.record.system_prompt
-            || cur.name != item.record.name
-            || cur_greeting.trim() != item.opening_message.trim()
-            || cur_ov != item.tool_overrides
-        {
-            return true;
-        }
-    }
-    false
+            };
+            loosens_ov
+                || cur.system_prompt.trim() != item.record.system_prompt.trim()
+                || cur.name.trim() != item.record.name.trim()
+                || cur.default_mode != item.record.default_mode
+                || cur.default_provider_id.trim() != item.record.default_provider_id.trim()
+                || cur.default_model_id.trim() != item.record.default_model_id.trim()
+                || greeting.unwrap_or_default().trim() != item.opening_message.trim()
+                || cur_ov != item.tool_overrides
+        },
+    )
 }
 
-fn collection_changed<T>(
-    incoming: &[T],
-    existing: bistre_protocol::BistreResult<Vec<T>>,
-    id: impl Fn(&T) -> &str,
-    changed: impl Fn(Option<&T>, &T) -> bool,
+fn collection_changed<E, I>(
+    incoming: &[I],
+    existing: bistre_protocol::BistreResult<Vec<E>>,
+    existing_id: impl Fn(&E) -> &str,
+    incoming_id: impl Fn(&I) -> &str,
+    changed: impl Fn(&E, &I) -> bool,
 ) -> bool {
     if incoming.is_empty() {
         return false;
@@ -232,10 +222,12 @@ fn collection_changed<T>(
             return true;
         }
     };
-    let by_id: HashMap<&str, &T> = existing.iter().map(|x| (id(x), x)).collect();
-    incoming
-        .iter()
-        .any(|inc| changed(by_id.get(id(inc)).copied(), inc))
+    let by_id: HashMap<&str, &E> = existing.iter().map(|x| (existing_id(x), x)).collect();
+    incoming.iter().any(|inc| {
+        by_id
+            .get(incoming_id(inc))
+            .is_none_or(|cur| changed(cur, inc))
+    })
 }
 
 fn projects_changed(storage: &StorageHandle, incoming: &[ProjectRecord]) -> bool {
@@ -243,7 +235,8 @@ fn projects_changed(storage: &StorageHandle, incoming: &[ProjectRecord]) -> bool
         incoming,
         storage.list_projects(),
         |p| p.id.as_str(),
-        |cur, inc| cur.is_none_or(|c| c.name != inc.name || c.instructions != inc.instructions),
+        |p| p.id.as_str(),
+        |c, inc| c.name != inc.name || c.instructions != inc.instructions,
     )
 }
 
@@ -251,9 +244,14 @@ fn memories_changed(storage: &StorageHandle, incoming: &[MemoryEntryRecord]) -> 
     collection_changed(
         incoming,
         storage.list_memory_entries(None),
-        |m| m.id.as_str(),
-        |cur, inc| {
-            cur.is_none_or(|c| c.key != inc.key || c.content != inc.content || c.scope != inc.scope)
+        |m| m.id.trim(),
+        |m| m.id.trim(),
+        |c, inc| {
+            c.key.trim() != inc.key.trim()
+                || c.content != inc.content
+                || c.scope.trim() != inc.scope.trim()
+                || c.scope_id.trim() != inc.scope_id.trim()
+                || c.pinned != inc.pinned
         },
     )
 }
@@ -263,15 +261,16 @@ fn mcp_servers_changed(storage: &StorageHandle, incoming: &[McpServerConfig]) ->
         incoming,
         read_mcp_servers(storage),
         |s| s.id.as_str(),
-        |cur, inc| {
-            cur.is_none_or(|c| {
-                c.enabled != inc.enabled
-                    || c.transport != inc.transport
-                    || c.command != inc.command
-                    || c.args != inc.args
-                    || c.url != inc.url
-                    || c.env != inc.env
-            })
+        |s| s.id.as_str(),
+        |c, inc| {
+            c.enabled != inc.enabled
+                || c.transport != inc.transport
+                || c.command != inc.command
+                || c.args != inc.args
+                || c.url != inc.url
+                || c.env != inc.env
+                || c.env_secret_keys != inc.env_secret_keys
+                || c.auth_mode != inc.auth_mode
         },
     )
 }
@@ -280,15 +279,17 @@ fn schedules_changed(storage: &StorageHandle, incoming: &[CronJobRecord]) -> boo
     collection_changed(
         incoming,
         storage.list_cron_jobs(),
-        |j| j.id.as_str(),
-        |cur, inc| {
-            inc.enabled
-                && cur.is_none_or(|c| {
-                    !c.enabled
-                        || c.schedule_expr != inc.schedule_expr
-                        || c.prompt != inc.prompt
-                        || c.workspace_id != inc.workspace_id
-                })
+        |j| j.id.trim(),
+        |j| j.id.trim(),
+        |c, inc| {
+            (!c.enabled && inc.enabled)
+                || c.schedule_expr != inc.schedule_expr
+                || c.prompt != inc.prompt
+                || c.workspace_id != inc.workspace_id
+                || c.assistant_id != inc.assistant_id
+                || c.mode != inc.mode
+                || c.unattended_policy != inc.unattended_policy
+                || c.use_worktree != inc.use_worktree
         },
     )
 }
