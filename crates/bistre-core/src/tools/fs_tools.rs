@@ -21,8 +21,8 @@ use crate::tools::secret_paths::{
     rename_with_rollback, verify_no_reparse_ancestors, verify_workspace_target_writable,
 };
 use crate::tools::{
-    MAX_READ_FILE_BYTES, ReadLedger, ToolExecutionOutput, apply_replacement, bytes_blake3,
-    compute_unified_diff, is_forbidden_secret_path,
+    MAX_READ_FILE_BYTES, ReadLedger, ToolExecutionOutput, apply_replacement_with_mode,
+    bytes_blake3, compute_unified_diff, is_forbidden_secret_path,
 };
 
 /// Checkpoint digest for "no file was here": rewinding such a checkpoint removes the file.
@@ -192,7 +192,7 @@ fn resolve(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
     Ok((root.to_path_buf(), rel))
 }
 
-fn open_root(root: &Path) -> BistreResult<Dir> {
+pub(crate) fn open_root(root: &Path) -> BistreResult<Dir> {
     Dir::open_ambient_dir(root, ambient_authority())
         .map_err(|_| crate::tool_spill::err_not_found("workspace_open"))
 }
@@ -309,7 +309,7 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
     Ok(out)
 }
 
-fn create_parent(dir: &Dir, rel: &str) -> BistreResult<()> {
+pub(crate) fn create_parent(dir: &Dir, rel: &str) -> BistreResult<()> {
     if let Some(parent) = Path::new(rel)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -329,7 +329,7 @@ fn apply_edits(before: &str, edits: &[Value]) -> BistreResult<String> {
         let (Some(target), Some(replacement)) = (target, replacement) else {
             return Err(crate::tool_spill::err_invalid("edit_shape"));
         };
-        text = apply_replacement(&text, target, replacement).map_err(|err| {
+        text = apply_replacement_with_mode(&text, target, replacement, false).map_err(|err| {
             let detail = err.detail_code.unwrap_or_default();
             BistreError::with_detail(err.key, format!("edit={index};{detail}"))
         })?;
