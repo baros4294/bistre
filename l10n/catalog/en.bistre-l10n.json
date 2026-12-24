@@ -12841,6 +12841,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "toast.notification_sound_failed": {
+      "message": "Could not play notification sound; check your audio output device",
+      "context": "Error toast when Settings notification sound preview fails to play",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "toast.pinned": {
       "message": "Chat pinned",
       "context": "Toast after pinning chat",
