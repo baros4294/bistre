@@ -25,8 +25,8 @@ use bistre_protocol::{
 use bistre_storage::{AgentRunUpdate, ToolIntentState};
 use eval_support::{
     ContinuationFixture, CrashPowerFixture, EvalResult, McpFailoverFixture,
-    OverflowCompactionFixture, PlanModeFixture, PrefetchFixture, ReleaseGate, ReplayEnv,
-    RunFixture, ScriptedTransport, SteerFixture, SubagentDelegationFixture,
+    OverflowCompactionFixture, PlanModeFixture, PrefetchFixture, ReleaseGate, ReplayEngineSpec,
+    ReplayEnv, RunFixture, ScriptedTransport, SteerFixture, SubagentDelegationFixture,
     ToolFailureBreakerFixture, WaitingApprovalFixture, WorktreeConflictFixture,
     build_replay_engine, build_turns, configure_provider_continuation, has_run_status,
     init_git_repo, latest_assistant_text, load_fixture, parse_dialect, spawn_mcp_failover_server,
@@ -44,13 +44,8 @@ async fn run_multistep_once(
 )> {
     let transport = ScriptedTransport::primary_only(build_turns(&fx.llm_turns));
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         transport,
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     write_sandbox_file(
@@ -116,13 +111,8 @@ async fn eval_subagent_delegation_end_to_end() -> EvalResult {
         Some(Arc::clone(&gate)),
     );
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         transport,
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     write_workspace_files(env.ws_path()?, &fx.workspace_files)?;
@@ -212,13 +202,11 @@ async fn eval_continuation_tiers_single_pass() -> EvalResult {
         hop2.dispatched = true;
         let transport = ScriptedTransport::primary_only(vec![Ok(hop1), Ok(hop2)]);
         let env = ReplayEnv::open(
-            fx.initial_clock_ms,
             transport,
-            parse_dialect(&case.dialect),
-            &fx.model,
-            TrustPreset::Off,
-            ThreadMode::Act,
-            false,
+            &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model)
+                .with_dialect(parse_dialect(&case.dialect))
+                .with_trust(TrustPreset::Off)
+                .without_ws(),
         )
         .await?;
         configure_provider_continuation(
@@ -334,13 +322,8 @@ async fn eval_prefetch_durability_transitions() -> EvalResult {
     turn2.finish = Some(FinishKind::Stop);
     turn2.dispatched = true;
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(vec![Ok(turn1), Ok(turn2)]),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     write_sandbox_file(env.ws_path()?, "alpha.txt", "alpha data\n")?;
@@ -382,13 +365,8 @@ async fn eval_steer_interruption_dual_lane() -> EvalResult {
     let fx: SteerFixture = load_fixture("v1_steer_interruption.json")?;
     assert_eq!(fx.schema_version, 1);
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     write_workspace_files(env.ws_path()?, &fx.workspace_files)?;
@@ -420,13 +398,8 @@ async fn run_approval_case(
     decision: ToolApprovalDecision,
 ) -> EvalResult {
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&case.llm_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::Strict,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model).with_trust(TrustPreset::Strict),
     )
     .await?;
     write_workspace_files(env.ws_path()?, &fx.workspace_files)?;
@@ -491,13 +464,8 @@ async fn eval_plan_mode_pauses() -> EvalResult {
     assert_eq!(fx.schema_version, 1);
     for case in [&fx.ask_user_case, &fx.exit_plan_case] {
         let env = ReplayEnv::open(
-            fx.initial_clock_ms,
             ScriptedTransport::primary_only(build_turns(&case.llm_turns)),
-            ProviderDialect::OpenAi,
-            &fx.model,
-            TrustPreset::UnchainedSandbox,
-            ThreadMode::Plan,
-            true,
+            &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model).with_mode(ThreadMode::Plan),
         )
         .await?;
         let (cancelled, failed, _) = env.run_prompt(case.user_prompt.clone()).await?;
@@ -523,13 +491,10 @@ async fn eval_mid_turn_overflow_compaction() -> EvalResult {
     let fx: OverflowCompactionFixture = load_fixture("v1_overflow_compaction.json")?;
     assert_eq!(fx.schema_version, 1);
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::Off,
-        ThreadMode::Act,
-        false,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model)
+            .with_trust(TrustPreset::Off)
+            .without_ws(),
     )
     .await?;
     let mut parent = None;
@@ -578,13 +543,8 @@ async fn eval_tool_failure_breaker() -> EvalResult {
     let fx: ToolFailureBreakerFixture = load_fixture("v1_tool_failure_breaker.json")?;
     assert_eq!(fx.schema_version, 1);
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     let (cancelled, failed, events) = env.run_prompt(fx.user_prompt.clone()).await?;
@@ -615,13 +575,8 @@ async fn eval_subagent_worktree_conflict_merging() -> EvalResult {
         None,
     );
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         transport,
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
     )
     .await?;
     init_git_repo(env.ws_path()?, &fx.base_file_path, &fx.base_file_content).await?;
@@ -677,11 +632,8 @@ async fn eval_crash_power_recovery_durable_run() -> EvalResult {
     let (engine_a, _) = build_replay_engine(
         data_dir.path(),
         Some(ws_dir.path()),
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.boot_recovery.pre_crash_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model),
         Some(key_a),
     )
     .await?;
@@ -720,13 +672,8 @@ async fn eval_crash_power_recovery_durable_run() -> EvalResult {
     engine_b.shutdown().await?;
 
     let pwr = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.power_recovery.turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::Strict,
-        ThreadMode::Act,
-        true,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model).with_trust(TrustPreset::Strict),
     )
     .await?;
     write_workspace_files(pwr.ws_path()?, &fx.workspace_files)?;
@@ -764,13 +711,8 @@ async fn eval_mcp_transport_failover() -> EvalResult {
     let (mcp_url, server_handle) =
         spawn_mcp_failover_server(fx.remote_tool_name.clone(), fx.tool_result_text.clone()).await?;
     let env = ReplayEnv::open(
-        fx.initial_clock_ms,
         ScriptedTransport::primary_only(build_turns(&fx.llm_turns)),
-        ProviderDialect::OpenAi,
-        &fx.model,
-        TrustPreset::UnchainedSandbox,
-        ThreadMode::Act,
-        false,
+        &ReplayEngineSpec::new(fx.initial_clock_ms, &fx.model).without_ws(),
     )
     .await?;
     let server_cfg = bistre_core::mcp::McpServerConfig {

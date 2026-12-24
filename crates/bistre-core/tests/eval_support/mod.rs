@@ -148,19 +148,58 @@ pub(crate) fn write_workspace_files(root: &Path, files: &HashMap<String, String>
     Ok(())
 }
 
+pub(crate) struct ReplayEngineSpec<'a> {
+    pub(crate) clock_ms: i64,
+    pub(crate) dialect: ProviderDialect,
+    pub(crate) model: &'a str,
+    pub(crate) trust: TrustPreset,
+    pub(crate) mode: bistre_protocol::ThreadMode,
+    pub(crate) with_ws: bool,
+}
+
+impl<'a> ReplayEngineSpec<'a> {
+    pub(crate) const fn new(clock_ms: i64, model: &'a str) -> Self {
+        Self {
+            clock_ms,
+            dialect: ProviderDialect::OpenAi,
+            model,
+            trust: TrustPreset::UnchainedSandbox,
+            mode: bistre_protocol::ThreadMode::Act,
+            with_ws: true,
+        }
+    }
+
+    pub(crate) const fn with_dialect(mut self, dialect: ProviderDialect) -> Self {
+        self.dialect = dialect;
+        self
+    }
+
+    pub(crate) const fn with_trust(mut self, trust: TrustPreset) -> Self {
+        self.trust = trust;
+        self
+    }
+
+    pub(crate) const fn with_mode(mut self, mode: bistre_protocol::ThreadMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    pub(crate) const fn without_ws(mut self) -> Self {
+        self.with_ws = false;
+        self
+    }
+}
+
 pub(crate) async fn build_replay_engine<T: ProviderStreamTransport + 'static>(
     data_dir: &Path,
     ws_dir: Option<&Path>,
-    initial_clock_ms: i64,
     transport: Arc<T>,
-    dialect: ProviderDialect,
-    model: &str,
-    trust: TrustPreset,
+    spec: &ReplayEngineSpec<'_>,
     vault_key: Option<VaultKey>,
 ) -> EvalResult<(Arc<InProcessEngine>, String)> {
     let mut builder = InProcessEngine::replay_builder(data_dir)
         .with_transport(transport as Arc<dyn ProviderStreamTransport>)
-        .with_clock(Arc::new(ManualClock::new(initial_clock_ms)));
+        .with_clock(Arc::new(ManualClock::new(spec.clock_ms)));
     if let Some(ws) = ws_dir {
         builder = builder.with_workspace(ws);
     }
@@ -169,15 +208,15 @@ pub(crate) async fn build_replay_engine<T: ProviderStreamTransport + 'static>(
     }
     let engine = builder.build()?;
     let mut settings = engine.storage().load_settings()?;
-    settings.trust_preset = trust;
+    settings.trust_preset = spec.trust;
     engine.storage().save_settings(settings)?;
 
     let provider = engine
         .create_provider(
             "Replay Provider".to_owned(),
-            dialect,
+            spec.dialect,
             "http://127.0.0.1:1".to_owned(),
-            model.to_owned(),
+            spec.model.to_owned(),
             "test".to_owned(),
             String::new(),
             Some("sk-replay-test".to_owned()),
@@ -185,7 +224,7 @@ pub(crate) async fn build_replay_engine<T: ProviderStreamTransport + 'static>(
         .await?;
     let mut settings = engine.storage().load_settings()?;
     settings.active_provider_id.clone_from(&provider.id);
-    settings.active_model_id = model.to_owned();
+    spec.model.clone_into(&mut settings.active_model_id);
     engine.storage().save_settings(settings)?;
     Ok((engine, provider.id))
 }
@@ -244,7 +283,7 @@ pub(crate) async fn wait_for_run_finished(
                         return Ok((c, f));
                     }
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(err) => return Err(format!("event bus closed: {err}")),
             }
         }
@@ -263,8 +302,7 @@ pub(crate) fn latest_assistant_text(
         .iter()
         .rev()
         .find(|n| n.role == NodeRole::Assistant)
-        .map(|n| n.content.clone())
-        .unwrap_or_default())
+        .map_or_else(String::new, |n| n.content.clone()))
 }
 
 pub(crate) fn latest_primary_run(
@@ -290,16 +328,11 @@ pub(crate) struct ReplayEnv {
 
 impl ReplayEnv {
     pub(crate) async fn open(
-        clock_ms: i64,
         transport: Arc<ScriptedTransport>,
-        dialect: ProviderDialect,
-        model: &str,
-        trust: TrustPreset,
-        mode: bistre_protocol::ThreadMode,
-        with_ws: bool,
+        spec: &ReplayEngineSpec<'_>,
     ) -> EvalResult<Self> {
         let data_dir = tempfile::tempdir()?;
-        let ws_dir = if with_ws {
+        let ws_dir = if spec.with_ws {
             Some(tempfile::tempdir()?)
         } else {
             None
@@ -307,16 +340,13 @@ impl ReplayEnv {
         let (engine, provider_id) = build_replay_engine(
             data_dir.path(),
             ws_dir.as_ref().map(tempfile::TempDir::path),
-            clock_ms,
             Arc::clone(&transport),
-            dialect,
-            model,
-            trust,
+            spec,
             None,
         )
         .await?;
         let thread = engine
-            .create_thread(None, "eval".to_owned(), mode, None, None)
+            .create_thread(None, "eval".to_owned(), spec.mode, None, None)
             .await?;
         Ok(Self {
             _data_dir: data_dir,
