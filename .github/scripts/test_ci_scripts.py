@@ -3000,14 +3000,20 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         android_job = release_yml.split("  build-android:\n", 1)[1].split("\n  sign-android:\n", 1)[0]
         sign_job = release_yml.split("  sign-android:\n", 1)[1].split("\n  sbom-cyclonedx:\n", 1)[0]
 
-        ci_android_job = ci_yml.split("  android-arm64-16kb:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        ci_android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split(
+            "\n  android-emulator-perf:\n", 1
+        )[0]
+        ci_android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split(
+            "\n  packaging-validate:\n", 1
+        )[0]
         gradle_key = (
             "key: setup-java-${{ runner.os }}-x64-gradle-"
             "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
             "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
         )
         gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
-        self.assertIn(gradle_key, ci_android_job)
+        self.assertIn(gradle_key, ci_android_apk_job)
+        self.assertIn(gradle_key, ci_android_perf_job)
         self.assertIn(gradle_key, android_job)
         self.assertIn(f"restore-keys: |\n            {gradle_restore_prefix}", android_job)
         self.assertIn("~/.gradle/caches\n            ~/.gradle/wrapper", android_job)
