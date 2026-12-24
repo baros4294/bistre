@@ -91,14 +91,14 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
   final CodeLangLabelCache _langLabelCache = CodeLangLabelCache();
   Object? _shellKey;
   Widget? _cachedShell;
+  (LiveTextRope, int, String, int, bool)? _cachedRopeHead;
 
   @override
   void didUpdateWidget(covariant FencedCodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     // The fold setting changed while this block is on screen: apply it now.
-    if (oldWidget.startFolded != widget.startFolded) {
+    if (oldWidget.startFolded != widget.startFolded)
       _folded = widget.startFolded;
-    }
   }
 
   String get _resolvedCode => widget.sourceRope != null
@@ -107,28 +107,39 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
             ? widget.sourceBuffer!.substring(widget.codeStart, widget.codeEnd)
             : widget.code);
 
-  void _handleCopy() {
-    if (widget.onCopyCode != null) {
-      widget.onCopyCode!(_resolvedCode);
-    } else {
-      widget.onCopy?.call();
-    }
-  }
+  void _handleCopy() => widget.onCopyCode != null
+      ? widget.onCopyCode!(_resolvedCode)
+      : widget.onCopy?.call();
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rope = widget.sourceRope;
-    final String head;
     final int fenceKey;
-    final bool wrap;
+    final bool wrap, isSvg;
     final overrides = CodeWrapScope.maybeOf(context)?.notifier;
+    (int, bool) metaForHead(String head) => (
+      Object.hash(widget.language, head),
+      widget.language.trim().toLowerCase() == 'svg' ||
+          head.trimLeft().toLowerCase().startsWith('<svg'),
+    );
     if (rope != null) {
-      final base = widget.codeStart;
-      final end = widget.codeEnd;
-      head = rope.sliceRange(base, math.min(end, base + 64));
-      fenceKey = Object.hash(widget.language, head);
+      final base = widget.codeStart, end = widget.codeEnd;
+      final cached = _cachedRopeHead;
+      if (cached != null &&
+          rope.sameSource(cached.$1) &&
+          cached.$2 == base &&
+          cached.$3 == widget.language) {
+        (fenceKey, isSvg) = (cached.$4, cached.$5);
+      } else {
+        (fenceKey, isSvg) = metaForHead(
+          rope.sliceRange(base, math.min(end, base + 64)),
+        );
+        if (end - base >= 64) {
+          _cachedRopeHead = (rope, base, widget.language, fenceKey, isSvg);
+        }
+      }
       wrap = CodeWrapScope.wrapFor(context, fenceKey);
       _chunks.syncFromRope(
         rope,
@@ -143,10 +154,9 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       final buf = widget.sourceBuffer ?? widget.code;
       final base = widget.sourceBuffer != null ? widget.codeStart : 0;
       final end = widget.sourceBuffer != null ? widget.codeEnd : buf.length;
-      head = end - base > 64
-          ? buf.substring(base, base + 64)
-          : buf.substring(base, end);
-      fenceKey = Object.hash(widget.language, head);
+      (fenceKey, isSvg) = metaForHead(
+        buf.substring(base, math.min(end, base + 64)),
+      );
       wrap = CodeWrapScope.wrapFor(context, fenceKey);
       _chunks.syncFromString(
         buf,
@@ -165,9 +175,6 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       isOpen: widget.isOpen,
       isRtl: Directionality.of(context) == TextDirection.rtl,
     );
-    final isSvg =
-        widget.language.trim().toLowerCase() == 'svg' ||
-        head.trimLeft().toLowerCase().startsWith('<svg');
 
     final shellKey = (
       theme,

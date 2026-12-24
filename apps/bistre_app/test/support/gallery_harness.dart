@@ -5,6 +5,7 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/math_font_gate.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -80,6 +81,7 @@ Future<void> loadBundledFonts() async {
   if (_compareGoldens && !arabicLoaded) {
     throw StateError('no Arabic fallback font for the gallery goldens');
   }
+  BistreSegmentedControl.debugClearWidthCache();
 }
 
 BistreLocalizationController loadDiskCatalogs() => loadShellCatalogs();

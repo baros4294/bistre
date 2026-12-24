@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -23,6 +21,34 @@ final class OpenTailHighlightCache {
     _lineSpans.clear();
     _linesSpan = null;
     _styleKey = null;
+  }
+
+  TextSpan? takeChunkSpan(
+    String painted,
+    BistreThemeData theme, {
+    required String language,
+  }) {
+    if (_linesText.isEmpty ||
+        _lineSpans.isEmpty ||
+        _styleKey != (theme, language) ||
+        painted.length < _linesText.length ||
+        !painted.startsWith(_linesText)) {
+      return null;
+    }
+    final spans = <InlineSpan>[
+      ..._lineSpans,
+      if (painted.length > _linesText.length)
+        highlightCodeSpans(
+          painted.substring(_linesText.length),
+          theme,
+          language: language,
+          cacheResult: false,
+        ),
+    ];
+    reset();
+    return spans.length == 1
+        ? spans.first as TextSpan
+        : TextSpan(style: resolveCodeBaseStyle(theme), children: spans);
   }
 
   TextSpan build(
@@ -140,6 +166,8 @@ final class CodeLangLabelCache {
   }
 }
 
+typedef _ChunkStyle = (BistreThemeData, bool, String, bool);
+
 /// Maintains completed immutable code chunks and the live tail widget for `FencedCodeCard`.
 final class CodeChunkController {
   final List<String> _completedTexts = [];
@@ -148,24 +176,34 @@ final class CodeChunkController {
 
   Object? _chunkStyleKey;
   LiveTextRope? _lastRope;
-  int _lastRopeBase = -1;
-  int _completeOffset = 0;
-  String _completeHead = '', _completeTail = '';
-  int lineCount = 1;
+  int _lastRopeBase = -1, _completeOffset = 0, lineCount = 1;
   int completedVersion = 0, resetVersion = 0, tailVersion = 0;
   String _tailText = '';
   bool _tailWasOpen = false;
   Widget? tailWidget;
 
-  bool _canResumeCompletePrefix(String buf, int base, int len) =>
-      completedChunks.isNotEmpty &&
-      len >= _completeOffset &&
-      (_completeHead.isEmpty || buf.startsWith(_completeHead, base)) &&
-      (_completeTail.isEmpty ||
-          buf.startsWith(
-            _completeTail,
-            base + _completeOffset - _completeTail.length,
-          ));
+  bool _canResumeCompletePrefix(String buf, int base, int len) {
+    if (completedChunks.isEmpty || len < _completeOffset) return false;
+    if (_completedTexts.isNotEmpty) {
+      final tail = _completedTexts.last;
+      return buf.startsWith(_completedTexts.first, base) &&
+          buf.startsWith(tail, base + _completeOffset - tail.length);
+    }
+    final rope = _lastRope;
+    if (rope == null) return false;
+    final n = _completeOffset < 32 ? _completeOffset : 32;
+    return buf.startsWith(
+          rope.sliceRange(_lastRopeBase, _lastRopeBase + n),
+          base,
+        ) &&
+        buf.startsWith(
+          rope.sliceRange(
+            _lastRopeBase + _completeOffset - n,
+            _lastRopeBase + _completeOffset,
+          ),
+          base + _completeOffset - n,
+        );
+  }
 
   void reset() {
     _completedTexts.clear();
@@ -173,8 +211,6 @@ final class CodeChunkController {
     _lastRope = null;
     _lastRopeBase = -1;
     _completeOffset = 0;
-    _completeHead = '';
-    _completeTail = '';
     _tailText = '';
     _tailWasOpen = false;
     _openTailCache.reset();
@@ -193,27 +229,22 @@ final class CodeChunkController {
     }
   }
 
-  (int consumed, int totalLines, bool changed) _appendCompletedChunks(
+  (int, int, bool) _appendCompletedChunks(
     String source,
     int scanStart,
     int scanEnd,
-    int initialLines, {
-    required BistreThemeData theme,
-    required bool wrap,
-    required String language,
+    int initialLines,
+    _ChunkStyle style, {
+    required bool trackTexts,
   }) {
-    var chunkStart = scanStart;
-    var lines = 0;
-    var totalLines = initialLines;
+    var chunkStart = scanStart, lines = 0, totalLines = initialLines;
     var changed = false;
     for (var i = scanStart; i < scanEnd; i++) {
       if (source.codeUnitAt(i) != 0x0A) continue;
       if (++lines == kCodeChunkLines) {
         final chunkText = source.substring(chunkStart, i + 1);
-        _completedTexts.add(chunkText);
-        completedChunks.add(
-          _buildChunk(chunkText, theme, wrap, language: language),
-        );
+        if (trackTexts) _completedTexts.add(chunkText);
+        completedChunks.add(_buildChunk(chunkText, style));
         changed = true;
         chunkStart = i + 1;
         totalLines += kCodeChunkLines;
@@ -221,16 +252,6 @@ final class CodeChunkController {
       }
     }
     return (chunkStart - scanStart, totalLines, changed);
-  }
-
-  void _updateAnchors(int count, int base, String Function(int, int) slice) {
-    if (count <= 0) {
-      _completeHead = _completeTail = '';
-      return;
-    }
-    final sample = math.min(32, count);
-    _completeHead = slice(base, base + sample);
-    _completeTail = slice(base + count - sample, base + count);
   }
 
   void syncFromString(
@@ -242,10 +263,9 @@ final class CodeChunkController {
     required String language,
     required bool isOpen,
   }) {
-    final len = end - base;
+    final len = end - base, style = (theme, wrap, language, isOpen);
     _ensureStyle(theme, wrap, language);
-    var keep = 0;
-    var offset = 0;
+    var keep = 0, offset = 0;
     if (_canResumeCompletePrefix(buf, base, len)) {
       keep = completedChunks.length;
       offset = _completeOffset;
@@ -261,9 +281,13 @@ final class CodeChunkController {
       }
     }
     var completedChanged = false;
-    if (keep < _completedTexts.length) {
-      _completedTexts.removeRange(keep, _completedTexts.length);
+    if (keep < completedChunks.length) {
+      if (keep < _completedTexts.length) {
+        _completedTexts.removeRange(keep, _completedTexts.length);
+      }
       completedChunks.removeRange(keep, completedChunks.length);
+      _lastRope = null;
+      _lastRopeBase = -1;
       completedChanged = true;
       resetVersion++;
     }
@@ -272,23 +296,14 @@ final class CodeChunkController {
       base + offset,
       end,
       keep * kCodeChunkLines,
-      theme: theme,
-      wrap: wrap,
-      language: language,
+      style,
+      trackTexts: true,
     );
     if (completedChanged || appended) completedVersion++;
     final start = offset + consumed;
     _completeOffset = start;
-    _updateAnchors(start, base, buf.substring);
     final tail = start < len ? buf.substring(base + start, end) : '';
-    _updateTail(
-      tail,
-      totalLines,
-      theme,
-      wrap,
-      language: language,
-      isOpen: isOpen,
-    );
+    _updateTail(tail, totalLines, style);
   }
 
   void syncFromRope(
@@ -300,24 +315,13 @@ final class CodeChunkController {
     required String language,
     required bool isOpen,
   }) {
-    final len = end - base;
+    final len = end - base, style = (theme, wrap, language, isOpen);
     _ensureStyle(theme, wrap, language);
     final prefixOk =
         rope.sameSource(_lastRope) &&
         _lastRopeBase == base &&
-        len >= _completeOffset &&
-        (_completeHead.isEmpty ||
-            rope.sliceRange(base, base + _completeHead.length) ==
-                _completeHead) &&
-        (_completeTail.isEmpty ||
-            rope.sliceRange(
-                  base + _completeOffset - _completeTail.length,
-                  base + _completeOffset,
-                ) ==
-                _completeTail);
-    if (completedChunks.isNotEmpty && !prefixOk) {
-      reset();
-    }
+        len >= _completeOffset;
+    if (completedChunks.isNotEmpty && !prefixOk) reset();
     _lastRope = rope;
     _lastRopeBase = base;
     final fresh = rope.sliceRange(base + _completeOffset, end);
@@ -326,34 +330,19 @@ final class CodeChunkController {
       0,
       fresh.length,
       completedChunks.length * kCodeChunkLines,
-      theme: theme,
-      wrap: wrap,
-      language: language,
+      style,
+      trackTexts: false,
     );
     if (appended) completedVersion++;
     _completeOffset += localStart;
-    _updateAnchors(_completeOffset, base, rope.sliceRange);
     final tail = localStart < fresh.length
         ? (localStart == 0 ? fresh : fresh.substring(localStart))
         : '';
-    _updateTail(
-      tail,
-      totalLines,
-      theme,
-      wrap,
-      language: language,
-      isOpen: isOpen,
-    );
+    _updateTail(tail, totalLines, style);
   }
 
-  void _updateTail(
-    String tail,
-    int completedLines,
-    BistreThemeData theme,
-    bool wrap, {
-    required String language,
-    required bool isOpen,
-  }) {
+  void _updateTail(String tail, int completedLines, _ChunkStyle style) {
+    final (theme, wrap, language, isOpen) = style;
     var totalLines = completedLines;
     if (tail.isNotEmpty) {
       if (tail != _tailText || _tailWasOpen != isOpen || tailWidget == null) {
@@ -380,17 +369,23 @@ final class CodeChunkController {
     lineCount = totalLines > 0 ? totalLines : 1;
   }
 
-  Widget _buildChunk(
-    String text,
-    BistreThemeData theme,
-    bool wrap, {
-    required String language,
-  }) {
+  Widget _buildChunk(String text, _ChunkStyle style) {
+    final (theme, wrap, language, isOpen) = style;
     final painted = text.endsWith('\n')
         ? text.substring(0, text.length - 1)
         : text;
+    final reused = isOpen
+        ? _openTailCache.takeChunkSpan(painted, theme, language: language)
+        : null;
     return CodeChunkRichText(
-      span: highlightCodeSpans(painted, theme, language: language),
+      span:
+          reused ??
+          highlightCodeSpans(
+            painted,
+            theme,
+            language: language,
+            cacheResult: !isOpen,
+          ),
       softWrap: wrap,
     );
   }

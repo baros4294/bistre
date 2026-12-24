@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/bistre_safe_area.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart';
 
@@ -14,6 +15,7 @@ class FolioToastBanner extends StatefulWidget {
     super.key,
     required this.message,
     this.reduceMotionOverride = false,
+    this.clearHeader = true,
     this.dotColor,
     this.actionLabel,
     this.onAction,
@@ -29,7 +31,10 @@ class FolioToastBanner extends StatefulWidget {
   });
 
   final String message;
-  final bool reduceMotionOverride, pauseForAccessibleNavigation, expiryWarning;
+  final bool reduceMotionOverride,
+      clearHeader,
+      pauseForAccessibleNavigation,
+      expiryWarning;
   final Color? dotColor;
   final String? actionLabel,
       extendLabel,
@@ -126,18 +131,32 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     );
   }
 
+  void _setHover(bool value) {
+    _hovered = value;
+    _syncPaused();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
     final safe = bistreDirectionalSafePadding(context, bottom: false);
-    final phone = isPhoneWidth(context);
+    final scale = textScaleOf(context).clamp(1.0, 2.0);
+    final stacked =
+        scale >= kHeaderStackTextScale &&
+        MediaQuery.sizeOf(context).width / scale < 600;
+    final topInset = widget.clearHeader || isPhoneWidth(context)
+        ? 16.0 +
+              44.0 * scale +
+              (stacked ? 4.0 + 36.0 * iconScaleOf(context) : 0.0) +
+              BistreSpacing.s8
+        : BistreSpacing.s12;
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
     return BistreSpacing.only(
-          t: safe.top + (phone ? 56.0 : BistreSpacing.s12),
+          t: safe.top + topInset,
           s: safe.start + BistreSpacing.s16,
           e: safe.end + BistreSpacing.s16,
         )
@@ -150,14 +169,8 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
               liveRegion: true,
               label: warningLabel,
               child: MouseRegion(
-                onEnter: (_) {
-                  _hovered = true;
-                  _syncPaused();
-                },
-                onExit: (_) {
-                  _hovered = false;
-                  _syncPaused();
-                },
+                onEnter: (_) => _setHover(true),
+                onExit: (_) => _setHover(false),
                 child: Focus(
                   canRequestFocus: false,
                   skipTraversal: true,

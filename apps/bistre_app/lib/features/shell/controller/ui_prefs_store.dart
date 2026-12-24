@@ -33,6 +33,7 @@ class UiPrefsStore extends ChangeNotifier {
 
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<int> panelRevision = ValueNotifier<int>(0);
   bool workbenchOpen = false;
   WorkbenchTab workbenchTab = WorkbenchTab.work;
   String studioFilesFilter = 'all';
@@ -176,6 +177,11 @@ class UiPrefsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void notifyPanel() {
+    if (_disposed) return;
+    panelRevision.value++;
+  }
+
   void applyUiPrefsJson(String? raw, void Function(Object error) onError) {
     if (tryDecodeJsonMap(raw, onError) case final m?) {
       uiPrefs = UiDisplayPrefs.fromJson(m);
@@ -211,6 +217,7 @@ class UiPrefsStore extends ChangeNotifier {
     _disposed = true;
     settingsSaveTimer?.cancel();
     sidebarOpenNotifier.dispose();
+    panelRevision.dispose();
     sidebarFilterQuery.dispose();
     toast.dispose();
     if (_appearanceCreated) appearance.dispose();
