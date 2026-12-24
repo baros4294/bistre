@@ -603,6 +603,7 @@ class _FolioComposerState extends State<FolioComposer> {
           focusNode: widget.focusNode,
           placeholder: placeholder,
           semanticsLabel: placeholder,
+          placeholderMaxLines: 1,
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
