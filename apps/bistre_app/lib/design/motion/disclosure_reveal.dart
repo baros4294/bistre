@@ -40,11 +40,9 @@ class CriticallyDampedSpringSimulation extends Simulation {
   }
 
   @override
-  bool isDone(double time) {
-    final dist = (x(time) - _end).abs();
-    final vel = dx(time).abs();
-    return dist <= tolerance.distance && vel <= tolerance.velocity;
-  }
+  bool isDone(double time) =>
+      (x(time) - _end).abs() <= tolerance.distance &&
+      dx(time).abs() <= tolerance.velocity;
 }
 
 /// Snaps a logical-pixel extent to the nearest physical pixel boundary for [dpr].
@@ -139,13 +137,19 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
   bool _reduceMotion() =>
       MediaQuery.disableAnimationsOf(context) || disclosureReduceMotionOverride;
 
+  double get _target => disclosureOpen ? 1.0 : 0.0;
+
+  bool _snapIfReduced() {
+    if (!_progress.isAnimating || !_reduceMotion()) return false;
+    _runToken++;
+    _progress.value = _target;
+    return true;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_progress.isAnimating && _reduceMotion()) {
-      _runToken++;
-      _progress.value = disclosureOpen ? 1.0 : 0.0;
-    }
+    _snapIfReduced();
   }
 
   void _syncDisclosureUpdate({
@@ -153,37 +157,31 @@ mixin _DisclosureSpringStateMixin<T extends StatefulWidget>
     required bool wasReduceMotionOverride,
   }) {
     if (wasReduceMotionOverride != disclosureReduceMotionOverride &&
-        _progress.isAnimating &&
-        _reduceMotion()) {
-      _runToken++;
-      _progress.value = disclosureOpen ? 1.0 : 0.0;
+        _snapIfReduced()) {
       return;
     }
     if (wasOpen == disclosureOpen) return;
-    final target = disclosureOpen ? 1.0 : 0.0;
+    final target = _target;
     final token = ++_runToken;
     if (_reduceMotion()) {
       _progress.value = target;
       return;
     }
     final desc = BistreMotion.disclosureSpring;
-    final spring = CriticallyDampedSpringSimulation(
-      stiffness: desc.stiffness,
-      mass: desc.mass,
-      start: _progress.value,
-      end: target,
-      velocity: _progress.velocity,
-      tolerance: BistreMotion.springTolerance,
-    );
     final sim = _ClampedStartSimulation(
-      spring,
+      CriticallyDampedSpringSimulation(
+        stiffness: desc.stiffness,
+        mass: desc.mass,
+        start: _progress.value,
+        end: target,
+        velocity: _progress.velocity,
+        tolerance: BistreMotion.springTolerance,
+      ),
       firstStepSec: _displayFrameStepSec(context),
     );
     unawaited(
       _progress.animateWith(sim).then((_) {
-        if (mounted && token == _runToken) {
-          _progress.value = target;
-        }
+        if (mounted && token == _runToken) _progress.value = target;
       }),
     );
   }
@@ -221,12 +219,9 @@ class _DisclosureRevealState extends State<DisclosureReveal>
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final reduced = _reduceMotion();
     _lazyChild = null;
-    final isolatedChild = widget.child != null
-        ? RepaintBoundary(child: widget.child)
-        : null;
     return AnimatedBuilder(
       animation: _progress,
-      child: isolatedChild,
+      child: widget.child,
       builder: (context, child) {
         final t = _currentFactor(reduced);
         if (t == 0 && !widget.open) {
@@ -234,10 +229,10 @@ class _DisclosureRevealState extends State<DisclosureReveal>
           return const SizedBox.shrink();
         }
         final resolvedChild =
-            child ??
-            (_lazyChild ??= RepaintBoundary(
-              child: widget.childBuilder!(context),
-            ));
+            child ?? (_lazyChild ??= widget.childBuilder!(context));
+        final body = t < 1
+            ? RepaintBoundary(child: resolvedChild)
+            : resolvedChild;
         final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
         return ClipRect(
           clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
@@ -245,11 +240,8 @@ class _DisclosureRevealState extends State<DisclosureReveal>
             factor: t,
             dpr: dpr,
             child: t < 1 && dy != 0.0
-                ? Transform.translate(
-                    offset: Offset(0, dy),
-                    child: resolvedChild,
-                  )
-                : resolvedChild,
+                ? Transform.translate(offset: Offset(0, dy), child: body)
+                : body,
           ),
         );
       },

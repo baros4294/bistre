@@ -174,7 +174,7 @@ void registerThreadExportTests() {
           find.text(s.t(L10nKey.shellHeaderSearchMessages)),
           findsOneWidget,
         );
-        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.chatInspectorTitle)), findsNothing);
         expect(find.text(s.t(L10nKey.studioTitle)), findsOneWidget);
         expect(find.text(s.t(L10nKey.paletteSplitView)), findsNothing);
         await tapSettled(t, find.text(s.t(L10nKey.studioTitle)));
