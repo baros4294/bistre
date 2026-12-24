@@ -554,9 +554,19 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def is_pr_scoped_dispatch(event: str, base_ref: str, pr_number: str) -> bool:
+    return (
+        event == "workflow_dispatch"
+        and base_ref == "main"
+        and bool(re.fullmatch(r"[0-9]+", pr_number))
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bistre Selective CI Planner")
     parser.add_argument("--event", required=True)
+    parser.add_argument("--base-ref", default="")
+    parser.add_argument("--pr-number", default="")
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
@@ -566,7 +576,11 @@ def main() -> int:
     repo_root = pathlib.Path.cwd()
     rust_crates = discover_workspace_crates(repo_root)
 
-    if args.event != "pull_request":
+    pr_scoped = args.event == "pull_request" or (
+        is_pr_scoped_dispatch(args.event, args.base_ref, args.pr_number)
+        and bool(args.changed_file)
+    )
+    if not pr_scoped:
         plan = {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),

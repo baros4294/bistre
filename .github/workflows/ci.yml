@@ -9,6 +9,15 @@ on:
   schedule:
     - cron: "0 4 * * *" # nightly full cross-platform, LTO, Android, and Callgrind verification (UTC)
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional pull request number for PR-scoped CI planning and automerge handoff"
+        required: false
+        type: string
+      base_ref:
+        description: "Optional base branch ref for PR-scoped workflow_dispatch planning (only 'main' is supported)"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -45,6 +54,7 @@ jobs:
       desktop_windows: ${{ steps.plan.outputs.desktop_windows }}
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
       android: ${{ steps.plan.outputs.android }}
+      pr_scoped_dispatch: ${{ steps.plan.outputs.pr_scoped_dispatch }}
     steps:
       - name: Checkout repository history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -56,8 +66,11 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          CURRENT_REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,11 +91,18 @@ jobs:
               echo "desktop_windows=true"
               echo 'desktop_os_matrix=["ubuntu-24.04","windows-2025"]'
               echo "android=true"
+              echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
             printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[]},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true"}}\n' > "$plan_json"
             exit 0
           }
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          pr_scoped_dispatch=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$CURRENT_REF" != "refs/heads/main" ] && [ "$INPUT_BASE_REF" = "main" ] && [[ "$INPUT_PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            pr_scoped_dispatch=true
+            BASE_SHA="$(git rev-parse --verify origin/main 2>/dev/null || true)"
+            HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+          elif [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "pr_scoped_dispatch=false" >> "$GITHUB_OUTPUT"
             python3 tools/bistre_guard/scripts/ci_planner.py \
               --event "$EVENT_NAME" \
               --github-output "$GITHUB_OUTPUT" | tee "$plan_json"
@@ -96,12 +116,18 @@ jobs:
             gh api "repos/${REPO}/compare/${BASE_SHA}...${HEAD_SHA}" --paginate --jq '.files[].filename' > "$changed" || all
           fi
           if [ ! -s "$changed" ]; then all; fi
-          python3 tools/bistre_guard/scripts/ci_planner.py \
-            --event "$EVENT_NAME" \
-            --base-sha "$BASE_SHA" \
-            --head-sha "$HEAD_SHA" \
-            --changed-file "$changed" \
-            --github-output "$GITHUB_OUTPUT" | tee "$plan_json"
+          echo "pr_scoped_dispatch=${pr_scoped_dispatch}" >> "$GITHUB_OUTPUT"
+          planner_args=(
+            --event "$EVENT_NAME"
+            --base-sha "$BASE_SHA"
+            --head-sha "$HEAD_SHA"
+            --changed-file "$changed"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [ "$pr_scoped_dispatch" = "true" ]; then
+            planner_args+=(--base-ref "$INPUT_BASE_REF" --pr-number "$INPUT_PR_NUMBER")
+          fi
+          python3 tools/bistre_guard/scripts/ci_planner.py "${planner_args[@]}" | tee "$plan_json"
       - name: Publish Selective Job Plan summary
         if: always()
         shell: bash
@@ -1438,7 +1464,11 @@ jobs:
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
-    if: github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'merge_group' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -1623,7 +1653,7 @@ jobs:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
-      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true' }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
@@ -1879,3 +1909,36 @@ jobs:
           fi
           gh workflow run release-tag.yml --repo "$REPO" --ref main -f "tested_sha=${TESTED_SHA}"
           echo "Dispatched release-tag.yml on main for ${TESTED_SHA} (${tag})."
+
+  trigger-stitch-automerge:
+    name: Dispatch Stitch Auto-Merge
+    needs: [plan, ci-gate]
+    if: >-
+      needs.ci-gate.result == 'success' &&
+      needs.plan.outputs.pr_scoped_dispatch == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch stitch-automerge.yml on main when GITHUB_TOKEN-dispatched PR CI suppresses workflow_run
+    steps:
+      - name: Dispatch stitch-automerge.yml for verified PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          BASE_REF: ${{ inputs.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE_REF" != "main" ]; then
+            echo "ERROR: expected base_ref=main for PR-scoped automerge dispatch (got '${BASE_REF}')" >&2
+            exit 1
+          fi
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: invalid pr_number input '${PR_NUMBER}'" >&2
+            exit 1
+          fi
+          gh workflow run stitch-automerge.yml --repo "$REPO" --ref main -f "pr_number=${PR_NUMBER}"
+          echo "Dispatched stitch-automerge.yml on main for PR #${PR_NUMBER}."
