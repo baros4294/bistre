@@ -7,16 +7,13 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
-#include <mmsystem.h>
-
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
+#include "host_audio_channel.h"
 #include "host_media.h"
-#include "host_speech.h"
 #include "quick_ask_window.h"
 #include "win32_window.h"
 
@@ -53,29 +50,6 @@ class FlutterWindow : public Win32Window {
   void HandleDesktopHostCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
-  bool StartMicCapture();
-  void StopMicCapture();
-  void DrainMicChunks();
-  // Plays a WAV after the ones already queued, so streamed chunks never cut each other off.
-  // When `wait_result` is non-null, it completes once this chunk finishes playing or stops.
-  bool QueueWav(
-      const std::vector<uint8_t>& wav,
-      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> wait_result);
-  void ReapCompletedPlayChunks(const WAVEHDR* done_hdr, bool close_if_idle);
-  void HandleWaveOutClosed();
-  void StopPlayback();
-  // The system voice (SAPI) reads text; the call completes when it finishes or is stopped.
-  void SpeakText(const std::wstring& text,
-                 std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
-  void StopSpeaking();
-  void FinishSpeaking(WPARAM generation, bool ok);
-  // One dictation at a time on a serialized worker thread; overlapping starts are refused
-  // while a session is active or stopping.
-  void StartDictation(
-      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
-  void StopDictation();
-  void CancelDictation();
-  void FinishDictation(WPARAM generation, std::wstring* text);
   static LRESULT CALLBACK ChildPasteSubclassProc(HWND hwnd,
                                                  UINT message,
                                                  WPARAM wparam,
@@ -87,7 +61,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   std::unique_ptr<HostMedia> media_;
-  std::unique_ptr<HostSpeech> speech_;
+  std::unique_ptr<HostAudioChannel> audio_channel_;
   bool has_shown_ = false;
   // Open maximized by default on first launch until saved bounds say otherwise.
   bool pending_maximized_ = true;
@@ -119,23 +93,6 @@ class FlutterWindow : public Win32Window {
   void ShowQuickAskWindow();
   void OpenFromQuickAsk(const std::string& thread_id);
   bool SendToMainFromQuickAsk(const flutter::EncodableMap& payload);
-  struct PlayChunk {
-    WAVEHDR hdr{};
-    std::vector<uint8_t> pcm;
-    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> completion;
-  };
-  HWAVEOUT wave_out_ = nullptr;
-  WAVEFORMATEX out_format_{};
-  std::vector<std::unique_ptr<PlayChunk>> play_queue_;
-  uint32_t active_speech_generation_ = 0;
-  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_;
-  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_dictation_;
-  uint32_t dictation_generation_ = 0;
-  HWAVEIN wave_in_ = nullptr;
-  WAVEHDR wave_hdrs_[2]{};
-  std::vector<uint8_t> wave_bufs_[2];
-  std::mutex mic_mutex_;
-  std::vector<std::vector<uint8_t>> mic_queue_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

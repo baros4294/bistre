@@ -11,6 +11,7 @@
 
 #include "computer_use.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "host_audio_channel.h"
 #include "host_dialogs.h"
 #include "host_drop.h"
 #include "utils.h"
@@ -79,10 +80,12 @@ struct ScopedAutoHideSuppress {
 QuickAskWindow::QuickAskWindow(
     const flutter::DartProject& base_project,
     std::function<void(const std::string& thread_id)> on_open_in_main,
-    std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main)
+    std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main,
+    HostAudioChannel* audio_channel)
     : project_(MakeQuickAskProject(base_project)),
       on_open_in_main_(std::move(on_open_in_main)),
-      on_send_to_main_(std::move(on_send_to_main)) {}
+      on_send_to_main_(std::move(on_send_to_main)),
+      audio_channel_(audio_channel) {}
 
 QuickAskWindow::~QuickAskWindow() {}
 
@@ -137,6 +140,9 @@ bool QuickAskWindow::OnCreate() {
 
 void QuickAskWindow::OnDestroy() {
   shutting_down_ = true;
+  if (audio_channel_ != nullptr) {
+    audio_channel_->DetachChannel(host_channel_.get());
+  }
   if (file_drop_hwnd_ != nullptr) {
     RevokeFileDrop(file_drop_hwnd_);
     file_drop_hwnd_ = nullptr;
@@ -364,6 +370,11 @@ void QuickAskWindow::HandleHostCall(
             GetHandle(), L"open", url.c_str(), nullptr, nullptr,
             SW_SHOWNORMAL)) > 32;
     result->Success(flutter::EncodableValue(opened));
+    return;
+  }
+
+  if (audio_channel_ != nullptr &&
+      audio_channel_->TryHandleMethodCall(host_channel_.get(), call, result)) {
     return;
   }
 
