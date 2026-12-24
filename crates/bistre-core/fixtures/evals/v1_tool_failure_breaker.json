@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "scenario": "consecutive_tool_failure_breaker",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700009000000,
+  "user_prompt": "Attempt to read four missing files in sequence.",
+  "llm_turns": [
+    {
+      "kind": "ok",
+      "text": "Reading missing_1.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "fail-read-1",
+          "name": "read",
+          "arguments_json": "{\"path\":\"missing_1.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Reading missing_2.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "fail-read-2",
+          "name": "read",
+          "arguments_json": "{\"path\":\"missing_2.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Reading missing_3.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "fail-read-3",
+          "name": "read",
+          "arguments_json": "{\"path\":\"missing_3.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Reading missing_4.txt.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "fail-read-4",
+          "name": "read",
+          "arguments_json": "{\"path\":\"missing_4.txt\"}"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "final_status": "failed",
+    "expected_error_detail": "tool_failure_breaker",
+    "expected_llm_calls": 4
+  }
+}
