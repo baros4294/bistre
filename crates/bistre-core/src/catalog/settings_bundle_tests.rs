@@ -313,3 +313,145 @@ fn v2_bundle_preserves_favorite_models() -> Result<(), Box<dyn std::error::Error
     assert_eq!(restored, favs);
     Ok(())
 }
+
+type BundleMutation = (&'static str, fn(&mut SettingsBundleV2));
+
+fn assert_bundle_mutations_guarded(
+    storage: &StorageHandle,
+    exported: &str,
+    mutations: &[BundleMutation],
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert!(import_settings_json(storage, exported, false).is_ok());
+    let base: SettingsBundleV2 = serde_json::from_str(exported)?;
+    for (label, mutate) in mutations {
+        let mut mutated = base.clone();
+        mutate(&mut mutated);
+        let raw = serde_json::to_string(&mutated)?;
+        let err = import_settings_json(storage, &raw, false)
+            .err()
+            .ok_or_else(|| format!("expected ImportLoosensSafety for {label}"))?;
+        assert_eq!(err.key, DiagnosticKey::ImportLoosensSafety, "{label}");
+    }
+    let mut all_mutated = base;
+    for (_, mutate) in mutations {
+        mutate(&mut all_mutated);
+    }
+    assert!(import_settings_json(storage, &serde_json::to_string(&all_mutated)?, true).is_ok());
+    Ok(())
+}
+
+#[test]
+fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let _job = storage.upsert_cron_job(CronJobRecord {
+        id: "job_guard".to_owned(),
+        name: "Nightly".to_owned(),
+        workspace_id: "ws_1".to_owned(),
+        assistant_id: "asst_1".to_owned(),
+        schedule_expr: "0 2 * * *".to_owned(),
+        prompt: "Check repo".to_owned(),
+        mode: ThreadMode::Plan,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        use_worktree: true,
+        enabled: true,
+        next_run_ms: 0,
+        last_run_id: None,
+        last_status: String::new(),
+    })?;
+    let _mem = storage.upsert_memory_entry(
+        Some("mem_guard".to_owned()),
+        "project".to_owned(),
+        "proj-alpha".to_owned(),
+        "notes".to_owned(),
+        "Keep isolated".to_owned(),
+        None,
+        false,
+    )?;
+    let exported = export_settings_json(&storage)?;
+    let mutations: [BundleMutation; 6] = [
+        ("use_worktree", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.use_worktree = false;
+            }
+        }),
+        ("unattended_policy", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.unattended_policy = bistre_protocol::UnattendedPolicy::SandboxWorktreeAuto;
+            }
+        }),
+        ("mode", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.mode = ThreadMode::Act;
+            }
+        }),
+        ("assistant_id", |b| {
+            if let Some(j) = b.schedules.first_mut() {
+                j.assistant_id = "escalated_assistant".to_owned();
+            }
+        }),
+        ("scope_id", |b| {
+            if let Some(m) = b.memories.first_mut() {
+                m.scope_id = "proj-beta".to_owned();
+            }
+        }),
+        ("pinned", |b| {
+            if let Some(m) = b.memories.first_mut() {
+                m.pinned = true;
+            }
+        }),
+    ];
+    assert_bundle_mutations_guarded(&storage, &exported, &mutations)
+}
+
+#[test]
+fn v2_import_guards_assistant_mcp_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+    let _asst = storage.create_assistant("Guide", "Helper", "Be safe.", ThreadMode::Plan, "GD")?;
+    let srv = McpServerConfig {
+        id: "mcp_guard".to_owned(),
+        name: "Local".to_owned(),
+        enabled: true,
+        transport: "stdio".to_owned(),
+        command: "bistre-mcp".to_owned(),
+        args: vec!["--ro".to_owned()],
+        url: String::new(),
+        env: std::collections::BTreeMap::new(),
+        env_secret_keys: vec!["TOKEN_A".to_owned()],
+        auth_mode: "none".to_owned(),
+    };
+    storage.set_kv_meta(
+        "agent.mcp_servers".to_owned(),
+        serde_json::to_string(&[srv])?,
+    )?;
+    let exported = export_settings_json(&storage)?;
+    let mutations: [BundleMutation; 5] = [
+        ("default_mode", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_mode = ThreadMode::Act;
+            }
+        }),
+        ("default_provider_id", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_provider_id = "prov_alt".to_owned();
+            }
+        }),
+        ("default_model_id", |b| {
+            if let Some(a) = b.assistants.iter_mut().find(|a| a.record.name == "Guide") {
+                a.record.default_model_id = "test-chat-model".to_owned();
+            }
+        }),
+        ("env_secret_keys", |b| {
+            if let Some(s) = b.agent.mcp_servers.first_mut() {
+                s.env_secret_keys.push("TOKEN_B".to_owned());
+            }
+        }),
+        ("auth_mode", |b| {
+            if let Some(s) = b.agent.mcp_servers.first_mut() {
+                s.auth_mode = "bearer".to_owned();
+            }
+        }),
+    ];
+    assert_bundle_mutations_guarded(&storage, &exported, &mutations)
+}

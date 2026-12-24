@@ -233,6 +233,21 @@ fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Erro
     scope_changed.scope = "workspace".to_owned();
     assert!(memories_changed(&storage, &[scope_changed]));
 
+    let mut scope_id_changed = base.clone();
+    scope_id_changed.scope_id = "proj-beta".to_owned();
+    assert!(memories_changed(&storage, &[scope_id_changed]));
+
+    let mut pinned_changed = base.clone();
+    pinned_changed.pinned = false;
+    assert!(memories_changed(&storage, &[pinned_changed]));
+
+    let mut padded_same = base.clone();
+    padded_same.id = format!(" {} ", base.id);
+    padded_same.scope = " global ".to_owned();
+    padded_same.scope_id = "  ".to_owned();
+    padded_same.key = " tone ".to_owned();
+    assert!(!memories_changed(&storage, &[padded_same]));
+
     let mut new_memory = base;
     new_memory.id = "mem_unknown".to_owned();
     assert!(memories_changed(&storage, &[new_memory]));
@@ -287,6 +302,14 @@ fn mcp_servers_changed_detects_edits() -> Result<(), Box<dyn std::error::Error>>
     env_changed.env.insert("MODE".to_owned(), "rw".to_owned());
     assert!(mcp_servers_changed(&storage, &[env_changed]));
 
+    let mut secret_keys_changed = base.clone();
+    secret_keys_changed.env_secret_keys = vec!["API_KEY".to_owned()];
+    assert!(mcp_servers_changed(&storage, &[secret_keys_changed]));
+
+    let mut auth_mode_changed = base.clone();
+    auth_mode_changed.auth_mode = "bearer".to_owned();
+    assert!(mcp_servers_changed(&storage, &[auth_mode_changed]));
+
     let mut new_server = base;
     new_server.id = "srv_2".to_owned();
     assert!(mcp_servers_changed(&storage, &[new_server]));
@@ -323,16 +346,28 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
         &storage,
         std::slice::from_ref(&enabled_job)
     ));
+    assert!(!schedules_changed(
+        &storage,
+        std::slice::from_ref(&disabled_job)
+    ));
+
+    let mut padded_same = enabled_job.clone();
+    padded_same.id = format!(" {} ", enabled_job.id);
+    assert!(!schedules_changed(&storage, &[padded_same]));
+
+    let mut disabled_only = enabled_job.clone();
+    disabled_only.enabled = false;
+    assert!(!schedules_changed(&storage, &[disabled_only]));
 
     let mut disabled_incoming = enabled_job.clone();
     disabled_incoming.enabled = false;
     disabled_incoming.prompt = "Changed while disabled".to_owned();
-    assert!(!schedules_changed(&storage, &[disabled_incoming]));
+    assert!(schedules_changed(&storage, &[disabled_incoming]));
 
     let mut new_disabled = enabled_job.clone();
     new_disabled.id = "job_new_disabled".to_owned();
     new_disabled.enabled = false;
-    assert!(!schedules_changed(&storage, &[new_disabled]));
+    assert!(schedules_changed(&storage, &[new_disabled]));
 
     let mut re_enabled = disabled_job;
     re_enabled.enabled = true;
@@ -349,6 +384,22 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
     let mut workspace_changed = enabled_job.clone();
     workspace_changed.workspace_id = "ws_2".to_owned();
     assert!(schedules_changed(&storage, &[workspace_changed]));
+
+    let mut assistant_changed = enabled_job.clone();
+    assistant_changed.assistant_id = "asst_2".to_owned();
+    assert!(schedules_changed(&storage, &[assistant_changed]));
+
+    let mut mode_changed = enabled_job.clone();
+    mode_changed.mode = ThreadMode::Plan;
+    assert!(schedules_changed(&storage, &[mode_changed]));
+
+    let mut policy_changed = enabled_job.clone();
+    policy_changed.unattended_policy = UnattendedPolicy::SandboxWorktreeAuto;
+    assert!(schedules_changed(&storage, &[policy_changed]));
+
+    let mut worktree_changed = enabled_job.clone();
+    worktree_changed.use_worktree = true;
+    assert!(schedules_changed(&storage, &[worktree_changed]));
 
     let mut new_enabled = enabled_job;
     new_enabled.id = "job_new_enabled".to_owned();
