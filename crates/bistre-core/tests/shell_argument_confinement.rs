@@ -362,8 +362,8 @@ fn build_runners_allow_benign_invocations() {
 }
 
 #[test]
-fn git_ref_listings_reject_mutating_flags() {
-    let repo = std::env::temp_dir();
+fn git_ref_listings_reject_mutating_flags() -> std::io::Result<()> {
+    let repo = tempfile::tempdir()?;
     for cmd in [
         "git branch -D test-branch",
         "git branch -d test-branch",
@@ -421,16 +421,17 @@ fn git_ref_listings_reject_mutating_flags() {
         assert_eq!(parse_direct_invocation_syntax(cmd, false), None, "{cmd}");
         assert_eq!(parse_direct_invocation_syntax(cmd, true), None, "{cmd}");
         assert_eq!(
-            resolve_direct_shell_invocation(cmd, Some(&repo)),
+            resolve_direct_shell_invocation(cmd, Some(repo.path())),
             None,
             "{cmd}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn git_ref_listings_allow_readonly_flags() {
-    let repo = std::env::temp_dir();
+fn git_ref_listings_allow_readonly_flags() -> std::io::Result<()> {
+    let repo = tempfile::tempdir()?;
     for (cmd, expected_scope) in [
         ("git branch", "git branch"),
         ("git branch -a", "git branch"),
@@ -483,13 +484,14 @@ fn git_ref_listings_allow_readonly_flags() {
             Some(expected_scope),
             "{cmd}"
         );
-        let resolved = resolve_direct_shell_invocation(cmd, Some(&repo));
+        let resolved = resolve_direct_shell_invocation(cmd, Some(repo.path()));
         assert_eq!(
             resolved.as_ref().map(|p| p.scope_key.as_str()),
             Some(expected_scope),
             "{cmd}"
         );
     }
+    Ok(())
 }
 
 proptest::proptest! {
