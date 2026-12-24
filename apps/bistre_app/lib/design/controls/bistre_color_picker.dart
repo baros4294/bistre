@@ -68,20 +68,11 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                     expanded: open,
                     borderRadius: BistreRadius.full,
                     onPressed: _popover.toggle,
-                    child: SizedBox.square(
-                      dimension: 28,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.color,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: open
-                                ? theme.accentBrass
-                                : theme.borderControl,
-                            width: open ? 2 : 1.2,
-                          ),
-                        ),
-                      ),
+                    child: bistreDot(
+                      widget.color,
+                      28,
+                      border: open ? theme.accentBrass : theme.borderControl,
+                      borderWidth: open ? 2 : 1.2,
                     ),
                   ),
                 ),
@@ -90,28 +81,26 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) {
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      link: _link,
-      onDismiss: _popover.hide,
-      preferredWidth: 268,
-      preferredMaxHeight: 320,
-      minAboveBeforeFlip: 270,
-      alignStart: widget.alignStart,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      surfaceKey: const ValueKey('bistre_color_picker_popover'),
-      verticalGap: 6,
-      scrollable: true,
-      child: BistreColorPicker(
-        color: widget.color,
-        contrastAgainst: widget.contrastAgainst,
-        compact: true,
-        onChanged: widget.onChanged,
-        onChangeEnd: widget.onChangeEnd,
-      ),
-    );
-  }
+  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
+    anchorContext: this.context,
+    link: _link,
+    onDismiss: _popover.hide,
+    preferredWidth: 268,
+    preferredMaxHeight: 320,
+    minAboveBeforeFlip: 270,
+    alignStart: widget.alignStart,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    surfaceKey: const ValueKey('bistre_color_picker_popover'),
+    verticalGap: 6,
+    scrollable: true,
+    child: BistreColorPicker(
+      color: widget.color,
+      contrastAgainst: widget.contrastAgainst,
+      compact: true,
+      onChanged: widget.onChanged,
+      onChangeEnd: widget.onChangeEnd,
+    ),
+  );
 }
 
 /// Pure-widgets interactive HSV color picker (2D saturation-value pad + hue bar + hex input).
@@ -212,9 +201,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         _frameEmitScheduled = false;
         final emit = _pendingFrameHex;
         _pendingFrameHex = null;
-        if (mounted && emit != null) {
-          widget.onChanged(emit);
-        }
+        if (mounted && emit != null) widget.onChanged(emit);
       });
     }
   }
@@ -257,6 +244,11 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     value: val ?? _hsv.value,
   );
 
+  double _normX(Offset local, Size size, TextDirection dir) {
+    final raw = (local.dx / size.width).clamp(0.0, 1.0);
+    return dir == TextDirection.rtl ? 1.0 - raw : raw;
+  }
+
   void _onSvPointer(
     Offset local,
     Size size,
@@ -265,11 +257,11 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     bool commit = false,
   }) {
     if (size.width <= 0 || size.height <= 0) return;
-    final rawX = (local.dx / size.width).clamp(0.0, 1.0);
-    final sat = dir == TextDirection.rtl ? 1.0 - rawX : rawX;
-    final val = (1.0 - (local.dy / size.height)).clamp(0.0, 1.0);
     _updateHsv(
-      _hsvWith(sat: sat, val: val),
+      _hsvWith(
+        sat: _normX(local, size, dir),
+        val: (1.0 - (local.dy / size.height)).clamp(0.0, 1.0),
+      ),
       coalesce: coalesce,
       commit: commit,
     );
@@ -283,10 +275,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     bool commit = false,
   }) {
     if (size.width <= 0) return;
-    final rawX = (local.dx / size.width).clamp(0.0, 1.0);
-    final t = dir == TextDirection.rtl ? 1.0 - rawX : rawX;
     _updateHsv(
-      _hsvWith(hue: t * 360.0),
+      _hsvWith(hue: _normX(local, size, dir) * 360.0),
       coalesce: coalesce,
       commit: commit,
     );
@@ -368,216 +358,209 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         : BistreAccentOption.contrastRatio(currentColor, against);
     final padHeight = widget.compact ? 120.0 : 136.0;
 
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          slider: true,
-          label: l10n.t(L10nKey.settingsAppearanceColorSv),
-          value: _hsv.toHex(),
-          increasedValue: _steppedValue(0.05).toHex(),
-          decreasedValue: _steppedValue(-0.05).toHex(),
-          onIncrease: () => _commitValueStep(0.05),
-          onDecrease: () => _commitValueStep(-0.05),
-          child: FocusableActionDetector(
-            onShowFocusHighlight: (v) => setState(() => _svFocused = v),
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.arrowLeft): _PickerStepIntent(
-                -0.05,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.arrowRight): _PickerStepIntent(
-                0.05,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.arrowUp): _PickerStepIntent(
-                0,
-                0.05,
-              ),
-              SingleActivator(LogicalKeyboardKey.arrowDown): _PickerStepIntent(
-                0,
-                -0.05,
-              ),
-            },
-            actions: <Type, Action<Intent>>{
-              _PickerStepIntent: CallbackAction<_PickerStepIntent>(
-                onInvoke: (intent) {
-                  final dx = dir == TextDirection.rtl ? -intent.dx : intent.dx;
-                  _updateHsv(
-                    _hsvWith(
-                      sat: _hsv.saturation + dx,
-                      val: _hsv.value + intent.dy,
+    final content = bistreColumn([
+      Semantics(
+        slider: true,
+        label: l10n.t(L10nKey.settingsAppearanceColorSv),
+        value: _hsv.toHex(),
+        increasedValue: _steppedValue(0.05).toHex(),
+        decreasedValue: _steppedValue(-0.05).toHex(),
+        onIncrease: () => _commitValueStep(0.05),
+        onDecrease: () => _commitValueStep(-0.05),
+        child: FocusableActionDetector(
+          onShowFocusHighlight: (v) => setState(() => _svFocused = v),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowLeft): _PickerStepIntent(
+              -0.05,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.arrowRight): _PickerStepIntent(
+              0.05,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.arrowUp): _PickerStepIntent(
+              0,
+              0.05,
+            ),
+            SingleActivator(LogicalKeyboardKey.arrowDown): _PickerStepIntent(
+              0,
+              -0.05,
+            ),
+          },
+          actions: <Type, Action<Intent>>{
+            _PickerStepIntent: CallbackAction<_PickerStepIntent>(
+              onInvoke: (intent) {
+                final dx = dir == TextDirection.rtl ? -intent.dx : intent.dx;
+                _updateHsv(
+                  _hsvWith(
+                    sat: _hsv.saturation + dx,
+                    val: _hsv.value + intent.dy,
+                  ),
+                  coalesce: false,
+                  commit: true,
+                );
+                return null;
+              },
+            ),
+          },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final padSize = Size(constraints.maxWidth, padHeight);
+              return _buildDragSurface(
+                onPointer: (pos, {required coalesce, commit = false}) =>
+                    _onSvPointer(
+                      pos,
+                      padSize,
+                      dir,
+                      coalesce: coalesce,
+                      commit: commit,
                     ),
+                child: _buildGradientTrack(
+                  theme,
+                  radius: BistreRadius.r8,
+                  innerInset: 1,
+                  focused: _svFocused,
+                  size: padSize,
+                  bg: SvGradientPainter(hue: _hsv.hue, textDirection: dir),
+                  fg: SvThumbPainter(
+                    saturation: _hsv.saturation,
+                    value: _hsv.value,
+                    thumbStroke: thumbStroke,
+                    textDirection: dir,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      Semantics(
+        slider: true,
+        label: l10n.t(L10nKey.settingsAppearanceColorHue),
+        value: '${_hsv.hue.round()}',
+        increasedValue: '${((_hsv.hue + 5) % 360).round()}',
+        decreasedValue: '${((_hsv.hue - 5 + 360) % 360).round()}',
+        onIncrease: () => _stepHue(5),
+        onDecrease: () => _stepHue(-5),
+        child: FocusableActionDetector(
+          onShowFocusHighlight: (v) => setState(() => _hueFocused = v),
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowLeft): _PickerStepIntent(
+              -5,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.arrowRight): _PickerStepIntent(
+              5,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.pageDown): _PickerStepIntent(
+              -30,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.pageUp): _PickerStepIntent(
+              30,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.home): _PickerStepIntent(
+              -360,
+              0,
+            ),
+            SingleActivator(LogicalKeyboardKey.end): _PickerStepIntent(360, 0),
+          },
+          actions: <Type, Action<Intent>>{
+            _PickerStepIntent: CallbackAction<_PickerStepIntent>(
+              onInvoke: (intent) {
+                if (intent.dx.abs() >= 360) {
+                  _updateHsv(
+                    _hsvWith(hue: intent.dx < 0 ? 0.0 : 359.0),
                     coalesce: false,
                     commit: true,
                   );
                   return null;
-                },
-              ),
-            },
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final padSize = Size(constraints.maxWidth, padHeight);
-                return _buildDragSurface(
-                  onPointer: (pos, {required coalesce, commit = false}) =>
-                      _onSvPointer(
-                        pos,
-                        padSize,
-                        dir,
-                        coalesce: coalesce,
-                        commit: commit,
-                      ),
+                }
+                _stepHue(dir == TextDirection.rtl ? -intent.dx : intent.dx);
+                return null;
+              },
+            ),
+          },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final barSize = Size(constraints.maxWidth, 18);
+              return _buildDragSurface(
+                onPointer: (pos, {required coalesce, commit = false}) =>
+                    _onHuePointer(
+                      pos,
+                      barSize,
+                      dir,
+                      coalesce: coalesce,
+                      commit: commit,
+                    ),
+                child: SizedBox(
+                  height: 36,
                   child: _buildGradientTrack(
                     theme,
-                    radius: BistreRadius.r8,
-                    innerInset: 1,
-                    focused: _svFocused,
-                    size: padSize,
-                    bg: SvGradientPainter(hue: _hsv.hue, textDirection: dir),
-                    fg: SvThumbPainter(
-                      saturation: _hsv.saturation,
-                      value: _hsv.value,
-                      thumbStroke: thumbStroke,
+                    radius: BistreRadius.pill,
+                    focused: _hueFocused,
+                    size: barSize,
+                    bg: HueSpectrumPainter(textDirection: dir),
+                    fg: HueThumbPainter(
+                      hue: _hsv.hue,
+                      thumbStroke: theme.bgElevated,
+                      thumbOuter: theme.inkPrimary,
                       textDirection: dir,
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        Semantics(
-          slider: true,
-          label: l10n.t(L10nKey.settingsAppearanceColorHue),
-          value: '${_hsv.hue.round()}',
-          increasedValue: '${((_hsv.hue + 5) % 360).round()}',
-          decreasedValue: '${((_hsv.hue - 5 + 360) % 360).round()}',
-          onIncrease: () => _stepHue(5),
-          onDecrease: () => _stepHue(-5),
-          child: FocusableActionDetector(
-            onShowFocusHighlight: (v) => setState(() => _hueFocused = v),
-            shortcuts: const <ShortcutActivator, Intent>{
-              SingleActivator(LogicalKeyboardKey.arrowLeft): _PickerStepIntent(
-                -5,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.arrowRight): _PickerStepIntent(
-                5,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.pageDown): _PickerStepIntent(
-                -30,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.pageUp): _PickerStepIntent(
-                30,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.home): _PickerStepIntent(
-                -360,
-                0,
-              ),
-              SingleActivator(LogicalKeyboardKey.end): _PickerStepIntent(
-                360,
-                0,
-              ),
+                  ).centered,
+                ),
+              );
             },
-            actions: <Type, Action<Intent>>{
-              _PickerStepIntent: CallbackAction<_PickerStepIntent>(
-                onInvoke: (intent) {
-                  if (intent.dx.abs() >= 360) {
-                    _updateHsv(
-                      _hsvWith(hue: intent.dx < 0 ? 0.0 : 359.0),
-                      coalesce: false,
-                      commit: true,
-                    );
-                    return null;
-                  }
-                  _stepHue(dir == TextDirection.rtl ? -intent.dx : intent.dx);
-                  return null;
-                },
-              ),
-            },
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final barSize = Size(constraints.maxWidth, 18);
-                return _buildDragSurface(
-                  onPointer: (pos, {required coalesce, commit = false}) =>
-                      _onHuePointer(
-                        pos,
-                        barSize,
-                        dir,
-                        coalesce: coalesce,
-                        commit: commit,
-                      ),
-                  child: SizedBox(
-                    height: 36,
-                    child: _buildGradientTrack(
-                      theme,
-                      radius: BistreRadius.pill,
-                      focused: _hueFocused,
-                      size: barSize,
-                      bg: HueSpectrumPainter(textDirection: dir),
-                      fg: HueThumbPainter(
-                        hue: _hsv.hue,
-                        thumbStroke: theme.bgElevated,
-                        thumbOuter: theme.inkPrimary,
-                        textDirection: dir,
-                      ),
-                    ).centered,
-                  ),
-                );
-              },
-            ),
           ),
         ),
-        const SizedBox(height: BistreSpacing.s8),
-        Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox.square(
-              dimension: 26,
-              child: bistrePanel(
-                currentColor,
-                border: theme.borderControl,
-                radius: BistreRadius.chip,
-              ),
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      Wrap(
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox.square(
+            dimension: 26,
+            child: bistrePanel(
+              currentColor,
+              border: theme.borderControl,
+              radius: BistreRadius.chip,
             ),
-            SizedBox(
-              width: 112,
-              child: QuillInput(
-                controller: _hexCtrl,
-                focusNode: _hexFocus,
-                placeholder: l10n.t(L10nKey.placeholderHexColor),
-                semanticsLabel: l10n.t(L10nKey.settingsAppearanceHexColorLabel),
-                hasError: _hexInvalid,
-                maxLines: 1,
-                compact: true,
-                submitOnEnter: false,
-                textDirection: TextDirection.ltr,
-                onChanged: _onHexInputChanged,
-                onSubmitted: _onHexInputSubmitted,
-              ),
-            ),
-            if (ratio != null)
-              WaxSealBadge(
-                label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
-                  'ratio': ratio.toStringAsFixed(1),
-                }),
-                status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
-              ),
-          ],
-        ),
-        if (_hexInvalid)
-          QuillInlineError(
-            message: l10n.t(L10nKey.settingsAppearanceInvalidHexColor),
           ),
-      ],
-    );
+          SizedBox(
+            width: 112,
+            child: QuillInput(
+              controller: _hexCtrl,
+              focusNode: _hexFocus,
+              placeholder: l10n.t(L10nKey.placeholderHexColor),
+              semanticsLabel: l10n.t(L10nKey.settingsAppearanceHexColorLabel),
+              hasError: _hexInvalid,
+              maxLines: 1,
+              compact: true,
+              submitOnEnter: false,
+              textDirection: TextDirection.ltr,
+              onChanged: _onHexInputChanged,
+              onSubmitted: _onHexInputSubmitted,
+            ),
+          ),
+          if (ratio != null)
+            WaxSealBadge(
+              label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
+                'ratio': ratio.toStringAsFixed(1),
+              }),
+              status: ratio >= 4.5 ? WaxSealStatus.ok : WaxSealStatus.warn,
+            ),
+        ],
+      ),
+      if (_hexInvalid)
+        QuillInlineError(
+          message: l10n.t(L10nKey.settingsAppearanceInvalidHexColor),
+        ),
+    ]);
 
     if (widget.compact) return content;
     return FolioSurface(child: content);

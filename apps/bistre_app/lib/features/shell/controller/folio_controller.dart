@@ -54,6 +54,7 @@ class FolioController extends FolioControllerBase
         FolioChatMixin,
         FolioExtrasMixin,
         FolioLibraryMixin,
+        FolioModelCatalogMixin,
         FolioMediaMixin,
         FolioNavigationMixin,
         FolioRunsMixin,
@@ -72,8 +73,7 @@ class FolioController extends FolioControllerBase
   });
 
   static const Duration searchDebounce = ThreadStore.searchDebounce;
-  static const Duration settingsSaveDebounce =
-      UiPrefsStore.settingsSaveDebounce;
+  static const settingsSaveDebounce = UiPrefsStore.settingsSaveDebounce;
   static const Duration sidebarSaveDebounce = UiPrefsStore.sidebarSaveDebounce;
 
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),

@@ -12,6 +12,7 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/feed/plain_preview.dart';
 import 'assistant_tool_config.dart';
+import 'catalog/folio_model_catalog_mixin.dart';
 import 'folio_controller_base.dart';
 import 'folio_controller_boot.dart';
 import 'folio_controller_models.dart';
@@ -19,9 +20,11 @@ import 'kv_persistence_helper.dart';
 import 'media_voice_store.dart';
 import 'ui_display_prefs.dart';
 
+export 'catalog/folio_model_catalog_mixin.dart';
+
 /// Multi-key vault management, hidden model filters, live catalog fill, export/import,
 /// storage file manager, immediate steering, OS dictation, Live TTS, and Live Voice sessions.
-mixin FolioMediaMixin on FolioControllerBase {
+mixin FolioMediaMixin on FolioControllerBase, FolioModelCatalogMixin {
   /// The last update error: shown only in Updates, never in the chat composer.
   String? get lastOtaDiagnostic => catalog.lastOtaDiagnostic;
   String? get lastOtaDetail => catalog.lastOtaDetail;
@@ -92,93 +95,6 @@ mixin FolioMediaMixin on FolioControllerBase {
     return saveProviderApiKey(providerId, existing.join('\n'));
   }
 
-  // --- Persisted Fetched Models Cache (format v1, rebuilt on mismatch) ---
-
-  static const int _kCachedModelsFormatVersion = 1;
-
-  Future<void> loadCachedModelsForProviders() async {
-    final ids = [
-      for (final p in catalog.providers)
-        if (!catalog.modelsByProvider.containsKey(p.id)) p.id,
-    ];
-    if (ids.isEmpty) return;
-    var loaded = false;
-    await runBoundedConcurrency<String>(ids, (id) async {
-      if (!session.disposed && await _loadCachedModelsEntry(id)) loaded = true;
-    });
-    if (loaded && !session.disposed) notify(StoreMask.catalog);
-  }
-
-  Future<void> ensureCachedModelsLoaded(String providerId) async {
-    if (await _loadCachedModelsEntry(providerId) && !session.disposed)
-      notify(StoreMask.catalog);
-  }
-
-  Future<bool> _loadCachedModelsEntry(String providerId) async {
-    if (catalog.modelsByProvider.containsKey(providerId)) return false;
-    return runNonFatal('cached_models_load', () async {
-      final raw = await gateway.getKvMeta('provider.cached_models:$providerId');
-      final dec = decodeKvJsonMap(raw);
-      if (dec == null ||
-          dec['v'] != _kCachedModelsFormatVersion ||
-          dec['models'] is! List<Object?>)
-        return false;
-      final list = <EngineProviderModel>[
-        for (final item in dec['models']! as List<Object?>)
-          if (item case {'id': final String rawId})
-            if (rawId.trim() case final id when id.isNotEmpty)
-              EngineProviderModel(
-                id: id,
-                displayName: switch ((item['displayName'] as String?)?.trim()) {
-                  final dn? when dn.isNotEmpty => dn,
-                  _ => id,
-                },
-              ),
-      ];
-      if (list.isEmpty || session.disposed) return false;
-      catalog.modelsByProvider[providerId] = list;
-      return true;
-    }, false);
-  }
-
-  Future<void> saveCachedModels(String id, List<EngineProviderModel> models) =>
-      nonFatalVoid(
-        'cached_models_save',
-        () => gateway.setKvMeta(
-          'provider.cached_models:$id',
-          jsonEncode({
-            'v': _kCachedModelsFormatVersion,
-            'models': [
-              for (final m in models)
-                {'id': m.id, 'displayName': m.displayName},
-            ],
-          }),
-        ),
-      );
-
-  Future<void> removeModelForProvider(String providerId, String modelId) async {
-    final current = List<EngineProviderModel>.of(
-      catalog.modelsByProvider[providerId] ?? const <EngineProviderModel>[],
-    )..removeWhere((m) => m.id == modelId);
-    catalog.modelsByProvider[providerId] = current;
-    await saveCachedModels(providerId, current);
-    notify(StoreMask.catalog);
-  }
-
-  // --- Live Catalog Lookup ---
-
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
-    String providerId,
-    String modelId,
-  ) => runNonFatal('lookup_model_catalog_info', () async {
-    var info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-    if (info == null) {
-      await gateway.refreshPrices();
-      info = await gateway.lookupModelCatalogInfo(providerId, modelId);
-    }
-    return info;
-  }, null);
-
   // --- Export / Import & Storage File Manager ---
 
   Future<bool> exportCurrentThreadToFile(
@@ -240,6 +156,7 @@ mixin FolioMediaMixin on FolioControllerBase {
     if (rawUi != null && rawUi.trim().isNotEmpty)
       prefs.applyUiPrefsJson(rawUi, (e) => noteNonFatal('ui_prefs_reload', e));
     await loadExtendedKvPrefs();
+    await loadModelPickerPrefs(force: true);
     await loadAgentWorkspaceConfig();
     await loadAllAssistantTools();
     await refreshLibrary();

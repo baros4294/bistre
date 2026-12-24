@@ -336,14 +336,10 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     return ScrollEdgeFade.singleChild(
       fadeColor: BistreTheme.of(context).bgElevated,
       padding: BistreSpacing.symV(4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < filtered.length; i++)
-            _buildRow(context, l10n, filtered[i], i, i == safeIdx),
-        ],
-      ),
+      child: bistreColumn([
+        for (var i = 0; i < filtered.length; i++)
+          _buildRow(context, l10n, filtered[i], i, i == safeIdx),
+      ]),
     );
   }
 

@@ -130,9 +130,7 @@ class _EngravedVectorPictureState extends State<EngravedVectorPicture> {
               ),
             ),
     );
-    if (widget.semanticsLabel.isEmpty) {
-      return ExcludeSemantics(child: vector);
-    }
+    if (widget.semanticsLabel.isEmpty) return ExcludeSemantics(child: vector);
     return Semantics(image: true, label: widget.semanticsLabel, child: vector);
   }
 }

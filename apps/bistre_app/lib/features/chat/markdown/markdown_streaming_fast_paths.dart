@@ -121,9 +121,7 @@ class IncrementalMarkdownParser {
   /// Full-string update entry point with mid-document edit fallback and CRLF split guard.
   List<MdSpanBlock> update(String text) {
     final prev = _prevFullText();
-    if (identical(text, prev) || text == prev) {
-      return _lastAllBlocks;
-    }
+    if (identical(text, prev) || text == prev) return _lastAllBlocks;
     _streamId = null;
     _streamVersion = -1;
     _streamLength = text.length;

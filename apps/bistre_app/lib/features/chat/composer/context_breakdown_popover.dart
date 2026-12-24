@@ -116,24 +116,22 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _focus,
-      onKeyEvent: _onKey,
-      child: FolioFadeSlide(
-        key: ValueKey<bool>(_mcpPage),
-        beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
-        child: _mcpPage
-            ? buildContextMcpPage(
-                context,
-                widget.breakdown,
-                () => _setPage(false),
-                onToggleTool: widget.onToggleMcpTool,
-              )
-            : _buildMain(),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Focus(
+    focusNode: _focus,
+    onKeyEvent: _onKey,
+    child: FolioFadeSlide(
+      key: ValueKey<bool>(_mcpPage),
+      beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
+      child: _mcpPage
+          ? buildContextMcpPage(
+              context,
+              widget.breakdown,
+              () => _setPage(false),
+              onToggleTool: widget.onToggleMcpTool,
+            )
+          : _buildMain(),
+    ),
+  );
 
   Widget _buildMain() {
     final theme = BistreTheme.of(context),
@@ -197,111 +195,96 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     ];
     final title = BistrePanelHeader(title: tr(L10nKey.chatContextTitle));
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (limit != null && limit > 0)
-          LabelControlLayout(
-            gap: 8,
-            stackGap: 2,
-            minLabelWidth: 140,
-            label: title,
-            control: InkText.label(
-              formatContextPercent(
-                l10n,
-                L10nKey.chatContextPercentUsed,
-                used,
-                limit,
-              ),
-              color: theme.accentBrass,
-              tabularFigures: true,
+    return bistreColumn([
+      if (limit != null && limit > 0)
+        LabelControlLayout(
+          gap: 8,
+          stackGap: 2,
+          minLabelWidth: 140,
+          label: title,
+          control: InkText.label(
+            formatContextPercent(
+              l10n,
+              L10nKey.chatContextPercentUsed,
+              used,
+              limit,
             ),
-          )
-        else
-          title,
-        const SizedBox(height: BistreSpacing.s8),
-        bistrePanel(
-          theme.bgSurface,
-          radius: BistreRadius.tiny,
-          border: theme.borderControl,
-          child: ClipRRect(
-            borderRadius: BistreRadius.tiny,
-            child: SizedBox(
-              height: 8,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final r in bar)
-                    if (r.$1 > 0)
-                      Expanded(
-                        flex: math.max(1, r.$1 * 1000 ~/ barTotal),
-                        child: ColoredBox(color: r.$2),
-                      ),
-                ],
-              ),
-            ),
+            color: theme.accentBrass,
+            tabularFigures: true,
           ),
-        ),
-        const SizedBox(height: 4),
-        InkText.caption(
-          l10n.joinMeta([
-            limit == null
-                ? _tokensLabel(l10n, used)
-                : tr(L10nKey.chatContextGaugeOfLimit, {
-                    'used': l10n.compactCount(used),
-                    'limit': l10n.compactCount(limit),
-                  }),
-            if (b.promptCacheHitPct case final hitPct?)
-              tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
-          ]),
-          tabularFigures: true,
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-        LayoutBuilder(
-          builder: (ctx, c) {
-            final lo = _measureRows(
-              ctx,
-              theme,
-              [...primary, ...deferred],
-              c.maxWidth,
-              hasDrill,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
+        )
+      else
+        title,
+      const SizedBox(height: BistreSpacing.s8),
+      bistrePanel(
+        theme.bgSurface,
+        radius: BistreRadius.tiny,
+        border: theme.borderControl,
+        child: ClipRRect(
+          borderRadius: BistreRadius.tiny,
+          child: SizedBox(
+            height: 8,
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final r in primary)
-                  _buildRow(theme, l10n, r, lo, hasDrill),
-                if (deferred.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  const FolioDivider(),
-                  const SizedBox(height: 6),
-                  InkText.caption(
-                    tr(L10nKey.chatContextNotSent),
-                    isHeader: true,
-                  ),
-                  for (final r in deferred)
-                    _buildRow(theme, l10n, r, lo, hasDrill),
-                ],
+                for (final r in bar)
+                  if (r.$1 > 0)
+                    Expanded(
+                      flex: math.max(1, r.$1 * 1000 ~/ barTotal),
+                      child: ColoredBox(color: r.$2),
+                    ),
               ],
-            );
-          },
-        ),
-        if (widget.skillsState.isNotEmpty)
-          buildContextNotSentSkillsSection(context, widget.skillsState),
-        if (widget.uploadedFilesCount > 0)
-          BistreSpacing.symV(3).pad(
-            InkText.caption(
-              tr(L10nKey.chatContextFiles, {
-                'count': widget.uploadedFilesCount,
-              }),
             ),
           ),
-        const SizedBox(height: BistreSpacing.s8),
-        ..._buildFooter(l10n, b),
-      ],
-    );
+        ),
+      ),
+      const SizedBox(height: 4),
+      InkText.caption(
+        l10n.joinMeta([
+          limit == null
+              ? _tokensLabel(l10n, used)
+              : tr(L10nKey.chatContextGaugeOfLimit, {
+                  'used': l10n.compactCount(used),
+                  'limit': l10n.compactCount(limit),
+                }),
+          if (b.promptCacheHitPct case final hitPct?)
+            tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
+        ]),
+        tabularFigures: true,
+      ),
+      const SizedBox(height: BistreSpacing.s8),
+      LayoutBuilder(
+        builder: (ctx, c) {
+          final lo = _measureRows(
+            ctx,
+            theme,
+            [...primary, ...deferred],
+            c.maxWidth,
+            hasDrill,
+          );
+          return bistreColumn([
+            for (final r in primary) _buildRow(theme, l10n, r, lo, hasDrill),
+            if (deferred.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const FolioDivider(),
+              const SizedBox(height: 6),
+              InkText.caption(tr(L10nKey.chatContextNotSent), isHeader: true),
+              for (final r in deferred) _buildRow(theme, l10n, r, lo, hasDrill),
+            ],
+          ]);
+        },
+      ),
+      if (widget.skillsState.isNotEmpty)
+        buildContextNotSentSkillsSection(context, widget.skillsState),
+      if (widget.uploadedFilesCount > 0)
+        BistreSpacing.symV(3).pad(
+          InkText.caption(
+            tr(L10nKey.chatContextFiles, {'count': widget.uploadedFilesCount}),
+          ),
+        ),
+      const SizedBox(height: BistreSpacing.s8),
+      ..._buildFooter(l10n, b),
+    ]);
   }
 
   _RowLayout _measureRows(

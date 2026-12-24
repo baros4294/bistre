@@ -192,7 +192,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         gw.kvMeta['provider.cached_models:prov-$i'] = jsonEncode(
           <String, Object?>{
-            'v': 1,
+            'v': kCachedModelsFormatVersion,
             'models': <Map<String, String>>[
               <String, String>{
                 'id': 'test-chat-model-$i',

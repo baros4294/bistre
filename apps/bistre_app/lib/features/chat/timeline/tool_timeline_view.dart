@@ -304,11 +304,10 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                   .align(AlignmentDirectional.centerEnd),
             SizedBox(
               height: viewportHeight,
-              child: DecoratedBox(
-                decoration: bistreBox(
-                  color: theme.bgCanvas,
-                  borderColor: theme.borderHairline,
-                ),
+              child: bistrePanel(
+                theme.bgCanvas,
+                radius: BistreRadius.control,
+                border: theme.borderHairline,
                 // Diffs are source code: always left-to-right, even in RTL chats.
                 child: Directionality(
                   textDirection: TextDirection.ltr,

@@ -215,15 +215,14 @@ Widget _buildSyntaxThemeRow(
       theme.codeCardSurface,
       radius: BistreRadius.control,
       border: theme.borderHairline,
-      child: (const EdgeInsetsDirectional.all(10)).pad(
-        Text.rich(
-          highlightCodeSpans(
-            _kCodeSample,
-            theme,
-            syntaxThemeIdOverride: activeSyntaxId,
-          ),
-          textDirection: TextDirection.ltr,
+      padding: const EdgeInsetsDirectional.all(10),
+      child: Text.rich(
+        highlightCodeSpans(
+          _kCodeSample,
+          theme,
+          syntaxThemeIdOverride: activeSyntaxId,
         ),
+        textDirection: TextDirection.ltr,
       ),
     ),
   );

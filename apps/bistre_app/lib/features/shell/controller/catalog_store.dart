@@ -1,9 +1,48 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../bridge/bistre_engine.dart';
 import 'assistant_tool_config.dart';
 import 'folio_controller_models.dart';
 import 'stores/catalog_pending_deletes.dart';
+
+/// Pair identifying a specific model served by a specific provider.
+typedef CatalogModelRef = ({String providerId, String modelId});
+
+/// Persisted format version for `provider.cached_models:<id>` (`kv_meta`).
+const int kCachedModelsFormatVersion = 2;
+
+/// Maximum number of recently used models retained in `settings.recent_models`.
+const int kMaxRecentModels = 5;
+
+/// `kv_meta` key storing pinned favorite `(provider_id, model_id)` pairs (exported in SettingsBundleV2).
+const String kFavoriteModelsKvKey = 'settings.favorite_models';
+
+/// `kv_meta` key storing bounded MRU recent `(provider_id, model_id)` pairs.
+const String kRecentModelsKvKey = 'settings.recent_models';
+
+/// Parses a JSON array of `{"provider_id": ..., "model_id": ...}` entries.
+List<CatalogModelRef> parseCatalogModelRefsJson(String? raw, {int? limit}) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  final decoded = jsonDecode(raw);
+  if (decoded is! List<Object?>) return const [];
+  final seen = <String>{}, out = <CatalogModelRef>[];
+  for (final item in decoded) {
+    if (item case {'provider_id': final String p, 'model_id': final String m}) {
+      final pid = p.trim(), mid = m.trim();
+      if (pid.isEmpty || mid.isEmpty || !seen.add('$pid\u0000$mid')) continue;
+      out.add((providerId: pid, modelId: mid));
+      if (limit != null && out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
+/// Encodes [refs] into the `kv_meta` JSON wire format shared with Rust core.
+String encodeCatalogModelRefsJson(List<CatalogModelRef> refs) => jsonEncode([
+  for (final r in refs) {'provider_id': r.providerId, 'model_id': r.modelId},
+]);
 
 /// Standalone store for providers, models, assistants, projects, OTA updates,
 /// storage stats, wallet totals, library/skills/presets, MCP, memory, and cron jobs.
@@ -12,6 +51,27 @@ class CatalogStore extends ChangeNotifier {
   final Map<String, List<EngineProviderModel>> modelsByProvider =
       <String, List<EngineProviderModel>>{};
   String? loadingModelsProviderId;
+  List<CatalogModelRef> favoriteModels = const [];
+  List<CatalogModelRef> recentModels = const [];
+  bool modelPickerPrefsLoaded = false;
+
+  bool isFavoriteModel(String providerId, String modelId) => favoriteModels.any(
+    (r) => r.providerId == providerId && r.modelId == modelId,
+  );
+
+  bool pruneProviderModelPrefs(String providerId) {
+    List<CatalogModelRef> drop(List<CatalogModelRef> refs) =>
+        refs.where((r) => r.providerId != providerId).toList(growable: false);
+    final nextFav = drop(favoriteModels), nextRec = drop(recentModels);
+    final changed =
+        nextFav.length != favoriteModels.length ||
+        nextRec.length != recentModels.length;
+    if (changed) {
+      favoriteModels = nextFav;
+      recentModels = nextRec;
+    }
+    return changed;
+  }
 
   List<EngineAssistant> assistants = const [];
   String activeAssistantId = 'default_assistant';

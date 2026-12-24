@@ -46,9 +46,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
 
   int _currentBaselineMicros() {
     final ctrl = widget.controller;
-    if (widget.isChatCap) {
-      return ctrl.activeChatSpendLimitMicros ?? 0;
-    }
+    if (widget.isChatCap) return ctrl.activeChatSpendLimitMicros ?? 0;
     return math.max(
       ctrl.settings.walletDailyCeilingMicros ?? 0,
       ctrl.walletDailySpendMicros,

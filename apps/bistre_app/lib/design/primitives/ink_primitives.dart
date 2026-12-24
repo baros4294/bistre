@@ -417,23 +417,22 @@ class WaxSealBadge extends StatelessWidget {
         theme.bgSurface,
         radius: BistreRadius.full,
         border: accent,
-        child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: BistreSpacing.s8,
-            children: [
-              CustomPaint(
-                size: const Size.square(10),
-                painter: SealGlyphPainter(color: accent, status: status),
-              ),
-              InkText.caption(
-                label,
-                color: accent,
-                singleLine: true,
-                tabularFigures: tabularFigures,
-              ).flexible,
-            ],
-          ),
+        padding: BistreSpacing.xy(BistreSpacing.s12, 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: BistreSpacing.s8,
+          children: [
+            CustomPaint(
+              size: const Size.square(10),
+              painter: SealGlyphPainter(color: accent, status: status),
+            ),
+            InkText.caption(
+              label,
+              color: accent,
+              singleLine: true,
+              tabularFigures: tabularFigures,
+            ).flexible,
+          ],
         ),
       ),
     );
@@ -682,12 +681,13 @@ class _QuillInputState extends State<QuillInput>
             ? theme.statusErr
             : (_focused ? theme.accentBrass : theme.borderControl),
         borderWidth: _focused ? 1.8 : 1,
-        child: BistreSpacing.only(
+        padding: BistreSpacing.only(
           s: BistreSpacing.s12,
           e: trailing == null ? BistreSpacing.s12 : BistreSpacing.s4,
           t: vPad,
           b: vPad,
-        ).pad(surface),
+        ),
+        child: surface,
       );
     } else if (_focused && widget.showFocusBorder) {
       surface = buildQuillFramelessFocusBorder(surface, theme.accentBrass);
@@ -701,14 +701,7 @@ class _QuillInputState extends State<QuillInput>
       child: surface,
     );
     if (err == null || err.isEmpty) return field;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        field,
-        QuillInlineError(message: err),
-      ],
-    );
+    return bistreColumn([field, QuillInlineError(message: err)]);
   }
 }
 

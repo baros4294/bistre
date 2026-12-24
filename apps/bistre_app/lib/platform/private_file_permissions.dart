@@ -13,9 +13,7 @@ bool restrictPathOwnerOnlySync(String path, {required bool isDir}) {
   if (Platform.isLinux || Platform.isAndroid || Platform.isMacOS) {
     return _restrictPosixModeSync(path, isDir ? 0x1C0 : 0x180);
   }
-  if (Platform.isWindows) {
-    return _restrictWindowsDaclSync(path, isDir: isDir);
-  }
+  if (Platform.isWindows) return _restrictWindowsDaclSync(path, isDir: isDir);
   return false;
 }
 

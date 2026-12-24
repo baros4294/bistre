@@ -94,32 +94,28 @@ class PaletteModalFrame extends StatelessWidget {
                     tone: FolioTone.elevated,
                     padding: EdgeInsetsDirectional.zero,
                     borderRadius: BistreRadius.r14,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildSearchHeader(),
+                    child: bistreColumn([
+                      _buildSearchHeader(),
+                      const FolioDivider(),
+                      ...children,
+                      if (!isTouchPlatform) ...[
                         const FolioDivider(),
-                        ...children,
-                        if (!isTouchPlatform) ...[
-                          const FolioDivider(),
-                          ColoredBox(
-                            color: theme.bgSurface,
-                            child: BistreSpacing.xy(14, 7).pad(
-                              Row(
-                                spacing: 10,
-                                children: [
-                                  buildPaletteKeycaps(theme, '↑+↓'),
-                                  buildPaletteKeycaps(theme, 'Enter'),
-                                  const Spacer(),
-                                  buildPaletteKeycaps(theme, 'Esc'),
-                                ],
-                              ),
+                        ColoredBox(
+                          color: theme.bgSurface,
+                          child: BistreSpacing.xy(14, 7).pad(
+                            Row(
+                              spacing: 10,
+                              children: [
+                                buildPaletteKeycaps(theme, '↑+↓'),
+                                buildPaletteKeycaps(theme, 'Enter'),
+                                const Spacer(),
+                                buildPaletteKeycaps(theme, 'Esc'),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ]),
                   ),
                 ),
               ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
@@ -142,8 +138,11 @@ Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
               theme.bgSurface,
               radius: BistreRadius.chip,
               border: theme.borderHairline,
-              child: BistreSpacing.xy(6, 2).pad(
-                InkText(k, role: InkTextRole.kbdKey, color: theme.inkMuted),
+              padding: BistreSpacing.xy(6, 2),
+              child: InkText(
+                k,
+                role: InkTextRole.kbdKey,
+                color: theme.inkMuted,
               ),
             ),
         ],

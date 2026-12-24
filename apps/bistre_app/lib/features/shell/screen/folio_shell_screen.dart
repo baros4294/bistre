@@ -450,20 +450,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final mainArea = BistreScaffold(
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (context, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(
-              theme,
-              l10n,
-              ctrl,
-              isWide: isWide,
-              canDockInspector: canDockInspector,
-            ),
-            buildFolioShellBanners(theme, l10n, ctrl),
-          ],
-        ),
+        builder: (context, _) => bistreColumn([
+          _buildHeader(
+            theme,
+            l10n,
+            ctrl,
+            isWide: isWide,
+            canDockInspector: canDockInspector,
+          ),
+          buildFolioShellBanners(theme, l10n, ctrl),
+        ]),
       ),
       body: panes,
       footer: const SizedBox.shrink(),
@@ -641,79 +637,69 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
 
     return BistreSpacing.xy(16, 8).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LayoutBuilder(
-            builder: (context, c) {
-              final scale = textScaleOf(context),
-                  stack =
-                      scale >= kHeaderStackTextScale &&
-                      c.maxWidth / scale < 600;
-              final leadingRow = SidebarDockSlideFollower(
-                leadingFactor: 1.0,
-                child: Row(
-                  crossAxisAlignment: stack
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.center,
-                  spacing: 8,
-                  children: [
-                    sidebarBtn,
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        HeaderTitleRow(active: active, controller: ctrl),
-                        if (modelSubtitle != null) modelTrigger(stack),
-                      ],
-                    ).exp,
-                  ],
-                ),
-              );
-              return ValueListenableBuilder(
-                valueListenable: ctrl.sidebarOpenNotifier,
-                builder: (_, sidebarOpen, _) {
-                  final trailing = ChatHeaderActions(
-                    controller: ctrl,
-                    isWide: isWide,
-                    canDockInspector: canDockInspector,
-                    sidebarOpen: sidebarOpen,
-                    stacked: stack,
-                    onToggleSearch: _toggleSearch,
-                  );
-                  return stack
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 4,
-                          children: [leadingRow, trailing],
-                        )
-                      : Row(spacing: 8, children: [leadingRow.exp, trailing]);
-                },
-              );
-            },
-          ),
-          if (isWide) ...[
-            const SizedBox(height: 4),
-            ChatTabStrip(controller: ctrl),
-          ],
-          if (ctrl.searchPanelOpen)
-            BistreSpacing.only(t: 8).pad(
-              FolioFadeSlide(
-                beginOffset: const Offset(0, -0.15),
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: InlineFindBar(
+      bistreColumn([
+        LayoutBuilder(
+          builder: (context, c) {
+            final scale = textScaleOf(context),
+                stack =
+                    scale >= kHeaderStackTextScale && c.maxWidth / scale < 600;
+            final leadingRow = SidebarDockSlideFollower(
+              leadingFactor: 1.0,
+              child: Row(
+                crossAxisAlignment: stack
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                spacing: 8,
+                children: [
+                  sidebarBtn,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HeaderTitleRow(active: active, controller: ctrl),
+                      if (modelSubtitle != null) modelTrigger(stack),
+                    ],
+                  ).exp,
+                ],
+              ),
+            );
+            return ValueListenableBuilder(
+              valueListenable: ctrl.sidebarOpenNotifier,
+              builder: (_, sidebarOpen, _) {
+                final trailing = ChatHeaderActions(
                   controller: ctrl,
-                  textController: _searchController,
-                  focusNode: _searchFocus,
-                  onClose: _toggleSearch,
-                  onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
-                ),
+                  isWide: isWide,
+                  canDockInspector: canDockInspector,
+                  sidebarOpen: sidebarOpen,
+                  stacked: stack,
+                  onToggleSearch: _toggleSearch,
+                );
+                return stack
+                    ? bistreColumn([leadingRow, trailing], spacing: 4)
+                    : Row(spacing: 8, children: [leadingRow.exp, trailing]);
+              },
+            );
+          },
+        ),
+        if (isWide) ...[
+          const SizedBox(height: 4),
+          ChatTabStrip(controller: ctrl),
+        ],
+        if (ctrl.searchPanelOpen)
+          BistreSpacing.only(t: 8).pad(
+            FolioFadeSlide(
+              beginOffset: const Offset(0, -0.15),
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: InlineFindBar(
+                controller: ctrl,
+                textController: _searchController,
+                focusNode: _searchFocus,
+                onClose: _toggleSearch,
+                onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
               ),
             ),
-        ],
-      ),
+          ),
+      ]),
     );
   }
 }

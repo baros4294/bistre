@@ -298,9 +298,7 @@ class SafeSvgPreviewPainter extends CustomPainter {
             '#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}';
         return BistreAccentOption.tryParseHex(expanded) ?? fallback;
       }
-      if (hex.length == 6) {
-        return BistreAccentOption.tryParseHex(s) ?? fallback;
-      }
+      if (hex.length == 6) return BistreAccentOption.tryParseHex(s) ?? fallback;
     }
     return fallback;
   }

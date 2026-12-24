@@ -34,15 +34,11 @@ class BistreSelectionControls extends TextSelectionControls
         dimension: _handleHitSize,
         child: const EdgeInsetsDirectional.only(top: 4)
             .pad(
-              SizedBox.square(
-                dimension: _handleDotSize,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.accentWax,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: theme.bgElevated, width: 1.5),
-                  ),
-                ),
+              bistreDot(
+                theme.accentWax,
+                _handleDotSize,
+                border: theme.bgElevated,
+                borderWidth: 1.5,
               ),
             )
             .align(Alignment.topCenter),

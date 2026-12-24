@@ -76,14 +76,7 @@ class FloatingVoicePill extends StatelessWidget {
               reduceMotionOverride: ctrl.reduceMotionOverride,
             )
           else
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: hasError ? theme.statusErr : theme.inkMuted,
-                shape: BoxShape.circle,
-              ),
-            ),
+            bistreDot(hasError ? theme.statusErr : theme.inkMuted, 7),
           const SizedBox(width: BistreSpacing.s8),
           Flexible(
             flex: 2,

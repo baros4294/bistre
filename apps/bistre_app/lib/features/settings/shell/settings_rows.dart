@@ -309,8 +309,8 @@ class SettingsNoticeBox extends StatelessWidget {
         theme.bgSurface,
         radius: BistreRadius.card,
         border: accent.withValues(alpha: isError ? 0.45 : 0.55),
-        child: EdgeInsetsDirectional.all(isError ? 12 : 10)
-            .pad(child ?? InkText.caption(message!, color: accent)),
+        padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
+        child: child ?? InkText.caption(message!, color: accent),
       ),
     );
   }

@@ -2821,6 +2821,48 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "chat.model.cap.audio": {
+      "message": "Audio",
+      "context": "Compact capability badge for models that read or generate audio",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.image": {
+      "message": "Image",
+      "context": "Compact capability badge for models that generate images",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.pdf": {
+      "message": "PDF",
+      "context": "Compact capability badge for models that natively read PDF files",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
+    },
+    "chat.model.cap.reasoning": {
+      "message": "Thinking",
+      "context": "Compact capability badge for thinking/reasoning models",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "chat.model.cap.video": {
+      "message": "Video",
+      "context": "Compact capability badge for models that read or generate video",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "chat.model.cap.vision": {
+      "message": "Vision",
+      "context": "Compact capability badge for models that accept image inputs",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "chat.model.no_matches": {
       "message": "No models match \"{query}\"",
       "context": "Empty state when model picker filter has no matching models",
@@ -2833,11 +2875,44 @@
         }
       }
     },
+    "chat.model.pin": {
+      "message": "Pin {model}",
+      "context": "Accessible label for pinning a model to Favorites in the model picker",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
+        }
+      }
+    },
     "chat.model.refresh": {
       "message": "Refresh models",
       "context": "Inline button in the model picker to reload models for the active or filtered provider",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.model.section.all": {
+      "message": "All models",
+      "context": "Section header for the remaining models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.model.section.favorites": {
+      "message": "Favorites",
+      "context": "Section header for pinned favorite models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.model.section.recent": {
+      "message": "Recent",
+      "context": "Section header for recently used models in the model picker",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "chat.model.stored": {
@@ -2855,6 +2930,18 @@
       "placeholders": {
         "count": {
           "type": "int"
+        }
+      }
+    },
+    "chat.model.unpin": {
+      "message": "Unpin {model}",
+      "context": "Accessible label for removing a model from Favorites in the model picker",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "test-chat-model"
         }
       }
     },

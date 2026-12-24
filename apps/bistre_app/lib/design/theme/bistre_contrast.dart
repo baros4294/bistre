@@ -64,9 +64,7 @@ abstract final class BistreContrast {
     const black = 0xFF000000;
     final lightRatio = contrastRatio(warmIvory, bgArgb);
     final darkRatio = contrastRatio(warmInk, bgArgb);
-    if (lightRatio >= darkRatio) {
-      return lightRatio >= 4.5 ? warmIvory : white;
-    }
+    if (lightRatio >= darkRatio) return lightRatio >= 4.5 ? warmIvory : white;
     return darkRatio >= 4.5 ? warmInk : black;
   }
 

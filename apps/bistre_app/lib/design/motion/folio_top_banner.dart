@@ -55,47 +55,43 @@ class FolioTopBanner extends StatelessWidget {
         liveRegion: true,
         child: ColoredBox(
           color: theme.bgSurface,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              (const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6)).pad(
-                Row(
-                  children: [
-                    BistreIcon(icon, size: 15, color: accent),
-                    const SizedBox(width: 10),
-                    (hasAction
-                            ? LabelControlLayout(
-                                gap: 10,
-                                stackGap: 6,
-                                minLabelWidth: 140,
-                                label: msg,
-                                control: EngravedButton(
-                                  label: actionLabel!,
-                                  primary: actionPrimary,
-                                  compact: true,
-                                  onPressed: actionEnabled ? onAction : null,
-                                ),
-                              )
-                            : msg)
-                        .exp,
-                    if (onDismiss != null) ...[
-                      const SizedBox(width: 6),
-                      bistreCloseButton(dismissLabel ?? message, onDismiss),
-                    ],
+          child: bistreColumn([
+            (const EdgeInsetsDirectional.fromSTEB(16, 6, 12, 6)).pad(
+              Row(
+                children: [
+                  BistreIcon(icon, size: 15, color: accent),
+                  const SizedBox(width: 10),
+                  (hasAction
+                          ? LabelControlLayout(
+                              gap: 10,
+                              stackGap: 6,
+                              minLabelWidth: 140,
+                              label: msg,
+                              control: EngravedButton(
+                                label: actionLabel!,
+                                primary: actionPrimary,
+                                compact: true,
+                                onPressed: actionEnabled ? onAction : null,
+                              ),
+                            )
+                          : msg)
+                      .exp,
+                  if (onDismiss != null) ...[
+                    const SizedBox(width: 6),
+                    bistreCloseButton(dismissLabel ?? message, onDismiss),
                   ],
-                ),
+                ],
               ),
-              if (progress != null)
-                FolioProgressBar(
-                  progress: progress,
-                  color: accent,
-                  reduceMotionOverride: reduceMotionOverride,
-                )
-              else
-                const FolioDivider(),
-            ],
-          ),
+            ),
+            if (progress != null)
+              FolioProgressBar(
+                progress: progress,
+                color: accent,
+                reduceMotionOverride: reduceMotionOverride,
+              )
+            else
+              const FolioDivider(),
+          ]),
         ),
       ),
     );

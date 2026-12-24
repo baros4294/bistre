@@ -239,23 +239,20 @@ class _MdDetailsCardState extends State<MdDetailsCard> {
               onTap: _toggle,
               builder: (_, hovered, _) => bistrePanel(
                 hovered ? theme.hoverTint : null,
-                child: BistreSpacing.steb(12, 8, 12, 8).pad(
-                  Row(
-                    spacing: 8,
-                    children: [
-                      (_open
-                              ? BistreUiIcon.chevronDown
-                              : BistreUiIcon.chevronEnd)
-                          .glyph(13, theme.inkSecondary),
-                      InlineRichText(
-                        text: label,
-                        baseStyle: BistreTypography.labelStrong(
-                          theme.inkPrimary,
-                          config: theme.typography,
-                        ),
-                      ).exp,
-                    ],
-                  ),
+                padding: BistreSpacing.steb(12, 8, 12, 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    (_open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd)
+                        .glyph(13, theme.inkSecondary),
+                    InlineRichText(
+                      text: label,
+                      baseStyle: BistreTypography.labelStrong(
+                        theme.inkPrimary,
+                        config: theme.typography,
+                      ),
+                    ).exp,
+                  ],
                 ),
               ),
             ),

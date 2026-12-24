@@ -163,15 +163,13 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return FocusScope(
-      node: _scope,
-      autofocus: widget.autofocus,
-      onKeyEvent: _handleKey,
-      child: FocusTraversalGroup(
-        policy: OrderedTraversalPolicy(),
-        child: widget.child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FocusScope(
+    node: _scope,
+    autofocus: widget.autofocus,
+    onKeyEvent: _handleKey,
+    child: FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: widget.child,
+    ),
+  );
 }

@@ -63,24 +63,22 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
     );
   }
 
-  Widget _buildPopover(BuildContext context) {
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      link: _link,
-      onDismiss: _popover.hide,
-      preferredWidth: 360,
-      preferredMaxHeight: MediaQuery.sizeOf(context).height * 0.65,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      child: ScrollEdgeFade(
-        child: MediaOptionsPopoverBody(
-          info: widget.info,
-          value: widget.value,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          onChanged: widget.onChanged,
-        ),
+  Widget _buildPopover(BuildContext context) => BistreAnchoredPopover(
+    anchorContext: this.context,
+    link: _link,
+    onDismiss: _popover.hide,
+    preferredWidth: 360,
+    preferredMaxHeight: MediaQuery.sizeOf(context).height * 0.65,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    child: ScrollEdgeFade(
+      child: MediaOptionsPopoverBody(
+        info: widget.info,
+        value: widget.value,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        onChanged: widget.onChanged,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// A frame drawn at the shape's true proportions inside a 16 px square.
@@ -102,11 +100,11 @@ class MediaShapeGlyph extends StatelessWidget {
         child: SizedBox(
           width: w,
           height: h,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BistreRadius.tiny,
-              border: Border.all(color: theme.inkSecondary, width: 1.2),
-            ),
+          child: bistrePanel(
+            null,
+            radius: BistreRadius.tiny,
+            border: theme.inkSecondary,
+            borderWidth: 1.2,
           ),
         ).centered,
       ),

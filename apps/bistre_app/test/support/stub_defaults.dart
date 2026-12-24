@@ -43,6 +43,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),
   'lookupModelCatalogInfo': _c<EngineModelCatalogInfo?>(kDefaultCatalogInfo),
+  'resolveProviderModelCatalog': _c(const <String, EngineModelCatalogInfo>{}),
   'modelContextTokens': _c<int?>(128000),
   'powerGuardStatus': _c(const EnginePowerGuardStatus()),
   'checkForUpdates': _c(kDefaultUpdateCheck),
