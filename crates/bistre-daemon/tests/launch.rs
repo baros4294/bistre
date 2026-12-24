@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
-use bistre_core::process_util::{desktop_host_command, spawn_contained};
+use bistre_core::process_util::{
+    ContainedStdioConfig, desktop_host_command, spawn_contained, spawn_contained_with_stdio,
+};
 use bistre_protocol::ThreadMode;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -316,7 +318,6 @@ fn production_layout_paths(root: &std::path::Path) -> (PathBuf, PathBuf, &'stati
 /// stray legacy `bistre` or `Bistre\data` directories.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bare_cli_targets_production_data_dir() -> TestResult {
-    use std::process::Stdio;
     use tokio::io::AsyncReadExt;
 
     let root = tempfile::tempdir()?;
@@ -370,9 +371,9 @@ async fn bare_cli_targets_production_data_dir() -> TestResult {
     health_cmd
         .arg("--health-check")
         .env_remove("BISTRE_DATA_DIR")
-        .env(env_key, root.path())
-        .stdout(Stdio::piped());
-    let (mut health_child, _health_guard) = spawn_contained(&mut health_cmd)?;
+        .env(env_key, root.path());
+    let (mut health_child, _health_guard) =
+        spawn_contained_with_stdio(&mut health_cmd, ContainedStdioConfig([false, true, false]))?;
     let mut stdout_buf = String::new();
     health_child
         .stdout
