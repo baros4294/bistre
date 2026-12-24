@@ -57,14 +57,8 @@ const RAW_DEFLATE_ZIP_LFH: [u8; 30] = [
     0x50, 0x4b, 0x03, 0x04, 20, 0, 8, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0,
 ];
-const OFFICE_EXTS: &[&str] = &[
-    "docx", "dotx", "doc", "xlsx", "xls", "pptx", "ppt", "odt", "ods", "odp",
-];
-const TEXT_LIKE_EXTS: &[&str] = &[
-    "txt", "md", "markdown", "csv", "tsv", "json", "xml", "yaml", "yml", "toml", "html", "htm",
-    "css", "js", "ts", "tsx", "jsx", "py", "rs", "dart", "go", "java", "kt", "c", "cpp", "h",
-    "hpp", "sh", "ps1", "sql", "log", "ini", "cfg",
-];
+const OFFICE_EXTS: &str = "docx dotx doc xlsx xls pptx ppt odt ods odp";
+const TEXT_LIKE_EXTS: &str = "txt md markdown csv tsv json xml yaml yml toml html htm css js ts tsx jsx py rs dart go java kt c cpp h hpp sh ps1 sql log ini cfg";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct CachedRemoteRef {
@@ -474,7 +468,9 @@ pub fn is_office_document(mime: &str, name: &str) -> bool {
             m.as_str(),
             "application/msword" | "application/vnd.ms-excel" | "application/vnd.ms-powerpoint"
         )
-        || OFFICE_EXTS.contains(&safe_extension(name).as_str())
+        || OFFICE_EXTS
+            .split_ascii_whitespace()
+            .any(|e| e == safe_extension(name))
 }
 
 /// Returns `true` when the MIME type or extension is a UTF-8 text/code/tabular format.
@@ -485,7 +481,9 @@ pub fn is_text_like(mime: &str, name: &str) -> bool {
             m.as_str(),
             "application/json" | "application/xml" | "application/javascript"
         )
-        || TEXT_LIKE_EXTS.contains(&safe_extension(name).as_str())
+        || TEXT_LIKE_EXTS
+            .split_ascii_whitespace()
+            .any(|e| e == safe_extension(name))
 }
 
 /// Copies a user-selected local file into `<data_dir>/attachments/<blake3>.<ext>` atomically.

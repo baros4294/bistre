@@ -361,7 +361,10 @@ fn parse_staged_secrets(
 pub(super) fn confined_attachment_path(data_dir: &Path, clean_rel: &str) -> BistreResult<PathBuf> {
     let dest = data_dir.join(clean_rel);
     if bistre_crypto::fs_confinement::is_path_reparse_or_symlink(&dest).unwrap_or(false) {
-        return Err(crate::tool_spill::err_path_denied("sync_att_symlink"));
+        return Err(BistreError::with_detail(
+            DiagnosticKey::ToolPathDenied,
+            "sync_att_symlink",
+        ));
     }
     Ok(dest)
 }

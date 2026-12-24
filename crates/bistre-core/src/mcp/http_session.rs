@@ -131,12 +131,7 @@ impl<'a> McpSession<'a> {
             }
             Ok(_) => false,
             Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    detail = err.detail_code.as_deref().unwrap_or_default(),
-                    server = %self.server_id,
-                    "mcp http 401 oauth refresh failed"
-                );
+                crate::events::warn_err(&err, "mcp http 401 oauth refresh failed");
                 false
             }
         }
@@ -433,22 +428,17 @@ impl<'a> McpSession<'a> {
         if self.session_id.is_none() {
             return;
         }
-        let bearer = match self.resolve_bearer().await {
-            Ok(b) => b,
-            Err(err) => {
-                crate::events::debug_err(&err, "mcp session close auth skipped");
-                None
-            }
-        };
+        let bearer = crate::events::ok_or_debug(
+            self.resolve_bearer().await,
+            "mcp session close auth skipped",
+        )
+        .flatten();
         let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
         self.session_id = None;
-        match headers {
-            Ok(h) => {
-                if let Err(err) = self.transport.delete(self.url, h).await {
-                    crate::events::debug_err(&err, "mcp session close failed");
-                }
-            }
-            Err(err) => crate::events::warn_err(&err, "mcp session close skipped"),
+        if let Some(h) = crate::events::ok_or_warn(headers, "mcp session close skipped")
+            && let Err(err) = self.transport.delete(self.url, h).await
+        {
+            crate::events::debug_err(&err, "mcp session close failed");
         }
     }
 

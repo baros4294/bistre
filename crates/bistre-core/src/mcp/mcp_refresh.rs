@@ -70,15 +70,9 @@ pub(crate) fn effective_bearer_token(
     server_id: &str,
     static_bearer: Option<&str>,
 ) -> Option<String> {
-    if let Some(Some(tokens)) = crate::events::ok_or_log(
+    if let Some(Some(tokens)) = crate::events::ok_or_warn(
         crate::mcp::oauth::load_oauth_tokens(vault, server_id),
-        |err| {
-            tracing::warn!(
-                key = err.key.as_key(),
-                server = %server_id,
-                "failed to read mcp oauth token for auth context"
-            );
-        },
+        "failed to read mcp oauth token for auth context",
     ) && !tokens.access_token.trim().is_empty()
     {
         return Some(tokens.access_token);
@@ -195,11 +189,12 @@ pub(crate) fn spawn_refresh(
                     &auth_context(eff.as_deref()),
                 );
             }
-            Err(err) => tracing::warn!(
-                key = err.key.as_key(),
-                server = %server.id,
-                "mcp tool list refresh failed; the cached list stays"
-            ),
+            Err(err) => {
+                crate::events::warn_err(
+                    &err,
+                    "mcp tool list refresh failed; the cached list stays",
+                );
+            }
         }
         lock_or_recover(&REFRESHING, "mcp_refreshing").remove(&server.id);
     });

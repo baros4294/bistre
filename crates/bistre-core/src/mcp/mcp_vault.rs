@@ -246,12 +246,7 @@ pub(crate) fn seal_mcp_server_envs(
             if !kept_pairs.contains(&(old.id.clone(), valid.to_owned()))
                 && let Err(err) = vault.delete(&env_vault_key(&old.id, valid))
             {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    server = %old.id,
-                    env_key = valid,
-                    "failed to delete removed mcp env secret"
-                );
+                crate::events::warn_err(&err, "failed to delete removed mcp env secret");
             }
         }
     }

@@ -436,10 +436,9 @@ pub(crate) fn has_goal_chain_drift(
         Ok(Some(goal)) => goal.updated_at_ms > last_assistant_created_ms,
         Ok(None) => false,
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "goal unreadable during chain drift check; disabling chain fail-closed"
+            crate::events::warn_err(
+                &err,
+                "goal unreadable during chain drift check; disabling chain fail-closed",
             );
             true
         }

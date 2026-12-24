@@ -1,6 +1,6 @@
 //! Pure-Rust timezone, DST transition, and Gregorian calendar helpers for cron scheduling (`D4-7`).
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::platform::civil_date::{civil_from_days, days_from_civil};
 
@@ -51,7 +51,9 @@ impl CronTimezone {
         }
         lookup_iana_dst(&lower)
             .or_else(|| lookup_iana_fixed(&lower))
-            .ok_or_else(|| crate::tool_spill::err_invalid("unknown_timezone"))
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "unknown_timezone")
+            })
     }
 
     fn dst_bounds_utc_minutes(

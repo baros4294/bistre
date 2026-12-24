@@ -74,10 +74,9 @@ pub fn is_persistent_mode(storage: &StorageHandle, thread_id: &str) -> bool {
             _ => {}
         },
         Ok(None) => {}
-        Err(err) => tracing::warn!(
-            key = err.key.as_key(),
-            thread_id,
-            "persistent mode override unreadable; falling back to global setting"
+        Err(err) => crate::events::warn_err(
+            &err,
+            "persistent mode override unreadable; falling back to global setting",
         ),
     }
     load_settings_or_warn(
@@ -307,11 +306,7 @@ fn effective_trust_allows_goal(storage: &StorageHandle, thread_id: &str) -> bool
         }
         Ok(None) => {}
         Err(err) => {
-            tracing::warn!(
-                key = err.key.as_key(),
-                thread_id,
-                "goal trust override unreadable"
-            );
+            crate::events::warn_err(&err, "goal trust override unreadable");
             return false;
         }
     }

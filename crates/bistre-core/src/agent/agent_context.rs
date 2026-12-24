@@ -191,16 +191,11 @@ pub(crate) fn append_agent_prompt_context_with_home(
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
     let tools_on = effective_trust_preset_for_thread(storage, thread_id) != TrustPreset::Off;
-    let roots = match crate::projects::workspace_roots_for(storage, Some(thread_id)) {
-        Ok(roots) => roots,
-        Err(err) => {
-            crate::events::warn_err(
-                &err,
-                "chat folders unreadable; no workspace instructions or skills sent",
-            );
-            Vec::new()
-        }
-    };
+    let roots = crate::events::ok_or_warn(
+        crate::projects::workspace_roots_for(storage, Some(thread_id)),
+        "chat folders unreadable; no workspace instructions or skills sent",
+    )
+    .unwrap_or_default();
     if tools_on {
         append_harness_prompt(mode, &roots, prompt);
     }
@@ -214,30 +209,24 @@ pub(crate) fn append_agent_prompt_context_with_home(
         append_prompt_section(prompt, &skills_section);
     }
 
-    let project_id = resolve_thread_project(storage, thread_id).unwrap_or_else(|err| {
-        crate::events::warn_err(
-            &err,
-            "thread project lookup unavailable for memory prompt context",
-        );
-        None
-    });
+    let project_id = crate::events::ok_or_warn(
+        resolve_thread_project(storage, thread_id),
+        "thread project lookup unavailable for memory prompt context",
+    )
+    .flatten();
     let access = MemoryAccessScope::new(thread_id, project_id.as_deref());
-    match storage.list_memory_entries_scoped(None, &access) {
-        Ok(entries) => {
-            if !entries.is_empty() {
-                let mem = entries
-                    .iter()
-                    .map(|e| format!("- {}: {}", e.key, e.content.trim()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let bounded =
-                    truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
-                append_prompt_section(prompt, &bounded);
-            }
-        }
-        Err(err) => {
-            crate::events::warn_err(&err, "saved memory entries unavailable for prompt context");
-        }
+    if let Some(entries) = crate::events::ok_or_warn(
+        storage.list_memory_entries_scoped(None, &access),
+        "saved memory entries unavailable for prompt context",
+    ) && !entries.is_empty()
+    {
+        let mem = entries
+            .iter()
+            .map(|e| format!("- {}: {}", e.key, e.content.trim()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let bounded = truncate_utf8(format!("[Saved memory]\n{mem}\n"), MAX_SAVED_MEMORY_BYTES);
+        append_prompt_section(prompt, &bounded);
     }
 }
 

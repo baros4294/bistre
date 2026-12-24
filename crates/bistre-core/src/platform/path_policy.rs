@@ -1,23 +1,44 @@
 //! Path-opening policy, two-stage child-environment scrubbing, and CWD-excluding
 //! trusted system binary resolution (`D1-06`).
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, io::Write as _};
 
 use bistre_crypto::fs_confinement::{
     ConfinedOpen, is_path_reparse_or_symlink, normalize_windows_verbatim, open_confined,
 };
 use bistre_crypto::pipe_identity::restrict_path_owner_only;
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use tokio::process::Command;
 
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
-const UNTRUSTED_WINDOWS_ENV_ALLOWLIST: &str = "SystemRoot WINDIR USERPROFILE TEMP TMP PATH PATHEXT";
+const UNTRUSTED_WINDOWS_ENV_ALLOWLIST: &[&str] = &[
+    "SystemRoot",
+    "WINDIR",
+    "USERPROFILE",
+    "TEMP",
+    "TMP",
+    "PATH",
+    "PATHEXT",
+];
 
 const UNTRUSTED_UNIX_ENV_EXACT: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG", "TERM"];
 
-const BLOCKED_OVERLAY_EXACT: &str = "LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT NODE_OPTIONS PYTHONPATH PYTHONSTARTUP PERL5OPT RUBYOPT BASH_ENV ENV IFS";
+const BLOCKED_OVERLAY_EXACT: &[&str] = &[
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "NODE_OPTIONS",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PERL5OPT",
+    "RUBYOPT",
+    "BASH_ENV",
+    "ENV",
+    "IFS",
+];
 
 /// Returns `true` when `path` must never be handed to the OS opener: NT/UNC paths, NTFS
 /// Alternate Data Streams, reserved DOS device names, or any blocked executable/script extension
@@ -72,9 +93,7 @@ pub fn is_blocked_overlay_env_key(key: &str) -> bool {
     upper.starts_with("BISTRE_")
         || upper.starts_with("DYLD_")
         || upper.starts_with("LD_")
-        || BLOCKED_OVERLAY_EXACT
-            .split_ascii_whitespace()
-            .any(|k| k == upper)
+        || BLOCKED_OVERLAY_EXACT.contains(&upper.as_str())
 }
 
 /// Returns `true` when `key` belongs to the Stage-1 minimal OS baseline allowlist.
@@ -82,7 +101,7 @@ pub fn is_blocked_overlay_env_key(key: &str) -> bool {
 pub fn is_untrusted_baseline_env_key(key: &str, windows: bool) -> bool {
     if windows {
         UNTRUSTED_WINDOWS_ENV_ALLOWLIST
-            .split_ascii_whitespace()
+            .iter()
             .any(|allowed| allowed.eq_ignore_ascii_case(key))
     } else {
         UNTRUSTED_UNIX_ENV_EXACT.contains(&key) || key.starts_with("LC_")
@@ -362,7 +381,7 @@ pub(crate) fn containable_powershell_path() -> Option<&'static Path> {
 
 /// Validates and canonicalizes a local file path before handing it to the OS opener (`D1-06`).
 pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
-    let refused = || crate::tool_spill::err_invalid("open_file_refused");
+    let refused = || BistreError::with_detail(DiagnosticKey::InvalidInput, "open_file_refused");
     let file = Path::new(path);
     if crate::process_util::is_blocked_open_path(path)
         || !file.is_absolute()
@@ -381,18 +400,21 @@ pub(crate) fn checked_open_file_path(path: &str) -> BistreResult<PathBuf> {
 
 /// Writes a private `0600`/owner-only `O_EXCL` chime WAV file inside a private user dir (`D1-06`).
 pub(crate) fn write_private_chime_wav(dir: &Path, name: &str, wav: &[u8]) -> BistreResult<()> {
-    std::fs::create_dir_all(dir)
-        .map_err(|err| crate::tool_spill::err_io(format!("chime_dir:{err}")))?;
+    std::fs::create_dir_all(dir).map_err(|err| {
+        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_dir:{err}"))
+    })?;
     restrict_path_owner_only(dir)?;
     let (mut f, _) = open_confined(
         dir,
         Path::new(name),
         ConfinedOpen::CreateNew { private: true },
     )
-    .map_err(|err| crate::tool_spill::err_io(format!("chime_create:{err}")))?;
-    f.write_all(wav)
-        .and_then(|()| f.sync_all())
-        .map_err(|err| crate::tool_spill::err_io(format!("chime_write:{err}")))
+    .map_err(|err| {
+        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_create:{err}"))
+    })?;
+    f.write_all(wav).and_then(|()| f.sync_all()).map_err(|err| {
+        BistreError::with_detail(DiagnosticKey::StorageIoError, format!("chime_write:{err}"))
+    })
 }
 
 #[cfg(test)]

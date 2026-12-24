@@ -182,16 +182,11 @@ pub fn require_secure_provider_url(url: &str, allow_insecure_http: bool) -> Bist
 
 /// Loads `AppSettings.provider_stateless_default` fail-closed (`true` on storage error).
 pub(crate) fn load_private_requests_fail_closed(storage: &StorageHandle) -> bool {
-    match storage.load_settings() {
-        Ok(settings) => settings.provider_stateless_default,
-        Err(err) => {
-            crate::events::warn_err(
-                &err,
-                "settings unreadable; enforcing private_requests fail-closed",
-            );
-            true
-        }
-    }
+    crate::events::ok_or_warn(
+        storage.load_settings(),
+        "settings unreadable; enforcing private_requests fail-closed",
+    )
+    .is_none_or(|s| s.provider_stateless_default)
 }
 
 fn merge_json_object_recursive(

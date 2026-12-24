@@ -225,7 +225,10 @@ fn collection_changed<T>(
     let existing = match existing {
         Ok(list) => list,
         Err(err) => {
-            crate::events::warn_err(&err, "fail-closed settings import diff check");
+            tracing::warn!(
+                key = err.key.as_key(),
+                "fail-closed settings import diff check"
+            );
             return true;
         }
     };
@@ -349,9 +352,17 @@ pub(crate) fn scrub_exported_mcp_server(mut srv: McpServerConfig) -> McpServerCo
 
 fn is_sensitive_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    "key token secret auth password passphrase sig"
-        .split_ascii_whitespace()
-        .any(|tok| lower.contains(tok))
+    [
+        "key",
+        "token",
+        "secret",
+        "auth",
+        "password",
+        "passphrase",
+        "sig",
+    ]
+    .iter()
+    .any(|tok| lower.contains(tok))
 }
 
 #[cfg(test)]

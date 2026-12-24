@@ -424,17 +424,11 @@ impl InProcessEngine {
     }
 
     fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
-        let has_key = match self.vault.contains(&Self::vault_key(&profile.id)) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    provider_id = %profile.id,
-                    "vault contains lookup failed"
-                );
-                false
-            }
-        };
+        let has_key = events::ok_or_warn(
+            self.vault.contains(&Self::vault_key(&profile.id)),
+            "vault contains lookup failed",
+        )
+        .unwrap_or(false);
         profile.has_api_key = has_key;
         if !has_key {
             profile.key_hint.clear();

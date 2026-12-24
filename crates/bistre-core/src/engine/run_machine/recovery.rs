@@ -8,7 +8,6 @@ use bistre_storage::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 use tokio::sync::broadcast;
 
 use crate::durability::{RecoveryReport, ToolReplaySafety, classify_tool_replay_safety};
-use crate::events::emit;
 
 /// Summary of consuming a boot [`RecoveryReport`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -113,15 +112,13 @@ pub fn consume_boot_recovery_report(
         replayed_safe_intents.push(intent.idempotency_key);
     }
     if report.indeterminate_tool_intents > 0 {
-        emit(
+        crate::events::emit_diag(
             events_tx,
-            EngineEvent::DiagnosticRaised {
-                key: DiagnosticKey::RunIndeterminateHalt,
-                detail_code: Some(format!(
-                    "boot_indeterminate_intents={}",
-                    report.indeterminate_tool_intents
-                )),
-            },
+            DiagnosticKey::RunIndeterminateHalt,
+            Some(format!(
+                "boot_indeterminate_intents={}",
+                report.indeterminate_tool_intents
+            )),
         );
     }
     Ok(BootRecoveryOutcome {

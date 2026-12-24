@@ -305,13 +305,11 @@ fn commit_compaction_summary(
         base_body,
         &collect_branch_ledgers(from_pin(branch, pin_id.as_deref())),
     );
-    let recall_on = match storage.load_settings() {
-        Ok(s) => s.trust_preset != bistre_protocol::TrustPreset::Off,
-        Err(err) => {
-            crate::events::warn_err(&err, "settings unreadable; omitting recall hint");
-            false
-        }
-    };
+    let recall_on = crate::events::ok_or_warn(
+        storage.load_settings(),
+        "settings unreadable; omitting recall hint",
+    )
+    .is_some_and(|s| s.trust_preset != bistre_protocol::TrustPreset::Off);
     let summary_body = append_provenance_footer(
         ledger_body,
         to_compact.len(),
@@ -489,18 +487,15 @@ pub(crate) fn recover_overflow_compaction(
     let keep = DEFAULT_KEEP_RECENT_TOKENS;
     let recovered = create_hierarchical_compaction(storage, thread_id, &branch, keep, None)
         .or_else(|_| create_reversible_compaction(storage, thread_id, &branch, 4, None));
-    match recovered {
-        Ok(summary) => {
-            let id = summary.id.clone();
-            let ev = bistre_protocol::EngineEvent::NodeCommitted { node: summary };
-            crate::events::emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
-            Ok(Some(id))
-        }
-        Err(err) => {
-            crate::events::warn_err(&err, "overflow compaction could not shrink branch");
-            Ok(None)
-        }
-    }
+    let Some(summary) =
+        crate::events::ok_or_warn(recovered, "overflow compaction could not shrink branch")
+    else {
+        return Ok(None);
+    };
+    let id = summary.id.clone();
+    let ev = bistre_protocol::EngineEvent::NodeCommitted { node: summary };
+    crate::events::emit_logged(storage, events_tx, Some(thread_id.to_owned()), ev);
+    Ok(Some(id))
 }
 
 #[cfg(test)]

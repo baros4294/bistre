@@ -97,18 +97,11 @@ fn export_assistants(storage: &StorageHandle) -> BistreResult<Vec<ExportedAssist
         let opening_message = storage
             .get_kv_meta(&format!("{GREETING_KEY_PREFIX}{}", record.id))?
             .unwrap_or_default();
-        let mut tool_overrides =
-            match crate::assistant_tools::load_assistant_tool_overrides(storage, &record.id) {
-                Ok(ov) => ov,
-                Err(err) => {
-                    tracing::warn!(
-                        key = err.key.as_key(),
-                        assistant_id = %record.id,
-                        "skipping corrupt assistant tool overrides on export"
-                    );
-                    None
-                }
-            };
+        let mut tool_overrides = crate::events::ok_or_warn(
+            crate::assistant_tools::load_assistant_tool_overrides(storage, &record.id),
+            "skipping corrupt assistant tool overrides on export",
+        )
+        .flatten();
         if let Some(ov) = tool_overrides.as_mut() {
             ov.workspace_root = None;
         }

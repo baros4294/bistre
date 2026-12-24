@@ -279,11 +279,9 @@ fn apply_assistant_overrides(
 ) -> Option<crate::assistant_tools::AssistantToolOverrides> {
     let overrides = crate::assistant_tools::load_thread_assistant_overrides(storage, thread_id)
         .unwrap_or_else(|err| {
-            let detail = err.detail_code.as_deref().unwrap_or_default();
-            tracing::warn!(
-                key = err.key.as_key(),
-                detail,
-                "assistant tool overrides unreadable; only read-only tools run"
+            crate::events::warn_err(
+                &err,
+                "assistant tool overrides unreadable; only read-only tools run",
             );
             *policy_unreadable = true;
             None

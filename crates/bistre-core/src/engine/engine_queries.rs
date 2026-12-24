@@ -66,19 +66,17 @@ pub(crate) fn run_boot_housekeeping(
         "cut_off_video_jobs",
         media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
     );
-    let pricing_auto_refresh = match storage.load_settings() {
-        Ok(settings) => {
-            power.update_policy(PowerLeasePolicy {
-                keep_awake_while_running: settings.keep_awake_while_running,
-                windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
-            });
-            settings.pricing_auto_refresh
-        }
-        Err(err) => {
-            crate::events::warn_err(&err, "settings unreadable at engine start");
-            false
-        }
-    };
+    let pricing_auto_refresh = crate::events::ok_or_warn(
+        storage.load_settings(),
+        "settings unreadable at engine start",
+    )
+    .is_some_and(|settings| {
+        power.update_policy(PowerLeasePolicy {
+            keep_awake_while_running: settings.keep_awake_while_running,
+            windows_keep_awake_on_battery: settings.windows_keep_awake_on_battery,
+        });
+        settings.pricing_auto_refresh
+    });
     crate::events::note_write(
         "clear_finished_updates",
         ota_install::clear_finished_updates(dir, CORE_VERSION),

@@ -24,11 +24,7 @@ const FORBIDDEN_SECRET_EXTENSIONS: &[&str] =
 
 /// Prefixes of Windows 8.3 short names (`PREFIX~1`) that could alias secret files or directories
 /// when NTFS 8.3 generation is enabled (`3D D1-03`).
-const FORBIDDEN_SHORT_NAME_PREFIXES: &[&str] = &[
-    "env", "envrc", "git", "gitmod", "ssh", "gnupg", "aws", "kube", "docker", "cred", "secret",
-    "vault", "bistre", "id_rsa", "id_ed2", "id_ecd", "id_dsa", "npmrc", "netrc", "pypirc",
-    "minisi", "key", "hooks", "config", "htpass",
-];
+const FORBIDDEN_SHORT_NAME_PREFIXES: &str = "env envrc git gitmod ssh gnupg aws kube docker cred secret vault bistre id_rsa id_ed2 id_ecd id_dsa npmrc netrc pypirc minisi key hooks config htpass";
 
 /// Returns `true` when `segment` matches a Windows DOS reserved device name (`CON`, `PRN`, `AUX`,
 /// `NUL`, `COM0..9`, `LPT0..9`), including extensions, trailing dots/spaces, or NTFS ADS (`:`).
@@ -58,7 +54,7 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
         && digits.bytes().all(|b| b.is_ascii_digit())
         && clean_prefix.len() >= 3
         && FORBIDDEN_SHORT_NAME_PREFIXES
-            .iter()
+            .split_ascii_whitespace()
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
 }
 

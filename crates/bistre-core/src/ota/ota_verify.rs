@@ -5,8 +5,9 @@
 //! monotonicity, opens the payload via `open_confined` (`O_NOFOLLOW`), rejects hardlinks, and
 //! hashes directly from the open file descriptor.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::{fs::File, io::Read as _};
 
 use bistre_crypto::fs_confinement::{ConfinedOpen, file_link_count, open_confined};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
@@ -24,11 +25,11 @@ pub(super) fn staging_dir(data_dir: &Path) -> PathBuf {
 }
 
 pub(super) fn integrity(detail: &'static str) -> BistreError {
-    crate::tool_spill::err_ota_integrity(detail)
+    BistreError::with_detail(DiagnosticKey::OtaIntegrityFailed, detail)
 }
 
 pub(super) fn io_error(detail: &'static str) -> BistreError {
-    crate::tool_spill::err_internal(detail)
+    BistreError::with_detail(DiagnosticKey::InternalError, detail)
 }
 
 fn applies(receipt: &StagedUpdateReceipt, running: &str) -> bool {
