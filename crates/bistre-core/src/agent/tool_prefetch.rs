@@ -58,6 +58,7 @@ pub(crate) async fn prefetch_parallel_reads(
         || catalog.trust_preset == TrustPreset::Off
         || catalog.trust_preset == TrustPreset::Strict
         || cancel_flag.load(Ordering::SeqCst)
+        || crate::turn_context::has_pending_steer_lane(storage, thread_id)
         || crate::agent_approvals::has_any_workspace_hooks(&catalog.workspace_roots)
     {
         return out;

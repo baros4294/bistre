@@ -55,7 +55,7 @@ KeyEventResult handleQuillSubmitKeyEvent({
     return KeyEventResult.ignored;
   }
   final keys = HardwareKeyboard.instance;
-  if (keys.isShiftPressed) return KeyEventResult.ignored;
+  if (keys.isShiftPressed || keys.isAltPressed) return KeyEventResult.ignored;
   // Ctrl+Enter (Cmd+Enter) always submits; plain Enter only when [submitOnEnter].
   if (!submitOnEnter && !keys.isControlPressed && !keys.isMetaPressed) {
     return KeyEventResult.ignored;

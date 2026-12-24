@@ -14,6 +14,7 @@ pub(crate) mod off_worker_rpc_tests;
 mod prompt_surface_tests;
 mod shutdown_drain_tests;
 mod slot_agent_tests;
+mod steering;
 mod storage_ipc_tests;
 mod subagent_control_tests;
 pub(crate) mod test_support;
