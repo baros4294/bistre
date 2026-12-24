@@ -216,6 +216,151 @@ fn unified_confinement_preserves_benign_tool_selectors() {
     }
 }
 
+#[test]
+fn make_blocks_bypass_flags() {
+    for blocked in [
+        "make test --makefile custom.mk",
+        "make test --makef custom.mk",
+        "make test --file custom.mk",
+        "make test --eval foo",
+        "make test --include-dir custom_inc",
+        "make test --includ custom_inc",
+        "make test --directory sub",
+        "make test --environment-overrides",
+        "make test --old-file target",
+        "make test --assume-old target",
+        "make test --what-if target",
+        "make test --new-file target",
+        "make test --assume-new target",
+        "make test -I custom_inc",
+        "make test -E foo",
+        "make test -sE",
+        "make test -sf",
+        "make test -o target",
+        "make test -W target",
+        "make test -e",
+        "make test -C sub",
+        "make test SHELL=/bin/sh",
+        "make -j4",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn just_blocks_bypass_flags() {
+    for blocked in [
+        "just test --command true",
+        "just test --comm true",
+        "just test -c true",
+        "just test -vc true",
+        "just test --shell sh --shell-arg -c",
+        "just test --shel sh",
+        "just test --shell-command true",
+        "just test --set SHELL sh",
+        "just test --dotenv-path custom.env",
+        "just test --doten custom.env",
+        "just test --dotenv-filename custom.env",
+        "just test --dotenv-load",
+        "just test --global-justfile",
+        "just test -g",
+        "just test --search-directory sub",
+        "just test --directory sub",
+        "just test --evaluate",
+        "just test -e",
+        "just test --chooser sh",
+        "just test --tempdir tmp",
+        "just test -s",
+        "just test -f custom.just",
+        "just test FOO=bar",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn cmake_blocks_bypass_flags() {
+    for blocked in [
+        "cmake build --toolchain custom.cmake",
+        "cmake build --toolc custom.cmake",
+        "cmake build --build out",
+        "cmake build --install out",
+        "cmake build --open out",
+        "cmake build --preset custom",
+        "cmake build --pres custom",
+        "cmake build --install-prefix out",
+        "cmake build --trace-redirect out.log",
+        "cmake build --profiling-output out.json",
+        "cmake build --profiling-format google-trace",
+        "cmake build --graphviz out.dot",
+        "cmake build --fresh",
+        "cmake build --file custom.cmake",
+        "cmake build -P script.cmake",
+        "cmake build -vP",
+        "cmake build -C cache.cmake",
+        "cmake build -D FOO",
+        "cmake build -DFOO=BAR",
+        "cmake build -U FOO",
+        "cmake build -G Ninja",
+        "cmake build -T host",
+        "cmake build -A x64",
+        "cmake build -E env",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn build_runners_allow_benign_invocations() {
+    for (cmd, expected_scope) in [
+        ("make test", "make test"),
+        ("make test -j4", "make test"),
+        ("make test --jobs 4", "make test"),
+        ("just test", "just test"),
+        ("cmake build", "cmake build"),
+    ] {
+        let unix = parse_direct_invocation_syntax(cmd, false);
+        assert_eq!(
+            unix.as_ref().map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        let win = parse_direct_invocation_syntax(cmd, true);
+        assert_eq!(
+            win.as_ref().map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config {
         cases: 64,
