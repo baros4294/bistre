@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
@@ -15,10 +16,13 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../chat/markdown/code_wrap_scope.dart';
 import '../../chat/markdown/markdown_folio_view.dart';
+import '../../chat/timeline/tool_timeline_view.dart';
+import '../../chat/timeline/turn_timeline.dart';
+import '../../chat/timeline/unified_thinking_tool_drawer.dart';
 import '../controller/folio_controller.dart';
 
-/// Side-by-side Split View secondary reference pane on wide desktop screens:
-/// lets the user compare another chat thread beside the active workspace.
+/// Side-by-side Split View secondary pane on wide desktop screens:
+/// displays either a full-height file diff review or a reference chat thread.
 class SplitSecondaryPane extends StatefulWidget {
   const SplitSecondaryPane({
     super.key,
@@ -38,6 +42,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
   String? _loadedThreadId;
   List<EngineNode> _nodes = const [];
   int _loadGen = 0;
+  bool _diffSplitMode = true;
 
   @override
   void initState() {
@@ -88,6 +93,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
 
   void _syncNodes({bool forceReload = false}) {
     final ctrl = widget.controller;
+    if (ctrl.splitDiffTarget != null) return;
     final tid = ctrl.splitSecondaryThreadId;
     if (tid == null || !ctrl.threads.any((t) => t.id == tid)) {
       if (_loadedThreadId != null || _nodes.isNotEmpty) {
@@ -116,6 +122,56 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
           setState(() => _nodes = list);
         }
       }),
+    );
+  }
+
+  Widget _buildDiffHeader(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    SplitDiffTarget target,
+    double maxWidth,
+  ) {
+    final canSplit = maxWidth / textScaleOf(context) >= kSplitDiffMinWidth;
+    return BistreSpacing.steb(14, 10, 10, 10).pad(
+      Row(
+        spacing: 8,
+        children: [
+          const BistreIcon.accent(BistreUiIcon.document, size: 14),
+          InkText.label(
+            target.filePath,
+            singleLine: true,
+            isHeader: true,
+            textDirection: TextDirection.ltr,
+          ).exp,
+          if (canSplit)
+            BistreSegmentedControl<bool>(
+              key: const ValueKey<String>('split_diff_mode_toggle'),
+              selected: _diffSplitMode,
+              onSelected: (v) => setState(() => _diffSplitMode = v),
+              options: <BistreSegmentedOption<bool>>[
+                BistreSegmentedOption<bool>(
+                  value: true,
+                  label: l10n.t(L10nKey.toolDiffSplit),
+                ),
+                BistreSegmentedOption<bool>(
+                  value: false,
+                  label: l10n.t(L10nKey.toolDiffUnified),
+                ),
+              ],
+            ),
+          if (target.checkpointId case final cpId?)
+            EngravedButton(
+              key: const ValueKey<String>('split_diff_rewind_btn'),
+              label: l10n.t(L10nKey.toolRewind),
+              compact: true,
+              leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
+              onPressed: () => ctrl.openRewindMenu(checkpointId: cpId),
+            ),
+          bistreCloseButton(l10n.t(L10nKey.shellClose), ctrl.toggleSplitView),
+        ],
+      ),
     );
   }
 
@@ -175,36 +231,58 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     );
   }
 
-  Widget _buildMessageCard(
-    BuildContext context,
+  Widget _buildMarkdown(FolioController ctrl, String markdown) {
+    final prefs = ctrl.uiPrefs;
+    return MarkdownFolioView(
+      markdown: markdown,
+      onCopyCode: ctrl.copyCode,
+      onSaveCode: _handleSaveCode,
+      onOpenLink: ctrl.openLink,
+      renderMath: prefs.renderMathFormulas,
+      foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+    );
+  }
+
+  Widget _buildSingleNodeCard(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineNode node,
   ) {
-    final isUser = node.role == 'user';
-    final prefs = ctrl.uiPrefs;
-    final Widget body;
-    if (isUser && !prefs.renderUserMarkdown) {
-      body = InkText.compact(
-        node.content,
-        color: theme.inkPrimary,
-        textDirection: contentDirection(node.content),
-      );
-    } else if (!isUser && node.content.trim().isEmpty) {
-      body = const SizedBox.shrink();
-    } else {
-      body = MarkdownFolioView(
-        markdown: node.content,
-        onCopyCode: ctrl.copyCode,
-        onSaveCode: _handleSaveCode,
-        onOpenLink: ctrl.openLink,
-        renderMath: prefs.renderMathFormulas,
-        foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+    if (node.role == 'compaction_summary') {
+      return const EdgeInsetsDirectional.only(bottom: 10).pad(
+        FolioSurface(
+          tone: FolioTone.elevated,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [
+              Row(
+                spacing: 6,
+                children: [
+                  BistreUiIcon.document.glyph(13, theme.accentBrass),
+                  InkText.caption(
+                    l10n.t(L10nKey.chatCompactedTitle),
+                    color: theme.accentBrass,
+                  ).exp,
+                ],
+              ),
+              if (node.content.trim().isNotEmpty)
+                _buildMarkdown(ctrl, node.content),
+            ],
+          ),
+        ),
       );
     }
-
-    return (const EdgeInsetsDirectional.only(bottom: 10)).pad(
+    final isUser = node.role == 'user';
+    final body = isUser && !ctrl.uiPrefs.renderUserMarkdown
+        ? InkText.compact(
+            node.content,
+            color: theme.inkPrimary,
+            textDirection: contentDirection(node.content),
+          )
+        : _buildMarkdown(ctrl, node.content);
+    return const EdgeInsetsDirectional.only(bottom: 10).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
         child: Column(
@@ -224,13 +302,110 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     );
   }
 
+  Widget _buildAssistantTurnCard(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    TurnGroup group,
+  ) {
+    final prefs = ctrl.uiPrefs;
+    final hasProse = group.anchorNode.content.trim().isNotEmpty;
+    return const EdgeInsetsDirectional.only(bottom: 10).pad(
+      FolioSurface(
+        tone: FolioTone.elevated,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            InkText.caption(
+              l10n.t(L10nKey.shellRoleAssistant),
+              color: theme.inkMuted,
+            ),
+            if (group.hasSteps)
+              UnifiedThinkingToolDrawer(
+                steps: group.steps,
+                totalDurationMs: group.totalDurationMs,
+                hasSignature: group.hasSignature,
+                renderMath: prefs.renderMathFormulas,
+                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onCopyCode: ctrl.copyCode,
+                onOpenLink: ctrl.openLink,
+              ),
+            if (hasProse) _buildMarkdown(ctrl, group.anchorNode.content),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<FeedEntry> _visiblePreviewEntries(FolioController ctrl) {
+    final prefs = ctrl.uiPrefs;
+    final grouped = groupVisibleNodes(
+      _nodes,
+      isStreaming: false,
+      showThinkingCards: prefs.showThinkingCards,
+      showToolCards: prefs.showToolCards,
+    );
+    return [
+      for (final entry in grouped.entries)
+        switch (entry) {
+          SingleNodeFeedEntry(:final node)
+              when node.role == 'tool' && node.content.trim().isEmpty =>
+            null,
+          AssistantTurnFeedEntry(:final group)
+              when !group.hasSteps && group.anchorNode.content.trim().isEmpty =>
+            null,
+          _ => entry,
+        },
+    ].whereType<FeedEntry>().toList(growable: false);
+  }
+
+  Widget _buildDiffMode(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    SplitDiffTarget target,
+  ) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildDiffHeader(
+          context,
+          theme,
+          l10n,
+          ctrl,
+          target,
+          constraints.maxWidth,
+        ),
+        const FolioDivider(),
+        ToolDiffViewer(
+          diffText: target.diffText,
+          callId: target.callId,
+          fillHeight: true,
+          splitMode: _diffSplitMode,
+          showModeToggle: false,
+        ).exp,
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final diffTarget = ctrl.splitDiffTarget;
+    if (diffTarget != null) {
+      return ColoredBox(
+        color: theme.bgCanvas,
+        child: _buildDiffMode(context, theme, l10n, ctrl, diffTarget),
+      );
+    }
     final tid = ctrl.splitSecondaryThreadId;
     final thread = ctrl.threads.where((t) => t.id == tid).firstOrNull;
+    final entries = _visiblePreviewEntries(ctrl);
 
     return ColoredBox(
       color: theme.bgCanvas,
@@ -239,7 +414,7 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
         children: [
           _buildHeader(theme, l10n, ctrl, thread),
           const FolioDivider(),
-          (_nodes.isEmpty
+          (entries.isEmpty
                   ? InkText.compact(
                       l10n.t(L10nKey.chatEmptyIntro),
                       color: theme.inkMuted,
@@ -257,15 +432,24 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
                             fadeColor: theme.bgCanvas,
                             child: ListView.builder(
                               padding: const EdgeInsetsDirectional.all(16),
-                              itemCount: _nodes.length,
+                              itemCount: entries.length,
                               itemBuilder: (context, index) =>
-                                  _buildMessageCard(
-                                    context,
-                                    theme,
-                                    l10n,
-                                    ctrl,
-                                    _nodes[index],
-                                  ),
+                                  switch (entries[index]) {
+                                    SingleNodeFeedEntry(:final node) =>
+                                      _buildSingleNodeCard(
+                                        theme,
+                                        l10n,
+                                        ctrl,
+                                        node,
+                                      ),
+                                    AssistantTurnFeedEntry(:final group) =>
+                                      _buildAssistantTurnCard(
+                                        theme,
+                                        l10n,
+                                        ctrl,
+                                        group,
+                                      ),
+                                  },
                             ),
                           ),
                         ),

@@ -13,7 +13,6 @@ import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/session_tree_overlay.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../settings/shell/settings_helpers.dart' show rebindListenable;
-import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
@@ -103,8 +102,7 @@ Widget buildFolioModalOverlays({
     controller.editingProjectId,
     controller.assistantEditorOpen,
     controller.editingAssistantId,
-    controller.inspectorOpen,
-    controller.studioPaneOpen,
+    controller.workbenchOpen,
     controller.commandPaletteOpen,
     controller.globalSearchOpen,
     controller.tabSwitcherOpen,
@@ -145,26 +143,18 @@ List<Widget> _buildNavigationOverlays({
   onSelectGlobalSearchHit,
   required String globalSearchInitialQuery,
 }) {
-  Widget backdrop(VoidCallback onDismiss, Widget child) => FolioModalBackdrop(
-    onDismiss: onDismiss,
-    reduceMotionOverride: controller.reduceMotionOverride,
-    alignment: AlignmentDirectional.centerEnd,
-    child: ListenableBuilder(listenable: controller, builder: (_, _) => child),
-  );
   return <Widget>[
     if (!controller.settingsOpen &&
         !canDockInspector &&
-        controller.inspectorOpen)
-      backdrop(
-        controller.toggleInspector,
-        ChatInspectorDrawer(controller: controller),
-      ),
-    if (!controller.settingsOpen &&
-        !canDockInspector &&
-        controller.studioPaneOpen)
-      backdrop(
-        controller.toggleStudioPane,
-        RunsDockPanel(controller: controller),
+        controller.workbenchOpen)
+      FolioModalBackdrop(
+        onDismiss: controller.closeWorkbench,
+        reduceMotionOverride: controller.reduceMotionOverride,
+        alignment: AlignmentDirectional.centerEnd,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => RunsDockPanel(controller: controller),
+        ),
       ),
     if (controller.commandPaletteOpen)
       CommandPalette(
