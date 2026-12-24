@@ -270,7 +270,7 @@ async fn live_daemon_flushes_after_tray_quit() -> TestResult {
     assert!(*shutdown_rx.borrow());
 
     ipc_stop_tx.send_replace(Some(crate::ShutdownBudget::normal()));
-    tokio::time::timeout(Duration::from_secs(2), ipc_task).await??;
+    tokio::time::timeout(Duration::from_secs(2), ipc_task).await???;
     remove_stale_socket(std::path::Path::new(&endpoint));
     assert_eq!(
         runtime

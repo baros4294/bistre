@@ -71,16 +71,17 @@ class MdDisplay extends InheritedWidget {
   final Map<String, MdLinkDef> refs;
   final ValueChanged<String>? onOpenLink;
 
+  static MdDisplay? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MdDisplay>();
+
   static bool rendersMath(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.renderMath ??
-      true;
+      _of(context)?.renderMath ?? true;
 
   static ValueChanged<String>? linkOpener(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.onOpenLink;
+      _of(context)?.onOpenLink;
 
   static Map<String, MdLinkDef> refsOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MdDisplay>()?.refs ??
-      const <String, MdLinkDef>{};
+      _of(context)?.refs ?? const <String, MdLinkDef>{};
 
   @override
   bool updateShouldNotify(MdDisplay oldWidget) =>
@@ -184,6 +185,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
     super.key,
     required this.langLabel,
     required this.completedVersion,
+    required this.resetVersion,
     required this.completedChunks,
     required this.tailVersion,
     required this.tailWidget,
@@ -192,7 +194,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   });
 
   final String langLabel, svgCode;
-  final int completedVersion, tailVersion;
+  final int completedVersion, resetVersion, tailVersion;
   final List<Widget> completedChunks;
   final Widget? tailWidget;
 
@@ -200,6 +202,7 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
       langLabel != oldWidget.langLabel ||
       completedVersion != oldWidget.completedVersion ||
+      resetVersion != oldWidget.resetVersion ||
       tailVersion != oldWidget.tailVersion ||
       svgCode != oldWidget.svgCode;
 
@@ -211,7 +214,8 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
       (dependencies.contains(CodeBodyAspect.label) &&
           langLabel != oldWidget.langLabel) ||
       (dependencies.contains(CodeBodyAspect.completed) &&
-          completedVersion != oldWidget.completedVersion) ||
+          (completedVersion != oldWidget.completedVersion ||
+              resetVersion != oldWidget.resetVersion)) ||
       (dependencies.contains(CodeBodyAspect.tail) &&
           tailVersion != oldWidget.tailVersion) ||
       (dependencies.contains(CodeBodyAspect.svg) &&
@@ -266,7 +270,7 @@ class _CompletedCodeChunks extends StatefulWidget {
 class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
   final List<Widget> _frozenBuckets = [];
   List<Widget>? _lastCompletedRef;
-  int _lastCompletedLen = 0, _lastCompletedVersion = -1;
+  int _lastCompletedLen = 0, _lastResetVersion = -1;
   TextScaler? _lastScaler;
 
   @override
@@ -277,20 +281,17 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
     if (completed.isEmpty ||
         !identical(_lastCompletedRef, completed) ||
         completed.length < _lastCompletedLen ||
-        scope.completedVersion != _lastCompletedVersion ||
+        scope.resetVersion != _lastResetVersion ||
         scaler != _lastScaler) {
       _frozenBuckets.clear();
     }
     _lastCompletedRef = completed;
     _lastCompletedLen = completed.length;
-    _lastCompletedVersion = scope.completedVersion;
+    _lastResetVersion = scope.resetVersion;
     _lastScaler = scaler;
     if (completed.isEmpty) return const SizedBox.shrink();
 
     final fullBuckets = completed.length ~/ _kChunksPerRepaintBucket;
-    if (_frozenBuckets.length > fullBuckets) {
-      _frozenBuckets.removeRange(fullBuckets, _frozenBuckets.length);
-    }
     while (_frozenBuckets.length < fullBuckets) {
       final start = _frozenBuckets.length * _kChunksPerRepaintBucket;
       _frozenBuckets.add(
@@ -417,19 +418,11 @@ class _RenderCodeChunkStack extends BistreMultiChildRenderBox {
         _cachedPrefixCount <= _completedCount &&
         _lastPrefixChild != null &&
         _lastPrefixChild!.parent == this;
-    RenderBox? child;
-    var index = 0;
-    var y = 0.0;
-    var maxW = 0.0;
-    if (canResume) {
-      child = childAfter(_lastPrefixChild!);
-      index = _cachedPrefixCount;
-      y = _cachedPrefixHeight;
-      maxW = _cachedPrefixMaxWidth;
-    } else {
-      _invalidatePrefix();
-      child = firstChild;
-    }
+    if (!canResume) _invalidatePrefix();
+    var child = canResume ? childAfter(_lastPrefixChild!) : firstChild;
+    var index = _cachedPrefixCount;
+    var y = _cachedPrefixHeight;
+    var maxW = _cachedPrefixMaxWidth;
     while (child != null) {
       child.layout(childConstraints, parentUsesSize: true);
       (child.parentData! as MultiChildBoxParentData).offset = Offset(0, y);
