@@ -1709,10 +1709,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             for line in (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         ]
-        self.assertEqual(len(manifest_targets), 26)
+        self.assertEqual(len(manifest_targets), 28)
         expected_required = set(manifest_targets) | {
-            "crates/bistre-crypto/src/pipe_identity.rs",
-            "crates/bistre-crypto/src/*_win32.rs",
             ".github/mutants-targets.txt",
             ".github/workflows/mutants.yml",
         }
@@ -4117,41 +4115,170 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertLess(shim_idx, install_idx)
 
     def test_mutants_windows_paths_cover_win32_modules_and_reject_dead_path(self) -> None:
+        import tomllib
+
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
-        manifest_txt = (REPO_ROOT / ".github" / "mutants-targets.txt").read_text(encoding="utf-8")
-        manifest_targets = {
-            line.strip()
-            for line in manifest_txt.splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        }
+        mutants_cfg = tomllib.loads((REPO_ROOT / ".cargo" / "mutants.toml").read_text(encoding="utf-8"))
 
         self.assertNotIn("pipe_identity_win32.rs", mutants_yml)
+        self.assertNotIn("crates/bistre-crypto/src/*_win32.rs", mutants_cfg.get("exclude_globs", []))
 
         win32_files = sorted(
             path.relative_to(REPO_ROOT).as_posix()
             for path in (REPO_ROOT / "crates" / "bistre-crypto" / "src").glob("*_win32.rs")
         )
         self.assertIn("crates/bistre-crypto/src/fs_confinement_win32.rs", win32_files)
-        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
-            self.assertNotIn(win_file, manifest_targets)
 
-        expected_paths = (
-            "crates/bistre-crypto/src/pipe_identity.rs",
-            "crates/bistre-crypto/src/*_win32.rs",
+        manifest_script = REPO_ROOT / ".github" / "scripts" / "mutants_manifest.py"
+        linux_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "list", "--platform", "linux"],
+            capture_output=True,
+            text=True,
+            check=True,
         )
+        win_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "list", "--platform", "windows"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        linux_targets = linux_proc.stdout.splitlines()
+        win_targets = win_proc.stdout.splitlines()
+        self.assertEqual(len(linux_targets), 26)
+        self.assertEqual(
+            win_targets,
+            [
+                "crates/bistre-crypto/src/pipe_identity.rs",
+                "crates/bistre-crypto/src/*_win32.rs",
+            ],
+        )
+        for win_file in ["crates/bistre-crypto/src/pipe_identity.rs", *win32_files]:
+            self.assertNotIn(win_file, linux_targets)
+
         pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
         detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
-            "\n  cargo-mutants-windows:\n", 1
+            "\n  cargo-mutants-windows:\n", 1,
         )[0]
         win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
-        win_paths_block = win_job.split("win_paths=(", 1)[1].split(")", 1)[0]
-        scheduled_block = win_job.split("\n          else\n", 1)[1]
 
-        for pathspec in expected_paths:
+        for pathspec in win_targets:
             self.assertIn(f'"{pathspec}"', pr_block)
-            self.assertIn(f"'{pathspec}'", detect_job)
-            self.assertIn(f"'{pathspec}'", win_paths_block)
-            self.assertIn(f"--file '{pathspec}'", scheduled_block)
+            self.assertNotIn(pathspec, detect_job)
+            self.assertNotIn(pathspec, win_job)
+
+        self.assertIn("mutants_manifest.py list --platform windows", detect_job)
+        self.assertIn("mutants_manifest.py list --platform windows", win_job)
+        self.assertIn("--exclude-re 'pipe_identity\\.rs:.*current_uid'", win_job)
+
+    def test_mutants_nightly_uses_eight_shards_and_manifest_validator(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+        nightly_job = mutants_yml.split("\n  cargo-mutants-nightly:\n", 1)[1].split(
+            "\n  detect-windows-diff:\n", 1,
+        )[0]
+        self.assertIn("shard: [0, 1, 2, 3, 4, 5, 6, 7]", nightly_job)
+        self.assertIn("timeout-minutes: 60", nightly_job)
+        self.assertIn('SHARD_TOTAL: "8"', nightly_job)
+        self.assertIn("mutants_manifest.py shard", nightly_job)
+
+        manifest_script = REPO_ROOT / ".github" / "scripts" / "mutants_manifest.py"
+        validate_proc = subprocess.run(
+            [sys.executable, str(manifest_script), "--repo-root", str(REPO_ROOT), "validate"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("26 linux and 2 windows", validate_proc.stdout)
+
+        seen_targets: list[str] = []
+        for idx in range(8):
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(manifest_script),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                    "shard",
+                    "--platform",
+                    "linux",
+                    "--index",
+                    str(idx),
+                    "--total",
+                    "8",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            shard_items = proc.stdout.splitlines()
+            self.assertIn(len(shard_items), (3, 4))
+            seen_targets.extend(shard_items)
+        self.assertEqual(len(seen_targets), 26)
+        self.assertEqual(len(set(seen_targets)), 26)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = pathlib.Path(tmpdir)
+            (tmp / ".github" / "workflows").mkdir(parents=True)
+            (tmp / "crates" / "demo" / "src").mkdir(parents=True)
+            (tmp / "crates" / "demo" / "src" / "a.rs").write_text("", encoding="utf-8")
+            (tmp / "crates" / "demo" / "src" / "b_win32.rs").write_text("", encoding="utf-8")
+            wf_path = tmp / ".github" / "workflows" / "mutants.yml"
+            wf_path.write_text(
+                "on:\n"
+                "  pull_request:\n"
+                "    paths:\n"
+                '      - ".github/mutants-targets.txt"\n'
+                '      - ".github/workflows/mutants.yml"\n'
+                '      - "crates/demo/src/a.rs"\n'
+                '      - "crates/demo/src/*_win32.rs"\n',
+                encoding="utf-8",
+            )
+            manifest_path = tmp / ".github" / "mutants-targets.txt"
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/*_win32.rs\n",
+                encoding="utf-8",
+            )
+            ok = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/missing.rs\n# [windows]\ncrates/demo/src/*_win32.rs\n",
+                encoding="utf-8",
+            )
+            missing_disk = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_disk.returncode, 0)
+            self.assertIn("missing on disk", missing_disk.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/*_nope.rs\n",
+                encoding="utf-8",
+            )
+            missing_glob = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_glob.returncode, 0)
+            self.assertIn("matches no files", missing_glob.stderr)
+
+            manifest_path.write_text(
+                "# [linux]\ncrates/demo/src/a.rs\n# [windows]\ncrates/demo/src/b_win32.rs\n",
+                encoding="utf-8",
+            )
+            missing_pr = subprocess.run(
+                [sys.executable, str(manifest_script), "--repo-root", str(tmp), "validate"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(missing_pr.returncode, 0)
+            self.assertIn("on.pull_request.paths", missing_pr.stderr)
 
     def test_mutants_pr_diff_uses_sharded_matrix_and_linux_diff_gate(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")

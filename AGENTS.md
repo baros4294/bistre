@@ -8,6 +8,7 @@ Agent voice and writing rules live in `SOUL.md`, stack conventions in `docs/STAC
 - Build / Check: `cargo check -p <crate>` (use PowerShell on Windows; Git Bash `link` shadows MSVC `link.exe`), `just codegen-frb` after FFI edits
 - Test: `cargo nextest run -p <crate> <name>`, `flutter test <file> --plain-name <name>`, `just test-android`
 - Lint / Guard: `just guard`, `just lint-rust`, `just lint-dart`, `just i18n-check`, `just dead-code --strict`, `appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml`
+- Mutants: `python3 .github/scripts/mutants_manifest.py validate`, `python3 .github/scripts/mutants_manifest.py list --platform <linux|windows>`
 - Policy Lock: `just policy-rehash` (deterministic lockfile update) and `just policy-verify`
 - Deterministic Gates: `just check-fast` (static/lint/guard/dead-code) and `just check-all` (full suite + `dead-code --strict`)
 - UI / Perf: `just ui-gallery` (inspect phone, desktop, light, dark, 200% text, RTL PNGs), `just perf`
