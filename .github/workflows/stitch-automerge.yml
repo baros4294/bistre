@@ -37,7 +37,7 @@ on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI/CodeQL/mutants-tested Stitch PR SHAs
     workflows: ["CI", "CodeQL", "Mutation Testing (Diff-Scoped)"]
     types: [completed]
-    branches: ["stitch/**", "chore/sync-linux-goldens-*"]
+    branches: ["stitch/**"]
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -80,13 +80,8 @@ jobs:
           github.event.workflow_run.actor.login == github.repository_owner ||
           (
             github.event.workflow_run.actor.login == 'github-actions[bot]' &&
-            (
-              startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-') ||
-              (
-                github.event.workflow_run.event == 'workflow_dispatch' &&
-                startsWith(github.event.workflow_run.head_branch, 'stitch/')
-              )
-            )
+            github.event.workflow_run.event == 'workflow_dispatch' &&
+            startsWith(github.event.workflow_run.head_branch, 'stitch/')
           )
         )
       )
@@ -1144,6 +1139,16 @@ jobs:
                 wf_required=false
               fi
               conclusion="$(cat "${work_dir}/wf-${number}-${wf}.txt")"
+              if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$wf" = "ci.yml" ] && [ "$conclusion" = "pending" ]; then
+                for ((attempt = 1; attempt <= 12; attempt++)); do
+                  echo "Waiting for dispatched ci.yml run on PR #${number} (${head_sha}) to finish recording completion (${attempt}/12)..."
+                  sleep 5
+                  conclusion="$(gh api "repos/${REPO}/actions/workflows/${wf}/runs?head_sha=${head_sha}&per_page=20" --jq "$wf_jq")"
+                  if [ "$conclusion" != "pending" ]; then
+                    break
+                  fi
+                done
+              fi
               echo "PR #${number} workflow ${wf} on ${head_sha}: ${conclusion} (required=${wf_required})"
               if [ "$wf_required" = "true" ] || [ "$conclusion" != "missing" ]; then
                 if [ "$conclusion" != "success" ]; then

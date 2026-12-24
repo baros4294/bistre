@@ -483,6 +483,74 @@ Run `just guard` and `just phantom-recipe`.
     );
   });
 
+  test('ci_planner.py supports PR-scoped workflow_dispatch and fails closed on invalid inputs', () {
+    final repoRoot = File('../../AGENTS.md').existsSync()
+        ? Directory('../..')
+        : Directory('.');
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_pr_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final changed = File('${tmp.path}/changed.txt')
+      ..writeAsStringSync('apps/bistre_app/test/goldens/linux/chat_dark.png\n');
+
+    Map<String, dynamic> runDispatch(List<String> extraArgs) {
+      final res = Process.runSync(
+        Platform.isWindows ? 'python' : 'python3',
+        <String>[
+          'tools/bistre_guard/scripts/ci_planner.py',
+          '--event',
+          'workflow_dispatch',
+          '--changed-file',
+          changed.path,
+          ...extraArgs,
+        ],
+        workingDirectory: repoRoot.path,
+      );
+      expect(res.exitCode, 0, reason: '${res.stderr}');
+      return jsonDecode(res.stdout as String) as Map<String, dynamic>;
+    }
+
+    final scoped = runDispatch(<String>[
+      '--base-ref',
+      'main',
+      '--pr-number',
+      '42',
+    ]);
+    expect((scoped['plan'] as Map<String, dynamic>)['selected_jobs'], <String>[
+      'guard-and-lint',
+      'flutter-test-linux',
+    ]);
+    final scopedOut = scoped['outputs'] as Map<String, dynamic>;
+    expect(scopedOut['flutter'], 'true');
+    expect(scopedOut['rust_linux'], 'false');
+    expect(scopedOut['android'], 'false');
+
+    final badBase = runDispatch(<String>[
+      '--base-ref',
+      'dev',
+      '--pr-number',
+      '42',
+    ]);
+    expect(
+      ((badBase['plan'] as Map<String, dynamic>)['selected_jobs']
+              as List<dynamic>)
+          .length,
+      10,
+    );
+
+    final badPr = runDispatch(<String>[
+      '--base-ref',
+      'main',
+      '--pr-number',
+      '42x',
+    ]);
+    expect(
+      ((badPr['plan'] as Map<String, dynamic>)['selected_jobs']
+              as List<dynamic>)
+          .length,
+      10,
+    );
+  });
+
   test('ci_planner.py scopes non-main workflow_dispatch to branch diffs and keeps main full', () {
     final tmp = Directory.systemTemp.createTempSync('bistre_planner_dispatch_');
     addTearDown(() => tmp.deleteSync(recursive: true));

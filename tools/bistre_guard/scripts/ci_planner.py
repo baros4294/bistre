@@ -518,12 +518,29 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
-def should_plan_selectively(event: str, ref: str = "") -> bool:
+def is_pr_scoped_dispatch(event: str, base_ref: str, pr_number: str) -> bool:
+    return (
+        event == "workflow_dispatch"
+        and base_ref == "main"
+        and bool(re.fullmatch(r"[0-9]+", pr_number))
+    )
+
+
+def should_plan_selectively(
+    event: str,
+    ref: str = "",
+    base_ref: str = "",
+    pr_number: str = "",
+) -> bool:
     if event == "pull_request":
         return True
     if event == "workflow_dispatch":
         normalized_ref = ref.strip()
-        return bool(normalized_ref) and normalized_ref != "refs/heads/main"
+        if normalized_ref == "refs/heads/main":
+            return False
+        if base_ref or pr_number:
+            return is_pr_scoped_dispatch(event, base_ref, pr_number)
+        return bool(normalized_ref)
     return False
 
 
@@ -531,6 +548,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Bistre Selective CI Planner")
     parser.add_argument("--event", required=True)
     parser.add_argument("--ref", default="")
+    parser.add_argument("--base-ref", default="")
+    parser.add_argument("--pr-number", default="")
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
@@ -540,7 +559,15 @@ def main() -> int:
     repo_root = pathlib.Path.cwd()
     rust_crates = discover_workspace_crates(repo_root)
 
-    if not should_plan_selectively(args.event, args.ref) or not args.changed_file:
+    if (
+        not should_plan_selectively(
+            args.event,
+            args.ref,
+            base_ref=args.base_ref,
+            pr_number=args.pr_number,
+        )
+        or not args.changed_file
+    ):
         plan = {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
