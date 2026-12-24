@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -8,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -21,7 +19,7 @@ import '../shell/android_setup_modals.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import '../shell/settings_search_registry.dart' show SettingsDisclosureIds;
-import '../shell/settings_sub_tab_bar.dart';
+import 'agent_sleep_section.dart';
 import 'android_termux_bridge_card.dart';
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
@@ -31,11 +29,18 @@ import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
 import 'workspace_hooks_card.dart';
 
-/// Dedicated Agent, Workspace Tools, MCP Server Manager, and Android Termux Bridge settings tab.
+enum _AgentPage { workspace, mcp, memory, skills }
+
+/// Vertical drill-down hub for Agent tools, MCP & Runtime, Memory & Automations, and Skills.
 class AgentToolsSettingsView extends StatefulWidget {
-  const AgentToolsSettingsView({super.key, required this.controller});
+  const AgentToolsSettingsView({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<AgentToolsSettingsView> createState() => _AgentToolsSettingsViewState();
@@ -43,8 +48,8 @@ class AgentToolsSettingsView extends StatefulWidget {
 
 class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     with
-        SettingsSubTabMixin<AgentToolsSettingsView, AgentSubTab>,
-        SettingsControllerListenerMixin<AgentToolsSettingsView> {
+        SettingsControllerListenerMixin<AgentToolsSettingsView>,
+        SettingsHubMixin<AgentToolsSettingsView, _AgentPage> {
   late BistreThemeData _t;
   late BistreLocalizationController _l;
   final SettingsTextFields _mcpFields = SettingsTextFields(2);
@@ -61,17 +66,48 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   final _mcpOutcomes = <String, McpDiscoveryOutcome>{};
 
   @override
-  FolioController get subTabController => widget.controller;
+  FolioController get hubController => widget.controller;
   @override
-  AgentSubTab get initialSubTab => AgentSubTab.workspace;
-  @override
-  AgentSubTab? resolveSubTab(String? sec, String? anc) =>
-      resolveAgentSubTab(sec, anc);
-  @override
-  Listenable get listenedController => widget.controller;
+  SettingsTab get hubTab => SettingsTab.agent;
   @override
   void onListenedControllerChanged() {
     if (mounted) _syncTarget();
+  }
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  static const _kMcpAnc = <String>[
+    'agent.mcp',
+    'agent.keep_awake',
+    'agent.windows_battery',
+    'agent.unattended_policy',
+    'agent.computer_use',
+    'agent.phone_use',
+    'agent.android_keep_ready',
+    'agent.android_battery',
+    'agent.termux',
+  ];
+
+  @override
+  _AgentPage? resolveHubPage(String? sec, String? anc) {
+    if (anc != null && anc.isNotEmpty) {
+      if (anc == 'agent.skills' || anc == 'agent.app_skills')
+        return _AgentPage.skills;
+      if (anc == 'agent.memory' || anc == 'agent.automations')
+        return _AgentPage.memory;
+      if (_kMcpAnc.any((p) => anc == p || anc.startsWith('$p.')))
+        return _AgentPage.mcp;
+      if (anc.startsWith('agent.')) return _AgentPage.workspace;
+    }
+    return switch (sec) {
+      'workspace' || 'agent' || 'tools' => _AgentPage.workspace,
+      'mcp' || 'sleep' || 'runtime' => _AgentPage.mcp,
+      'memory' || 'automations' || 'schedules' => _AgentPage.memory,
+      'skills' => _AgentPage.skills,
+      _ => null,
+    };
   }
 
   @override
@@ -97,7 +133,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   void _syncTarget({bool fromInit = false}) {
-    syncSubTabTarget(fromInit: fromInit);
+    syncHubTarget(fromInit: fromInit);
     if (!_registryOpen &&
         widget.controller.prefs.pendingSettingsDisclosureId ==
             SettingsDisclosureIds.mcpRegistry) {
@@ -107,6 +143,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   @override
   void dispose() {
+    disposeHub();
     _mcpFields.dispose();
     super.dispose();
   }
@@ -229,42 +266,65 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         _mcpErrors[i] != null ? setState(() => _mcpErrors[i] = null) : null,
     onSubmitted: () => unawaited(_addMcpServer()),
   );
+  static const _kHubItems =
+      <(String, BistreUiIcon, L10nKey, L10nKey, _AgentPage)>[
+        (
+          'agent_hub_workspace',
+          BistreUiIcon.folder,
+          L10nKey.settingsSubtabAgentWorkspaceTools,
+          L10nKey.settingsAgentWorkspaceHubHint,
+          _AgentPage.workspace,
+        ),
+        (
+          'agent_hub_mcp',
+          BistreUiIcon.mcpPlug,
+          L10nKey.settingsSubtabAgentMcpRuntime,
+          L10nKey.settingsAgentMcpHubHint,
+          _AgentPage.mcp,
+        ),
+        (
+          'agent_hub_memory',
+          BistreUiIcon.memory,
+          L10nKey.settingsSubtabAgentMemorySchedules,
+          L10nKey.settingsAgentMemoryHubHint,
+          _AgentPage.memory,
+        ),
+        (
+          'agent_hub_skills',
+          BistreUiIcon.bookOpen,
+          L10nKey.skillsTitle,
+          L10nKey.settingsAgentSkillsHubHint,
+          _AgentPage.skills,
+        ),
+      ];
+
   @override
   Widget build(BuildContext context) {
     _t = BistreTheme.of(context);
     _l = BistreLocalizations.of(context);
-    return SettingsScrollAnchorHost(
-      controller: subTabScroll,
-      child: ScrollEdgeFade(
-        fadeColor: _t.bgCanvas,
-        child: ListView(
-          controller: subTabScroll,
-          padding: settingsPagePadding(context, top: 22, bottom: 32),
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s16,
-              children: [
-                buildSettingsSubTabBar<AgentSubTab>(
-                  context,
-                  keyPrefix: 'agent',
-                  options: kAgentSubTabs,
-                  selected: subTab,
-                  onSelected: selectSubTab,
-                  semanticsLabel: _l.t(L10nKey.settingsTabAgent),
-                ),
-                if (subTab == AgentSubTab.workspace) ..._buildWorkspaceTab(),
-                if (subTab == AgentSubTab.mcp) ..._buildMcpTab(),
-                if (subTab == AgentSubTab.memory)
-                  MemorySkillsSettingsView(
-                    controller: widget.controller,
-                    embedded: true,
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return buildHubPageView(
+      context,
+      hubTitle: L10nKey.settingsTabAgent,
+      items: _kHubItems,
+      bottom: 32,
+      buildPage: (page) => switch (page) {
+        _AgentPage.workspace => _buildWorkspaceTab(),
+        _AgentPage.mcp => _buildMcpTab(),
+        _AgentPage.memory => [
+          MemorySkillsSettingsView(
+            controller: widget.controller,
+            embedded: true,
+            showSkills: false,
+          ),
+        ],
+        _AgentPage.skills => [
+          MemorySkillsSettingsView(
+            controller: widget.controller,
+            embedded: true,
+            showMemory: false,
+          ),
+        ],
+      },
     );
   }
 
@@ -426,13 +486,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   }
 
   List<Widget> _buildMcpTab() {
-    final tr = _l.t, ctrl = widget.controller, s = ctrl.settings;
+    final tr = _l.t, ctrl = widget.controller;
     final servers = ctrl.mcpServers, isAndroid = BistrePowerGuardHost.isAndroid;
-    void patch(EngineSettings next) => unawaited(ctrl.updateSettings(next));
     EngravedButton compactBtn(L10nKey label, VoidCallback onTap) =>
         EngravedButton(label: tr(label), compact: true, onPressed: onTap);
-    Widget noteOrBtn(bool ok, L10nKey okK, L10nKey btnK, VoidCallback tap) =>
-        ok ? BistreStatusNote(label: tr(okK)) : compactBtn(btnK, tap);
     return [
       BistreSettingAnchor(
         anchorKey: 'agent.mcp',
@@ -566,80 +623,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ),
       ),
-      BistreSettingsSection(
-        title: tr(L10nKey.settingsSleepSectionTitle),
-        subtitle: tr(L10nKey.settingsSleepSectionSubtitle),
-        children: [
-          settingsToggleRow(
-            anchorKey: 'agent.keep_awake',
-            label: tr(L10nKey.settingsSleepKeepAwake),
-            value: s.keepAwakeWhileRunning,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (v) => patch(s.copyWith(keepAwakeWhileRunning: v)),
-          ),
-          if (ctrl.powerStatus.daemonConnected)
-            settingsToggleRow(
-              label: tr(L10nKey.settingsSleepDaemonActive),
-              description: tr(L10nKey.settingsSleepDaemonActiveDesc),
-              value: s.daemonKeepAliveWhenActive,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(s.copyWith(daemonKeepAliveWhenActive: v)),
-            ),
-          if (Platform.isWindows)
-            settingsToggleRow(
-              anchorKey: 'agent.windows_battery',
-              label: tr(L10nKey.settingsSleepWindowsBattery),
-              description: tr(L10nKey.settingsSleepWindowsBatteryDesc),
-              value: s.windowsKeepAwakeOnBattery,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => patch(s.copyWith(windowsKeepAwakeOnBattery: v)),
-            ),
-          settingsDropdownRow<String>(
-            anchorKey: 'agent.unattended_policy',
-            dropdownKey: const ValueKey('agent_unattended_policy_dropdown'),
-            label: tr(L10nKey.settingsSleepUnattendedPolicy),
-            selected: s.unattendedPolicy,
-            onSelected: (v) => patch(s.copyWith(unattendedPolicy: v)),
-            options: settingsDropdownOptions(_l, const [
-              ('pause_and_notify', L10nKey.settingsSleepPolicyPause),
-              ('deny_tier2_and_continue', L10nKey.settingsSleepPolicyDeny),
-              ('sandbox_worktree_auto', L10nKey.settingsSleepPolicySandbox),
-            ]),
-          ),
-          if (!(Platform.isLinux &&
-              (Platform.environment['WAYLAND_DISPLAY'] ?? '').isNotEmpty))
-            settingsToggleRow(
-              key: const ValueKey('agent_phone_use_row'),
-              anchorKey: isAndroid ? 'agent.phone_use' : 'agent.computer_use',
-              label: tr(
-                isAndroid
-                    ? L10nKey.settingsAgentPhoneUse
-                    : L10nKey.settingsAgentComputerUse,
-              ),
-              description: tr(
-                isAndroid
-                    ? L10nKey.settingsAgentPhoneUseHint
-                    : L10nKey.settingsAgentComputerUseHint,
-              ),
-              value: ctrl.uiPrefs.computerUseEnabled,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => unawaited(_togglePhoneUse(v)),
-              bottom: !isAndroid
-                  ? null
-                  : noteOrBtn(
-                      ctrl.androidAccessibilityStatus.enabled,
-                      L10nKey.settingsAgentPhoneUseEnabled,
-                      L10nKey.settingsAgentPhoneUseSetup,
-                      () => unawaited(
-                        showAndroidPhoneUseSetupModal(
-                          context,
-                          controller: ctrl,
-                        ),
-                      ),
-                    ).align(AlignmentDirectional.centerStart),
-            ),
-          if (isAndroid) ...buildAndroidPowerSettingsRows(ctrl, _l),
-        ],
+      buildAgentSleepSection(
+        context,
+        ctrl: ctrl,
+        l10n: _l,
+        onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
       ),
       if (isAndroid)
         AndroidTermuxBridgeCard(

@@ -375,20 +375,7 @@ void main() {
           _assertNoNestedButtons(
             tester.getSemantics(find.byType(ToolTimelineRow)),
           );
-
-          final customizerToggle = find.byKey(
-            const ValueKey<String>('appearance_customize_surfaces_toggle'),
-          );
-          expect(
-            _buttonDataOf(tester, customizerToggle).flagsCollection.isExpanded,
-            Tristate.isFalse,
-          );
-          await tester.tap(customizerToggle);
-          await tester.pumpAndSettle();
-          expect(
-            _buttonDataOf(tester, customizerToggle).flagsCollection.isExpanded,
-            Tristate.isTrue,
-          );
+          expect(find.byType(AppearanceThemeCustomizer), findsOneWidget);
           _assertNoNestedButtons(
             tester.getSemantics(find.byType(AppearanceThemeCustomizer)),
           );

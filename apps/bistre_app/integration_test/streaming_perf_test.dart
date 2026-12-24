@@ -212,26 +212,24 @@ void main() {
         for (var f = 0; f < 16; f++) {
           await tester.pump(const Duration(milliseconds: 16));
         }
-        final moreLabel = l10n.t(L10nKey.settingsAppearanceMoreOptions);
+        final customLabel = l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces);
         await tester.scrollUntilVisible(
-          find.text(moreLabel),
+          find.text(customLabel),
           240,
           scrollable: scroll,
         );
-        await tester.ensureVisible(find.text(moreLabel));
-        await tester.pumpAndSettle();
-        for (var i = 0; i < 5; i++) {
-          await tester.tap(find.text(moreLabel));
-          for (var f = 0; f < 14; f++) {
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-        }
+        await tester.ensureVisible(find.text(customLabel));
         await tester.pumpAndSettle();
         final switches = find.descendant(
           of: appearance,
           matching: find.byType(BistreSwitch),
         );
         expect(switches, findsWidgets);
+        await tester.tap(find.text(customLabel));
+        for (var f = 0; f < 14; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pumpAndSettle();
       }
       ctrl.closeSettings();
     });

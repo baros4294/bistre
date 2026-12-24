@@ -269,7 +269,7 @@ void main() {
   );
 
   testWidgets(
-    'AppearanceSettingsView uses lazy CustomScrollView + SliverDisclosureReveal with zero saveLayers',
+    'AppearanceSettingsView drills into Custom surface colors with zero saveLayers',
     (tester) async {
       final app = await ShellHarness.pump(tester);
       app.controller.openSettings(SettingsTab.appearance);
@@ -280,34 +280,26 @@ void main() {
       expect(
         find.descendant(
           of: appearance,
-          matching: find.byType(CustomScrollView),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: appearance,
-          matching: find.byType(SliverDisclosureReveal, skipOffstage: false),
-          skipOffstage: false,
+          matching: find.byType(SingleChildScrollView),
         ),
         findsOneWidget,
       );
 
-      final moreLabel = app.t(L10nKey.settingsAppearanceMoreOptions);
+      final customLabel = app.t(L10nKey.settingsAppearanceCustomizeSurfaces);
       await tester.scrollUntilVisible(
-        find.text(moreLabel),
+        find.text(customLabel),
         260,
         scrollable: find
             .descendant(of: appearance, matching: find.byType(Scrollable))
             .first,
       );
-      await tester.tap(find.text(moreLabel));
+      await tester.tap(find.text(customLabel));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 32));
       expect(find.byType(Opacity), findsNothing);
       await tester.pumpAndSettle();
       expect(
-        find.text(app.t(L10nKey.settingsPrefsDisplayHeading)),
+        find.text(app.t(L10nKey.settingsPrefsSyntaxTheme)),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -346,7 +338,7 @@ void main() {
   });
 
   testWidgets(
-    'DisclosureReveal and SliverDisclosureReveal emit zero OpacityLayer saveLayers mid-flight',
+    'DisclosureReveal emits zero OpacityLayer saveLayers mid-flight',
     (tester) async {
       var open = false;
       late StateSetter setHost;
@@ -355,23 +347,9 @@ void main() {
         StatefulBuilder(
           builder: (_, setState) {
             setHost = setState;
-            return CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: DisclosureReveal(
-                    open: open,
-                    child: const SizedBox(height: 120),
-                  ),
-                ),
-                SliverDisclosureReveal(
-                  open: open,
-                  sliver: SliverList.builder(
-                    itemCount: 4,
-                    itemBuilder: (_, i) =>
-                        SizedBox(height: 48, child: Text('row $i')),
-                  ),
-                ),
-              ],
+            return DisclosureReveal(
+              open: open,
+              child: const SizedBox(height: 120, child: Text('row 0')),
             );
           },
         ),

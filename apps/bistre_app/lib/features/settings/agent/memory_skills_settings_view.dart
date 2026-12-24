@@ -27,10 +27,14 @@ class MemorySkillsSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.embedded = false,
+    this.showMemory = true,
+    this.showSkills = true,
   });
 
   final FolioController controller;
   final bool embedded;
+  final bool showMemory;
+  final bool showSkills;
 
   @override
   State<MemorySkillsSettingsView> createState() =>
@@ -164,265 +168,285 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: BistreSpacing.s24,
       children: [
-        // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
-        // by a 1px divider (zero nested card cages).
-        BistreSettingsSection(
-          anchorKey: 'agent.memory',
-          title: l10n.t(L10nKey.memoryTitle),
-          children: [
-            _pad16.pad(
-              SettingsInputActionBar(
-                controller: _ctrls[0],
-                focusNode: _focus[0],
-                placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
-                actionLabel: l10n.t(L10nKey.memoryAddAction),
-                primaryAction: true,
-                submitOnEnter: true,
-                responsive: true,
-                narrowMaxLines: 3,
-                onSubmit: () => unawaited(_saveMemory()),
-              ),
-            ),
-            if (memories.isEmpty)
-              _emptyNote(theme, l10n.t(L10nKey.memoryEmpty))
-            else
-              for (final mem in memories)
-                BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
-                  Row(
-                    children: [
-                      InkText.compact(mem.content, color: theme.inkPrimary).exp,
-                      const SizedBox(width: 6),
-                      BistreIconButton(
-                        icon: mem.pinned
-                            ? BistreUiIcon.pinFilled
-                            : BistreUiIcon.pin,
-                        size: 14,
-                        dimension: 28,
-                        color: mem.pinned ? theme.accentBrass : theme.inkMuted,
-                        semanticsLabel: l10n.t(
-                          mem.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
-                          {'content': mem.content},
-                        ),
-                        onPressed: () =>
-                            unawaited(ctrl.toggleMemoryPinned(mem)),
-                      ),
-                      BistreTwoPressConfirmButton.icon(
-                        key: ValueKey('memory_delete_${mem.id}'),
-                        semanticsLabel: l10n.t(L10nKey.memoryDelete, {
-                          'content': mem.content,
-                        }),
-                        confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
-                        onConfirmed: () =>
-                            unawaited(ctrl.deleteMemoryEntry(mem.id)),
-                      ),
-                    ],
-                  ),
-                ),
-          ],
-        ), // 2. Scheduled Tasks (Automations)
-        BistreSettingsSection(
-          anchorKey: 'agent.automations',
-          title: l10n.t(L10nKey.automationsTitle),
-          children: [
-            _pad16.pad(
-              LayoutBuilder(
-                builder: (context, box) {
-                  final narrow = box.maxWidth < BistreBreakpoints.compactPane;
-                  final name = SettingsLabeledInput(
-                    label: l10n.t(L10nKey.automationsNameLabel),
-                    controller: _ctrls[1],
-                    focusNode: _focus[1],
-                    placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
-                    onSubmitted: submitCron,
-                  );
-                  final schedule = SettingsLabeledInput(
-                    label: l10n.t(L10nKey.automationsScheduleLabel),
-                    controller: _ctrls[2],
-                    focusNode: _focus[2],
-                    placeholder: l10n.t(L10nKey.automationsSchedulePlaceholder),
-                    errorText: cronErr(0),
-                    technical: true,
-                    onChanged: (_) => _clearCronErr(0),
-                    onSubmitted: submitCron,
-                  );
-                  final prompt = SettingsLabeledInput(
-                    label: l10n.t(L10nKey.automationsPromptLabel),
-                    controller: _ctrls[3],
-                    focusNode: _focus[3],
-                    placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
-                    maxLines: 3,
-                    errorText: cronErr(1),
-                    onChanged: (_) => _clearCronErr(1),
-                    onSubmitted: submitCron,
-                  );
-                  final add = EngravedButton(
-                    label: l10n.t(L10nKey.automationsAddAction),
-                    primary: true,
-                    compact: true,
-                    onPressed: submitCron,
-                  );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
-                    children: [
-                      if (narrow) ...[
-                        name,
-                        const SizedBox(height: 10),
-                        schedule,
-                      ] else
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 10,
-                          children: [
-                            Expanded(flex: 2, child: name),
-                            Expanded(flex: 3, child: schedule),
-                          ],
-                        ),
-                      prompt,
-                      add.align(
-                        narrow
-                            ? AlignmentDirectional.centerStart
-                            : AlignmentDirectional.centerEnd,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (jobs.isEmpty)
-              _emptyNote(theme, l10n.t(L10nKey.automationsEmpty))
-            else
-              for (final job in jobs)
-                BistreSettingRow(
-                  label: job.name,
-                  description: _formatCronMeta(l10n, job, ctrl.now()),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      BistreSwitch(
-                        value: job.enabled,
-                        semanticsLabel: job.name,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onChanged: (enabled) =>
-                            unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
-                      ),
-                      BistreTwoPressConfirmButton.icon(
-                        key: ValueKey('cron_delete_${job.id}'),
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete, {
-                          'name': job.name,
-                        }),
-                        confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
-                        onConfirmed: () =>
-                            unawaited(ctrl.deleteCronJob(job.id)),
-                      ),
-                    ],
-                  ),
-                ),
-          ],
-        ), // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
-        BistreSettingsSection(
-          anchorKey: 'agent.skills',
-          title: l10n.t(L10nKey.skillsTitle),
-          children: [
-            if (skills.isEmpty)
+        if (widget.showMemory) ...[
+          // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
+          // by a 1px divider (zero nested card cages).
+          BistreSettingsSection(
+            anchorKey: 'agent.memory',
+            title: l10n.t(L10nKey.memoryTitle),
+            children: [
               _pad16.pad(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 10,
-                  children: [
-                    InkText.compact(
-                      l10n.t(L10nKey.skillsEmpty),
-                      color: theme.inkMuted,
-                    ),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.settingsAgentChooseFolder),
-                      compact: true,
-                      onPressed: () async {
-                        final picked = await BistreDesktopHost.pickLocalFolder(
-                          title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                        );
-                        if (picked != null && picked.isNotEmpty) {
-                          await ctrl.setWorkspaceRootPath(picked);
-                          await ctrl.refreshMemorySkillsAndCron(
-                            workspaceRootPath: picked,
-                          );
-                        }
-                      },
-                    ),
-                  ],
+                SettingsInputActionBar(
+                  controller: _ctrls[0],
+                  focusNode: _focus[0],
+                  placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
+                  actionLabel: l10n.t(L10nKey.memoryAddAction),
+                  primaryAction: true,
+                  submitOnEnter: true,
+                  responsive: true,
+                  narrowMaxLines: 3,
+                  onSubmit: () => unawaited(_saveMemory()),
                 ),
-              )
-            else
-              for (final sk in skills)
-                BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+              ),
+              if (memories.isEmpty)
+                _emptyNote(theme, l10n.t(L10nKey.memoryEmpty))
+              else
+                for (final mem in memories)
+                  BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
+                    Row(
+                      children: [
+                        InkText.compact(
+                          mem.content,
+                          color: theme.inkPrimary,
+                        ).exp,
+                        const SizedBox(width: 6),
+                        BistreIconButton(
+                          icon: mem.pinned
+                              ? BistreUiIcon.pinFilled
+                              : BistreUiIcon.pin,
+                          size: 14,
+                          dimension: 28,
+                          color: mem.pinned
+                              ? theme.accentBrass
+                              : theme.inkMuted,
+                          semanticsLabel: l10n.t(
+                            mem.pinned
+                                ? L10nKey.memoryUnpin
+                                : L10nKey.memoryPin,
+                            {'content': mem.content},
+                          ),
+                          onPressed: () =>
+                              unawaited(ctrl.toggleMemoryPinned(mem)),
+                        ),
+                        BistreTwoPressConfirmButton.icon(
+                          key: ValueKey('memory_delete_${mem.id}'),
+                          semanticsLabel: l10n.t(L10nKey.memoryDelete, {
+                            'content': mem.content,
+                          }),
+                          confirmLabel: l10n.t(L10nKey.memoryDeleteConfirm),
+                          onConfirmed: () =>
+                              unawaited(ctrl.deleteMemoryEntry(mem.id)),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ), // 2. Scheduled Tasks (Automations)
+          BistreSettingsSection(
+            anchorKey: 'agent.automations',
+            title: l10n.t(L10nKey.automationsTitle),
+            children: [
+              _pad16.pad(
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final narrow = box.maxWidth < BistreBreakpoints.compactPane;
+                    final name = SettingsLabeledInput(
+                      label: l10n.t(L10nKey.automationsNameLabel),
+                      controller: _ctrls[1],
+                      focusNode: _focus[1],
+                      placeholder: l10n.t(L10nKey.automationsNamePlaceholder),
+                      onSubmitted: submitCron,
+                    );
+                    final schedule = SettingsLabeledInput(
+                      label: l10n.t(L10nKey.automationsScheduleLabel),
+                      controller: _ctrls[2],
+                      focusNode: _focus[2],
+                      placeholder: l10n.t(
+                        L10nKey.automationsSchedulePlaceholder,
+                      ),
+                      errorText: cronErr(0),
+                      technical: true,
+                      onChanged: (_) => _clearCronErr(0),
+                      onSubmitted: submitCron,
+                    );
+                    final prompt = SettingsLabeledInput(
+                      label: l10n.t(L10nKey.automationsPromptLabel),
+                      controller: _ctrls[3],
+                      focusNode: _focus[3],
+                      placeholder: l10n.t(L10nKey.automationsPromptPlaceholder),
+                      maxLines: 3,
+                      errorText: cronErr(1),
+                      onChanged: (_) => _clearCronErr(1),
+                      onSubmitted: submitCron,
+                    );
+                    final add = EngravedButton(
+                      label: l10n.t(L10nKey.automationsAddAction),
+                      primary: true,
+                      compact: true,
+                      onPressed: submitCron,
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        if (narrow) ...[
+                          name,
+                          const SizedBox(height: 10),
+                          schedule,
+                        ] else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 10,
+                            children: [
+                              Expanded(flex: 2, child: name),
+                              Expanded(flex: 3, child: schedule),
+                            ],
+                          ),
+                        prompt,
+                        add.align(
+                          narrow
+                              ? AlignmentDirectional.centerStart
+                              : AlignmentDirectional.centerEnd,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              if (jobs.isEmpty)
+                _emptyNote(theme, l10n.t(L10nKey.automationsEmpty))
+              else
+                for (final job in jobs)
+                  BistreSettingRow(
+                    label: job.name,
+                    description: _formatCronMeta(l10n, job, ctrl.now()),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        BistreSwitch(
+                          value: job.enabled,
+                          semanticsLabel: job.name,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          onChanged: (enabled) => unawaited(
+                            ctrl.toggleCronJobEnabled(job, enabled),
+                          ),
+                        ),
+                        BistreTwoPressConfirmButton.icon(
+                          key: ValueKey('cron_delete_${job.id}'),
+                          semanticsLabel: l10n.t(L10nKey.automationsDelete, {
+                            'name': job.name,
+                          }),
+                          confirmLabel: l10n.t(
+                            L10nKey.automationsDeleteConfirm,
+                          ),
+                          onConfirmed: () =>
+                              unawaited(ctrl.deleteCronJob(job.id)),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ],
+        if (widget.showSkills) ...[
+          // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
+          BistreSettingsSection(
+            anchorKey: 'agent.skills',
+            title: l10n.t(L10nKey.skillsTitle),
+            children: [
+              if (skills.isEmpty)
+                _pad16.pad(
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 10,
                     children: [
-                      Row(
-                        spacing: 12,
-                        children: [
-                          PressFeedback(
-                            pressScale: kRowPressScale,
-                            hoverScale: 1,
-                            child: PressableArea(
-                              label: joinSemanticsLabel(
-                                sk.name,
-                                sk.description,
-                              ),
-                              expanded: _expandedSkillPath == sk.path,
-                              onPressed: () => unawaited(_toggleSkill(sk)),
-                              child: Row(
-                                spacing: 8,
-                                children: [
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    spacing: 2,
-                                    children: [
-                                      InkText.label(sk.name),
-                                      if (sk.description.isNotEmpty)
-                                        InkText.caption(
-                                          sk.description,
-                                          color: theme.inkSecondary,
-                                        ),
-                                    ],
-                                  ).exp,
-                                  (_expandedSkillPath == sk.path
-                                          ? BistreUiIcon.chevronUp
-                                          : BistreUiIcon.chevronDown)
-                                      .glyph(13, theme.inkMuted),
-                                ],
-                              ),
-                            ),
-                          ).exp,
-                          buildSkillEnableSwitch(ctrl, l10n, sk.name),
-                        ],
+                      InkText.compact(
+                        l10n.t(L10nKey.skillsEmpty),
+                        color: theme.inkMuted,
                       ),
-                      DisclosureReveal(
-                        open:
-                            _expandedSkillPath == sk.path &&
-                            _expandedSkillBody.isNotEmpty,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            BistreSpacing.xy(0, 8).pad(const FolioDivider()),
-                            SingleChildScrollView(
-                              child: InkText(
-                                _expandedSkillBody,
-                                role: InkTextRole.codeBlock,
-                                color: theme.inkSecondary,
-                              ),
-                            ).constrain(maxHeight: 200),
-                          ],
-                        ),
+                      EngravedButton(
+                        label: l10n.t(L10nKey.settingsAgentChooseFolder),
+                        compact: true,
+                        onPressed: () async {
+                          final picked =
+                              await BistreDesktopHost.pickLocalFolder(
+                                title: l10n.t(
+                                  L10nKey.settingsAgentWorkspaceDir,
+                                ),
+                              );
+                          if (picked != null && picked.isNotEmpty) {
+                            await ctrl.setWorkspaceRootPath(picked);
+                            await ctrl.refreshMemorySkillsAndCron(
+                              workspaceRootPath: picked,
+                            );
+                          }
+                        },
                       ),
                     ],
                   ),
-                ),
-          ],
-        ),
-        AppSkillsSection(controller: ctrl),
+                )
+              else
+                for (final sk in skills)
+                  BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          spacing: 12,
+                          children: [
+                            PressFeedback(
+                              pressScale: kRowPressScale,
+                              hoverScale: 1,
+                              child: PressableArea(
+                                label: joinSemanticsLabel(
+                                  sk.name,
+                                  sk.description,
+                                ),
+                                expanded: _expandedSkillPath == sk.path,
+                                onPressed: () => unawaited(_toggleSkill(sk)),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      spacing: 2,
+                                      children: [
+                                        InkText.label(sk.name),
+                                        if (sk.description.isNotEmpty)
+                                          InkText.caption(
+                                            sk.description,
+                                            color: theme.inkSecondary,
+                                          ),
+                                      ],
+                                    ).exp,
+                                    (_expandedSkillPath == sk.path
+                                            ? BistreUiIcon.chevronUp
+                                            : BistreUiIcon.chevronDown)
+                                        .glyph(13, theme.inkMuted),
+                                  ],
+                                ),
+                              ),
+                            ).exp,
+                            buildSkillEnableSwitch(ctrl, l10n, sk.name),
+                          ],
+                        ),
+                        DisclosureReveal(
+                          open:
+                              _expandedSkillPath == sk.path &&
+                              _expandedSkillBody.isNotEmpty,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              BistreSpacing.xy(0, 8).pad(const FolioDivider()),
+                              SingleChildScrollView(
+                                child: InkText(
+                                  _expandedSkillBody,
+                                  role: InkTextRole.codeBlock,
+                                  color: theme.inkSecondary,
+                                ),
+                              ).constrain(maxHeight: 200),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+          AppSkillsSection(controller: ctrl),
+        ],
       ],
     );
     return settingsScrollPage(

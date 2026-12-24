@@ -6,7 +6,6 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_env_editor.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_share_import.dart';
@@ -20,6 +19,7 @@ import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/studio/studio_overview_sections.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -617,7 +617,7 @@ void main() {
   );
 
   testWidgets(
-    'Sub-tab switches reset scroll, preserve edits, route palette/anchors, and adapt at 200%',
+    'Vertical drill-down hubs reset scroll, route palette/anchors, and adapt at 200%',
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
@@ -625,13 +625,14 @@ void main() {
         await openSettingsTab(t, c, SettingsTab.agent);
         expect(
           find.byKey(const ValueKey<String>('agent_subtab_segmented')),
-          findsOneWidget,
+          findsNothing,
         );
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
         await t.enterText(
           _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
           'Draft MCP',
         );
+        await _tapSubTab(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
         final sc = find
             .descendant(
@@ -641,15 +642,32 @@ void main() {
             .first;
         await t.drag(sc, const Offset(0, -40));
         await t.pumpAndSettle();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(c.settingsOpen, isTrue);
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcpRuntime));
-        expect(t.state<ScrollableState>(sc).position.pixels, 0.0);
-        expect(find.text('Draft MCP'), findsOneWidget);
+        expect(
+          t
+              .state<ScrollableState>(
+                find
+                    .descendant(
+                      of: find.byType(AgentToolsSettingsView),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              )
+              .position
+              .pixels,
+          0.0,
+        );
 
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
         final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
         await scrollSettingsTo(t, feed);
         await t.enterText(feed, 'custom/draft-repo');
+        await tapScrolled(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
+        await _tapSubTab(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
         expect(find.text('custom/draft-repo'), findsOneWidget);
 
@@ -660,13 +678,13 @@ void main() {
         await t.enterText(find.byType(EditableText).last, 'shortcuts');
         await t.pumpAndSettle();
         await _tapSubTab(t, find.text(s.t(L10nKey.shortcutShortcuts)).last);
-        expect(c.settingsTab, SettingsTab.appearance);
+        expect(c.settingsTab, SettingsTab.general);
         expect(c.pendingSettingsSectionKey, isNull);
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);
 
         c.openSettingsAt(
-          SettingsTab.updates,
-          sectionKey: 'storage',
+          SettingsTab.data,
+          sectionKey: 'sync',
           anchorKey: 'updates.sync',
         );
         await t.pumpAndSettle();
@@ -675,16 +693,12 @@ void main() {
 
       await withShell(t, layout: ShellLayout.phone, scale: 2.0, (s) async {
         configureTestView(t, const Size(320, 844), textScale: 2.0);
-        await openSettingsTab(t, s.controller, SettingsTab.appearance);
-        final dd = find.byKey(
-          const ValueKey<String>('appearance_subtab_dropdown'),
-        );
-        expect(dd, findsOneWidget);
-        await pickDropdownOption(t, dd, s.t(L10nKey.settingsTabShortcuts));
+        await openSettingsTab(t, s.controller, SettingsTab.general);
+        await tapScrolled(t, find.text(s.t(L10nKey.settingsTabShortcuts)));
         expect(find.byType(ShortcutsSettingsView), findsOneWidget);
         expect(t.takeException(), isNull);
         await _tapSubTab(t, find.text(s.t(L10nKey.settingsTitle)).first);
-        expect(find.byType(AppearanceSettingsView), findsNothing);
+        expect(find.byType(ShortcutsSettingsView), findsNothing);
       });
     },
   );

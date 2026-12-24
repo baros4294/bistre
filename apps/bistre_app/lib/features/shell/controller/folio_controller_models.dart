@@ -18,13 +18,14 @@ enum FolioLayoutMode { bubbles, openFolio }
 enum SidebarTab { assistant, chat, pinned }
 
 enum SettingsTab {
+  general,
+  appearance,
   providers,
   assistants,
   projects,
-  appearance,
   trust,
   agent,
-  updates,
+  data,
 }
 
 /// First-load progress of the shell.

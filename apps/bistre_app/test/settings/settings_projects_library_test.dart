@@ -417,7 +417,7 @@ void main() {
         expect(mcpTokens, isEmpty);
         expect(addTok, findsOneWidget);
 
-        c.openSettingsAt(SettingsTab.updates, sectionKey: 'storage');
+        c.openSettingsAt(SettingsTab.data, sectionKey: 'storage');
         await t.pumpAndSettle();
         await tapScrolled(t, b(L10nKey.settingsStorageEraseAction));
         expect(gw.callsTo('requestDataWipe'), isEmpty);

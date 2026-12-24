@@ -194,9 +194,13 @@ void main() {
         final sw = find.byType(BistreSwitch).first;
         await tapVisible(t, sw);
         expect(t.widget<BistreSwitch>(sw).value, isTrue);
-        await pumpAct(t, () => c.setSettingsTab(SettingsTab.updates));
+        await pumpAct(
+          t,
+          () => c.openSettingsAt(SettingsTab.data, sectionKey: 'updates'),
+        );
         await tapVisible(t, find.text('Check for updates'));
         has(const ['Update available: v2.6.0', 'Verified']);
+        await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         await t.enterText(edIn('composer_input'), 'Xin chào từ Bistre: مرحبا');
         await t.pump();
@@ -215,7 +219,7 @@ void main() {
         expect(find.text('Quick actions'), findsOne);
         await pumpAct(t, () => t.sendKeyEvent(LogicalKeyboardKey.escape));
         c.dismissToast();
-        c.openSettingsAt(SettingsTab.appearance, sectionKey: 'profile');
+        c.openSettings(SettingsTab.general);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         await scrollSettingsTo(t, find.text('Tiếng Việt'));
         await tapVisible(t, find.text('Tiếng Việt'));

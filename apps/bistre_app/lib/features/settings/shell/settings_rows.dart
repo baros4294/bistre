@@ -9,7 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 export 'settings_master_detail.dart'
-    show buildSettingsEntityList, buildSettingsOptionTile;
+    show SettingsDrilldownRow, buildSettingsEntityList, buildSettingsOptionTile;
 
 /// Back button + title header shared by Settings sub-pages.
 class SettingsSubpageHeader extends StatelessWidget {
