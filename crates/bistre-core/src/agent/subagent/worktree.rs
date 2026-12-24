@@ -54,6 +54,7 @@ pub(crate) struct WorktreePreview {
 pub(crate) enum WorktreeApplyOutcome {
     Clean {
         unified_diff: String,
+        files_changed: Vec<String>,
     },
     ConflictPreserved {
         unified_diff: String,
@@ -334,6 +335,7 @@ pub(crate) async fn apply_or_check_worktree_diff(
         },
         None => WorktreeApplyOutcome::Clean {
             unified_diff: preview.unified_diff,
+            files_changed: preview.files_changed,
         },
     })
 }

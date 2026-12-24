@@ -49,10 +49,7 @@ Future<String> readFileStringCapped(
   File file,
   int maxBytes, {
   Encoding encoding = utf8,
-}) async {
-  final bytes = await readFileBytesCapped(file, maxBytes);
-  return encoding.decode(bytes);
-}
+}) async => encoding.decode(await readFileBytesCapped(file, maxBytes));
 
 const String _kOpenXml = 'application/vnd.openxmlformats-officedocument.';
 const String _kOpenDoc = 'application/vnd.oasis.opendocument.';
@@ -119,19 +116,13 @@ class PastedFileStaging {
   /// Returns (creating on demand) the staging manager associated with [owner].
   static PastedFileStaging forOwner(Object owner, {String? dataDir}) {
     final existing = _byOwner[owner];
-    if (existing != null) {
-      existing.configureDataDir(dataDir);
-      return existing;
-    }
-    final created = PastedFileStaging(dataDir: dataDir);
-    _byOwner[owner] = created;
-    return created;
+    if (existing != null) return existing..configureDataDir(dataDir);
+    return _byOwner[owner] = PastedFileStaging(dataDir: dataDir);
   }
 
   /// Clears the pending-attach guard once [path] has been registered on the composer store.
-  static void markAttachedFor(Object owner, String path) {
-    _byOwner[owner]?.markAttached(path);
-  }
+  static void markAttachedFor(Object owner, String path) =>
+      _byOwner[owner]?.markAttached(path);
 
   /// Reconciles tracked staged files for [owner] against currently referenced composer paths,
   /// unlinking sent/removed/evicted files immediately and wiping staging when [wipeRequested].
@@ -144,15 +135,12 @@ class PastedFileStaging {
     final existing = _byOwner[owner];
     if (wipeRequested) {
       final cleanDir = _normalizeDataDir(dataDir);
-      if (existing != null) {
-        if (!existing._wipedDir) {
-          existing._wipedDir = true;
-          unawaited(existing.wipeAll(dataDir: cleanDir));
-        }
-      } else if (cleanDir != null) {
-        final created = forOwner(owner, dataDir: cleanDir);
-        created._wipedDir = true;
-        unawaited(created.wipeAll(dataDir: cleanDir));
+      final target =
+          existing ??
+          (cleanDir != null ? forOwner(owner, dataDir: cleanDir) : null);
+      if (target != null && !target._wipedDir) {
+        target._wipedDir = true;
+        unawaited(target.wipeAll(dataDir: cleanDir));
       }
       return;
     }
@@ -161,11 +149,8 @@ class PastedFileStaging {
   }
 
   /// Wipes all staged files and the staging directory associated with [owner].
-  static Future<void> wipeOwner(Object owner, {String? dataDir}) async {
-    final existing = _byOwner[owner];
-    if (existing == null) return;
-    await existing.wipeAll(dataDir: dataDir);
-  }
+  static Future<void> wipeOwner(Object owner, {String? dataDir}) =>
+      _byOwner[owner]?.wipeAll(dataDir: dataDir) ?? Future<void>.value();
 
   /// Waits for any queued async unlink/wipe tasks for [owner] to complete on disk.
   @visibleForTesting
@@ -199,9 +184,7 @@ class PastedFileStaging {
   bool isStagedPath(String path) => _trackedPaths.contains(path);
 
   /// Releases the pending-attach guard once [path] has been added to composer attachments.
-  void markAttached(String path) {
-    _pendingAttach.remove(path);
-  }
+  void markAttached(String path) => _pendingAttach.remove(path);
 
   /// Stages [bytes] under the private owner-only staging directory with a randomized filename.
   Future<String> stageBytes(
@@ -215,16 +198,13 @@ class PastedFileStaging {
     await _cleanupQueue;
     final dirPath = await _ensurePrivateStageDir();
     final ext = _safeExtension(fileName);
-    final filePath = '$dirPath${Platform.pathSeparator}${_randomHex()}.$ext';
-    final file = File(filePath);
+    final file = File('$dirPath${Platform.pathSeparator}${_randomHex()}.$ext');
     await file.writeAsBytes(bytes, flush: true);
     await _verifyContained(dirPath, file.path, isDir: false);
     restrictPathOwnerOnlySync(file.path, isDir: false);
     _wipedDir = false;
     _trackedPaths.add(file.path);
-    if (markPendingAttach) {
-      _pendingAttach.add(file.path);
-    }
+    if (markPendingAttach) _pendingAttach.add(file.path);
     return file.path;
   }
 
@@ -232,7 +212,7 @@ class PastedFileStaging {
   Future<void> unlink(String path) {
     _pendingAttach.remove(path);
     _trackedPaths.remove(path);
-    return _enqueueCleanup(() => _deleteFileQuietly(path));
+    return _enqueueCleanup(() => _deleteQuietly(path, isDir: false));
   }
 
   /// Unlinks every tracked staged file no longer present in [activePaths].
@@ -247,7 +227,7 @@ class PastedFileStaging {
     _trackedPaths.removeAll(stale);
     return _enqueueCleanup(() async {
       for (final p in stale) {
-        await _deleteFileQuietly(p);
+        await _deleteQuietly(p, isDir: false);
       }
     });
   }
@@ -257,22 +237,19 @@ class PastedFileStaging {
     final paths = _trackedPaths.toList(growable: false);
     _trackedPaths.clear();
     _pendingAttach.clear();
-    final dirs = <String>{};
     final activeDir = _stageDirPath;
     _stageDirPath = null;
-    if (activeDir != null && activeDir.isNotEmpty) {
-      dirs.add(activeDir);
-    }
-    final cleanData = _normalizeDataDir(dataDir) ?? _dataDir;
-    if (cleanData != null) {
-      dirs.add('$cleanData${Platform.pathSeparator}$stageSubdirName');
-    }
+    final dirs = <String>{
+      if (activeDir != null && activeDir.isNotEmpty) activeDir,
+      if (_normalizeDataDir(dataDir) ?? _dataDir case final cleanData?)
+        '$cleanData${Platform.pathSeparator}$stageSubdirName',
+    };
     return _enqueueCleanup(() async {
       for (final p in paths) {
-        await _deleteFileQuietly(p);
+        await _deleteQuietly(p, isDir: false);
       }
       for (final dirPath in dirs) {
-        await _deleteDirQuietly(dirPath);
+        await _deleteQuietly(dirPath, isDir: true);
       }
     });
   }
@@ -348,22 +325,16 @@ class PastedFileStaging {
     return code == 2 || code == 3;
   }
 
-  static Future<void> _deleteFileQuietly(String path) async {
+  static Future<void> _deleteQuietly(String path, {required bool isDir}) async {
     try {
-      await File(path).delete();
+      isDir
+          ? await Directory(path).delete(recursive: true)
+          : await File(path).delete();
     } on FileSystemException catch (e) {
       if (!_isNotFoundError(e)) {
-        debugPrint('[bistre] pasted staging file delete failed: ${e.message}');
-      }
-    }
-  }
-
-  static Future<void> _deleteDirQuietly(String path) async {
-    try {
-      await Directory(path).delete(recursive: true);
-    } on FileSystemException catch (e) {
-      if (!_isNotFoundError(e)) {
-        debugPrint('[bistre] pasted staging dir delete failed: ${e.message}');
+        debugPrint(
+          '[bistre] pasted staging ${isDir ? 'dir' : 'file'} delete failed: ${e.message}',
+        );
       }
     }
   }

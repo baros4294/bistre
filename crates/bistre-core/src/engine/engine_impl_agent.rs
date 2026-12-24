@@ -1,14 +1,14 @@
 //! The engine calls for agent runs, tools, MCP, memory, skills, and schedules
 //! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
-use crate::engine_runs::{utc_day_start_unix_ms, utc_now_unix_ms};
+use crate::engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms, utc_now_unix_ms};
 use crate::events::{emit, emit_logged};
 use crate::off_worker::{in_place, off_worker};
 use crate::{
     AgentRunRecord, BistreResult, BoxFuture, CheckpointMetadata, CronJobRecord, CursorEventRecord,
     EngineEvent, InProcessEngine, MemoryEntryRecord, NodeRecord, Path, PowerGuardStatus,
     ProviderProfile, RunStepRecord, SteeringLane, SteeringMessage, SystemPowerEvent, ThreadSummary,
-    agent, broadcast, compaction, cron, hooks, mcp, skills,
+    Uuid, agent, broadcast, compaction, cron, hooks, mcp, skills,
 };
 use bistre_protocol::lock_or_recover;
 
@@ -24,7 +24,7 @@ impl InProcessEngine {
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
         self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => agent::resolve_indeterminate_run(&self.storage, &self.events_tx, &run_id, confirm_completed);
         self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => match self.storage.try_replay_live_events_from_ring(after_cursor, limit) { Some(records) => Ok(records), None => off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await };
-        self.latest_event_cursor() -> u64 => self.storage.latest_event_cursor();
+        self.latest_event_cursor() -> bistre_protocol::EventStreamCursor => self.storage.latest_event_cursor();
         self.refresh_prices() -> () => { self.pricing.force_refresh(&self.web); Ok(()) };
         self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
         self.save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> () => self.save_provider_overrides_inner(&provider_id, &headers_json, &body_json);
@@ -68,11 +68,8 @@ impl InProcessEngine {
         self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(&self.mcp_http, &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &crate::mcp_refresh::auth_context(eff.as_deref())); Ok(r) };
         self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, &self.mcp_http, value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
-        self.notify_power_event(event: SystemPowerEvent) -> u32 => {
-            let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone());
-            let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?;
-            Ok(self.finish_power_reconcile(&actions))
-        };
+        self.notify_power_event(event: SystemPowerEvent) -> u32 => { let (power, storage, events_tx) = (std::sync::Arc::clone(&self.power), std::sync::Arc::clone(&self.storage), self.events_tx.clone()); let actions = crate::off_worker::blocking(move || reconcile_power_event_parts(&power, &storage, &events_tx, event)).await?; Ok(self.finish_power_reconcile(&actions)) };
+        self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => { let prices = self.pricing.snapshot(); let key = (thread_id.clone(), leaf_node_id.clone(), self.storage.non_draft_revision()); if let Some(cached) = self.breakdown_cache.get(&key, &prices) { return Ok(cached.with_draft(&draft)); } let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone()); off_worker(&self.storage, move |s| { let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m); let inv = std::sync::Arc::new(crate::context_breakdown::build_invariant_breakdown(s, Some(&dir), &thread_id, &leaf_node_id, &rates)?); let b = inv.with_draft(&draft); cache.insert(key, prices, inv); Ok(b) }).await };
     }
 
     fn emit_steering_queue_changed(&self, thread_id: &str, wake: bool) -> BistreResult<()> {
@@ -116,35 +113,6 @@ impl InProcessEngine {
         u32::try_from(actions.len()).unwrap_or(u32::MAX)
     }
 
-    pub fn context_breakdown(
-        &self,
-        thread_id: String,
-        leaf_node_id: String,
-        draft: String,
-    ) -> BoxFuture<'_, BistreResult<crate::ContextBreakdown>> {
-        let prices = self.pricing.snapshot();
-        let rev = self.storage.non_draft_revision();
-        let key = (thread_id.clone(), leaf_node_id.clone(), rev);
-        if let Some(cached) = self.breakdown_cache.get(&key, &prices) {
-            return Box::pin(async move { Ok(cached.with_draft(&draft)) });
-        }
-        let (dir, cache) = (self.data_dir.clone(), self.breakdown_cache.clone());
-        Box::pin(off_worker(&self.storage, move |s| {
-            let rates = |m: &str| prices.lookup(&crate::registry::CatalogScope::ANY, m);
-            let inv = crate::context_breakdown::build_invariant_breakdown(
-                s,
-                Some(&dir),
-                &thread_id,
-                &leaf_node_id,
-                &rates,
-            )?;
-            let inv = std::sync::Arc::new(inv);
-            let breakdown = inv.with_draft(&draft);
-            cache.insert(key, prices, inv);
-            Ok(breakdown)
-        }))
-    }
-
     pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
         let raw = crate::events::ok_or_warn(
             self.vault.get(&mcp::bearer_vault_key(server_id)),
@@ -172,16 +140,21 @@ impl InProcessEngine {
         }
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
-        let (runs_clean, bg_clean, stdio_clean) = tokio::join!(
+        let (runs_clean, sub_clean, bg_clean, stdio_clean) = tokio::join!(
             agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
+            self.subagent_registry.drain_all(run_drain_timeout),
             self.bg_tasks.terminate_all_tasks(run_drain_timeout),
             crate::mcp_stdio::close_all_stdio_sessions_within(grace),
         );
-        let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
+        let (tail_sub_clean, tail_bg_clean) = tokio::join!(
+            self.subagent_registry.drain_all(run_drain_timeout),
+            self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+        );
         crate::mcp_listen::stop_all();
         self.pricing.stop_sync().await;
-        self.storage
-            .shutdown_with_clean(runs_clean && bg_clean && stdio_clean && tail_bg_clean)?;
+        self.storage.shutdown_with_clean(
+            runs_clean && sub_clean && bg_clean && stdio_clean && tail_sub_clean && tail_bg_clean,
+        )?;
         Ok(())
     }
 
@@ -209,11 +182,8 @@ impl InProcessEngine {
             return;
         }
         if tokio::runtime::Handle::try_current().is_err() {
-            self.fail_unspawnable_auto_resume(
-                run_id,
-                thread_id,
-                &crate::BistreError::new(crate::DiagnosticKey::RunInterrupted),
-            );
+            let err = crate::BistreError::new(crate::DiagnosticKey::RunInterrupted);
+            fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
             return;
         }
         let prepared = (|| -> BistreResult<(
@@ -226,17 +196,14 @@ impl InProcessEngine {
                 .get_agent_run(run_id)?
                 .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
             let turn = self.prepare_thread_turn(thread_id, (None, None))?;
-            let parent_node_id = match durable_run.root_node_id.clone() {
-                Some(id) => id,
-                None => self
-                    .storage
-                    .list_nodes(thread_id)?
-                    .last()
-                    .map(|n| n.id.clone())
-                    .ok_or_else(|| {
-                        crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
-                    })?,
-            };
+            let nodes = self.storage.list_nodes(thread_id)?;
+            let parent_node_id = resolve_latest_branch_node(
+                &nodes,
+                durable_run.root_node_id.as_deref(),
+            )
+            .ok_or_else(|| {
+                crate::tool_spill::err_not_found("missing_root_node_for_auto_resume")
+            })?;
             Ok((turn, durable_run, parent_node_id))
         })();
         match prepared {
@@ -244,7 +211,7 @@ impl InProcessEngine {
                 if let Err(err) =
                     self.spawn_durable_run_worker(turn, durable_run, parent_node_id, None)
                 {
-                    self.fail_unspawnable_auto_resume(run_id, thread_id, &err);
+                    fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
                 }
             }
             Err(err) => {
@@ -261,14 +228,65 @@ impl InProcessEngine {
         }
     }
 
-    fn fail_unspawnable_auto_resume(
-        &self,
-        run_id: &str,
-        thread_id: &str,
-        err: &crate::BistreError,
-    ) {
-        fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, err);
+    /// Cancels a run still going in `thread_id` and waits, at most
+    /// [`crate::PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run
+    /// (send, edit, regenerate) never overlaps it or commits after it.
+    pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
+        self.bg_tasks.kill_thread_tasks(thread_id);
+        self.subagent_registry.signal_thread(thread_id);
+        let done = lock_or_recover(&self.run_done, "run_done")
+            .get(thread_id)
+            .cloned();
+        if let Some(mut done) = done
+            && !*done.borrow()
+        {
+            if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id)
+            {
+                crate::providers::trigger_cancel(flag);
+            }
+            self.wake_run(thread_id);
+            // Finished, or its task is gone (the sender dropped): either way it is over.
+            if tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
+                .await
+                .is_err()
+            {
+                tracing::warn!(
+                    thread_id,
+                    "previous run did not stop in time; starting the new run anyway"
+                );
+            }
+        }
+        if !self
+            .subagent_registry
+            .drain_thread(thread_id, crate::PREVIOUS_RUN_STOP_TIMEOUT)
+            .await
+        {
+            tracing::warn!(
+                thread_id,
+                "active subagents did not drain in time; aborted stragglers"
+            );
+        }
     }
+}
+
+fn resolve_latest_branch_node(nodes: &[NodeRecord], root_id: Option<&str>) -> Option<String> {
+    let Some(root) = root_id else {
+        return nodes.last().map(|n| n.id.clone());
+    };
+    let mut reachable = std::collections::HashSet::new();
+    reachable.insert(root);
+    let mut latest = root.to_owned();
+    for node in nodes {
+        if node
+            .parent_id
+            .as_deref()
+            .is_some_and(|parent| reachable.contains(parent))
+        {
+            reachable.insert(node.id.as_str());
+            latest.clone_from(&node.id);
+        }
+    }
+    Some(latest)
 }
 
 fn fail_auto_resume_with(
@@ -307,4 +325,112 @@ fn reconcile_power_event_parts(
     let settings = storage.load_settings()?;
     let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
     agent::handle_power_event(storage, &settings, events_tx, event, spent)
+}
+
+impl InProcessEngine {
+    pub(crate) fn spawn_durable_run_worker(
+        &self,
+        turn: crate::engine::engine_queries::PreparedTurn,
+        durable_run: AgentRunRecord,
+        parent_user_node_id: String,
+        continuation_seed: Option<crate::continuation::ContinuationSeed>,
+    ) -> BistreResult<String> {
+        use std::sync::{Arc, atomic::Ordering};
+        let crate::engine::engine_queries::PreparedTurn {
+            thread,
+            provider,
+            api_key,
+            model,
+            system_prompt,
+            gen_params,
+            stateless_default,
+        } = turn;
+        let (pending_id, run_id, max_steps) = (
+            Uuid::now_v7().to_string(),
+            durable_run.id.clone(),
+            durable_run.max_steps,
+        );
+        let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
+            &self.storage,
+            &durable_run,
+        )?;
+        let (done_tx, cancel_flag, wake, power_lease) =
+            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
+
+        let services = self.stream_services(&wake)?;
+        let (storage, power, wakers) = (
+            Arc::clone(&self.storage),
+            Arc::clone(&self.power),
+            Arc::clone(&self.wakers),
+        );
+        let (events_tx, active_runs, cancellations) = (
+            self.events_tx.clone(),
+            Arc::clone(&self.active_runs),
+            Arc::clone(&self.cancellations),
+        );
+        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
+
+        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
+        // Reap finished runs so the set stays bounded by the number of live runs.
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(async move {
+            let lease_guard = power_lease;
+            let final_node_id = Box::pin(execute_durable_stream_loop(
+                &storage,
+                &services,
+                &events_tx,
+                &cancel_flag,
+                &thread_id,
+                &run_id,
+                parent_user_node_id,
+                stream_node_id,
+                &provider,
+                &api_key,
+                &model,
+                &system_prompt,
+                gen_params,
+                stateless_default,
+                max_steps,
+                continuation_seed,
+                hydration,
+            ))
+            .await;
+            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
+            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
+            services.host_actions.clear_run(&run_id);
+            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
+            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
+            active_runs.fetch_sub(1, Ordering::SeqCst);
+            drop(lease_guard);
+            let status = power.status();
+            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
+            let (node_id, cancelled, failed) = final_node_id;
+            let fin = EngineEvent::RunFinished {
+                thread_id: thread_id.clone(),
+                node_id,
+                cancelled,
+                failed,
+            };
+            emit_logged(&storage, &events_tx, Some(thread_id), fin);
+            // Signal completion only after all cleanup and RunFinished are committed.
+            done_tx.send_replace(true);
+        });
+
+        Ok(pending_id)
+    }
+}
+
+fn remove_if_same_arc<T>(
+    map: &std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<T>>>,
+    label: &'static str,
+    key: &str,
+    expected: &std::sync::Arc<T>,
+) {
+    let mut guard = lock_or_recover(map, label);
+    if guard
+        .get(key)
+        .is_some_and(|cur| std::sync::Arc::ptr_eq(cur, expected))
+    {
+        guard.remove(key);
+    }
 }

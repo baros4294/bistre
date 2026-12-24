@@ -15,6 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/agent_tools_settings_view.dart';
 import '../appearance/appearance_settings_view.dart';
+import '../general/general_settings_view.dart';
 import '../library/assistants_settings_view.dart';
 import '../library/projects_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
@@ -124,6 +125,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   String _summary(BistreLocalizationController l10n, SettingsTab tab) {
     final ctrl = widget.controller;
     return switch (tab) {
+      SettingsTab.general => l10n.t(L10nKey.settingsSubGeneral),
+      SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.providers => l10n.joinMeta([
         if (ctrl.activeProvider?.name.isNotEmpty ?? false)
           ctrl.activeProvider!.name,
@@ -135,10 +138,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       SettingsTab.projects => l10n.t(L10nKey.settingsSubProjects, {
         'count': ctrl.projects.length,
       }),
-      SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
       SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
       SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
-      SettingsTab.updates => l10n.t(L10nKey.settingsSubUpdates),
+      SettingsTab.data => l10n.t(L10nKey.settingsSubUpdates),
     };
   }
 
@@ -383,6 +385,14 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   Widget buildActivePage(FolioController ctrl, SettingsTab tab) =>
       switch (tab) {
+        SettingsTab.general => GeneralSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.appearance => AppearanceSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
         SettingsTab.providers => ProvidersSettingsView(
           controller: ctrl,
           onRegisterBackHandler: registerSubpageBack,
@@ -395,9 +405,14 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           controller: ctrl,
           onRegisterBackHandler: registerSubpageBack,
         ),
-        SettingsTab.appearance => AppearanceSettingsView(controller: ctrl),
         SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
-        SettingsTab.agent => AgentToolsSettingsView(controller: ctrl),
-        SettingsTab.updates => UpdatesStorageSettingsView(controller: ctrl),
+        SettingsTab.agent => AgentToolsSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
+        SettingsTab.data => UpdatesStorageSettingsView(
+          controller: ctrl,
+          onRegisterBackHandler: registerSubpageBack,
+        ),
       };
 }

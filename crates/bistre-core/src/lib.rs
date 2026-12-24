@@ -28,7 +28,9 @@ pub use agent::reactive_wakeup::dispatch_task_control;
 pub use agent::{cron, goal, hooks, shell_exec};
 pub use catalog::utility;
 pub use context::replay_policy;
-pub use daemon::{daemon_launch, daemon_serve, ipc_client, power};
+pub use daemon::power;
+#[cfg(feature = "desktop-ipc")]
+pub use daemon::{daemon_launch, daemon_serve, ipc_client};
 pub use media::{attachments, remote_cleanup};
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
@@ -41,7 +43,7 @@ pub use tools::{
 
 pub(crate) use agent::{
     agent_approvals, agent_context, agent_tools, approval, bg_tasks, delegate, reactive_wakeup,
-    subagents, tool_batch,
+    tool_batch,
 };
 pub(crate) use catalog::{
     projects, registry, registry_parse, settings_bundle, utility_chat, utility_tools,
@@ -51,7 +53,9 @@ pub(crate) use context::{
     continuation, grounding, harness_prompt, history_limit, history_recall, long_decode,
     reasoning_details, tokenizer, tps_metrics, turn_context, wire_history, wire_history_gemini,
 };
-pub(crate) use daemon::{ipc_pool, ipc_relaunch, off_worker};
+pub(crate) use daemon::off_worker;
+#[cfg(feature = "desktop-ipc")]
+pub(crate) use daemon::{ipc_pool, ipc_relaunch};
 pub(crate) use engine::{
     chat_extras, durability, engine_client, engine_grounding, engine_rpc, engine_runs, events,
     run_commit, wallet,
@@ -112,7 +116,7 @@ pub use engine::run_machine;
 pub use engine_client::EngineClient;
 pub use engine_grounding::NodeGrounding;
 pub use engine_rpc::dispatch_engine_rpc;
-use engine_runs::{execute_durable_stream_loop, utc_day_start_unix_ms};
+use engine_runs::utc_day_start_unix_ms;
 pub use platform::diag_log::{
     format_redacted_panic_text, install_redacted_panic_hook, record_rss_sample,
     record_slow_cold_start, record_slow_query,
@@ -256,14 +260,8 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(
-            data_dir,
-            power_backend,
-            vault_key,
-            None,
-            false,
-            run_machine::replay::ReplayConfig::default(),
-        )
+        let replay = run_machine::replay::ReplayConfig::default();
+        Self::open_with_http(data_dir, power_backend, vault_key, None, false, replay)
     }
 
     pub(crate) fn open_with_replay(
@@ -457,18 +455,22 @@ impl InProcessEngine {
         profile
     }
 
+    pub(crate) fn hydrated_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
+        Ok(self
+            .storage
+            .list_providers()?
+            .into_iter()
+            .map(|p| self.hydrate_provider(p))
+            .collect())
+    }
+
     fn select_provider_profile(
         &self,
         settings: &AppSettings,
         default_models: &provider_prefs::DefaultModelsPrefs,
         pinned_provider_id: Option<&str>,
     ) -> BistreResult<(ProviderProfile, KeyRing)> {
-        let profiles: Vec<ProviderProfile> = self
-            .storage
-            .list_providers()?
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
+        let profiles = self.hydrated_providers()?;
         if let Some(pid) = pinned_provider_id
             && !profiles
                 .iter()
@@ -614,34 +616,6 @@ impl InProcessEngine {
             .flatten()
     }
 
-    /// Cancels a run still going in `thread_id` and waits, at most
-    /// [`PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run (send,
-    /// edit, regenerate) never overlaps it or commits after it.
-    pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
-        let done = lock_or_recover(&self.run_done, "run_done")
-            .get(thread_id)
-            .cloned();
-        let Some(mut done) = done else { return };
-        if *done.borrow() {
-            return;
-        }
-        self.bg_tasks.kill_thread_tasks(thread_id);
-        if let Some(flag) = lock_or_recover(&self.cancellations, "cancellations").get(thread_id) {
-            providers::trigger_cancel(flag);
-        }
-        self.wake_run(thread_id);
-        // Finished, or its task is gone (the sender dropped): either way it is over.
-        if tokio::time::timeout(PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
-            .await
-            .is_err()
-        {
-            tracing::warn!(
-                thread_id,
-                "previous run did not stop in time; starting the new run anyway"
-            );
-        }
-    }
-
     fn register_run_handles(
         &self,
         thread_id: &str,
@@ -694,134 +668,37 @@ impl InProcessEngine {
         (done_tx, cancel_flag, wake, power_lease)
     }
 
-    pub(crate) fn spawn_durable_run_worker(
-        &self,
-        turn: engine::engine_queries::PreparedTurn,
-        durable_run: AgentRunRecord,
-        parent_user_node_id: String,
-        continuation_seed: Option<continuation::ContinuationSeed>,
-    ) -> BistreResult<String> {
-        let engine::engine_queries::PreparedTurn {
-            thread,
-            provider,
-            api_key,
-            model,
-            system_prompt,
-            gen_params,
-            stateless_default,
-        } = turn;
-        let pending_id = Uuid::now_v7().to_string();
-        let run_id = durable_run.id.clone();
-        let max_steps = durable_run.max_steps;
-        let (done_tx, cancel_flag, wake, power_lease) =
-            self.register_run_handles(&thread.id, &thread.title, durable_run, &pending_id);
-
-        let services = self.stream_services(&wake)?;
-        let (storage, power, wakers) = (
-            Arc::clone(&self.storage),
-            Arc::clone(&self.power),
-            Arc::clone(&self.wakers),
-        );
-        let (events_tx, active_runs, cancellations) = (
-            self.events_tx.clone(),
-            Arc::clone(&self.active_runs),
-            Arc::clone(&self.cancellations),
-        );
-        let (thread_id, stream_node_id) = (thread.id, pending_id.clone());
-
-        let mut tasks = lock_or_recover(&self.run_tasks, "run_tasks");
-        // Reap finished runs so the set stays bounded by the number of live runs.
-        while tasks.try_join_next().is_some() {}
-        tasks.spawn(async move {
-            let lease_guard = power_lease;
-            let final_node_id = Box::pin(execute_durable_stream_loop(
-                &storage,
-                &services,
-                &events_tx,
-                &cancel_flag,
-                &thread_id,
-                &run_id,
-                parent_user_node_id,
-                stream_node_id,
-                &provider,
-                &api_key,
-                &model,
-                &system_prompt,
-                gen_params,
-                stateless_default,
-                max_steps,
-                continuation_seed,
-            ))
-            .await;
-            lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-            lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-            services.host_actions.clear_run(&run_id);
-            remove_if_same_arc(&cancellations, "cancellations", &thread_id, &cancel_flag);
-            remove_if_same_arc(&wakers, "wakers", &thread_id, &wake);
-            active_runs.fetch_sub(1, Ordering::SeqCst);
-            drop(lease_guard);
-            let status = power.status();
-            emit(&events_tx, EngineEvent::PowerStatusChanged { status });
-            let (node_id, cancelled, failed) = final_node_id;
-            let fin = EngineEvent::RunFinished {
-                thread_id: thread_id.clone(),
-                node_id,
-                cancelled,
-                failed,
-            };
-            emit_logged(&storage, &events_tx, Some(thread_id), fin);
-            // Signal completion only after all cleanup and RunFinished are committed.
-            done_tx.send_replace(true);
-        });
-
-        Ok(pending_id)
-    }
-
-    pub(crate) fn stage_verified_update(
+    pub(crate) async fn stage_verified_update(
         &self,
         expected_version: String,
         allow_reinstall: bool,
-    ) -> BoxFuture<'_, BistreResult<String>> {
-        Box::pin(async move {
-            let verified = lock_or_recover(&self.verified_update, "verified_update")
-                .clone()
-                .filter(|m| m.latest_version() == expected_version)
-                .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
-            let events_tx = self.events_tx.clone();
-            let version = verified.latest_version().to_owned();
-            let ota_http = self.ota_http_client()?;
-            ota::stage_update_artifact_with_progress(
-                &ota_http,
-                &self.data_dir,
-                &verified,
-                CORE_VERSION,
-                self.active_runs.load(Ordering::Relaxed),
-                allow_reinstall,
-                move |p| {
-                    emit(
-                        &events_tx,
-                        EngineEvent::UpdateDownloadProgress {
-                            version: version.clone(),
-                            downloaded_bytes: p.downloaded_bytes,
-                            total_bytes: p.total_bytes,
-                            phase: p.phase.to_owned(),
-                        },
-                    );
-                },
-            )
-            .await
-        })
-    }
-}
-
-fn remove_if_same_arc<T>(
-    map: &Mutex<HashMap<String, Arc<T>>>,
-    label: &'static str,
-    key: &str,
-    expected: &Arc<T>,
-) {
-    let mut guard = lock_or_recover(map, label);
-    if guard.get(key).is_some_and(|cur| Arc::ptr_eq(cur, expected)) {
-        guard.remove(key);
+    ) -> BistreResult<String> {
+        let verified = lock_or_recover(&self.verified_update, "verified_update")
+            .clone()
+            .filter(|m| m.latest_version() == expected_version)
+            .ok_or_else(|| err_ota_integrity("ota_manifest_unverified"))?;
+        let events_tx = self.events_tx.clone();
+        let version = verified.latest_version().to_owned();
+        let ota_http = self.ota_http_client()?;
+        ota::stage_update_artifact_with_progress(
+            &ota_http,
+            &self.data_dir,
+            &verified,
+            CORE_VERSION,
+            self.active_runs.load(Ordering::Relaxed),
+            allow_reinstall,
+            move |p| {
+                emit(
+                    &events_tx,
+                    EngineEvent::UpdateDownloadProgress {
+                        version: version.clone(),
+                        downloaded_bytes: p.downloaded_bytes,
+                        total_bytes: p.total_bytes,
+                        phase: p.phase.to_owned(),
+                    },
+                );
+            },
+        )
+        .await
     }
 }

@@ -21,10 +21,69 @@ struct _MyApplication {
   FlMethodCall* active_dialog_call;
   QuickAskLinuxWindow* quick_ask;
   gboolean launched_quick_ask_only;
+  GQueue* pending_handoffs;
+  guint64 next_handoff_seq;
 };
 
 // Most files one drop sends, as on Windows.
 constexpr guint kMaxDroppedFiles = 16;
+
+// Bounded cold-start handoff queue cap (matching AndroidHostContract.MAX_PENDING_HANDOFFS).
+constexpr guint kMaxPendingHandoffs = 16;
+
+struct PendingHandoff {
+  gchar* id;
+  gchar* kind;
+  gchar* thread_id;
+};
+
+struct HandoffPushCtx {
+  GWeakRef app_ref;
+  gchar* handoff_id;
+};
+
+static void pending_handoff_free(gpointer data) {
+  auto* item = static_cast<PendingHandoff*>(data);
+  if (item == nullptr) return;
+  g_free(item->id);
+  g_free(item->kind);
+  g_free(item->thread_id);
+  g_free(item);
+}
+
+static void clear_pending_handoffs(MyApplication* self) {
+  if (self == nullptr || self->pending_handoffs == nullptr) return;
+  g_queue_free_full(self->pending_handoffs, pending_handoff_free);
+  self->pending_handoffs = nullptr;
+}
+
+static void remove_pending_handoff_by_id(MyApplication* self, const gchar* id) {
+  if (self == nullptr || self->pending_handoffs == nullptr || id == nullptr) return;
+  for (GList* l = self->pending_handoffs->head; l != nullptr; l = l->next) {
+    auto* item = static_cast<PendingHandoff*>(l->data);
+    if (item != nullptr && g_strcmp0(item->id, id) == 0) {
+      g_queue_delete_link(self->pending_handoffs, l);
+      pending_handoff_free(item);
+      return;
+    }
+  }
+}
+
+static void on_handoff_push_reply_cb(GObject* object, GAsyncResult* result, gpointer user_data) {
+  auto* ctx = static_cast<HandoffPushCtx*>(user_data);
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(FlMethodResponse) response =
+      fl_method_channel_invoke_method_finish(FL_METHOD_CHANNEL(object), result, &error);
+  if (response != nullptr && FL_IS_METHOD_SUCCESS_RESPONSE(response)) {
+    g_autoptr(MyApplication) self = MY_APPLICATION(g_weak_ref_get(&ctx->app_ref));
+    if (self != nullptr) {
+      remove_pending_handoff_by_id(self, ctx->handoff_id);
+    }
+  }
+  g_weak_ref_clear(&ctx->app_ref);
+  g_free(ctx->handoff_id);
+  g_free(ctx);
+}
 
 // Most `;`-joined patterns one dialog filter takes.
 constexpr gint kMaxFilterPatterns = 16;
@@ -322,6 +381,25 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  } else if (g_strcmp0(method, "consumePendingHandoffs") == 0) {
+    g_autoptr(FlValue) list = fl_value_new_list();
+    if (self->pending_handoffs != nullptr) {
+      while (!g_queue_is_empty(self->pending_handoffs)) {
+        auto* item = static_cast<PendingHandoff*>(g_queue_pop_head(self->pending_handoffs));
+        if (item == nullptr) continue;
+        g_autoptr(FlValue) payload = fl_value_new_map();
+        fl_value_set_string_take(
+            payload, "threadId",
+            fl_value_new_string(item->thread_id != nullptr ? item->thread_id : ""));
+        g_autoptr(FlValue) entry = fl_value_new_map();
+        fl_value_set_string_take(entry, "id", fl_value_new_string(item->id));
+        fl_value_set_string_take(entry, "kind", fl_value_new_string(item->kind));
+        fl_value_set_string_take(entry, "payload", fl_value_ref(payload));
+        fl_value_append_take(list, fl_value_ref(entry));
+        pending_handoff_free(item);
+      }
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -438,13 +516,27 @@ static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data
     gtk_window_deiconify(self->window);
     gtk_window_present(self->window);
   }
+  if (self->pending_handoffs == nullptr) {
+    self->pending_handoffs = g_queue_new();
+  }
+  while (g_queue_get_length(self->pending_handoffs) >= kMaxPendingHandoffs) {
+    pending_handoff_free(g_queue_pop_head(self->pending_handoffs));
+  }
+  auto* item = g_new0(PendingHandoff, 1);
+  item->id = g_strdup_printf("linux_%" G_GUINT64_FORMAT, ++self->next_handoff_seq);
+  item->kind = g_strdup("openThread");
+  item->thread_id = g_strdup(thread_id != nullptr ? thread_id : "");
+  g_queue_push_tail(self->pending_handoffs, item);
+
   if (self->host_channel != nullptr) {
     g_autoptr(FlValue) map = fl_value_new_map();
-    fl_value_set_string_take(
-        map, "threadId",
-        fl_value_new_string(thread_id != nullptr ? thread_id : ""));
+    fl_value_set_string_take(map, "threadId", fl_value_new_string(item->thread_id));
+    fl_value_set_string_take(map, "id", fl_value_new_string(item->id));
+    auto* ctx = g_new0(HandoffPushCtx, 1);
+    g_weak_ref_init(&ctx->app_ref, self);
+    ctx->handoff_id = g_strdup(item->id);
     fl_method_channel_invoke_method(self->host_channel, "onOpenThreadFromQuickAsk",
-                                    map, nullptr, nullptr, nullptr);
+                                    map, nullptr, on_handoff_push_reply_cb, ctx);
   }
 }
 
@@ -591,6 +683,7 @@ static void my_application_dispose(GObject* object) {
     self->quick_ask = nullptr;
   }
   clear_host_channel(self);
+  clear_pending_handoffs(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

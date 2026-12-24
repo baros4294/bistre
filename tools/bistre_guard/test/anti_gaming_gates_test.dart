@@ -252,6 +252,7 @@ Run `just guard` and `just phantom-recipe`.
     String event,
     List<String> paths, {
     String? ref,
+    bool full = false,
   }) {
     final repoRoot = File('../../AGENTS.md').existsSync()
         ? Directory('../..')
@@ -265,6 +266,7 @@ Run `just guard` and `just phantom-recipe`.
         '--event',
         event,
         if (ref != null) ...<String>['--ref', ref],
+        if (full) '--full',
         '--changed-file',
         changed.path,
       ],
@@ -551,9 +553,22 @@ Run `just guard` and `just phantom-recipe`.
     );
   });
 
-  test('ci_planner.py scopes non-main workflow_dispatch to branch diffs and keeps main full', () {
+  test('ci_planner.py scopes main and branch diffs while honoring full and manifest fallbacks', () {
     final tmp = Directory.systemTemp.createTempSync('bistre_planner_dispatch_');
     addTearDown(() => tmp.deleteSync(recursive: true));
+
+    const allJobs = <String>[
+      'guard-and-lint',
+      'workflow-security',
+      'packaging-validate',
+      'rust-linux',
+      'rust-windows',
+      'ffi-roundtrip',
+      'flutter-test-linux',
+      'flutter-desktop-linux',
+      'flutter-desktop-windows',
+      'android-arm64-16kb',
+    ];
 
     final goldenOnly = runCiPlanner(tmp, 'workflow_dispatch', <String>[
       'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
@@ -564,30 +579,37 @@ Run `just guard` and `just phantom-recipe`.
     );
     final goldenOut = goldenOnly['outputs'] as Map<String, dynamic>;
     expect(goldenOut['flutter'], 'true');
+    expect(goldenOut['dart_guard'], 'true');
     expect(goldenOut['rust_linux'], 'false');
-    expect(goldenOut['rust_windows'], 'false');
-    expect(goldenOut['desktop_linux'], 'false');
-    expect(goldenOut['desktop_windows'], 'false');
-    expect(goldenOut['android'], 'false');
-    expect(goldenOut['packaging'], 'false');
 
     final mainDispatch = runCiPlanner(tmp, 'workflow_dispatch', <String>[
       'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
     ], ref: 'refs/heads/main');
     expect(
       (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'flutter-test-linux'],
+    );
+
+    final mainFull = runCiPlanner(
+      tmp,
+      'workflow_dispatch',
       <String>[
-        'guard-and-lint',
-        'workflow-security',
-        'packaging-validate',
-        'rust-linux',
-        'rust-windows',
-        'ffi-roundtrip',
-        'flutter-test-linux',
-        'flutter-desktop-linux',
-        'flutter-desktop-windows',
-        'android-arm64-16kb',
+        'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
       ],
+      ref: 'refs/heads/main',
+      full: true,
+    );
+    expect(
+      (mainFull['plan'] as Map<String, dynamic>)['selected_jobs'],
+      allJobs,
+    );
+
+    final mainManifest = runCiPlanner(tmp, 'push', <String>[
+      'pubspec.yaml',
+    ], ref: 'refs/heads/main');
+    expect(
+      (mainManifest['plan'] as Map<String, dynamic>)['selected_jobs'],
+      allJobs,
     );
 
     final omittedRef = runCiPlanner(tmp, 'workflow_dispatch', <String>[
@@ -595,7 +617,26 @@ Run `just guard` and `just phantom-recipe`.
     ]);
     expect(
       (omittedRef['plan'] as Map<String, dynamic>)['selected_jobs'],
-      (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
+      allJobs,
     );
+  });
+
+  test('ci_planner.py emits dart_guard, rust_full_workspace, and impacted_crates outputs', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_scope_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final daemonEdit = runCiPlanner(tmp, 'pull_request', <String>[
+      'crates/bistre-daemon/src/main.rs',
+    ]);
+    final daemonOut = daemonEdit['outputs'] as Map<String, dynamic>;
+    expect(daemonOut['dart_guard'], 'false');
+    expect(daemonOut['rust_full_workspace'], 'false');
+    expect(daemonOut['impacted_crates'], '["bistre-daemon"]');
+
+    final lockEdit = runCiPlanner(tmp, 'pull_request', <String>['Cargo.lock']);
+    final lockOut = lockEdit['outputs'] as Map<String, dynamic>;
+    expect(lockOut['dart_guard'], 'true');
+    expect(lockOut['rust_full_workspace'], 'true');
+    expect(lockOut['impacted_crates'], '[]');
   });
 }

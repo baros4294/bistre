@@ -1,5 +1,7 @@
 //! Streamed engine events, daemon RPC envelopes, and live tool-approval decisions.
 
+mod stream_cursor;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -167,6 +169,16 @@ pub struct CursorEventRecord {
     pub thread_id: Option<String>,
     pub event: EngineEvent,
     pub created_at_ms: i64,
+}
+
+/// Event-stream cursor paired with a monotonic epoch (`daemon_epoch + storage_epoch`).
+/// Whenever the epoch changes (database swap or daemon restart/wipe), cursors from the prior
+/// epoch are reset rather than taking `max`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EventStreamCursor {
+    #[serde(default)]
+    pub epoch: u64,
+    pub cursor: u64,
 }
 
 /// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.

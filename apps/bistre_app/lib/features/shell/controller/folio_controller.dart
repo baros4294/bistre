@@ -25,6 +25,7 @@ import 'folio_controller_studio.dart';
 import 'folio_controller_threads.dart';
 import 'session_store.dart';
 import 'stores/folio_controller_workbench.dart';
+import 'stores/folio_memory_mixin.dart';
 import 'thread_store.dart';
 import 'ui_prefs_store.dart';
 
@@ -55,6 +56,7 @@ class FolioController extends FolioControllerBase
         FolioChatMixin,
         FolioExtrasMixin,
         FolioLibraryMixin,
+        FolioMemoryMixin,
         FolioModelCatalogMixin,
         FolioMediaMixin,
         FolioNavigationMixin,
@@ -198,17 +200,14 @@ class FolioController extends FolioControllerBase
   }
 
   void dismissCrashReport() {
-    if (session.pendingCrashReport == null) return;
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    if (session.pendingCrashReport != null) setPendingCrashReport(null);
   }
 
   Future<void> copyCrashReport() async {
     final report = session.pendingCrashReport;
     if (report == null) return;
     await copyText(report);
-    session.pendingCrashReport = null;
-    notify(StoreMask.session);
+    setPendingCrashReport(null);
   }
 
   @override

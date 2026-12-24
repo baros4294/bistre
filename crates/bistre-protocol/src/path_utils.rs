@@ -81,6 +81,18 @@ pub fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
     lexical
 }
 
+/// Canonicalizes `data_dir` identically across existing and not-yet-created paths so client,
+/// daemon, and keyring always derive the exact same identity (`D5-2`).
+#[must_use]
+pub fn canonical_data_dir(data_dir: &Path) -> PathBuf {
+    let abs = if data_dir.is_absolute() {
+        data_dir.to_path_buf()
+    } else {
+        std::env::current_dir().map_or_else(|_| data_dir.to_path_buf(), |cwd| cwd.join(data_dir))
+    };
+    canonicalize_existing_ancestor(&abs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

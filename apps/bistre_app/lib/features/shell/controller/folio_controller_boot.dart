@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/android_host_contract.dart';
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/desktop_host.dart';
@@ -138,6 +137,7 @@ mixin FolioBootMixin on FolioControllerBase {
     bool restoreMainWindowBounds = true,
   }) async {
     session.bootDataDir = dataDir;
+    session.workspaceConfigHydrated = false;
     session.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
       final sw = Stopwatch()..start();
@@ -232,11 +232,7 @@ mixin FolioBootMixin on FolioControllerBase {
     void run() {
       if (session.disposed) return;
       session.postBootDeferred = false;
-      final pendingShare = session.pendingSharedText;
-      if (pendingShare != null) {
-        session.pendingSharedText = null;
-        insertDraftText(pendingShare);
-      }
+      _drainHostHandoffs(includeWorkspaceFolders: false);
       syncContextUsage();
       if (defer) flushDeferredThreadExtras(threadId, generation);
       unawaited(_probeLowMemoryHost());
@@ -298,6 +294,8 @@ mixin FolioBootMixin on FolioControllerBase {
         if (!session.safeMode) prefs.hydrateCustomFonts(),
       ]);
       if (session.disposed) return;
+      session.workspaceConfigHydrated = true;
+      _drainHostHandoffs(includeWorkspaceFolders: true);
       unawaited(loadPendingUpdate());
       unawaited(restorePendingApprovals());
       if (prefs.settings.otaAutoCheck && !session.safeMode)
@@ -347,16 +345,66 @@ mixin FolioBootMixin on FolioControllerBase {
   AndroidPendingPickerResult? get lastRecoveredPickerResult =>
       session.lastRecoveredPickerResult;
 
-  void handleSharedText(String text) {
-    final clean = text.trim();
-    if (clean.isEmpty || session.disposed) return;
-    if (session.bootState == BootState.ready) return insertDraftText(clean);
-    final prev = session.pendingSharedText;
-    session.pendingSharedText = prev == null ? clean : '$prev\n\n$clean';
+  String _nextLocalHandoffId() => 'local_${++session.localHostHandoffSeq}';
+
+  /// Enqueues a typed native-to-Flutter [HostHandoff], deduplicating by [HostHandoff.id]
+  /// and draining immediately when boot and workspace prerequisites are satisfied.
+  void enqueueHostHandoff(HostHandoff handoff) {
+    if (session.disposed) return;
+    final id = handoff.id.trim();
+    if (id.isNotEmpty) {
+      if (!session.seenHostHandoffIds.add(id)) return;
+      if (session.seenHostHandoffIds.length > 64) {
+        session.seenHostHandoffIds.remove(session.seenHostHandoffIds.first);
+      }
+    }
+    final q = session.pendingHostHandoffs;
+    while (q.length >= AndroidHostContract.maxPendingHandoffs) {
+      q.removeAt(0);
+    }
+    q.add(handoff);
+    if (session.bootState == BootState.ready) {
+      _drainHostHandoffs(
+        includeWorkspaceFolders: session.workspaceConfigHydrated,
+      );
+    }
   }
 
-  void handlePendingPickerResult(AndroidPendingPickerResult result) {
-    if (session.disposed) return;
+  void _drainHostHandoffs({required bool includeWorkspaceFolders}) {
+    if (session.disposed ||
+        session.bootState != BootState.ready ||
+        session.pendingHostHandoffs.isEmpty) {
+      return;
+    }
+    bool deferFolder(HostHandoff h) =>
+        !includeWorkspaceFolders &&
+        h.kind == HostHandoffKind.pickerResult &&
+        h.pickerKind == AndroidHostContract.pickerKindFolder;
+    final toApply = [
+      for (final h in session.pendingHostHandoffs)
+        if (!deferFolder(h)) h,
+    ];
+    session.pendingHostHandoffs.retainWhere(deferFolder);
+    final sharedTexts = <String>[];
+    for (final h in toApply) {
+      if (session.disposed) return;
+      switch (h.kind) {
+        case HostHandoffKind.sharedText when h.sharedText.isNotEmpty:
+          sharedTexts.add(h.sharedText);
+        case HostHandoffKind.pickerResult:
+          if (h.pickerResult case final r?) _applyPickerHandoff(r);
+        case HostHandoffKind.openThread:
+          unawaited(_applyOpenThreadHandoff(h.threadId));
+        case HostHandoffKind.sharedText:
+          break;
+      }
+    }
+    if (sharedTexts.isNotEmpty && !session.disposed) {
+      insertDraftText(sharedTexts.join('\n\n'));
+    }
+  }
+
+  void _applyPickerHandoff(AndroidPendingPickerResult result) {
     session.lastRecoveredPickerResult = result;
     switch (result.kind) {
       case AndroidHostContract.pickerKindFile:
@@ -367,6 +415,49 @@ mixin FolioBootMixin on FolioControllerBase {
         notify(StoreMask.session);
     }
   }
+
+  Future<void> _applyOpenThreadHandoff(String threadId) async {
+    if (session.disposed || session.bootState != BootState.ready) return;
+    closeSettings();
+    if (threadId.isNotEmpty) {
+      await nonFatalVoid('open_thread_handoff', () async {
+        final threads = await gateway.listThreads();
+        if (session.disposed) return;
+        threadStore.threads = withoutPendingDeletes(threads);
+        final target = threadStore.threads
+            .where((t) => t.id == threadId)
+            .firstOrNull;
+        if (target != null) await activateThread(target);
+      });
+    }
+    if (!session.disposed) session.onFocusComposerRequested?.call();
+  }
+
+  void handleSharedText(String text, {String? handoffId}) {
+    final clean = text.trim();
+    if (clean.isNotEmpty) {
+      enqueueHostHandoff(
+        HostHandoff.sharedText(clean, id: handoffId ?? _nextLocalHandoffId()),
+      );
+    }
+  }
+
+  void handlePendingPickerResult(AndroidPendingPickerResult result) =>
+      enqueueHostHandoff(
+        HostHandoff.pickerResult(
+          kind: result.kind,
+          path: result.path,
+          id: result.id ?? _nextLocalHandoffId(),
+        ),
+      );
+
+  void handleOpenThreadFromQuickAsk(String threadId, {String? handoffId}) =>
+      enqueueHostHandoff(
+        HostHandoff.openThread(
+          threadId,
+          id: handoffId ?? _nextLocalHandoffId(),
+        ),
+      );
 
   void handleWorkspaceSyncResult(List<AndroidWorkspaceSyncReport> reports) {
     final issues = reports.where((r) => r.hasIssue).toList(growable: false);
@@ -388,73 +479,6 @@ mixin FolioBootMixin on FolioControllerBase {
     );
     notify(StoreMask.sessionComposer);
   }
-
-  Future<void> _upsertMem(
-    String scope,
-    String scopeId,
-    String key,
-    String content, {
-    String? id,
-    bool pinned = false,
-    L10nKey? toast,
-  }) => guardVoid(() async {
-    await gateway.upsertMemoryEntry(
-      id: id,
-      scope: scope,
-      scopeId: scopeId,
-      key: key,
-      content: content,
-      pinned: pinned,
-    );
-    catalog.memoryEntries = catalog.pendingDeletes.filterMemory(
-      await gateway.listMemoryEntries(),
-    );
-    if (toast != null) showToast(toast);
-    invalidateContextUsage();
-    notify(StoreMask.catalog);
-  });
-
-  Future<void> addMemoryEntry({
-    required String content,
-    String scope = 'global',
-    String scopeId = 'default',
-  }) async {
-    final c = content.trim();
-    if (c.isEmpty) return;
-    await _upsertMem(
-      scope,
-      scopeId,
-      'note_${DateTime.now().millisecondsSinceEpoch}',
-      c,
-      toast: L10nKey.toastSettingsSaved,
-    );
-  }
-
-  Future<void> updateMemoryEntry(EngineMemoryEntry e, String content) async {
-    final c = content.trim();
-    if (c.isEmpty || c == e.content) return;
-    await _upsertMem(
-      e.scope,
-      e.scopeId,
-      e.key,
-      c,
-      id: e.id,
-      pinned: e.pinned,
-      toast: L10nKey.toastSettingsSaved,
-    );
-  }
-
-  Future<void> toggleMemoryPinned(EngineMemoryEntry e) => _upsertMem(
-    e.scope,
-    e.scopeId,
-    e.key,
-    e.content,
-    id: e.id,
-    pinned: !e.pinned,
-  );
-
-  Future<void> deleteMemoryEntry(String id) async =>
-      catalog.pendingDeletes.deleteMemoryEntry(this, id);
 }
 
 /// Refreshes the Android foreground service when microphone or media-playback

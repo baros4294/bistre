@@ -10,6 +10,8 @@ Object? _tryDecodeJson(String raw) {
   }
 }
 
+int? _int(Map<Object?, Object?> m, String key) => (m[key] as num?)?.toInt();
+
 /// Persisted normal/maximized desktop window bounds.
 class DesktopWindowBounds {
   const DesktopWindowBounds({
@@ -23,7 +25,7 @@ class DesktopWindowBounds {
   final int x, y, width, height;
   final bool maximized;
 
-  Map<String, Object?> toHostMap() => <String, Object?>{
+  Map<String, Object?> toHostMap() => {
     'x': x,
     'y': y,
     'width': width,
@@ -35,10 +37,8 @@ class DesktopWindowBounds {
 
   static DesktopWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final x = (raw['x'] as num?)?.toInt();
-    final y = (raw['y'] as num?)?.toInt();
-    final width = (raw['width'] as num?)?.toInt();
-    final height = (raw['height'] as num?)?.toInt();
+    final x = _int(raw, 'x'), y = _int(raw, 'y');
+    final width = _int(raw, 'width'), height = _int(raw, 'height');
     if (x == null || y == null || width == null || height == null) return null;
     if (width < 720 || height < 520) return null;
     return DesktopWindowBounds(
@@ -73,24 +73,27 @@ class QuickAskWindowBounds {
 
   String toJsonString() => jsonEncode(toHostMap());
 
-  Map<String, Object?> toHostMap() => <String, Object?>{
-    if (x != null) 'x': x,
-    if (y != null) 'y': y,
+  Map<String, Object?> toHostMap() => {
+    'x': ?x,
+    'y': ?y,
     'width': width,
     'height': height,
   };
 
   static QuickAskWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final w = (raw['width'] as num?)?.toInt();
-    final h = (raw['height'] as num?)?.toInt();
-    if (w == null || h == null) return null;
-    if (w < minWidth || h < minHeight || w > maxWidth || h > maxHeight) {
+    final w = _int(raw, 'width'), h = _int(raw, 'height');
+    if (w == null ||
+        h == null ||
+        w < minWidth ||
+        h < minHeight ||
+        w > maxWidth ||
+        h > maxHeight) {
       return null;
     }
     return QuickAskWindowBounds(
-      x: (raw['x'] as num?)?.toInt(),
-      y: (raw['y'] as num?)?.toInt(),
+      x: _int(raw, 'x'),
+      y: _int(raw, 'y'),
       width: w,
       height: h,
     );

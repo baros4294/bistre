@@ -6,7 +6,7 @@
 use crate::engine::run_machine::recovery::{
     collect_replayable_intents, find_indeterminate_tool_evidence, is_indeterminate_tool_step,
 };
-use crate::engine::run_machine::transitions::transition_agent_run;
+use crate::engine::run_machine::transitions::transition_agent_run_emitting;
 use crate::events::emit_logged;
 use bistre_protocol::{
     AgentRunRecord, AppSettings, BistreResult, DiagnosticKey, EngineEvent, MoneyMicros, RunStatus,
@@ -208,9 +208,7 @@ pub(crate) fn handle_power_event(
         }
         SystemPowerEvent::NetworkRestored => {
             crate::providers::note_app_resumed();
-            // Live in-process runs keep running on their own tasks; only sleep-paused or
-            // backoff-waiting runs reconcile when connectivity returns.
-            reconcile_paused_runs(storage, settings, events_tx, spent_today)
+            reconcile_runs_filtered(storage, settings, events_tx, spent_today, false)
         }
         SystemPowerEvent::AppResumed => {
             crate::providers::note_app_resumed();
@@ -220,17 +218,6 @@ pub(crate) fn handle_power_event(
             Ok(Vec::new())
         }
     }
-}
-
-/// Reconciles only runs that were explicitly paused or in backoff when connectivity returns,
-/// leaving live in-process `Running` tasks untouched.
-fn reconcile_paused_runs(
-    storage: &StorageHandle,
-    settings: &AppSettings,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    spent_today: MoneyMicros,
-) -> BistreResult<Vec<RecoveryAction>> {
-    reconcile_runs_filtered(storage, settings, events_tx, spent_today, false)
 }
 
 /// Inspects unfinished SQLite WAL runs after wake/restart and computes deterministic safe recovery actions.
@@ -263,6 +250,16 @@ fn reconcile_runs_filtered(
         .is_some_and(|cap| spent_today >= cap);
 
     let mut actions = Vec::new();
+    let apply = |run: &AgentRunRecord, status: RunStatus, err_key: Option<DiagnosticKey>| {
+        let patch = AgentRunUpdate {
+            status: Some(status),
+            retry_after_ms: (status == RunStatus::Running).then_some(None),
+            error_key: Some(err_key.map(|k| k.as_key().to_owned())),
+            ..AgentRunUpdate::default()
+        };
+        let tid = Some(run.thread_id.clone());
+        transition_agent_run_emitting(storage, events_tx, tid, &run.id, patch, true).map(|_| ())
+    };
     for run in active_runs {
         if matches!(
             run.status,
@@ -273,18 +270,11 @@ fn reconcile_runs_filtered(
         }
 
         if wallet_blocked {
-            let updated = transition_agent_run(
-                storage,
-                &run.id,
-                AgentRunUpdate {
-                    status: Some(RunStatus::Failed),
-                    error_key: Some(Some(
-                        DiagnosticKey::WalletCeilingExceeded.as_key().to_owned(),
-                    )),
-                    ..AgentRunUpdate::default()
-                },
+            apply(
+                &run,
+                RunStatus::Failed,
+                Some(DiagnosticKey::WalletCeilingExceeded),
             )?;
-            emit_run_event(storage, events_tx, updated);
             crate::events::emit_diag(
                 events_tx,
                 DiagnosticKey::WalletCeilingExceeded,
@@ -319,18 +309,11 @@ fn reconcile_runs_filtered(
                     now_ms,
                 )?;
             }
-            let updated = transition_agent_run(
-                storage,
-                &run.id,
-                AgentRunUpdate {
-                    status: Some(RunStatus::IndeterminateHalt),
-                    error_key: Some(Some(
-                        DiagnosticKey::RunIndeterminateHalt.as_key().to_owned(),
-                    )),
-                    ..AgentRunUpdate::default()
-                },
+            apply(
+                &run,
+                RunStatus::IndeterminateHalt,
+                Some(DiagnosticKey::RunIndeterminateHalt),
             )?;
-            emit_run_event(storage, events_tx, updated);
             crate::events::emit_diag(
                 events_tx,
                 DiagnosticKey::RunIndeterminateHalt,
@@ -355,17 +338,7 @@ fn reconcile_runs_filtered(
             }
         }
 
-        let resumed = transition_agent_run(
-            storage,
-            &run.id,
-            AgentRunUpdate {
-                status: Some(RunStatus::Running),
-                retry_after_ms: Some(None),
-                error_key: Some(None),
-                ..AgentRunUpdate::default()
-            },
-        )?;
-        emit_run_event(storage, events_tx, resumed);
+        apply(&run, RunStatus::Running, None)?;
         actions.push(RecoveryAction::AutoResume {
             run_id: run.id,
             thread_id: run.thread_id,
@@ -442,25 +415,10 @@ pub(crate) fn resolve_indeterminate_run(
         )?;
     }
 
-    let updated = transition_agent_run(
-        storage,
-        run_id,
-        AgentRunUpdate {
-            status: Some(RunStatus::Running),
-            error_key: Some(None),
-            ..AgentRunUpdate::default()
-        },
-    )?;
-    emit_run_event(storage, events_tx, updated.clone());
-    Ok(updated)
-}
-
-fn emit_run_event(
-    storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    run: AgentRunRecord,
-) {
-    let tid = Some(run.thread_id.clone());
-    let ev = EngineEvent::RunStateChanged { run };
-    emit_logged(storage, events_tx, tid, ev);
+    let patch = AgentRunUpdate {
+        status: Some(RunStatus::Running),
+        error_key: Some(None),
+        ..AgentRunUpdate::default()
+    };
+    transition_agent_run_emitting(storage, events_tx, Some(run.thread_id), run_id, patch, true)
 }

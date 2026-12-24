@@ -453,3 +453,132 @@ async fn forward_frames_survives_unknown_event_and_preserves_envelope_metadata()
     server.abort();
     Ok(())
 }
+
+#[cfg(unix)]
+fn mock_draft_frame(daemon_epoch: u64, cursor: u64, thread_id: &str, ts: i64) -> DaemonEventFrame {
+    DaemonEventFrame::from_cursor(
+        bistre_protocol::EventStreamCursor::new(daemon_epoch, cursor),
+        Some(EngineEvent::DraftSaved {
+            thread_id: thread_id.to_owned(),
+            updated_at_ms: ts,
+        }),
+    )
+}
+
+#[cfg(unix)]
+async fn serve_epoch_swap_frames(
+    listener: tokio::net::UnixListener,
+    observed: Arc<parking_lot::Mutex<Vec<Option<bistre_protocol::EventStreamCursor>>>>,
+) {
+    let mut sub_idx = 0_usize;
+    while let Ok((mut stream, _)) = listener.accept().await {
+        let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+            continue;
+        };
+        if req.method == "health" {
+            let snap = AppHealthSnapshot {
+                core_version: CORE_VERSION.to_owned(),
+                schema_version: 6,
+                wal_mode_active: true,
+                thread_count: 0,
+                node_count: 0,
+                active_runs: 0,
+                status_key: DiagnosticKey::Ok,
+                vault_state: bistre_protocol::VaultState::Unlocked,
+                vault_detail: None,
+            };
+            let Ok(payload) = serde_json::to_value(snap) else {
+                continue;
+            };
+            let resp = DaemonRpcResponse {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id: req.request_id,
+                payload,
+                error: None,
+            };
+            if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                tracing::debug!("epoch swap mock health write failed");
+            }
+            continue;
+        }
+        if req.method != SUBSCRIBE_EVENTS {
+            continue;
+        }
+        if let Ok(parsed) = bistre_protocol::EventStreamCursor::decode_subscribe_params(&req.params)
+        {
+            observed.lock().push(parsed);
+        }
+        let frames = if sub_idx == 0 {
+            vec![
+                mock_draft_frame(10, 10, "old", 1),
+                mock_draft_frame(11, 1, "new", 2),
+            ]
+        } else {
+            vec![mock_draft_frame(11, 2, "after", 3)]
+        };
+        sub_idx += 1;
+        for frame in frames {
+            if write_ipc_frame(&mut stream, &frame).await.is_err() {
+                break;
+            }
+        }
+        if sub_idx > 1 {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn forward_frames_resets_on_epoch() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = unique_endpoint(dir.path(), "epoch-swap");
+    let listener = tokio::net::UnixListener::bind(&endpoint)?;
+    let observed = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let server = tokio::spawn(serve_epoch_swap_frames(listener, Arc::clone(&observed)));
+
+    let first = subscribe_events(&endpoint, None).await?;
+    let (tx, _rx) = broadcast::channel(16);
+    let (seq_tx, mut seq_rx) = broadcast::channel(16);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let follower = tokio::spawn(follow_events(
+        first,
+        FollowConfig {
+            endpoint: endpoint.clone(),
+            data_dir: None,
+            tx,
+            sequenced_tx: Some(seq_tx),
+            relaunch: None,
+            coordinator: Arc::new(RelaunchCoordinator::default()),
+            on_failover: None,
+            shutdown_rx,
+            reconnect_wake: None,
+            timings: fast_test_timings(),
+        },
+    ));
+
+    let mut received = Vec::new();
+    for _ in 0..4 {
+        let ev = tokio::time::timeout(Duration::from_secs(2), seq_rx.recv()).await??;
+        if let EngineEvent::DraftSaved { thread_id, .. } = ev.event {
+            received.push((thread_id, ev.daemon_epoch, ev.event_seq));
+        }
+    }
+    assert_eq!(
+        received,
+        vec![
+            ("old".to_owned(), Some(10), Some(10)),
+            ("new".to_owned(), Some(11), Some(1)),
+            ("after".to_owned(), Some(11), Some(2)),
+        ]
+    );
+    assert_eq!(
+        observed.lock().as_slice(),
+        &[None, Some(bistre_protocol::EventStreamCursor::new(11, 1)),]
+    );
+
+    shutdown_tx.send(true)?;
+    tokio::time::timeout(Duration::from_secs(1), follower).await??;
+    server.abort();
+    Ok(())
+}

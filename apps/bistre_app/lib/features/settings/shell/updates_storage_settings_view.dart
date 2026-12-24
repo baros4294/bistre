@@ -5,34 +5,33 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
-import '../../shell/chrome/chat_header_actions.dart' show ChatExportFormat;
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show updateProgressLabel;
 import 'diagnostic_log_card.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
-import 'settings_sub_tab_bar.dart';
 import 'snapshot_sync_controller.dart';
 import 'snapshot_sync_section.dart';
 import 'storage_file_manager_row.dart';
 
-/// Updates & Local Storage Studio:
-/// - Real zero-telemetry Track-A/B OTA update checks + offline Ed25519 signature verification
-/// - Release channel (`Stable | Beta`), configurable manifest feed URL, active-run deferral banner
-/// - Local storage folder inspector with Dev Environment isolation badge, OS "Open folder",
-///   and WAL-safe `VACUUM INTO` database backup.
+enum _DataPage { storage, sync, updates }
+
+/// Vertical drill-down hub for Data settings: Storage & Backup, Sync, and Updates.
 class UpdatesStorageSettingsView extends StatefulWidget {
-  const UpdatesStorageSettingsView({super.key, required this.controller});
+  const UpdatesStorageSettingsView({
+    super.key,
+    required this.controller,
+    this.onRegisterBackHandler,
+  });
 
   final FolioController controller;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<UpdatesStorageSettingsView> createState() =>
@@ -41,34 +40,56 @@ class UpdatesStorageSettingsView extends StatefulWidget {
 
 class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     with
-        SettingsSubTabMixin<UpdatesStorageSettingsView, UpdatesSubTab>,
-        SettingsControllerListenerMixin<UpdatesStorageSettingsView> {
+        SettingsControllerListenerMixin<UpdatesStorageSettingsView>,
+        SettingsHubMixin<UpdatesStorageSettingsView, _DataPage> {
   final _feedUrlCtrl = TextEditingController();
   final _feedUrlFocus = FocusNode();
   String _syncedFeedUrl = '';
   bool _showOtaDetails = false, _feedUrlInvalid = false;
 
   @override
-  FolioController get subTabController => widget.controller;
+  FolioController get hubController => widget.controller;
   @override
-  UpdatesSubTab get initialSubTab => UpdatesSubTab.updates;
-  @override
-  UpdatesSubTab? resolveSubTab(String? sec, String? anc) =>
-      resolveUpdatesSubTab(sec, anc);
-  @override
-  Listenable get listenedController => widget.controller;
+  SettingsTab get hubTab => SettingsTab.data;
   @override
   void onListenedControllerChanged() {
     if (!mounted) return;
     _syncFeedUrl();
-    syncSubTabTarget();
+    syncHubTarget();
+  }
+
+  @override
+  void Function(bool Function()? handler)? get backHandlerRegistrar =>
+      widget.onRegisterBackHandler;
+
+  static const _kOtaAnc = {
+    'updates.current_version',
+    'updates.auto_check',
+    'updates.channel',
+    'updates.feed_url',
+  };
+
+  @override
+  _DataPage? resolveHubPage(String? sec, String? anc) {
+    if (anc != null && anc.isNotEmpty) {
+      if (anc == 'updates.sync' || anc.startsWith('updates.sync.')) {
+        return _DataPage.sync;
+      }
+      if (_kOtaAnc.contains(anc)) return _DataPage.updates;
+      if (anc.startsWith('updates.')) return _DataPage.storage;
+    }
+    return const {
+      'storage': _DataPage.storage,
+      'sync': _DataPage.sync,
+      'updates': _DataPage.updates,
+    }[sec];
   }
 
   @override
   void initState() {
     super.initState();
     _syncFeedUrl(force: true);
-    syncSubTabTarget(fromInit: true);
+    syncHubTarget(fromInit: true);
     unawaited(widget.controller.ensureLibraryLoaded());
     unawaited(widget.controller.refreshStorageFiles());
   }
@@ -77,7 +98,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   void didUpdateWidget(covariant UpdatesStorageSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     _syncFeedUrl(force: !identical(oldWidget.controller, widget.controller));
-    syncSubTabTarget();
+    syncHubTarget();
   }
 
   void _syncFeedUrl({bool force = false}) {
@@ -85,9 +106,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
         (_feedUrlFocus.hasFocus || isImeComposing(_feedUrlCtrl.value))) {
       return;
     }
-    final desired = widget.controller.settings.otaFeedUrl.isEmpty
-        ? _kDefaultRepoSlug
-        : widget.controller.settings.otaFeedUrl;
+    final raw = widget.controller.settings.otaFeedUrl;
+    final desired = raw.isEmpty ? _kDefaultRepoSlug : raw;
     if (force || desired != _syncedFeedUrl) {
       _syncedFeedUrl = desired;
       if (_feedUrlCtrl.text != desired) _feedUrlCtrl.text = desired;
@@ -96,6 +116,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
 
   @override
   void dispose() {
+    disposeHub();
     disposeNotifiers(<ChangeNotifier>[_feedUrlCtrl, _feedUrlFocus]);
     super.dispose();
   }
@@ -118,34 +139,33 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     await ctrl.checkForUpdates(feedUrlOverride: url.isNotEmpty ? url : null);
   }
 
-  Future<void> _saveFileWithToast(
+  Future<void> _saveFile(
     L10nKey titleKey,
-    String defaultName,
+    String name,
     L10nKey filterKey,
-    String filterSpec,
-    Future<bool> Function(String path) writeToPath, {
-    L10nKey successToast = L10nKey.toastExported,
-  }) {
+    String spec,
+    Future<bool> Function(String) write, [
+    L10nKey okKey = L10nKey.toastExported,
+  ]) {
     final l10n = BistreLocalizations.of(context);
     return widget.controller.saveFileWithOutcome(
       title: l10n.t(titleKey),
-      defaultName: defaultName,
+      defaultName: name,
       filterLabel: l10n.t(filterKey),
-      filterSpec: filterSpec,
-      writeToPath: writeToPath,
-      okKey: successToast,
+      filterSpec: spec,
+      writeToPath: write,
+      okKey: okKey,
     );
   }
 
   Widget _buildOtaProgressPanel(UpdateDownloadProgress? progress) {
-    final ctrl = widget.controller;
+    final ctrl = widget.controller, check = ctrl.updateCheck;
     final sample =
         progress ??
         UpdateDownloadProgress(
-          version:
-              ctrl.updateCheck?.latestVersion ?? ctrl.health?.coreVersion ?? '',
+          version: check?.latestVersion ?? ctrl.health?.coreVersion ?? '',
           downloadedBytes: 0,
-          totalBytes: ctrl.updateCheck?.downloadSizeBytes ?? 0,
+          totalBytes: check?.downloadSizeBytes ?? 0,
           phase: 'downloading',
         );
     return bistreColumn([
@@ -166,61 +186,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     bool primary = false,
     BistreUiIcon? icon,
     Color? iconColor,
-    bool? expanded,
-    double? iconSize,
   }) => EngravedButton(
     label: BistreLocalizations.of(context).t(key),
     primary: primary,
     compact: true,
     icon: icon,
     iconColor: iconColor,
-    iconSize: iconSize,
-    expanded: expanded,
     onPressed: onPressed,
   );
-
-  Widget _exportButton(
-    L10nKey labelKey,
-    String defaultName,
-    L10nKey filterKey,
-    String filterSpec,
-    Future<bool> Function(String path) writeToPath, {
-    L10nKey? titleKey,
-    bool enabled = true,
-  }) => _compactBtn(
-    labelKey,
-    !enabled
-        ? null
-        : () => unawaited(
-            _saveFileWithToast(
-              titleKey ?? labelKey,
-              defaultName,
-              filterKey,
-              filterSpec,
-              writeToPath,
-            ),
-          ),
-  );
-
-  Widget _importButton(
-    L10nKey labelKey,
-    L10nKey filterKey,
-    String filterSpec,
-    Future<void> Function(String path) onPicked,
-  ) {
-    final l10n = BistreLocalizations.of(context);
-    return _compactBtn(
-      labelKey,
-      () => unawaited(() async {
-        final chosen = await BistreDesktopHost.pickLocalFile(
-          title: l10n.t(labelKey),
-          filterLabel: l10n.t(filterKey),
-          filterSpec: filterSpec,
-        );
-        if (chosen != null && chosen.isNotEmpty) await onPicked(chosen);
-      }()),
-    );
-  }
 
   Widget _confirmBtn(
     L10nKey labelKey,
@@ -236,36 +209,45 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     onConfirmed: () => unawaited(action()),
   );
 
+  static const _kHubItems = [
+    (
+      'data_hub_storage',
+      BistreUiIcon.folder,
+      L10nKey.settingsSubtabUpdatesStorageBackup,
+      L10nKey.settingsDataStorageHubHint,
+      _DataPage.storage,
+    ),
+    (
+      'data_hub_sync',
+      BistreUiIcon.refresh,
+      L10nKey.settingsSubtabUpdatesSync,
+      L10nKey.settingsSyncSubtitle,
+      _DataPage.sync,
+    ),
+    (
+      'data_hub_updates',
+      BistreUiIcon.download,
+      L10nKey.settingsSubtabUpdatesUpdates,
+      L10nKey.settingsOtaSectionSubtitle,
+      _DataPage.updates,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final body = ScrollEdgeFade(
-      fadeColor: theme.bgCanvas,
-      child: ListView(
-        controller: subTabScroll,
-        padding: settingsPagePadding(context, top: 22, bottom: 40),
-        children: [
-          buildSettingsSubTabBar<UpdatesSubTab>(
-            context,
-            keyPrefix: 'updates',
-            options: kUpdatesSubTabs,
-            selected: subTab,
-            onSelected: selectSubTab,
-            semanticsLabel: l10n.t(L10nKey.settingsTabUpdates),
-          ),
-          const SizedBox(height: BistreSpacing.s16),
-          if (subTab == UpdatesSubTab.updates)
-            _buildUpdatesTab(theme, l10n, ctrl),
-          if (subTab == UpdatesSubTab.storage)
-            ..._buildStorageTab(theme, l10n, ctrl),
-          if (subTab == UpdatesSubTab.sync)
-            SnapshotSyncSection(controller: ctrl),
-        ],
-      ),
+    final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
+    return buildHubPageView(
+      context,
+      hubTitle: L10nKey.settingsTabData,
+      items: _kHubItems,
+      bottom: 40,
+      buildPage: (page) => switch (page) {
+        _DataPage.updates => [_buildUpdatesTab(theme, l10n, ctrl)],
+        _DataPage.storage => _buildStorageTab(theme, l10n, ctrl),
+        _DataPage.sync => [SnapshotSyncSection(controller: ctrl)],
+      },
     );
-    return SettingsScrollAnchorHost(controller: subTabScroll, child: body);
   }
 
   Widget _buildUpdatesTab(
@@ -273,9 +255,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t;
-    final s = ctrl.settings;
-    final check = ctrl.updateCheck;
+    final tr = l10n.t, s = ctrl.settings, check = ctrl.updateCheck;
     final installedVersion = ctrl.health?.coreVersion;
     final isUpToDate = check != null && !check.updateAvailable;
     final checkIsPrimary =
@@ -354,7 +334,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ctrl.pendingUpdateVersion != check.latestVersion)
           ColoredBox(
             color: theme.bgSurface.withValues(alpha: 0.45),
-            child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
               bistreColumn([
                 Wrap(
                   spacing: 8,
@@ -422,14 +402,16 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     l10n.tRawKey(otaDiag),
                     color: theme.inkSecondary,
                   ),
-                  _compactBtn(
-                    L10nKey.settingsOtaTechnicalDetails,
-                    () => setState(() => _showOtaDetails = !_showOtaDetails),
+                  EngravedButton(
+                    label: tr(L10nKey.settingsOtaTechnicalDetails),
+                    compact: true,
                     expanded: _showOtaDetails,
                     icon: _showOtaDetails
                         ? BistreUiIcon.chevronUp
                         : BistreUiIcon.chevronDown,
                     iconSize: 12,
+                    onPressed: () =>
+                        setState(() => _showOtaDetails = !_showOtaDetails),
                   ),
                   if (_showOtaDetails)
                     InkText(
@@ -499,74 +481,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final tr = l10n.t, health = ctrl.health;
-    final stats = ctrl.storageStats;
+    final tr = l10n.t, health = ctrl.health, stats = ctrl.storageStats;
     return [
-      BistreSettingsSection(
-        title: tr(L10nKey.settingsStorageExportImportTitle),
-        subtitle: tr(L10nKey.settingsStorageExportImportHint),
-        children: [
-          BistreSettingRow(
-            anchorKey: 'updates.export_chats',
-            label: tr(L10nKey.settingsStorageChatsDataLabel),
-            bottom: BistreActionBar(
-              secondary: [
-                for (final fmt in ChatExportFormat.values)
-                  _exportButton(
-                    fmt.settingsKey,
-                    'bistre-chat.${fmt.ext}',
-                    fmt.filterKey,
-                    '*.${fmt.ext}',
-                    (p) => ctrl.exportCurrentThreadToFile(
-                      p,
-                      format: fmt.name,
-                      notifySuccess: false,
-                    ),
-                    titleKey: L10nKey.settingsStorageExportCurrent,
-                    enabled: ctrl.activeThread != null,
-                  ),
-                _exportButton(
-                  L10nKey.settingsStorageExportAll,
-                  'bistre-chats.zip',
-                  L10nKey.fileFilterZip,
-                  '*.zip',
-                  (p) => ctrl.exportChatsZip(p, notifySuccess: false),
-                ),
-                _importButton(
-                  L10nKey.settingsStorageImportChats,
-                  L10nKey.fileFilterZip,
-                  '*.zip;*.json',
-                  (p) => p.toLowerCase().endsWith('.zip')
-                      ? ctrl.importChatsZip(p)
-                      : ctrl.importThreadsFromFile(p),
-                ),
-              ],
-            ),
-          ),
-          BistreSettingRow(
-            anchorKey: 'updates.export_settings',
-            label: tr(L10nKey.settingsStorageSettingsDataLabel),
-            bottom: BistreActionBar(
-              secondary: [
-                _exportButton(
-                  L10nKey.settingsStorageExportSettings,
-                  'bistre-settings.json',
-                  L10nKey.fileFilterJson,
-                  '*.json',
-                  (p) => ctrl.exportSettingsToFile(p, notifySuccess: false),
-                ),
-                _importButton(
-                  L10nKey.settingsStorageImportSettings,
-                  L10nKey.fileFilterJson,
-                  '*.json',
-                  ctrl.importSettingsFromFile,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: BistreSpacing.s24),
+      StorageExportImportSection(controller: ctrl),
       BistreSettingsSection(
         title: tr(L10nKey.settingsStorageSectionTitle),
         subtitle: tr(L10nKey.settingsEngineTelemetry),
@@ -591,31 +508,31 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           BistreSettingRow(
             anchorKey: 'updates.db_size',
             label: tr(L10nKey.settingsStorageDbSize),
-            description: health != null
-                ? tr(L10nKey.settingsEngineMetrics, {
+            description: health == null
+                ? null
+                : tr(L10nKey.settingsEngineMetrics, {
                     'version': health.coreVersion,
                     'schema': health.schemaVersion,
                     'threads': health.threadCount,
                     'nodes': health.nodeCount,
                     'runs': health.activeRuns,
-                  })
-                : null,
-            trailing: stats != null
-                ? InkText.label(
+                  }),
+            trailing: stats == null
+                ? null
+                : InkText.label(
                     l10n.fileSize(stats.dbSizeBytes),
                     color: theme.inkSecondary,
-                  )
-                : null,
+                  ),
             bottom: StorageDatabaseActions(
               controller: ctrl,
               onBackup: () => unawaited(
-                _saveFileWithToast(
+                _saveFile(
                   L10nKey.settingsStorageBackupDb,
                   'bistre-backup.sqlite3',
                   L10nKey.fileFilterDatabase,
                   '*.sqlite3',
                   (p) => ctrl.backupDatabaseTo(p, notifySuccess: false),
-                  successToast: L10nKey.toastBackupSaved,
+                  L10nKey.toastBackupSaved,
                 ),
               ),
             ),

@@ -15,9 +15,10 @@ use tempfile::tempdir;
 use tokio::task::JoinHandle;
 
 use crate::daemon_serve::{AttachedApps, serve_ipc_connection};
-use crate::engine_rpc::{DaemonRelauncher, LocalIpcEngine};
+use crate::engine_rpc::LocalIpcEngine;
 use crate::ipc_client::{daemon_ipc_endpoint, read_ipc_frame, write_ipc_frame};
 use crate::{EngineClient, InProcessEngine, VaultKey};
+use bistre_ipc_client::DaemonRelauncher;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 

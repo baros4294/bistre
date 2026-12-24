@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -308,6 +309,59 @@ class MainActivityTest {
                     call.arguments == "shared note"
             },
         )
+    }
+
+    @Test
+    fun pickerHandoffsBufferBeforeAttachSurviveRecreationAndDrainOnce() {
+        MainActivity.tlsVerifierInitHook = { true }
+        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        val firstCtrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = firstCtrl
+        val firstActivity = firstCtrl.get()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        // No host channel attached yet: picker results must buffer in FIFO order.
+        firstActivity.deliverPickerResult(null, AndroidHostContract.PICKER_KIND_FILE, "/cache/picked.md")
+        firstActivity.deliverPickerResult(null, AndroidHostContract.PICKER_KIND_FOLDER, "/mirror/project")
+
+        // Simulate OS activity recreation via onSaveInstanceState -> new MainActivity.onCreate.
+        val savedState = Bundle()
+        firstCtrl.saveInstanceState(savedState)
+        firstCtrl.destroy()
+
+        val recreatedCtrl = Robolectric.buildActivity(MainActivity::class.java).create(savedState)
+        controller = recreatedCtrl
+        val recreatedActivity = recreatedCtrl.get()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val messenger = FakeBinaryMessenger()
+        recreatedActivity.registerMethodChannels(messenger)
+
+        @Suppress("UNCHECKED_CAST")
+        val drained = messenger.invokeSync(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS,
+        ) as List<Map<String, Any?>>
+
+        assertEquals(2, drained.size)
+        assertEquals(AndroidHostContract.HANDOFF_KIND_PICKER_RESULT, drained[0][AndroidHostContract.HANDOFF_KEY_KIND])
+        @Suppress("UNCHECKED_CAST")
+        val firstPayload = drained[0][AndroidHostContract.HANDOFF_KEY_PAYLOAD] as Map<String, Any?>
+        assertEquals(AndroidHostContract.PICKER_KIND_FILE, firstPayload[AndroidHostContract.PICKER_KEY_KIND])
+        assertEquals("/cache/picked.md", firstPayload[AndroidHostContract.PICKER_KEY_PATH])
+
+        assertEquals(AndroidHostContract.HANDOFF_KIND_PICKER_RESULT, drained[1][AndroidHostContract.HANDOFF_KEY_KIND])
+        @Suppress("UNCHECKED_CAST")
+        val secondPayload = drained[1][AndroidHostContract.HANDOFF_KEY_PAYLOAD] as Map<String, Any?>
+        assertEquals(AndroidHostContract.PICKER_KIND_FOLDER, secondPayload[AndroidHostContract.PICKER_KEY_KIND])
+        assertEquals("/mirror/project", secondPayload[AndroidHostContract.PICKER_KEY_PATH])
+
+        // Second consume must be empty (atomic drain).
+        @Suppress("UNCHECKED_CAST")
+        val secondDrain = messenger.invokeSync(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS,
+        ) as List<*>
+        assertTrue(secondDrain.isEmpty())
     }
 
     private sealed interface ChannelOutcome {

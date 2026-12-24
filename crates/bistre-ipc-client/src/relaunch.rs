@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DiagnosticKey, EngineEvent,
-    IPC_PROTOCOL_VERSION, SequencedEngineEvent,
+    EventStreamCursor, IPC_PROTOCOL_VERSION, SequencedEngineEvent,
 };
 use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
@@ -166,15 +166,16 @@ async fn poll_daemon_ready(endpoint: &str, limit: Duration) -> bool {
 }
 
 /// Opens the versioned event stream. With `after`, the daemon replays what was logged after it.
-pub async fn subscribe_events(endpoint: &str, after: Option<u64>) -> BistreResult<DaemonStream> {
+pub async fn subscribe_events(
+    endpoint: &str,
+    after: Option<EventStreamCursor>,
+) -> BistreResult<DaemonStream> {
     let mut stream = open_daemon_stream(endpoint).await?;
-    let params = serde_json::to_value((after,))
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_encode"))?;
     let request = DaemonRpcRequest {
         protocol_version: IPC_PROTOCOL_VERSION,
         request_id: 0,
         method: SUBSCRIBE_EVENTS.to_owned(),
-        params,
+        params: EventStreamCursor::encode_subscribe_params(after),
     };
     write_ipc_frame(&mut stream, &request).await?;
     Ok(stream)
@@ -216,7 +217,7 @@ enum FastReconnectOutcome {
 /// reconnected (emitting `EngineEvent::EventStreamRestored` on every recovery).
 pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
     let mut stream = first;
-    let mut cursor: Option<u64> = None;
+    let mut cursor: Option<EventStreamCursor> = None;
     let mut shutdown_rx = cfg.shutdown_rx.clone();
     loop {
         let ended = tokio::select! {
@@ -329,7 +330,7 @@ async fn forward_frames(
     stream: &mut DaemonStream,
     tx: &broadcast::Sender<EngineEvent>,
     sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
-    cursor: &mut Option<u64>,
+    cursor: &mut Option<EventStreamCursor>,
 ) -> BistreError {
     loop {
         match read_ipc_frame_when_ready::<_, DaemonEventFrame>(stream).await {
@@ -343,7 +344,7 @@ async fn forward_frames(
                         ),
                     );
                 }
-                *cursor = Some(cursor.map_or(frame.cursor, |c| c.max(frame.cursor)));
+                EventStreamCursor::observe_frame(cursor, frame.daemon_epoch, frame.cursor);
                 if let Some(event) = frame.event {
                     if matches!(event, EngineEvent::Unknown) {
                         tracing::debug!(
@@ -364,7 +365,10 @@ async fn forward_frames(
     }
 }
 
-async fn try_subscribe_existing(endpoint: &str, cursor: Option<u64>) -> Option<DaemonStream> {
+async fn try_subscribe_existing(
+    endpoint: &str,
+    cursor: Option<EventStreamCursor>,
+) -> Option<DaemonStream> {
     if handshake_matches(endpoint).await
         && let Ok(sub) = subscribe_events(endpoint, cursor).await
     {
@@ -375,7 +379,7 @@ async fn try_subscribe_existing(endpoint: &str, cursor: Option<u64>) -> Option<D
 
 async fn attempt_relaunch_and_subscribe(
     cfg: &FollowConfig,
-    cursor: Option<u64>,
+    cursor: Option<EventStreamCursor>,
 ) -> BistreResult<Option<DaemonStream>> {
     match cfg
         .coordinator
@@ -407,7 +411,7 @@ async fn attempt_relaunch_and_subscribe(
 
 async fn fast_reconnect(
     cfg: &FollowConfig,
-    cursor: Option<u64>,
+    cursor: Option<EventStreamCursor>,
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> FastReconnectOutcome {
     for (attempt, delay) in cfg.timings.fast_delays.iter().enumerate() {
@@ -435,7 +439,7 @@ async fn fast_reconnect(
 
 async fn slow_probe_until_reconnected(
     cfg: &FollowConfig,
-    cursor: Option<u64>,
+    cursor: Option<EventStreamCursor>,
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> Option<DaemonStream> {
     let mut delay = cfg.timings.slow_initial;

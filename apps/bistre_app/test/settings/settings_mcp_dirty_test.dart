@@ -244,7 +244,7 @@ void main() {
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
         }
-        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
+        await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'storage');
         final delFile = iconButtonByLabel(
           lbl(
             L10nKey.settingsStorageDeleteFile,
@@ -314,7 +314,7 @@ void main() {
         await t.enterText(asstName, 'Default Renamed');
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(SettingsDirtyBar), findsOneWidget);
-        await openSettingsTab(t, c, SettingsTab.updates);
+        await openSettingsTab(t, c, SettingsTab.data);
         expect(c.assistants.first.name, 'Default Renamed');
       });
     },

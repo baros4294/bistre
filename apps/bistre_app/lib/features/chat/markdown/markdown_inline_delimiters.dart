@@ -193,24 +193,25 @@ void _applyDelimiterPair(
   }
 }
 
+MdInline? _tokenToInline(_MdInlineToken tok) => switch (tok) {
+  _MdNodeToken(:final node) => node,
+  _MdDelimToken(:final charCode, :final remaining) when remaining > 0 => MdText(
+    String.fromCharCode(charCode) * remaining,
+  ),
+  _MdDelimToken() => null,
+};
+
 List<MdInline> _detachInnerNodes(
   _MdDelimToken opener,
   _MdDelimToken closer,
   MdInlineWorkCounter work,
 ) {
   final inner = <MdInline>[];
-  var cur = opener.next;
-  while (cur != null && !identical(cur, closer)) {
+  for (var cur = opener.next; cur != null && !identical(cur, closer);) {
     work.steps++;
     final nextTok = cur.next;
-    if (cur is _MdNodeToken) {
-      inner.add(cur.node);
-    } else if (cur is _MdDelimToken) {
-      if (cur.remaining > 0) {
-        inner.add(MdText(String.fromCharCode(cur.charCode) * cur.remaining));
-      }
-      cur.prevDelim = cur.nextDelim = null;
-    }
+    if (_tokenToInline(cur) case final node?) inner.add(node);
+    if (cur is _MdDelimToken) cur.prevDelim = cur.nextDelim = null;
     cur.prev = cur.next = null;
     cur = nextTok;
   }
@@ -234,11 +235,7 @@ List<MdInline> _collectChainNodes(
   final result = <MdInline>[];
   for (var cur = head; cur != null; cur = cur.next) {
     work.steps++;
-    if (cur is _MdNodeToken) {
-      result.add(cur.node);
-    } else if (cur is _MdDelimToken && cur.remaining > 0) {
-      result.add(MdText(String.fromCharCode(cur.charCode) * cur.remaining));
-    }
+    if (_tokenToInline(cur) case final node?) result.add(node);
   }
   return mergeAdjacentMdText(result);
 }

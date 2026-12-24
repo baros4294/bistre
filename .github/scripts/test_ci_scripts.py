@@ -4523,24 +4523,24 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             self.assertNotIn(win_file, linux_targets)
 
         pr_block = mutants_yml.split("\n  pull_request:\n", 1)[1].split("\n  schedule:\n", 1)[0]
-        detect_job = mutants_yml.split("\n  detect-windows-diff:\n", 1)[1].split(
-            "\n  cargo-mutants-windows:\n", 1,
+        validate_job = mutants_yml.split("\n  validate-manifest:\n", 1)[1].split(
+            "\n  cargo-mutants:\n", 1,
         )[0]
         win_job = mutants_yml.split("\n  cargo-mutants-windows:\n", 1)[1]
 
         for pathspec in win_targets:
             self.assertIn(f'"{pathspec}"', pr_block)
-            self.assertNotIn(pathspec, detect_job)
+            self.assertNotIn(pathspec, validate_job)
             self.assertNotIn(pathspec, win_job)
 
-        self.assertIn("mutants_manifest.py list --platform windows", detect_job)
+        self.assertIn("mutants_manifest.py list --platform windows", validate_job)
         self.assertIn("mutants_manifest.py list --platform windows", win_job)
         self.assertIn("--exclude-re 'pipe_identity\\.rs:.*current_uid'", win_job)
 
     def test_mutants_nightly_uses_eight_shards_and_manifest_validator(self) -> None:
         mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
         nightly_job = mutants_yml.split("\n  cargo-mutants-nightly:\n", 1)[1].split(
-            "\n  detect-windows-diff:\n", 1,
+            "\n  cargo-mutants-windows:\n", 1,
         )[0]
         self.assertIn("shard: [0, 1, 2, 3, 4, 5, 6, 7]", nightly_job)
         self.assertIn("timeout-minutes: 60", nightly_job)
@@ -4656,11 +4656,14 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "\n  cargo-mutants-nightly:\n", 1
         )[0]
 
-        self.assertIn("run_linux: ${{ steps.detect-linux.outputs.run_linux }}", validate_job)
-        self.assertIn("fetch-depth: 0", validate_job)
-        self.assertIn("id: detect-linux", validate_job)
-        self.assertIn("echo \"run_linux=true\" >> \"$GITHUB_OUTPUT\"", validate_job)
-        self.assertIn("echo \"run_linux=false\" >> \"$GITHUB_OUTPUT\"", validate_job)
+        self.assertIn("run_linux: ${{ steps.detect-diff.outputs.run_linux }}", validate_job)
+        self.assertIn("run_windows: ${{ steps.detect-diff.outputs.run_windows }}", validate_job)
+        self.assertIn("linux_shards: ${{ steps.detect-diff.outputs.linux_shards }}", validate_job)
+        self.assertIn("fetch-depth: 1", validate_job)
+        self.assertNotIn("fetch-depth: 0", validate_job)
+        self.assertIn("id: detect-diff", validate_job)
+        self.assertIn('echo "run_linux=true"', validate_job)
+        self.assertIn('echo "run_linux=false"', validate_job)
 
         self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
         self.assertIn(
@@ -4669,10 +4672,10 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         )
         self.assertIn("needs.validate-manifest.outputs.run_linux == 'true'", pr_job)
         self.assertIn("fail-fast: false", pr_job)
-        self.assertIn("shard: [0, 1, 2, 3]", pr_job)
+        self.assertIn("shard: ${{ fromJSON(needs.validate-manifest.outputs.linux_shards) }}", pr_job)
         self.assertIn("timeout-minutes: 60", pr_job)
         self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", pr_job)
-        self.assertIn('SHARD_TOTAL: "4"', pr_job)
+        self.assertIn("SHARD_TOTAL: ${{ needs.validate-manifest.outputs.linux_shard_total }}", pr_job)
         self.assertIn('--shard "${SHARD_INDEX}/${SHARD_TOTAL}"', pr_job)
 
     def test_stitch_automerge_fallback_merge_commit_end_to_end_and_negative_guards(self) -> None:
@@ -5270,7 +5273,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
         job_ifs = {
             name: extract_job_if(name)
-            for name in ("cargo-mutants", "cargo-mutants-nightly", "detect-windows-diff", "cargo-mutants-windows")
+            for name in ("cargo-mutants", "cargo-mutants-nightly", "cargo-mutants-windows")
         }
         sha_a = "a" * 40
         sha_b = "b" * 40
@@ -5280,20 +5283,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "pull_request"},
             "inputs": {"base_sha": "", "head_sha": ""},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "true"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+                "validate-manifest": {"outputs": {"run_linux": "true", "run_windows": "true"}},
             },
         }
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], pr_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], pr_ctx))
-        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], pr_ctx))
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_ctx))
 
         pr_no_diff_ctx = {
             **pr_ctx,
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "false"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+                "validate-manifest": {"outputs": {"run_linux": "false", "run_windows": "false"}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], pr_no_diff_ctx))
@@ -5304,20 +5304,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "workflow_dispatch"},
             "inputs": {"base_sha": sha_a, "head_sha": sha_b},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "true"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+                "validate-manifest": {"outputs": {"run_linux": "true", "run_windows": "false"}},
             },
         }
         self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], param_wd_ctx))
-        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], param_wd_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], param_wd_ctx))
 
         param_wd_win_ctx = {
             **param_wd_ctx,
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": "false"}},
-                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+                "validate-manifest": {"outputs": {"run_linux": "false", "run_windows": "true"}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_win_ctx))
@@ -5330,14 +5327,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 "github": {"event_name": ev},
                 "inputs": {"base_sha": "", "head_sha": ""},
                 "needs": {
-                    "validate-manifest": {"outputs": {"run_linux": ""}},
-                    "detect-windows-diff": {"outputs": {"run_windows": ""}},
+                    "validate-manifest": {"outputs": {"run_linux": "", "run_windows": ""}},
                 },
             }
             with self.subTest(full_event=ev):
                 self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], full_ctx))
                 self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-nightly"], full_ctx))
-                self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], full_ctx))
                 self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], full_ctx))
 
         # Context 4: half-parameterized workflow_dispatch never triggers nightly or full Windows
@@ -5345,18 +5340,16 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             "github": {"event_name": "workflow_dispatch"},
             "inputs": {"base_sha": sha_a, "head_sha": ""},
             "needs": {
-                "validate-manifest": {"outputs": {"run_linux": ""}},
-                "detect-windows-diff": {"outputs": {"run_windows": ""}},
+                "validate-manifest": {"outputs": {"run_linux": "", "run_windows": ""}},
             },
         }
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], partial_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], partial_ctx))
-        self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], partial_ctx))
         self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], partial_ctx))
 
-        # Verify fail-closed SHA validation in detect-linux when head_sha != github.sha or malformed
+        # Verify fail-closed SHA validation in detect-diff when head_sha != github.sha or malformed
         if os.name != "nt":
-            detect_marker = "      - name: Detect Linux manifest diff\n"
+            detect_marker = "      - name: Detect Linux and Windows manifest diffs\n"
             detect_block = mutants_yml.split(detect_marker, 1)[1].split("\n  cargo-mutants:\n", 1)[0]
             run_marker = "        run: |\n"
             detect_script = "\n".join(
@@ -6173,6 +6166,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertNotIn("is_legacy_flutter_sdk", prune_script)
         self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
         self.assertIn("bistre-lint-ast-bin-v", prune_script)
+        self.assertIn("bistre-guard-bin-v", prune_script)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertIn("7.50 GiB", prune_job)
@@ -6320,7 +6314,7 @@ sys.exit(0)
                 parsed[k] = v
         return parsed
 
-    def test_ci_planner_scopes_non_main_workflow_dispatch_and_keeps_main_full(self) -> None:
+    def test_ci_planner_scopes_main_commits_and_honors_full_and_manifest_fallbacks(self) -> None:
         ci_planner = self._load_planner()
         self.assertTrue(ci_planner.should_plan_selectively("pull_request", ""))
         self.assertTrue(
@@ -6328,9 +6322,15 @@ sys.exit(0)
                 "workflow_dispatch", "refs/heads/chore/sync-linux-goldens-1234567"
             )
         )
-        self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main"))
+        self.assertTrue(ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main"))
+        self.assertTrue(ci_planner.should_plan_selectively("push", "refs/heads/main"))
+        self.assertFalse(
+            ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main", full=True)
+        )
         self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", ""))
         self.assertFalse(ci_planner.should_plan_selectively("push", "refs/heads/feature"))
+        self.assertFalse(ci_planner.should_plan_selectively("schedule", "refs/heads/main"))
+        self.assertFalse(ci_planner.should_plan_selectively("merge_group", "refs/heads/main"))
 
         with tempfile.TemporaryDirectory() as td:
             changed = pathlib.Path(td) / "changed.txt"
@@ -6362,6 +6362,7 @@ sys.exit(0)
                 ["guard-and-lint", "flutter-test-linux"],
             )
             self.assertEqual(non_main_data["outputs"]["flutter"], "true")
+            self.assertEqual(non_main_data["outputs"]["dart_guard"], "true")
             self.assertEqual(non_main_data["outputs"]["rust_linux"], "false")
             self.assertEqual(non_main_data["outputs"]["android"], "false")
 
@@ -6382,7 +6383,78 @@ sys.exit(0)
                 check=True,
             )
             main_data = json.loads(main_dispatch.stdout)
-            self.assertEqual(main_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+            self.assertEqual(
+                main_data["plan"]["selected_jobs"],
+                ["guard-and-lint", "flutter-test-linux"],
+            )
+            self.assertEqual(main_data["outputs"]["flutter"], "true")
+            self.assertEqual(main_data["outputs"]["rust_linux"], "false")
+
+            main_full = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--ref",
+                    "refs/heads/main",
+                    "--full",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            main_full_data = json.loads(main_full.stdout)
+            self.assertEqual(main_full_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+            self.assertEqual(main_full_data["outputs"]["dart_guard"], "true")
+            self.assertEqual(main_full_data["outputs"]["rust_full_workspace"], "true")
+
+            manifest_changed = pathlib.Path(td) / "manifest.txt"
+            manifest_changed.write_text("pubspec.yaml\n", encoding="utf-8")
+            main_manifest = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "push",
+                    "--ref",
+                    "refs/heads/main",
+                    "--changed-file",
+                    str(manifest_changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(
+                json.loads(main_manifest.stdout)["plan"]["selected_jobs"],
+                list(ci_planner.ALL_JOBS),
+            )
+
+            rust_changed = pathlib.Path(td) / "rust.txt"
+            rust_changed.write_text("crates/bistre-daemon/src/main.rs\n", encoding="utf-8")
+            rust_pr = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "pull_request",
+                    "--changed-file",
+                    str(rust_changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            rust_pr_data = json.loads(rust_pr.stdout)
+            self.assertEqual(rust_pr_data["outputs"]["dart_guard"], "false")
+            self.assertEqual(rust_pr_data["outputs"]["rust_full_workspace"], "false")
+            self.assertEqual(rust_pr_data["outputs"]["impacted_crates"], '["bistre-daemon"]')
 
             omitted_ref = subprocess.run(
                 [
@@ -6402,6 +6474,146 @@ sys.exit(0)
                 json.loads(omitted_ref.stdout)["plan"]["selected_jobs"],
                 list(ci_planner.ALL_JOBS),
             )
+
+    def test_ci_workflow_duration_optimizations_and_main_diff_planning(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertLess(
+            guard_job.index("id: ast-bin-cache"),
+            guard_job.index("name: Install pinned Rust toolchain"),
+        )
+        self.assertIn("bistre-guard-bin-v1-", guard_job)
+        self.assertIn("needs.plan.outputs.dart_guard == 'true'", guard_job)
+
+        rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        self.assertNotIn("apt-get install -y --no-install-recommends mold", rust_lint_job)
+        self.assertIn("shared-key: rust-lint-v2-${{ matrix.os }}", rust_lint_job)
+        self.assertIn("id: guard-bin-cache", rust_lint_job)
+        self.assertIn("if: steps.guard-bin-cache.outputs.cache-hit != 'true'", rust_lint_job)
+        self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_lint_job)
+
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}", rust_test_job)
+        self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_test_job)
+        self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
+
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
+        self.assertIn("id: guard-bin-cache", flutter_job)
+        self.assertIn("flutter test --no-pub -j 2 --exclude-tags ffi test/shards/", flutter_job)
+        self.assertIn(
+            "env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart",
+            flutter_job,
+        )
+
+        bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
+        self.assertIn("needs.plan.outputs.rust_linux == 'true'", bench_job)
+
+        ci_plan_script = self._extract_step_run_script(
+            ci_yml, "Plan affected jobs from changed paths"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            repo = tmp / "repo"
+            repo.mkdir()
+            planner_dst = repo / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"
+            planner_dst.parent.mkdir(parents=True)
+            planner_dst.write_bytes(
+                (REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py").read_bytes()
+            )
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+
+            def git(*args: str) -> str:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return res.stdout.strip()
+
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            git("add", ".")
+            git("commit", "-m", "init")
+            first_sha = git("rev-parse", "HEAD")
+
+            rs = repo / "crates" / "bistre-core" / "src" / "sample.rs"
+            rs.parent.mkdir(parents=True)
+            rs.write_text("fn sample() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "core edit")
+            second_sha = git("rev-parse", "HEAD")
+
+            def run_plan(env_extra: dict[str, str]) -> dict[str, str]:
+                out_file = tmp / f"out_{len(list(tmp.glob('out_*')))}.txt"
+                out_file.write_text("", encoding="utf-8")
+                runner_tmp = tmp / "runner_tmp"
+                runner_tmp.mkdir(exist_ok=True)
+                env = {
+                    **os.environ,
+                    "GITHUB_OUTPUT": str(out_file),
+                    "RUNNER_TEMP": str(runner_tmp),
+                    "REPO": "baros4294/bistre",
+                    "GH_TOKEN": "",
+                    "BASE_SHA": "",
+                    "BEFORE_SHA": "",
+                    "INPUT_FULL": "false",
+                    **env_extra,
+                }
+                subprocess.run(
+                    ["bash", "-c", ci_plan_script],
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return self._parse_github_output(out_file)
+
+            scoped_main = run_plan(
+                {
+                    "EVENT_NAME": "push",
+                    "GITHUB_REF": "refs/heads/main",
+                    "BEFORE_SHA": first_sha,
+                    "HEAD_SHA": second_sha,
+                }
+            )
+            self.assertEqual(scoped_main["rust_linux"], "true")
+            self.assertEqual(scoped_main["dart_guard"], "false")
+            self.assertEqual(scoped_main["rust_full_workspace"], "false")
+            self.assertEqual(scoped_main["flutter"], "false")
+            self.assertEqual(scoped_main["android"], "false")
+            self.assertEqual(
+                json.loads(scoped_main["impacted_crates"]),
+                ["bistre-core", "bistre-daemon", "bistre-ffi"],
+            )
+
+            full_override = run_plan(
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/main",
+                    "HEAD_SHA": second_sha,
+                    "INPUT_FULL": "true",
+                }
+            )
+            self.assertEqual(full_override["rust_windows"], "true")
+            self.assertEqual(full_override["android"], "true")
+            self.assertEqual(full_override["dart_guard"], "true")
+            self.assertEqual(full_override["rust_full_workspace"], "true")
+
+            multi_push = run_plan(
+                {
+                    "EVENT_NAME": "push",
+                    "GITHUB_REF": "refs/heads/main",
+                    "BEFORE_SHA": "b" * 40,
+                    "HEAD_SHA": second_sha,
+                }
+            )
+            self.assertEqual(multi_push["rust_windows"], "true")
+            self.assertEqual(multi_push["android"], "true")
 
     def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
         self,
