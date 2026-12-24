@@ -3787,37 +3787,9 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "composer.mention.file_desc": {
-      "message": "Đính kèm tệp trong thư mục",
-      "context": "Description for @file mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.mcp_desc": {
-      "message": "Dùng công cụ MCP đã kết nối",
-      "context": "Description for @mcp mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.memory_desc": {
-      "message": "Lấy từ bộ nhớ đã lưu",
-      "context": "Description for @memory mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "composer.mention.mount_desc": {
       "message": "Chọn thư mục làm việc",
       "context": "Description for @mount mention",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "composer.mention.thread_desc": {
-      "message": "Tham chiếu cuộc trò chuyện khác",
-      "context": "Description for @thread mention",
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
@@ -10102,34 +10074,6 @@
       "context": "Button exporting all chats as a JSON archive",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.storage.export_current": {
-      "message": "Xuất đoạn chat hiện tại",
-      "context": "Save dialog title for exporting the active chat",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_html": {
-      "message": "Xuất cuộc trò chuyện (HTML)",
-      "context": "Button exporting the current chat as print-ready HTML",
-      "tone": "concise_action",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_json": {
-      "message": "Chat dạng tệp",
-      "context": "Button exporting the current chat as JSON",
-      "tone": "concise_action",
-      "max_chars": 31,
-      "placeholders": {}
-    },
-    "settings.storage.export_current_md": {
-      "message": "Xuất cuộc trò chuyện (MD)",
-      "context": "Button exporting the current chat as Markdown",
-      "tone": "concise_action",
-      "max_chars": 27,
       "placeholders": {}
     },
     "settings.storage.export_import_hint": {

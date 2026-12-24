@@ -724,47 +724,57 @@ void main() {
   registerComposerNoticeTests();
   registerComposerNoticeFixTests();
 
-  testWidgets('inspector and Settings export formats use localized filters', (
-    t,
-  ) async {
-    final dir = Directory.systemTemp.createTempSync('bistre_export_ins_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final saves = <Map<String, Object?>>[];
-    mockHostChannel(t, (call) {
-      if (call.method == 'saveLocalFile') {
-        final args = Map<String, Object?>.from(call.arguments as Map);
-        saves.add(args);
-        return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
-      }
-      return call.method == 'commitSavedFile' ? true : null;
-    });
-    final gw = RecordingStubGateway();
-    final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
-    gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
-    gw.on<String>('exportThread', (_) => '<!DOCTYPE html><html></html>');
-    await withShell(t, gw: gw, (s) async {
-      s.controller.toggleInspector();
-      await t.pumpAndSettle();
-      await tapVisible(
-        t,
-        find.text(s.t(L10nKey.chatInspectorConversationActions)),
-      );
-      for (final fmt in ChatExportFormat.values) {
-        expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
-      }
-      s.controller.openSettings(SettingsTab.data);
-      await t.pumpAndSettle();
-      await tapVisible(
-        t,
-        find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
-      );
-      for (final fmt in ChatExportFormat.values) {
-        await tapVisible(t, find.text(s.t(fmt.settingsKey)));
+  testWidgets(
+    'inspector and Settings Storage omit duplicated per-chat export buttons',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_export_ins_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final saves = <Map<String, Object?>>[];
+      mockHostChannel(t, (call) {
+        if (call.method == 'saveLocalFile') {
+          final args = Map<String, Object?>.from(call.arguments as Map);
+          saves.add(args);
+          return '${dir.path}/${args['defaultName'] ?? 'out.txt'}';
+        }
+        return call.method == 'commitSavedFile' ? true : null;
+      });
+      final gw = RecordingStubGateway();
+      final th = gw.seedThread(title: 'Export Notes', updatedAtMs: 2000);
+      gw.seedNode(threadId: th.id, role: 'user', content: 'Hello');
+      await withShell(t, gw: gw, (s) async {
+        s.controller.toggleInspector();
+        await t.pumpAndSettle();
+        await tapVisible(
+          t,
+          find.text(s.t(L10nKey.chatInspectorConversationActions)),
+        );
+        for (final fmt in ChatExportFormat.values) {
+          expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
+        }
+        s.controller.openSettings(SettingsTab.data);
+        await t.pumpAndSettle();
+        await tapVisible(
+          t,
+          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+        );
+        expect(
+          find.text(s.t(L10nKey.settingsStorageExportAll)),
+          findsOneWidget,
+        );
+        expect(
+          find.text(s.t(L10nKey.settingsStorageImportChats)),
+          findsOneWidget,
+        );
+        for (final fmt in ChatExportFormat.values) {
+          expect(find.text(s.t(fmt.inspectorKey)), findsNothing);
+          expect(find.text(s.t(fmt.paletteKey)), findsNothing);
+        }
+        await tapVisible(t, find.text(s.t(L10nKey.settingsStorageExportAll)));
         expect(
           (saves.last['filterLabel'], saves.last['filterSpec']),
-          (s.t(fmt.filterKey), '*.${fmt.ext}'),
+          (s.t(L10nKey.fileFilterZip), '*.zip'),
         );
-      }
-    });
-  });
+      });
+    },
+  );
 }

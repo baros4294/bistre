@@ -670,7 +670,7 @@ void main() {
                   icon: BistreUiIcon.rewind,
                 ),
                 ComposerTriggerItem(
-                  token: '@file main.dart ',
+                  token: 'main.dart ',
                   label: 'main.dart',
                   description: '/workspace/bistre/apps',
                   icon: BistreUiIcon.document,
