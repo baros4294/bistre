@@ -239,23 +239,6 @@ mixin FolioNavigationMixin on FolioControllerBase {
     );
   }
 
-  void _toggleSideDock({required bool studio}) {
-    final open = studio ? !prefs.studioPaneOpen : !prefs.inspectorOpen;
-    prefs.studioPaneOpen = studio && open;
-    prefs.inspectorOpen = !studio && open;
-    if (open) {
-      if (studio) unawaited(refreshRunsAndPower());
-      unawaited(refreshThreadSummary());
-    }
-    notify(StoreMask.prefs);
-  }
-
-  void toggleInspector() => _toggleSideDock(studio: false);
-
-  void openStudioPane() => prefs.studioPaneOpen ? null : toggleStudioPane();
-
-  void toggleStudioPane() => _toggleSideDock(studio: true);
-
   void setSidebarTab(SidebarTab tab) =>
       _setBoolFlag(prefs.sidebarTab != tab, () => prefs.sidebarTab = tab);
 
@@ -389,8 +372,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
         ),
         (threadStore.quotedExcerpt != null, clearQuote),
         (prefs.searchPanelOpen, toggleSearchPanel),
-        (prefs.inspectorOpen, toggleInspector),
-        (prefs.studioPaneOpen, toggleStudioPane),
+        (
+          prefs.workbenchOpen,
+          () => _setBoolFlag(
+            prefs.workbenchOpen,
+            () => prefs.workbenchOpen = false,
+          ),
+        ),
       ],
     ]) {
       if (open) {

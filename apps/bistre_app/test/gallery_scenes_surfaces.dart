@@ -43,7 +43,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     theme: 'night_blue',
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {
-      s.ctrl.toggleStudioPane();
+      await s.ctrl.refreshAgentRuns();
       await s.tester.pumpAndSettle();
       await s.tap(find.text(s.t(L10nKey.subagentActionInspect)));
     },
@@ -54,7 +54,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     theme: 'deep_sepia',
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {
-      s.ctrl.toggleStudioPane();
+      await s.ctrl.refreshAgentRuns();
       await s.tester.pumpAndSettle();
       await s.tap(find.text(s.t(L10nKey.subagentConflictOpen)));
     },

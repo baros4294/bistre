@@ -35,12 +35,9 @@ mixin FolioStudioMixin on FolioControllerBase {
     prefs.studioFilesFilter = 'edited';
     prefs.studioFilesRevealVersion++;
     unawaited(refreshCheckpoints());
-    if (!prefs.studioPaneOpen) {
-      prefs.studioPaneOpen = true;
-      prefs.inspectorOpen = false;
-      unawaited(refreshRunsAndPower());
-      unawaited(refreshThreadSummary());
-    }
+    prefs.workbenchOpen = true;
+    prefs.workbenchTab = WorkbenchTab.files;
+    unawaited(refreshThreadSummary());
     notify(StoreMask.prefs);
   }
 

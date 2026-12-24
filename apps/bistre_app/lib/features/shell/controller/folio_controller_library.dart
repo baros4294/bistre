@@ -435,7 +435,8 @@ mixin FolioLibraryMixin on FolioControllerBase {
     ids.forEach(cleanupThreadState);
     prefs
       ..splitViewOpen = false
-      ..splitSecondaryThreadId = null;
+      ..splitSecondaryThreadId = null
+      ..splitDiffTarget = null;
     threadStore
       ..openTabIds.clear()
       ..threads = const <EngineThread>[]

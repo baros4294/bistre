@@ -11762,13 +11762,6 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "studio.files.hide_diff": {
-      "message": "إخفاء الفرق",
-      "context": "Button label to collapse inline diff viewer on an edited file checkpoint card",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "studio.files.made": {
       "message": "من الذكاء الاصطناعي",
       "context": "Files tab filter and file label: files a reply or a tool made",
@@ -11802,60 +11795,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "studio.files.show_diff": {
-      "message": "عرض الفرق",
-      "context": "Button label to expand inline diff viewer on an edited file checkpoint card",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "studio.files.show_in_chat": {
       "message": "عرض في المحادثة",
       "context": "Button that scrolls the chat to the message a file came with",
       "tone": "concise_action",
       "max_chars": 32,
-      "placeholders": {}
-    },
-    "studio.goal.checks_progress": {
-      "message": "تحقق {used}/{max}",
-      "context": "Goal verification check counter shown in Studio",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {
-        "used": {
-          "type": "int"
-        },
-        "max": {
-          "type": "int"
-        }
-      }
-    },
-    "studio.goal.decrease_max_checks": {
-      "message": "تقليل الحد الأقصى للفحوصات",
-      "context": "Accessible label for decreasing maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "studio.goal.edit_objective": {
-      "message": "تعديل الهدف",
-      "context": "Button to edit the active chat goal objective in Studio",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "studio.goal.increase_max_checks": {
-      "message": "زيادة الحد الأقصى للفحوصات",
-      "context": "Accessible label for increasing maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "studio.goal.max_checks": {
-      "message": "الحد الأقصى للفحوصات",
-      "context": "Label for maximum verification checks in Studio goal section",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "studio.goal.status_active": {
@@ -12042,6 +11986,13 @@
       "message": "المصادر",
       "context": "Studio tab listing the web pages a reply used (search results and citations)",
       "tone": "calm_editorial",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.tab.work": {
+      "message": "العمل",
+      "context": "Workbench tab for active runs, background tasks, sources, and next request",
+      "tone": "concise_action",
       "max_chars": 18,
       "placeholders": {}
     },
@@ -12274,34 +12225,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "subagent.cost_of_ceiling": {
-      "message": "{cost} من حد {limit}",
-      "context": "Subagent spend rolled up against the daily spend ceiling",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "cost": {
-          "type": "string",
-          "example": "$0.12"
-        },
-        "limit": {
-          "type": "string",
-          "example": "$5.00"
-        }
-      }
-    },
-    "subagent.depth_badge": {
-      "message": "العمق {depth}",
-      "context": "Badge showing subagent nesting depth",
-      "tone": "diagnostic",
-      "max_chars": 18,
-      "placeholders": {
-        "depth": {
-          "type": "int",
-          "example": "1"
-        }
-      }
-    },
     "subagent.drawer.close": {
       "message": "إغلاق درج المساعد",
       "context": "Accessible label for button closing the live subagent drawer",
@@ -12347,13 +12270,6 @@
       "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.empty": {
-      "message": "لم يعمل أي مساعد في هذه المحادثة بعد.",
-      "context": "Empty state in Subagent Inspector when no child runs exist",
-      "tone": "calm_editorial",
-      "max_chars": 80,
       "placeholders": {}
     },
     "subagent.event.assistant": {
@@ -12417,13 +12333,6 @@
       "context": "Attribution badge showing the user stopped the subagent",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.other_chats.title": {
-      "message": "المساعدون في محادثات أخرى",
-      "context": "Collapsible Studio section title for subagents belonging to non-active threads",
-      "tone": "concise_action",
-      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.profile.explore": {
@@ -12565,13 +12474,6 @@
           "example": "2"
         }
       }
-    },
-    "subagent.title": {
-      "message": "المساعدون",
-      "context": "Header title for the Subagent Inspector section",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
     },
     "subagent.wakeup.finished": {
       "message": "انتهى المساعد · {name}",
@@ -13246,6 +13148,20 @@
       "context": "Button that shows a code diff as two side-by-side columns (old | new)",
       "tone": "concise_action",
       "max_chars": 16,
+      "placeholders": {}
+    },
+    "tool.diff_modified": {
+      "message": "معدّل",
+      "context": "Column header for updated code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
+    "tool.diff_original": {
+      "message": "الأصلي",
+      "context": "Column header for previous code in side-by-side split diff view",
+      "tone": "concise_action",
+      "max_chars": 18,
       "placeholders": {}
     },
     "tool.diff_unified": {
