@@ -139,24 +139,8 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
           ),
         ),
         ...div,
-        // 1. Universal Conversation Mode (Act | Plan) + Persistent Mode
+        // 1. Persistent Mode (stateless privacy toggle)
         if (ctrl.activeThread != null) ...[
-          cap(L10nKey.chatModeHeading, color: theme.inkSecondary, header: true),
-          const SizedBox(height: 6),
-          BistreSegmentedControl(
-            expand: true,
-            semanticsLabel: tr(L10nKey.chatModeHeading),
-            selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
-            onSelected: (m) => unawaited(ctrl.setActiveThreadMode(m)),
-            options: [
-              for (final (v, k) in const [
-                ('act', L10nKey.modeAct),
-                ('plan', L10nKey.modePlan),
-              ])
-                BistreSegmentedOption<String>(value: v, label: tr(k)),
-            ],
-          ),
-          const SizedBox(height: BistreSpacing.s8),
           row(
             bistreColumn(
               [

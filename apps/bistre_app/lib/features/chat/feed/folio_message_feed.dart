@@ -694,29 +694,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     if (index >= entries.length) {
       // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
       return ReadingColumn(
-        child: RepaintBoundary(
-          child: buildStreamingPassageCard(
-            context,
-            controller: ctrl,
-            assistantName: assistantName,
-            provider: activeProv,
-            modelId: ctrl.activeModelId,
-            committedSteps: grouped.trailingLiveSteps,
-            committedDurationMs: grouped.trailingDurationMs,
-            hasSignature: grouped.trailingHasSignature,
-            toolActivities: uncommittedToolRows(
-              ctrl.toolActivities,
-              visibleNodes,
-            ),
-            layoutMode: ctrl.layoutMode,
-            prefs: ctrl.uiPrefs,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onCopyCode: ctrl.copyCode,
-            onOpenLink: ctrl.openLink,
-            onQuoteThinking: widget.onReplyToPassage,
-            onToolApproval: ctrl.respondToolApproval,
-            onRewindCheckpoint: rewindCp,
+        child: buildStreamingPassageCard(
+          context,
+          controller: ctrl,
+          assistantName: assistantName,
+          provider: activeProv,
+          modelId: ctrl.activeModelId,
+          committedSteps: grouped.trailingLiveSteps,
+          committedDurationMs: grouped.trailingDurationMs,
+          hasSignature: grouped.trailingHasSignature,
+          toolActivities: uncommittedToolRows(
+            ctrl.toolActivities,
+            visibleNodes,
           ),
+          layoutMode: ctrl.layoutMode,
+          prefs: ctrl.uiPrefs,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onCopyCode: ctrl.copyCode,
+          onOpenLink: ctrl.openLink,
+          onQuoteThinking: widget.onReplyToPassage,
+          onToolApproval: ctrl.respondToolApproval,
+          onRewindCheckpoint: rewindCp,
         ),
       );
     }

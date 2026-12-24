@@ -437,12 +437,12 @@ void main() {
     await withShell(t, (s) async {
       final c = s.controller;
       expect((c.isPersistentMode, c.activeThread!.mode), (true, 'act'));
-      await t.enterText(find.byType(EditableText).last, '/plan');
-      await t.pumpAndSettle();
-      await t.tap(find.text('/plan').first);
+      final planPill = find.byKey(const ValueKey('composer_plan_mode_pill'));
+      await t.tap(planPill);
       await t.pumpAndSettle();
       expect(c.activeThread!.mode, 'plan');
-      await sendComposerText(t, '/build');
+      await t.tap(planPill);
+      await t.pumpAndSettle();
       expect(c.activeThread!.mode, 'act');
       final tid = c.activeThread!.id;
       final g = s.gateway;
