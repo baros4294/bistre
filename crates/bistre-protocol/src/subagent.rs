@@ -52,6 +52,8 @@ pub enum SubagentControlAction {
     Continue,
     Steer,
     Inspect,
+    #[serde(other)]
+    Unknown,
 }
 
 impl SubagentControlAction {
@@ -61,6 +63,7 @@ impl SubagentControlAction {
             Self::Continue => "continue",
             Self::Steer => "steer",
             Self::Inspect => "inspect",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -79,9 +82,10 @@ impl SubagentControlAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubagentInspectMode {
-    #[default]
-    Index,
     Slice,
+    #[default]
+    #[serde(other)]
+    Index,
 }
 
 impl SubagentInspectMode {

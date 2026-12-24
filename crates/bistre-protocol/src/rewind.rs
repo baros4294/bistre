@@ -19,6 +19,8 @@ pub enum RewindMode {
     CodeAndConversation,
     CodeOnly,
     ConversationOnly,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Disk operation a rewind will perform for one file.
@@ -28,6 +30,8 @@ pub enum RewindFileAction {
     Restore,
     Delete,
     Recreate,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Preview of one file affected by a rewind, including unified diff and external-conflict status.
