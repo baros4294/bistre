@@ -252,12 +252,12 @@ pub(crate) fn enable_fts5_secure_delete(conn: &Connection) -> BistreResult<FtsSe
                 [],
             )
         {
-            bits &= match table {
-                "nodes_fts" => !1,
-                "memory_entries_fts" => !2,
-                "nodes_fts_cjk" => !4,
-                _ => !0,
-            };
+            match table {
+                "nodes_fts" => bits &= !1,
+                "memory_entries_fts" => bits &= !2,
+                "nodes_fts_cjk" => bits &= !4,
+                _ => {}
+            }
             tracing::warn!(table, expected, error = %err, "FTS5 secure-delete pragma update failed");
         }
     }

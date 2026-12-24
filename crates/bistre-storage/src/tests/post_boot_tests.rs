@@ -525,12 +525,26 @@ fn clean_boot_lazy_pool_rewarm() -> TestResult {
         storage.shutdown()?;
     }
     assert!(is_wal_absent_or_empty(&db_path));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o644))?;
+    }
 
     let reopened = StorageHandle::open(&db_path)?;
     assert_eq!(
         reopened.startup_integrity_mode(),
         StartupIntegrityMode::CleanFastPath
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o644,
+            "clean steady-state open must defer sidecar permission hardening to post-boot"
+        );
+    }
     assert_eq!(
         reopened.read_pool.counts(),
         (0, 0),
@@ -541,6 +555,15 @@ fn clean_boot_lazy_pool_rewarm() -> TestResult {
         "clean open must not write WAL frames when bootstrap_version matches"
     );
     reopened.flush_post_boot_maintenance();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o600,
+            "post-boot maintenance must harden SQLite sidecar permissions to 0o600"
+        );
+    }
     assert_eq!(
         reopened.read_pool.counts(),
         (INITIAL_READ_POOL_SIZE, 0),
@@ -588,8 +611,22 @@ fn bootstrap_version_gate_repairs_drift() -> TestResult {
             [KV_BOOTSTRAP_VERSION_KEY],
         )?;
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&db_path, std::fs::Permissions::from_mode(0o644))?;
+    }
 
     let reopened = StorageHandle::open(&db_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&db_path)?.permissions().mode() & 0o777,
+            0o600,
+            "bootstrap open must harden SQLite sidecar permissions synchronously"
+        );
+    }
     assert_eq!(
         reopened.get_kv_meta(KV_BOOTSTRAP_VERSION_KEY)?,
         Some(format!("{CURRENT_SCHEMA_VERSION}:7"))

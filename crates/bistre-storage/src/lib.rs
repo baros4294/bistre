@@ -229,8 +229,7 @@ impl StorageHandle {
                 Some(&has_pre_migration_backups),
             )?;
         }
-        let harden_in_post_boot = !migrated && !ran_bootstrap;
-        if !harden_in_post_boot {
+        if ran_bootstrap {
             harden_sqlite_sidecars(&db_path);
         }
         let read_pool = ReadPool::new(db_path.clone());
@@ -256,7 +255,7 @@ impl StorageHandle {
                 fts_repair: fts_repair.clone(),
             },
             &startup,
-            harden_in_post_boot,
+            !ran_bootstrap,
             Arc::clone(&event_ring),
             Arc::clone(&latest_cursor),
         );
