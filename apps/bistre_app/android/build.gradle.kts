@@ -9,8 +9,7 @@ allprojects {
         maven {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2")
             content {
-                excludeGroup("io.flutter")
-                excludeGroup("org.rustls")
+                includeModule("org.robolectric", "android-all-instrumented")
             }
         }
         mavenCentral {
