@@ -4,7 +4,7 @@ Loaded on demand when working on Rust, FFI, Flutter, CI, localization, or docume
 
 ## 1. Product Scope
 
-- Public, MIT, local-first, zero-telemetry AI client for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit ARM and x86/x86_64 Android ABIs are not shipped). macOS and iOS are unsupported in v2.7.0.
+- Public, MIT, local-first, zero-telemetry AI client for Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only; 32-bit ARM and x86/x86_64 Android ABIs are not shipped). macOS and iOS are unsupported in v2.8.0.
 - One pure-Rust core (`crates/bistre-*`) and one thin Flutter UI on `package:flutter/widgets.dart` only (`apps/bistre_app`).
 - Specs describe the target; `docs/specs/00-architecture.md` §6 records live implementation status.
 
