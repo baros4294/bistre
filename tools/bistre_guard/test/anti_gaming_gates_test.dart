@@ -638,5 +638,19 @@ Run `just guard` and `just phantom-recipe`.
     expect(lockOut['dart_guard'], 'true');
     expect(lockOut['rust_full_workspace'], 'true');
     expect(lockOut['impacted_crates'], '[]');
+
+    final perfPr = runCiPlanner(tmp, 'pull_request', <String>[
+      'apps/bistre_app/integration_test/streaming_perf_test.dart',
+    ]);
+    final perfPrOut = perfPr['outputs'] as Map<String, dynamic>;
+    expect(perfPrOut['desktop_linux'], 'true');
+    expect(perfPrOut['desktop_windows'], 'false');
+
+    final perfMain = runCiPlanner(tmp, 'push', <String>[
+      'apps/bistre_app/integration_test/streaming_perf_test.dart',
+    ], ref: 'refs/heads/main');
+    final perfMainOut = perfMain['outputs'] as Map<String, dynamic>;
+    expect(perfMainOut['desktop_linux'], 'true');
+    expect(perfMainOut['desktop_windows'], 'true');
   });
 }

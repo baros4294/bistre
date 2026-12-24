@@ -269,7 +269,7 @@ jobs:
           path: target/release/bistre-lint-ast
           key: bistre-lint-ast-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock') }}
       - name: Install pinned Rust toolchain
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -277,7 +277,7 @@ jobs:
           bash .github/scripts/install-rust.sh --component rustfmt
           echo "::endgroup::"
       - name: Restore Rust AST linter cache
-        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+        if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: rust-ast-lint-v2-ubuntu-24.04
@@ -316,6 +316,7 @@ jobs:
           AST_BIN_CACHE_HIT: ${{ steps.ast-bin-cache.outputs.cache-hit }}
           GUARD_BIN_CACHE_HIT: ${{ steps.guard-bin-cache.outputs.cache-hit }}
           DART_GUARD: ${{ needs.plan.outputs.dart_guard }}
+          RUST_LINUX: ${{ needs.plan.outputs.rust_linux }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -378,7 +379,7 @@ jobs:
               cargo build --locked --release -p bistre-lint-ast
           fi
 
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ]; then
+          if [ "$AST_BIN_CACHE_HIT" = "true" ] && [ -x "./target/release/bistre-lint-ast" ] && { [ "$EVENT_NAME" = "pull_request" ] || [ "$RUST_LINUX" != "true" ]; }; then
             printf 'AST Linter Unit Tests\tskip\t0\tcargo test --locked -p bistre-lint-ast\tunchanged (cached)\n' >> "$gates_tsv"
           else
             run_gate "AST Linter Unit Tests" "cargo test --locked -p bistre-lint-ast" \
@@ -453,13 +454,18 @@ jobs:
           ids+=("dead_code")
           titles+=("Run strict dead-code check")
 
-          # 4. Rust format check whenever Rust toolchain is installed in this job
-          if [ "$EVENT_NAME" != "pull_request" ] || [ "$AST_BIN_CACHE_HIT" != "true" ]; then
+          # 4. Rust format check only when Rust files changed
+          if [ "$RUST_LINUX" = "true" ]; then
             run_par_gate "rust_fmt" "Rust Format" "cargo fmt --all -- --check" \
               cargo fmt --all -- --check &
             pids+=("$!")
             ids+=("rust_fmt")
             titles+=("Check Rust formatting (rustfmt)")
+          else
+            printf 'Rust Format\tskip\t0\tcargo fmt --all -- --check\tno Rust changes\n' > "${par_dir}/rust_fmt.tsv"
+            ids+=("rust_fmt")
+            pids+=("")
+            titles+=("")
           fi
 
           # 5. Dart format, static analysis, and tooling unit tests (Dart/Flutter/tools/docs/full runs)
@@ -1177,13 +1183,13 @@ jobs:
             --output "$GITHUB_STEP_SUMMARY" || true
 
   flutter-test:
-    name: Flutter Tests & Goldens (Linux)
+    name: Flutter Tests (Linux)
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read # checkout repository for Flutter unit, widget, and gallery tests
+      contents: read # checkout repository for Flutter unit and widget shard tests
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1196,40 +1202,15 @@ jobs:
           channel: stable
           cache: true
           pub-cache: true
-      - name: Restore cached Arabic fallback font
-        id: arabic-font-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Provision Arabic fallback font on cache miss
-        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install fonts-noto-core via apt-get"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-core
-          mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
-          cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          echo "::endgroup::"
-      - name: Save Arabic fallback font cache
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.arabic-font-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
       - name: Restore cached bistre_guard binary
         id: guard-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .dart_tool/bistre_tools
           key: bistre-guard-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_guard/**', 'tools/bistre_i18n/**', 'pubspec.lock') }}
-      - name: Run 4-shard Flutter suite, runtime budget, and gallery goldens
+      - name: Run 4-shard Flutter suite and runtime budget
         working-directory: apps/bistre_app
         shell: bash
-        env:
-          BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1245,7 +1226,6 @@ jobs:
           echo "::endgroup::"
 
           printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
-          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
 
           t0="$(date +%s)"
@@ -1320,19 +1300,7 @@ jobs:
           run_gate "<=10.0s Suite Runtime Budget" "just test-flutter" \
             "Verify per-suite <=10.0s runtime budget" \
             "${guard_cmd[@]}" check-test-runtimes "$report_json"
-
-          run_gate "Gallery Golden Bijection" "just ui-gallery" \
-            "Compare UI gallery golden PNGs" \
-            env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
-      - name: Upload Linux gallery captures on failure or manual dispatch
-        if: failure() || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ui-gallery-linux
-          path: apps/bistre_app/build/ui_gallery/
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Publish Flutter Tests & Goldens summary
+      - name: Publish Flutter Tests summary
         if: always()
         shell: bash
         env:
@@ -1342,6 +1310,113 @@ jobs:
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           python3 .github/scripts/ci_summary.py flutter \
             --report "${ci_dir}/flutter-report.json" \
+            --gates "${ci_dir}/gates.tsv" \
+            --log-tail "${ci_dir}/failure.log" \
+            --status "$JOB_STATUS" \
+            --emit-annotations \
+            --output "$GITHUB_STEP_SUMMARY" || true
+
+  flutter-goldens:
+    name: Flutter Gallery Goldens (Linux)
+    needs: [plan]
+    if: needs.plan.outputs.flutter == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout repository for Flutter UI gallery golden verification
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: true
+      - name: Restore cached Arabic fallback font
+        id: arabic-font-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
+          key: noto-arabic-font-ubuntu-24.04-v1
+      - name: Provision Arabic fallback font on cache miss
+        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install fonts-noto-core via apt-get"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-core
+          mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
+          cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
+          echo "::endgroup::"
+      - name: Save Arabic fallback font cache
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.arabic-font-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
+          key: noto-arabic-font-ubuntu-24.04-v1
+      - name: Run UI gallery golden bijection tests
+        working-directory: apps/bistre_app
+        shell: bash
+        env:
+          BISTRE_CAPTURE_GALLERY: "1"
+        run: |
+          set -euo pipefail
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          mkdir -p "$ci_dir" .dart_tool
+          gates_tsv="${ci_dir}/gates.tsv"
+          fail_log="${ci_dir}/failure.log"
+          : > "$gates_tsv"
+          : > "$fail_log"
+
+          echo "::group::Resolve Dart workspace dependencies"
+          bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+          echo "::endgroup::"
+
+          printf '{"skip_native":true}\n' > .dart_tool/bistre_hook_mode.json
+          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
+          trap 'rm -f .dart_tool/bistre_hook_mode.json' EXIT
+
+          g0="$(date +%s)"
+          log_tmp="$(mktemp)"
+          echo "::group::Compare UI gallery golden PNGs"
+          set +e
+          env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart 2>&1 | tee "$log_tmp"
+          grc="${PIPESTATUS[0]}"
+          set -e
+          echo "::endgroup::"
+          g1="$(date +%s)"
+          gdur=$((g1 - g0))
+          if [ "$grc" -eq 0 ]; then
+            printf 'Gallery Golden Bijection\tpass\t%s\tjust ui-gallery\tok\n' "$gdur" >> "$gates_tsv"
+            rm -f "$log_tmp"
+          else
+            printf 'Gallery Golden Bijection\tfail\t%s\tjust ui-gallery\texit %s\n' "$gdur" "$grc" >> "$gates_tsv"
+            tail -n 60 "$log_tmp" > "$fail_log"
+            rm -f "$log_tmp"
+            exit "$grc"
+          fi
+      - name: Upload Linux gallery captures on failure or manual dispatch
+        if: failure() || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-gallery-linux
+          path: apps/bistre_app/build/ui_gallery/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Publish Flutter Gallery Goldens summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set +e
+          ci_dir="${RUNNER_TEMP}/bistre-ci"
+          python3 .github/scripts/ci_summary.py flutter \
             --gates "${ci_dir}/gates.tsv" \
             --gallery-dir apps/bistre_app/test/goldens \
             --log-tail "${ci_dir}/failure.log" \
@@ -1362,10 +1437,10 @@ jobs:
     permissions:
       contents: read # checkout repository for desktop release builds and perf budgets
     steps:
-      - name: Checkout repository history
+      - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Ensure unzip shim (Windows)
         if: runner.os == 'Windows'
@@ -1394,7 +1469,18 @@ jobs:
           echo "::group::flutter pub get --enforce-lockfile"
           bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
           echo "::endgroup::"
+      - name: Restore cached desktop release Rust binaries
+        id: desktop-rust-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon
+            target/release/bistre-daemon.exe
+            target/release/libbistre_ffi.so
+            target/release/bistre_ffi.dll
+          key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Install pinned Rust toolchain
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1402,6 +1488,7 @@ jobs:
           bash .github/scripts/install-rust.sh
           echo "::endgroup::"
       - name: Restore Rust desktop release cache
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: flutter-desktop-v5-${{ matrix.os }}
@@ -1412,6 +1499,7 @@ jobs:
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
+          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
           RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=mold', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
         run: |
           set -euo pipefail
@@ -1422,47 +1510,62 @@ jobs:
           : > "$gates_tsv"
           : > "$fail_log"
 
-          t0="$(date +%s)"
-          log_tmp="$(mktemp)"
-          echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release-ffi)"
-          set +e
-          (
-            set -euo pipefail
-            sqlite_omit_flags="-DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE"
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${sqlite_omit_flags} ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" \
-                cargo build --locked --profile release-daemon -p bistre-daemon
-            else
-              CFLAGS="/O1 ${sqlite_omit_flags} ${CFLAGS:-}" \
-                cargo build --locked --profile release-daemon -p bistre-daemon
-            fi
-            mkdir -p target/release
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
-            else
-              cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-            fi
-            cargo build --locked --profile release-ffi -p bistre-ffi
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
-            else
-              cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
-            fi
-          ) 2>&1 | tee "$log_tmp"
-          rc="${PIPESTATUS[0]}"
-          set -e
-          echo "::endgroup::"
-          t1="$(date +%s)"
-          dur=$((t1 - t0))
-          if [ "$rc" -ne 0 ]; then
-            printf 'Build Release Daemon & FFI\tfail\t%s\tjust build-desktop-rust --release\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
-            tail -n 60 "$log_tmp" > "$fail_log"
-            rm -f "$log_tmp"
-            exit "$rc"
+          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+            daemon_bin="target/release/bistre-daemon"
+            ffi_lib="target/release/libbistre_ffi.so"
+          else
+            daemon_bin="target/release/bistre-daemon.exe"
+            ffi_lib="target/release/bistre_ffi.dll"
           fi
-          printf 'Build Release Daemon & FFI\tpass\t%s\tjust build-desktop-rust --release\tok\n' "$dur" >> "$gates_tsv"
-          rm -f "$log_tmp"
+
+          if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
+            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+              chmod 0755 "$daemon_bin"
+            fi
+            printf 'Build Release Daemon & FFI\tskip\t0\tjust build-desktop-rust --release\tcached binaries\n' >> "$gates_tsv"
+          else
+            t0="$(date +%s)"
+            log_tmp="$(mktemp)"
+            echo "::group::Build bistre-daemon (release-daemon) and bistre-ffi (release-ffi)"
+            set +e
+            (
+              set -euo pipefail
+              sqlite_omit_flags="-DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_TRACE -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_TCL_VARIABLE"
+              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                CFLAGS="-Oz -fno-unwind-tables -fno-asynchronous-unwind-tables ${sqlite_omit_flags} ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--no-eh-frame-hdr" \
+                  cargo build --locked --profile release-daemon -p bistre-daemon
+              else
+                CFLAGS="/O1 ${sqlite_omit_flags} ${CFLAGS:-}" \
+                  cargo build --locked --profile release-daemon -p bistre-daemon
+              fi
+              mkdir -p target/release
+              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
+              else
+                cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
+              fi
+              cargo build --locked --profile release-ffi -p bistre-ffi
+              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
+              else
+                cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
+              fi
+            ) 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            echo "::endgroup::"
+            t1="$(date +%s)"
+            dur=$((t1 - t0))
+            if [ "$rc" -ne 0 ]; then
+              printf 'Build Release Daemon & FFI\tfail\t%s\tjust build-desktop-rust --release\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+              tail -n 60 "$log_tmp" > "$fail_log"
+              rm -f "$log_tmp"
+              exit "$rc"
+            fi
+            printf 'Build Release Daemon & FFI\tpass\t%s\tjust build-desktop-rust --release\tok\n' "$dur" >> "$gates_tsv"
+            rm -f "$log_tmp"
+          fi
 
           t0="$(date +%s)"
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
@@ -1482,6 +1585,16 @@ jobs:
           fi
           t1="$(date +%s)"
           printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
+      - name: Save cached desktop release Rust binaries on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon
+            target/release/bistre-daemon.exe
+            target/release/libbistre_ffi.so
+            target/release/bistre_ffi.dll
+          key: bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Build desktop release bundle and enforce Spec 11 budgets
         shell: bash
         env:
@@ -2339,6 +2452,7 @@ jobs:
       - rust-test
       - rust-bench-stress
       - flutter-test
+      - flutter-goldens
       - flutter-desktop
       - android-apk-verify
       - android-emulator-perf
@@ -2356,6 +2470,7 @@ jobs:
       RES_RUST_TEST: ${{ needs.rust-test.result }}
       RES_BENCH_STRESS: ${{ needs.rust-bench-stress.result }}
       RES_FLUTTER: ${{ needs.flutter-test.result }}
+      RES_FLUTTER_GOLDENS: ${{ needs.flutter-goldens.result }}
       RES_DESKTOP: ${{ needs.flutter-desktop.result }}
       RES_ANDROID_APK: ${{ needs.android-apk-verify.result }}
       RES_ANDROID_PERF: ${{ needs.android-emulator-perf.result }}
@@ -2376,6 +2491,7 @@ jobs:
           optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"
           optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"
           optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"
+          optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"
           optional flutter-desktop "$PLAN_DESKTOP" "$RES_DESKTOP"
           optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"
           optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"
@@ -2396,6 +2512,7 @@ jobs:
               ("rust-test", os.environ.get("PLAN_RUST") == "true", os.environ.get("RES_RUST_TEST", "")),
               ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
+              ("flutter-goldens", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER_GOLDENS", "")),
               ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
               ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
               ("android-emulator-perf", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_PERF", "")),

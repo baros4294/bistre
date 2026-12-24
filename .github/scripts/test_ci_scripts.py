@@ -6088,6 +6088,24 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         for job in ("rust-linux", "rust-windows", "flutter-desktop-linux", "flutter-desktop-windows", "android-arm64-16kb"):
             self.assertIn(job, cargo_plan["selected_jobs"])
 
+        dart_ui_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/features/chat/chat_view.dart"], empty_flags)
+        self.assertEqual(dart_ui_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertNotIn("flutter-desktop-windows", dart_ui_plan["selected_jobs"])
+
+        perf_pr_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/integration_test/streaming_perf_test.dart"], empty_flags
+        )
+        self.assertIn("flutter-desktop-linux", perf_pr_plan["selected_jobs"])
+        self.assertNotIn("flutter-desktop-windows", perf_pr_plan["selected_jobs"])
+
+        perf_main_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/integration_test/streaming_perf_test.dart"],
+            empty_flags,
+            is_main_commit=True,
+        )
+        self.assertIn("flutter-desktop-linux", perf_main_plan["selected_jobs"])
+        self.assertIn("flutter-desktop-windows", perf_main_plan["selected_jobs"])
+
     def test_ci_workflow_tiers_callgrind_enables_flutter_cache_and_raises_prune_cap(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("schedule:\n    - cron:", ci_yml)
@@ -6138,7 +6156,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("Bounded-Memory Stress", bench_job)
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- android-apk-verify", "- android-emulator-perf"):
+        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- flutter-test", "- flutter-goldens", "- android-apk-verify", "- android-emulator-perf"):
             self.assertIn(needed, gate_job)
         self.assertIn(
             "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
@@ -6147,6 +6165,8 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
         self.assertIn('optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
+        self.assertIn('optional flutter-test "$PLAN_FLUTTER" "$RES_FLUTTER"', gate_job)
+        self.assertIn('optional flutter-goldens "$PLAN_FLUTTER" "$RES_FLUTTER_GOLDENS"', gate_job)
         self.assertIn('optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"', gate_job)
         self.assertIn('optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"', gate_job)
 
@@ -6155,7 +6175,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
             ci_yml,
             flags=re.DOTALL,
         )
-        self.assertEqual(len(flutter_action_blocks), 7)
+        self.assertEqual(len(flutter_action_blocks), 8)
         for block in flutter_action_blocks:
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
@@ -6167,6 +6187,7 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
         self.assertIn("bistre-lint-ast-bin-v", prune_script)
         self.assertIn("bistre-guard-bin-v", prune_script)
+        self.assertIn("bistre-desktop-rust-bin-v", prune_script)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertIn("7.50 GiB", prune_job)
@@ -6483,6 +6504,13 @@ sys.exit(0)
             guard_job.index("id: ast-bin-cache"),
             guard_job.index("name: Install pinned Rust toolchain"),
         )
+        self.assertIn(
+            "if: steps.ast-bin-cache.outputs.cache-hit != 'true' || needs.plan.outputs.rust_linux == 'true'",
+            guard_job,
+        )
+        self.assertNotIn("|| github.event_name != 'pull_request'", guard_job)
+        self.assertIn("RUST_LINUX: ${{ needs.plan.outputs.rust_linux }}", guard_job)
+        self.assertIn('if [ "$RUST_LINUX" = "true" ]; then', guard_job)
         self.assertIn("bistre-guard-bin-v1-", guard_job)
         self.assertIn("needs.plan.outputs.dart_guard == 'true'", guard_job)
 
@@ -6498,13 +6526,36 @@ sys.exit(0)
         self.assertIn("IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}", rust_test_job)
         self.assertIn('cargo test --doc --locked "${doctest_args[@]}"', rust_test_job)
 
-        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
+        flutter_job = ci_yml.split("  flutter-test:\n", 1)[1].split("\n  flutter-goldens:\n", 1)[0]
         self.assertIn("id: guard-bin-cache", flutter_job)
         self.assertIn("flutter test --no-pub -j 2 --exclude-tags ffi test/shards/", flutter_job)
+        self.assertNotIn("test/gallery_test.dart", flutter_job)
+
+        goldens_job = ci_yml.split("  flutter-goldens:\n", 1)[1].split("\n  flutter-desktop:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.flutter == 'true'", goldens_job)
+        self.assertIn("noto-arabic-font-ubuntu-24.04-v1", goldens_job)
         self.assertIn(
             "env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart",
-            flutter_job,
+            goldens_job,
         )
+        self.assertNotIn("test/shards/", goldens_job)
+
+        desktop_job = ci_yml.split("  flutter-desktop:\n", 1)[1].split("\n  android-apk-verify:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", desktop_job)
+        self.assertNotIn("fetch-depth: 0", desktop_job)
+        self.assertIn("id: desktop-rust-bin-cache", desktop_job)
+        self.assertIn(
+            "bistre-desktop-rust-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock') }}",
+            desktop_job,
+        )
+        self.assertLess(
+            desktop_job.index("id: desktop-rust-bin-cache"),
+            desktop_job.index("name: Install pinned Rust toolchain"),
+        )
+        self.assertIn("if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'", desktop_job)
+        self.assertIn("DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}", desktop_job)
+        self.assertIn("Save cached desktop release Rust binaries on main", desktop_job)
+        self.assertIn("./target/release/bistre-daemon --health-check", desktop_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("needs.plan.outputs.rust_linux == 'true'", bench_job)
@@ -7197,6 +7248,18 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(
             prune_caches.family_for("bistre-lint-ast-bin-v1-Linux-abc123"),
             "bistre-lint-ast-bin-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("bistre-guard-bin-v1-Linux-3.50.1-abc123"),
+            "bistre-guard-bin-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("bistre-desktop-rust-bin-v1-Linux-1.100.0-abc123"),
+            "bistre-desktop-rust-bin-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("bistre-desktop-rust-bin-v1-Windows-1.100.0-def456"),
+            "bistre-desktop-rust-bin-Windows",
         )
         self.assertEqual(
             prune_caches.family_for("noto-arabic-font-v1"),
