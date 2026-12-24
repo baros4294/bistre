@@ -518,9 +518,19 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def should_plan_selectively(event: str, ref: str = "") -> bool:
+    if event == "pull_request":
+        return True
+    if event == "workflow_dispatch":
+        normalized_ref = ref.strip()
+        return bool(normalized_ref) and normalized_ref != "refs/heads/main"
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bistre Selective CI Planner")
     parser.add_argument("--event", required=True)
+    parser.add_argument("--ref", default="")
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
@@ -530,7 +540,7 @@ def main() -> int:
     repo_root = pathlib.Path.cwd()
     rust_crates = discover_workspace_crates(repo_root)
 
-    if args.event != "pull_request":
+    if not should_plan_selectively(args.event, args.ref) or not args.changed_file:
         plan = {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
