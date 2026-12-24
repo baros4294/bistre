@@ -748,6 +748,38 @@ fn android_sqlite_tuning_shrinks_readonly_memory() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn concurrent_rewarm_caps_idle_pool() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("rewarm_race.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    for _ in 0..8 {
+        storage.read_pool.drain_idle();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let mut handles = Vec::with_capacity(4);
+        for _ in 0..4 {
+            let pool = storage.read_pool.clone();
+            let b = std::sync::Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                pool.rewarm();
+            }));
+        }
+        for handle in handles {
+            if handle.join().is_err() {
+                return Err("rewarm worker panicked".into());
+            }
+        }
+        assert_eq!(
+            storage.read_pool.counts(),
+            (crate::read_pool::INITIAL_READ_POOL_SIZE, 0),
+            "concurrent rewarm must not overshoot INITIAL_READ_POOL_SIZE"
+        );
+    }
+    storage.shutdown()?;
+    Ok(())
+}
+
 /// `map_sqlite_err` maps `SQLITE_IOERR`, `SQLITE_BUSY`/`SQLITE_LOCKED`, `SQLITE_CORRUPT_VTAB`,
 /// and column-conversion/UTF-8 errors to their distinct typed `DiagnosticKey`s.
 #[test]

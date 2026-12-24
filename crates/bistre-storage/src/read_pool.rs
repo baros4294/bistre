@@ -177,7 +177,7 @@ impl ReadPool {
         }
         let mut state = lock_state(&self.inner);
         if state.quiescing == 0 {
-            let take = MAX_READ_POOL_SIZE
+            let take = INITIAL_READ_POOL_SIZE
                 .saturating_sub(state.idle.len().saturating_add(state.checked_out))
                 .min(fresh.len());
             state.idle.extend(fresh.drain(..take));
