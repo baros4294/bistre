@@ -51,8 +51,20 @@ macro_rules! rpc_method_names {
 }
 with_engine_rpc_table!(rpc_method_names);
 
+#[cold]
+#[inline(never)]
+fn rpc_params_err() -> bistre_protocol::BistreError {
+    err_invalid("rpc_params")
+}
+
+#[cold]
+#[inline(never)]
+fn rpc_encode_err() -> bistre_protocol::BistreError {
+    err_internal("rpc_encode")
+}
+
 pub(crate) fn parse_params<T: DeserializeOwned>(params: serde_json::Value) -> BistreResult<T> {
-    serde_json::from_value(params).map_err(|_| err_invalid("rpc_params"))
+    serde_json::from_value(params).map_err(|_| rpc_params_err())
 }
 
 fn normalize_legacy_rpc_params(method: &str, mut params: serde_json::Value) -> serde_json::Value {
@@ -72,7 +84,7 @@ enum ScopedApprovalPayload {
 }
 
 pub(crate) fn to_payload<T: Serialize>(value: &T) -> BistreResult<serde_json::Value> {
-    serde_json::to_value(value).map_err(|_| err_internal("rpc_encode"))
+    serde_json::to_value(value).map_err(|_| rpc_encode_err())
 }
 
 pub(crate) fn from_base64(raw: &str) -> BistreResult<Vec<u8>> {

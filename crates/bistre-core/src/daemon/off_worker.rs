@@ -3,9 +3,10 @@
 //! never stalls behind them (AGENTS §7: no blocking I/O on async threads). Sub-millisecond
 //! lookups stay inline; moving them would cost more than it saves.
 
+use std::any::Any;
 use std::sync::Arc;
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
 /// Runs `f` against `storage` on the blocking pool and returns its result.
@@ -37,9 +38,31 @@ where
     T: Send + 'static,
     F: FnOnce() -> BistreResult<T> + Send + 'static,
 {
+    let raw = spawn_blocking_erased(Box::new(move || Box::new(f()) as Box<dyn Any + Send>)).await?;
+    match raw.downcast::<BistreResult<T>>() {
+        Ok(result) => *result,
+        Err(_) => Err(blocking_downcast_err()),
+    }
+}
+
+async fn spawn_blocking_erased(
+    f: Box<dyn FnOnce() -> Box<dyn Any + Send> + Send>,
+) -> BistreResult<Box<dyn Any + Send>> {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|err| crate::tool_spill::err_internal(format!("blocking_task:{err}")))?
+        .map_err(|err| map_blocking_join_err(&err))
+}
+
+#[cold]
+#[inline(never)]
+fn map_blocking_join_err(err: &tokio::task::JoinError) -> BistreError {
+    crate::tool_spill::err_internal(format!("blocking_task:{err}"))
+}
+
+#[cold]
+#[inline(never)]
+fn blocking_downcast_err() -> BistreError {
+    crate::tool_spill::err_internal("blocking_task:downcast")
 }
 
 #[cfg(test)]
