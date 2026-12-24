@@ -51,18 +51,15 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
     if (repoRoot != null) {
       return (_ensureDir('${repoRoot.path}/.bistre-dev'), true);
     }
-    if (Platform.isWindows) {
-      final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
-      if (localAppData.isNotEmpty) {
-        return (_ensureDir('$localAppData\\Bistre-Dev'), true);
-      }
-    }
   }
 
   if (Platform.isWindows) {
     final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
     if (localAppData.isNotEmpty) {
-      return (_ensureDir('$localAppData\\Bistre'), false);
+      return (
+        _ensureDir('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+        kDebugMode,
+      );
     }
   }
 
