@@ -100,8 +100,8 @@ pub use bistre_protocol::BootSnapshot;
 use bistre_protocol::lock_or_recover;
 #[doc(hidden)]
 pub use context::compaction::{
-    TurnToolCompactionPolicy, compact_tool_outputs_for_turn, compact_tool_outputs_with_policy,
-    project_effective_history,
+    CompactionFrontier, TurnToolCompactionPolicy, compact_tool_outputs_for_turn,
+    compact_tool_outputs_with_policy, project_effective_history,
 };
 #[doc(hidden)]
 pub use context::grounding::extract_markdown_link_sources;

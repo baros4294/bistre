@@ -22,6 +22,7 @@ pub use atomic_io::{
     unique_sibling_tmp,
 };
 pub mod civil_date;
+pub mod compaction;
 pub mod dialect;
 pub mod failpoints;
 pub mod mime_sniff;
@@ -33,7 +34,10 @@ pub use dialect::{
     resolve_endpoint,
 };
 pub mod export;
-pub use export::{ExportBranchScope, ThreadExportOptions};
+pub use export::{
+    ExportBranchScope, ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput,
+    ThreadExportOptions, toposort_imported_nodes,
+};
 pub mod export_format;
 pub use export_format::{
     format_exported_thread_json, format_thread_export, sanitize_portable_meta,
@@ -70,9 +74,10 @@ mod subagent;
 mod sync;
 mod text_utils;
 pub use queries::{
-    BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, SteeringLane, SteeringMessage,
-    ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS, UnreadDoneEntry,
-    project_node_meta_single_pass, ui_node_meta,
+    AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,
+    LiveStorageRefSnapshot, MAX_NODE_ROLE_LOOKUP_IDS, ProjectedNodeMeta, SteeringLane,
+    SteeringMessage, StorageHealth, ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS,
+    UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
@@ -430,9 +435,9 @@ pub type BistreResult<T> = Result<T, BistreError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadMode {
-    #[serde(alias = "chat", alias = "write", alias = "code", alias = "agent")]
-    Act,
     Plan,
+    #[serde(other)]
+    Act,
 }
 
 impl ThreadMode {
@@ -460,6 +465,8 @@ pub enum NodeRole {
     Assistant,
     Tool,
     CompactionSummary,
+    #[serde(other)]
+    Unknown,
 }
 
 impl NodeRole {
@@ -470,6 +477,7 @@ impl NodeRole {
             Self::Assistant => "assistant",
             Self::Tool => "tool",
             Self::CompactionSummary => "compaction_summary",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -491,12 +499,13 @@ pub enum VaultState {
     /// Vault key is loaded and verified; reads and writes succeed.
     #[default]
     Unlocked,
-    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
-    Locked,
     /// Provided key does not match the vault check entry; existing vault is preserved intact.
     KeyMismatch,
     /// Vault JSON is malformed or contains an unsupported sealed format version.
     Corrupt,
+    /// No vault key is currently available; sealed entries are unreadable and writes fail closed.
+    #[serde(other)]
+    Locked,
 }
 
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.

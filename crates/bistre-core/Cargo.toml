@@ -45,7 +45,7 @@ zeroize.workspace = true
 zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-oo7.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }

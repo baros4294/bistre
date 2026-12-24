@@ -1317,6 +1317,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-
@@ -1486,6 +1488,7 @@ jobs:
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1507,7 +1510,21 @@ jobs:
             "https://repo1.maven.org/maven2"
             "https://maven-central.storage-download.googleapis.com/maven2"
           )
-          while [ "$attempt" -le "$max_attempts" ]; do
+          offline_tried=0
+          if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
+            offline_tried=1
+            : > "$log_tmp"
+            set +e
+            ./gradlew --offline testDebugUnitTest -Ptarget-platform=android-arm64 \
+              "-Probolectric.dependency.repo.url=${robolectric_repos[0]}" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            if [ "$rc" -ne 0 ] && grep -Eiq 'available for offline mode|in offline mode|Could not resolve|MavenArtifactFetcher' "$log_tmp"; then
+              echo "::warning::Offline Gradle run missed a cached dependency; falling back to online mode." >&2
+              offline_tried=0
+            fi
+          fi
+          while [ "$offline_tried" -eq 0 ] && [ "$attempt" -le "$max_attempts" ]; do
             : > "$log_tmp"
             repo_url="${robolectric_repos[$((attempt - 1))]}"
             set +e
@@ -1593,6 +1610,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-

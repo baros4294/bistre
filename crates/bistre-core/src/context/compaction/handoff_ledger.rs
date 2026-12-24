@@ -3,9 +3,11 @@
 //! Pure data types, Markdown parsing/rendering, normalization, and deduplication live in
 //! [`bistre_protocol::stage_handoff`].
 
+#[cfg(test)]
+pub(crate) use bistre_protocol::stage_handoff::STAGE_HANDOFF_META_KEY;
 pub(crate) use bistre_protocol::stage_handoff::{
-    STAGE_HANDOFF_META_KEY, StageHandoffLedgers, apply_ledgers_to_summary_body,
-    collect_branch_ledgers, format_subagent_task_prompt,
+    StageHandoffLedgers, apply_ledgers_to_summary_body, collect_branch_ledgers,
+    format_subagent_task_prompt,
 };
 use bistre_protocol::{BistreResult, NodeRecord};
 use bistre_storage::StorageHandle;
