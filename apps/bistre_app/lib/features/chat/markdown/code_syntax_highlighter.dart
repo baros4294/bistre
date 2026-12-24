@@ -11,7 +11,7 @@ _CodeHighlightStyles? _lastStyleEntry;
 
 /// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`1 MiB`).
 const int kMaxCodeSpanCacheBytes = 1024 * 1024;
-const int _kMaxCodeSpanCacheEntries = 96;
+const int _kMaxCodeSpanCacheEntries = 512;
 
 typedef _CodeSpanKey = (String styleKey, String lang, String source);
 

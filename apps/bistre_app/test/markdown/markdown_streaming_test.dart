@@ -4,10 +4,12 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
+import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_block_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_cards.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_inline_parser.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming.dart';
@@ -116,6 +118,159 @@ void main() {
         contains('let grown = 1;'),
       );
     });
+
+    test('CodeChunkController.syncFromRope performs zero resets across 220 monotonic rope deltas', () {
+      const theme = BistreThemeData.warmSepia;
+      final acc = ChunkedTextAccumulator();
+      final otherAcc = ChunkedTextAccumulator()..append('let other = 0;\n');
+      final ctrl = CodeChunkController();
+      LiveTextRope? firstRope;
+      Widget? firstChunk;
+
+      for (var i = 0; i < 220; i++) {
+        acc.append('let a_$i = $i;\nlet b_$i = ${i + 1};\n');
+        final rope = acc.snapshot();
+        firstRope ??= rope;
+        expect(rope.sameSource(firstRope), isTrue);
+        ctrl.syncFromRope(
+          rope,
+          0,
+          rope.length,
+          theme,
+          false,
+          language: 'rust',
+          isOpen: true,
+        );
+        if (firstChunk == null && ctrl.completedChunks.isNotEmpty) {
+          firstChunk = ctrl.completedChunks.first;
+        }
+      }
+      expect(ctrl.resetVersion, 0);
+      expect(ctrl.completedChunks.length, greaterThanOrEqualTo(50));
+      expect(identical(ctrl.completedChunks.first, firstChunk), isTrue);
+      expect(firstRope!.sameSource(otherAcc.snapshot()), isFalse);
+      expect(firstRope.sameSource(null), isFalse);
+
+      // Accumulator reset, style changes, and string prefix truncation increment resetVersion.
+      acc.reset();
+      acc.append(List<String>.generate(12, (i) => 'let r_$i = $i;\n').join());
+      final resetRope = acc.snapshot();
+      expect(resetRope.sameSource(firstRope), isFalse);
+      ctrl.syncFromRope(
+        resetRope,
+        0,
+        resetRope.length,
+        theme,
+        false,
+        language: 'rust',
+        isOpen: true,
+      );
+      expect(ctrl.resetVersion, 1);
+
+      ctrl.syncFromRope(
+        resetRope,
+        0,
+        resetRope.length,
+        theme,
+        true,
+        language: 'rust',
+        isOpen: true,
+      );
+      expect(ctrl.resetVersion, 2);
+
+      final truncated = List<String>.generate(
+        10,
+        (i) => 'let alt_$i = $i;\n',
+      ).join();
+      ctrl.syncFromString(
+        truncated,
+        0,
+        truncated.length,
+        theme,
+        true,
+        language: 'rust',
+        isOpen: false,
+      );
+      expect(ctrl.resetVersion, 3);
+    });
+
+    testWidgets(
+      'CompletedCodeChunks preserves frozen 64-line RepaintBoundary buckets across appends',
+      (tester) async {
+        final acc = ChunkedTextAccumulator();
+        Widget buildCard(LiveTextRope rope, {BistreThemeData? theme}) =>
+            BistreLocalizations(
+              controller: l10n,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: BistreTheme(
+                  data: theme ?? BistreThemeData.warmSepia,
+                  child: CodeWrapScope(
+                    wrapByDefault: false,
+                    overrides: overrides,
+                    child: SingleChildScrollView(
+                      child: FencedCodeCard(
+                        language: 'rust',
+                        code: '',
+                        sourceRope: rope,
+                        codeEnd: rope.length,
+                        isOpen: true,
+                        onCopyCode: (_) {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+        for (var i = 0; i < 136; i++) {
+          acc.append('let line_$i = compute($i);\n');
+        }
+        await tester.pumpWidget(buildCard(acc.snapshot()));
+
+        final b0Finder = find.byKey(const ValueKey<int>(0));
+        final b1Finder = find.byKey(const ValueKey<int>(1));
+        final b0Before = tester.widget<RepaintBoundary>(b0Finder);
+        final b1Before = tester.widget<RepaintBoundary>(b1Finder);
+        final b0RenderBefore = tester.renderObject(b0Finder);
+        final b1RenderBefore = tester.renderObject(b1Finder);
+
+        for (var batch = 0; batch < 9; batch++) {
+          for (var j = 0; j < 8; j++) {
+            final idx = 136 + batch * 8 + j;
+            acc.append('let line_$idx = compute($idx);\n');
+          }
+          await tester.pumpWidget(buildCard(acc.snapshot()));
+        }
+
+        expect(
+          identical(b0Before, tester.widget<RepaintBoundary>(b0Finder)),
+          isTrue,
+        );
+        expect(
+          identical(b0RenderBefore, tester.renderObject(b0Finder)),
+          isTrue,
+        );
+        expect(
+          identical(b1Before, tester.widget<RepaintBoundary>(b1Finder)),
+          isTrue,
+        );
+        expect(
+          identical(b1RenderBefore, tester.renderObject(b1Finder)),
+          isTrue,
+        );
+        expect(find.byKey(const ValueKey<int>(2)), findsOneWidget);
+
+        // Theme change invalidates resetVersion and rebuilds frozen buckets.
+        await tester.pumpWidget(
+          buildCard(acc.snapshot(), theme: BistreThemeData.warmDark),
+        );
+        expect(
+          identical(b0Before, tester.widget<RepaintBoundary>(b0Finder)),
+          isFalse,
+        );
+      },
+    );
 
     testWidgets('a closing fence ends the streaming fast path', (tester) async {
       var md = codeOf('fn a() {}\n');
