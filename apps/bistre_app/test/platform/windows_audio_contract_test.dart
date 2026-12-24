@@ -7,6 +7,7 @@ import 'package:bistre_app/features/settings/appearance/appearance_preferences_e
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
@@ -53,7 +54,7 @@ void main() {
           markAttempt();
           return allowPlayback;
         }
-        return true;
+        return null;
       });
 
       expect(
@@ -132,9 +133,17 @@ void main() {
             },
           );
         }
-        return true;
+        return null;
       });
 
+      expect(
+        await invokeHostChannel<int>(
+          const MethodChannel('bistre/desktop_host'),
+          'getTotalMemoryBytes',
+          0,
+        ),
+        0,
+      );
       expect(BistreDesktopHost.canDictate, isFalse);
       expect(BistreDesktopHost.canCaptureMic, isTrue);
       expect(await BistreDesktopHost.startMicCapture(), isFalse);
