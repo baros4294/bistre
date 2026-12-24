@@ -292,7 +292,9 @@ async fn run_git_apply_step(
         .map(OsStr::new)
         .chain([patch_file.as_os_str()]);
     let out = run_git_output(git_exe, src, full, detail).await?;
-    Ok((!out.status.success()).then(|| String::from_utf8_lossy(&out.stderr).trim().to_owned()))
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    let conflicted = !out.status.success() || (check_only && stderr.contains("with conflicts"));
+    Ok(conflicted.then_some(stderr))
 }
 
 pub(crate) async fn apply_or_check_worktree_diff(

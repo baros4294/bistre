@@ -12,7 +12,7 @@ mod submodular;
 
 use std::collections::HashSet;
 
-pub(crate) use submodular::synthesize_local_summary_evolved;
+pub use submodular::synthesize_local_summary_evolved;
 
 const BIT_ERROR: u16 = 1 << 0;
 const BIT_WARN: u16 = 1 << 1;
@@ -211,7 +211,7 @@ pub(crate) fn score_salience_line(line: &str) -> u16 {
 
 /// Scores a multi-line snippet or recalled text block for signal-density ranking.
 #[must_use]
-pub(crate) fn score_salience_text(text: &str) -> u16 {
+pub fn score_salience_text(text: &str) -> u16 {
     let mut union_mask: u16 = 0;
     let mut peak: u16 = 0;
     for line in text.lines().take(32) {
@@ -409,7 +409,7 @@ fn select_salient_lines(
 /// Salience-scored tool output compaction preserving `node_id`, original line order, and UTF-8
 /// boundaries. Only emits a `history_open` hint when `history_open_available` is `true` (`D4-2`).
 #[must_use]
-pub(crate) fn compact_tool_salience_with_hint(
+pub fn compact_tool_salience_with_hint(
     content: &str,
     node_id: &str,
     char_budget: usize,

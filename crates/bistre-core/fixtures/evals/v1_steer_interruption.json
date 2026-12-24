@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "scenario": "dual_lane_steer_interruption",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700005000000,
+  "user_prompt": "Read alpha.txt and beta.txt.",
+  "workspace_files": {
+    "alpha.txt": "alpha content\n",
+    "beta.txt": "beta content\n"
+  },
+  "steer_message": "Stop reading beta.txt and summarize alpha.txt immediately.",
+  "llm_turns": [
+    {
+      "kind": "ok",
+      "text": "Reading both files.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "steer-read-1",
+          "name": "read",
+          "arguments_json": "{\"path\":\"alpha.txt\"}"
+        },
+        {
+          "call_id": "steer-read-2",
+          "name": "read",
+          "arguments_json": "{\"path\":\"beta.txt\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "Steered: alpha.txt contains alpha content.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "expected": {
+    "final_status": "completed",
+    "final_assistant_text": "Steered: alpha.txt contains alpha content.",
+    "expected_steer_injected": true
+  }
+}
