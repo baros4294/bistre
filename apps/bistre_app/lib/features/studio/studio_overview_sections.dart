@@ -81,18 +81,14 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
       overflow: TextOverflow.ellipsis,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
+    return bistreColumn(
+      [
         studioSectionHeader(theme, l10n.t(L10nKey.studioSectionGoals), 1),
         FolioSurface(
           tone: FolioTone.elevated,
           padding: BistreSpacing.steb(10, 8, 6, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
+          child: bistreColumn(
+            [
               if (_editing) ...[
                 QuillInput(
                   controller: _objCtrl,
@@ -109,51 +105,43 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        InkText.caption(
-                          l10n.t(L10nKey.studioGoalMaxChecks),
-                          color: theme.inkSecondary,
+                    bistreRow([
+                      InkText.caption(
+                        l10n.t(L10nKey.studioGoalMaxChecks),
+                        color: theme.inkSecondary,
+                      ),
+                      smallBtn(
+                        BistreUiIcon.chevronStart,
+                        L10nKey.studioGoalDecreaseMaxChecks,
+                        _editMaxChecks > 1
+                            ? () => setState(() => _editMaxChecks--)
+                            : null,
+                      ),
+                      InkText.label('$_editMaxChecks'),
+                      smallBtn(
+                        BistreUiIcon.chevronEnd,
+                        L10nKey.studioGoalIncreaseMaxChecks,
+                        _editMaxChecks < 10
+                            ? () => setState(() => _editMaxChecks++)
+                            : null,
+                      ),
+                    ], spacing: 6),
+                    bistreRow([
+                      for (final (k, pri, fn) in [
+                        (
+                          L10nKey.threadCancel,
+                          false,
+                          () => setState(() => _editing = false),
                         ),
-                        smallBtn(
-                          BistreUiIcon.chevronStart,
-                          L10nKey.studioGoalDecreaseMaxChecks,
-                          _editMaxChecks > 1
-                              ? () => setState(() => _editMaxChecks--)
-                              : null,
+                        (L10nKey.threadSave, true, _commitEdit),
+                      ])
+                        EngravedButton(
+                          label: l10n.t(k),
+                          primary: pri,
+                          compact: true,
+                          onPressed: fn,
                         ),
-                        InkText.label('$_editMaxChecks'),
-                        smallBtn(
-                          BistreUiIcon.chevronEnd,
-                          L10nKey.studioGoalIncreaseMaxChecks,
-                          _editMaxChecks < 10
-                              ? () => setState(() => _editMaxChecks++)
-                              : null,
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        for (final (k, pri, fn) in [
-                          (
-                            L10nKey.threadCancel,
-                            false,
-                            () => setState(() => _editing = false),
-                          ),
-                          (L10nKey.threadSave, true, _commitEdit),
-                        ])
-                          EngravedButton(
-                            label: l10n.t(k),
-                            primary: pri,
-                            compact: true,
-                            onPressed: fn,
-                          ),
-                      ],
-                    ),
+                    ], spacing: 6),
                   ],
                 ),
               ] else
@@ -223,9 +211,13 @@ class _StudioGoalSectionState extends State<StudioGoalSection> {
                   ),
               ],
             ],
+            spacing: 6,
+            max: true,
           ),
         ),
       ],
+      spacing: 6,
+      max: true,
     );
   }
 }
@@ -273,10 +265,8 @@ class _StudioBackgroundTasksSectionState
     final visible = _showAll || tasks.length <= _limit
         ? tasks
         : tasks.sublist(0, _limit);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
+    return bistreColumn(
+      [
         studioSectionHeader(
           theme,
           l10n.t(L10nKey.studioSectionBgTasks),
@@ -295,6 +285,8 @@ class _StudioBackgroundTasksSectionState
             onPressed: () => setState(() => _showAll = !_showAll),
           ).align(AlignmentDirectional.centerStart),
       ],
+      spacing: 6,
+      max: true,
     );
   }
 
@@ -310,10 +302,8 @@ class _StudioBackgroundTasksSectionState
     return FolioSurface(
       tone: FolioTone.elevated,
       padding: BistreSpacing.steb(10, 8, 8, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 6,
-        children: [
+      child: bistreColumn(
+        [
           PressableArea(
             label: '$title, ${l10n.t(statusKey)}',
             expanded: expanded,
@@ -375,6 +365,8 @@ class _StudioBackgroundTasksSectionState
               ),
           ],
         ],
+        spacing: 6,
+        max: true,
       ),
     );
   }

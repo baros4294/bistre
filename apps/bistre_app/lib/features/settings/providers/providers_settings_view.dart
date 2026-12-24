@@ -386,10 +386,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
     Widget buildRightPane() {
       if (_subpage == 'import') {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: [
+        return bistreColumn(
+          [
             SettingsSubpageHeader(
               onBack: () => setState(() => _subpage = 'main'),
             ),
@@ -400,6 +398,8 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                   setState(() => _loadProviderIntoForm(created)),
             ),
           ],
+          spacing: BistreSpacing.s16,
+          max: true,
         );
       }
       if (_creating) {
@@ -553,257 +553,250 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               )
               .toList(growable: false);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_isConfigDirty(p))
-          SettingsDirtyBar(
-            onSave: () => unawaited(_flushUnsavedConfig(p)),
-            onDiscard: () => setState(() => _applyProviderFields(p)),
-          ),
-        // Top Identity Card
-        FolioSurface(
-          tone: FolioTone.elevated,
-          padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
-          borderRadius: BistreRadius.r12,
-          boxShadow: theme.cardShadow,
-          child: LayoutBuilder(
-            builder: (context, cardBox) {
-              final identityHeader = Row(
-                spacing: 14,
-                children: [
-                  providerLabIcon(p, size: 24, framed: true),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 2,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SettingsPageHeader(
-                            title: p.name,
-                            role: InkTextRole.titleMedium,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          WaxSealBadge(
-                            label: l10n.t(
-                              BistreStatusMark.providerStatusKey(
-                                isActiveGlobal: isActiveGlobal,
-                                isReady: p.isReady,
-                              ),
+    return bistreColumn([
+      if (_isConfigDirty(p))
+        SettingsDirtyBar(
+          onSave: () => unawaited(_flushUnsavedConfig(p)),
+          onDiscard: () => setState(() => _applyProviderFields(p)),
+        ),
+      // Top Identity Card
+      FolioSurface(
+        tone: FolioTone.elevated,
+        padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
+        borderRadius: BistreRadius.r12,
+        boxShadow: theme.cardShadow,
+        child: LayoutBuilder(
+          builder: (context, cardBox) {
+            final identityHeader = Row(
+              spacing: 14,
+              children: [
+                providerLabIcon(p, size: 24, framed: true),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 2,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SettingsPageHeader(
+                          title: p.name,
+                          role: InkTextRole.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        WaxSealBadge(
+                          label: l10n.t(
+                            BistreStatusMark.providerStatusKey(
+                              isActiveGlobal: isActiveGlobal,
+                              isReady: p.isReady,
                             ),
-                            status: p.isReady
-                                ? WaxSealStatus.ok
-                                : WaxSealStatus.warn,
                           ),
-                        ],
-                      ),
-                      InkText.caption(
-                        p.baseUrl,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ).exp,
-                ],
-              );
-              final actions = <Widget>[
-                // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
+                          status: p.isReady
+                              ? WaxSealStatus.ok
+                              : WaxSealStatus.warn,
+                        ),
+                      ],
+                    ),
+                    InkText.caption(
+                      p.baseUrl,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ).exp,
+              ],
+            );
+            final actions = <Widget>[
+              // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsProviderTestAction),
+                compact: true,
+                onPressed: loadingModels || (p.requiresApiKey && !p.hasApiKey)
+                    ? null
+                    : () async {
+                        await _flushUnsavedConfig(p);
+                        await ctrl.testProviderConnection(p.id);
+                      },
+              ),
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsProviderAdvancedTitle),
+                compact: true,
+                onPressed: () {
+                  _flushIfDirty();
+                  setState(() => _subpage = 'advanced');
+                },
+              ),
+              if (p.isReady && !isActiveGlobal)
                 EngravedButton(
-                  label: l10n.t(L10nKey.settingsProviderTestAction),
+                  label: l10n.t(L10nKey.providerActionUseProvider),
                   compact: true,
-                  onPressed: loadingModels || (p.requiresApiKey && !p.hasApiKey)
-                      ? null
-                      : () async {
-                          await _flushUnsavedConfig(p);
-                          await ctrl.testProviderConnection(p.id);
-                        },
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsProviderAdvancedTitle),
-                  compact: true,
-                  onPressed: () {
-                    _flushIfDirty();
-                    setState(() => _subpage = 'advanced');
-                  },
-                ),
-                if (p.isReady && !isActiveGlobal)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerActionUseProvider),
-                    compact: true,
-                    onPressed: () => unawaited(
-                      ctrl.setActiveProviderAndModel(
-                        p.id,
-                        _ctrl(_ProviderField.model).text,
-                      ),
+                  onPressed: () => unawaited(
+                    ctrl.setActiveProviderAndModel(
+                      p.id,
+                      _ctrl(_ProviderField.model).text,
                     ),
                   ),
-              ];
-              if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: BistreSpacing.s12,
-                  children: [
-                    identityHeader,
-                    BistreActionBar(secondary: actions),
-                  ],
-                );
-              }
-              return LabelControlLayout(
-                minLabelWidth: 220,
-                stackGap: BistreSpacing.s12,
-                label: identityHeader,
-                control: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: actions,
+                ),
+            ];
+            if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
+              return bistreColumn(
+                [identityHeader, BistreActionBar(secondary: actions)],
+                spacing: BistreSpacing.s12,
+                max: true,
+              );
+            }
+            return LabelControlLayout(
+              minLabelWidth: 220,
+              stackGap: BistreSpacing.s12,
+              label: identityHeader,
+              control: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+
+      // API Key Vault Card (per-key list with reveal, promote to primary, remove, and + Add key)
+      ProviderApiKeyVaultCard(
+        controller: ctrl,
+        provider: p,
+        storedKeys: _storedKeys,
+        revealedIndices: _revealedKeyIndices,
+        apiKeyCtrl: _ctrl(_ProviderField.apiKey),
+        apiKeyFocus: _node(_ProviderField.apiKey),
+        showKey: _showKey,
+        autoFetchModels: _advConfig.autoFetchModels,
+        onToggleShowKey: () => setState(() => _showKey = !_showKey),
+        onToggleRevealIndex: (i) => setState(() {
+          if (!_revealedKeyIndices.add(i)) _revealedKeyIndices.remove(i);
+        }),
+        onFlushUnsavedConfig: () => _flushUnsavedConfig(p),
+        onReloadStoredKeys: () => _reloadStoredKeys(p.id),
+        onClearRevealed: _revealedKeyIndices.clear,
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+
+      // The provider itself: on or off, icon, name, address.
+      BistreSettingsSection(
+        title: l10n.t(L10nKey.providerSectionTitle),
+        children: [
+          settingsToggleRow(
+            anchorKey: 'providers.enabled',
+            label: l10n.t(L10nKey.providerEnabledToggle),
+            value: p.isEnabled,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onChanged: (v) => unawaited(
+              ctrl.saveProviderConfig(providerId: p.id, isEnabled: v),
+            ),
+          ),
+          ProviderIconRow(
+            searchFieldKey: const ValueKey('provider_icon_search'),
+            iconSlug: p.iconSlug,
+            customIconPath: p.customIconPath,
+            dialect: p.dialect,
+            providerName: p.name,
+            open: _iconPickerOpen,
+            maxHeight: 240,
+            onToggle: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
+            onUploadCustom: () => unawaited(_pickCustomProviderIcon(p)),
+            onClearCustom: () => unawaited(
+              ctrl.saveProviderConfig(providerId: p.id, customIconPath: ''),
+            ),
+            onSelected: (e) {
+              setState(() => _iconPickerOpen = false);
+              unawaited(
+                ctrl.saveProviderConfig(
+                  providerId: p.id,
+                  iconSlug: e.slug,
+                  customIconPath: '',
                 ),
               );
             },
           ),
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-
-        // API Key Vault Card (per-key list with reveal, promote to primary, remove, and + Add key)
-        ProviderApiKeyVaultCard(
-          controller: ctrl,
-          provider: p,
-          storedKeys: _storedKeys,
-          revealedIndices: _revealedKeyIndices,
-          apiKeyCtrl: _ctrl(_ProviderField.apiKey),
-          apiKeyFocus: _node(_ProviderField.apiKey),
-          showKey: _showKey,
-          autoFetchModels: _advConfig.autoFetchModels,
-          onToggleShowKey: () => setState(() => _showKey = !_showKey),
-          onToggleRevealIndex: (i) => setState(() {
-            if (!_revealedKeyIndices.add(i)) _revealedKeyIndices.remove(i);
-          }),
-          onFlushUnsavedConfig: () => _flushUnsavedConfig(p),
-          onReloadStoredKeys: () => _reloadStoredKeys(p.id),
-          onClearRevealed: _revealedKeyIndices.clear,
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-
-        // The provider itself: on or off, icon, name, address.
-        BistreSettingsSection(
-          title: l10n.t(L10nKey.providerSectionTitle),
-          children: [
-            settingsToggleRow(
-              anchorKey: 'providers.enabled',
-              label: l10n.t(L10nKey.providerEnabledToggle),
-              value: p.isEnabled,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (v) => unawaited(
-                ctrl.saveProviderConfig(providerId: p.id, isEnabled: v),
-              ),
-            ),
-            ProviderIconRow(
-              searchFieldKey: const ValueKey('provider_icon_search'),
-              iconSlug: p.iconSlug,
-              customIconPath: p.customIconPath,
-              dialect: p.dialect,
-              providerName: p.name,
-              open: _iconPickerOpen,
-              maxHeight: 240,
-              onToggle: () =>
-                  setState(() => _iconPickerOpen = !_iconPickerOpen),
-              onUploadCustom: () => unawaited(_pickCustomProviderIcon(p)),
-              onClearCustom: () => unawaited(
-                ctrl.saveProviderConfig(providerId: p.id, customIconPath: ''),
-              ),
-              onSelected: (e) {
-                setState(() => _iconPickerOpen = false);
-                unawaited(
-                  ctrl.saveProviderConfig(
-                    providerId: p.id,
-                    iconSlug: e.slug,
-                    customIconPath: '',
-                  ),
-                );
-              },
-            ),
-            SettingsInputRow(
-              anchorKey: 'providers.name',
-              label: l10n.t(L10nKey.providerFieldName),
-              controller: _ctrl(_ProviderField.name),
-              focusNode: _node(_ProviderField.name),
-              placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
-            ),
-            SettingsInputRow(
-              anchorKey: 'providers.base_url',
-              label: l10n.t(L10nKey.providerFieldBaseUrl),
-              controller: _ctrl(_ProviderField.baseUrl),
-              focusNode: _node(_ProviderField.baseUrl),
-              placeholder: l10n.t(L10nKey.placeholderServerUrl),
-              technical: true,
-              trailing: buildProviderBaseUrlResetButton(l10n, () {
-                final def =
-                    ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
-                _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = def;
-                setState(() {});
-                unawaited(
-                  ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
-                );
-              }),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
-            ),
-            buildProviderModelConfigRow(
-              l10n,
-              providerId: p.id,
-              loadingModels: loadingModels,
-              loadedModels: loadedModels,
-              filteredModels: filteredModels,
-              modelCtrl: _ctrl(_ProviderField.model),
-              modelFocus: _node(_ProviderField.model),
-              modelFilterCtrl: _ctrl(_ProviderField.modelFilter),
-              modelFilterFocus: _node(_ProviderField.modelFilter),
-              onLoadModels: () async {
-                await _flushUnsavedConfig(p);
-                await ctrl.fetchModelsForProvider(p.id, showErrorToast: true);
-              },
-              onChanged: () => setState(() {}),
-              onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
-              onFilterChanged: (q) =>
-                  setState(() => _modelFilter = q.trim().toLowerCase()),
-              onSelectModel: (id) {
-                setState(() => _ctrl(_ProviderField.model).text = id);
-                unawaited(ctrl.setActiveProviderAndModel(p.id, id));
-              },
-              onConfigureModel: (id) => setState(() {
-                _editingModelId = id;
-                _subpage = 'model';
-              }),
-              onHideModel: (id) =>
-                  unawaited(ctrl.removeModelForProvider(p.id, id)),
-            ),
-            ...buildProviderFooterActions(
-              theme: theme,
-              l10n: l10n,
-              ctrl: ctrl,
-              provider: p,
-              shareWithKey: _shareWithKey,
-              onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
-              onSave: () => unawaited(_flushUnsavedConfig(p)),
-              onDeleteConfirmed: () => unawaited(() async {
-                await ctrl.deleteProvider(p.id);
-                if (!mounted) return;
-                setState(() {
-                  _selectedId = null;
-                  _mobileShowingDetail = false;
-                  _syncSelection();
-                });
-              }()),
-            ),
-          ],
-        ),
-      ],
-    );
+          SettingsInputRow(
+            anchorKey: 'providers.name',
+            label: l10n.t(L10nKey.providerFieldName),
+            controller: _ctrl(_ProviderField.name),
+            focusNode: _node(_ProviderField.name),
+            placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
+          ),
+          SettingsInputRow(
+            anchorKey: 'providers.base_url',
+            label: l10n.t(L10nKey.providerFieldBaseUrl),
+            controller: _ctrl(_ProviderField.baseUrl),
+            focusNode: _node(_ProviderField.baseUrl),
+            placeholder: l10n.t(L10nKey.placeholderServerUrl),
+            technical: true,
+            trailing: buildProviderBaseUrlResetButton(l10n, () {
+              final def =
+                  ctrl.dialectDescriptor(p.dialect)?.defaultBaseUrl ?? '';
+              _ctrl(_ProviderField.baseUrl).text = _syncedBaseUrl = def;
+              setState(() {});
+              unawaited(
+                ctrl.saveProviderConfig(providerId: p.id, baseUrl: def),
+              );
+            }),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
+          ),
+          buildProviderModelConfigRow(
+            l10n,
+            providerId: p.id,
+            loadingModels: loadingModels,
+            loadedModels: loadedModels,
+            filteredModels: filteredModels,
+            modelCtrl: _ctrl(_ProviderField.model),
+            modelFocus: _node(_ProviderField.model),
+            modelFilterCtrl: _ctrl(_ProviderField.modelFilter),
+            modelFilterFocus: _node(_ProviderField.modelFilter),
+            onLoadModels: () async {
+              await _flushUnsavedConfig(p);
+              await ctrl.fetchModelsForProvider(p.id, showErrorToast: true);
+            },
+            onChanged: () => setState(() {}),
+            onSubmitted: () => unawaited(_flushUnsavedConfig(p)),
+            onFilterChanged: (q) =>
+                setState(() => _modelFilter = q.trim().toLowerCase()),
+            onSelectModel: (id) {
+              setState(() => _ctrl(_ProviderField.model).text = id);
+              unawaited(ctrl.setActiveProviderAndModel(p.id, id));
+            },
+            onConfigureModel: (id) => setState(() {
+              _editingModelId = id;
+              _subpage = 'model';
+            }),
+            onHideModel: (id) =>
+                unawaited(ctrl.removeModelForProvider(p.id, id)),
+          ),
+          ...buildProviderFooterActions(
+            theme: theme,
+            l10n: l10n,
+            ctrl: ctrl,
+            provider: p,
+            shareWithKey: _shareWithKey,
+            onShareWithKeyChanged: (v) => setState(() => _shareWithKey = v),
+            onSave: () => unawaited(_flushUnsavedConfig(p)),
+            onDeleteConfirmed: () => unawaited(() async {
+              await ctrl.deleteProvider(p.id);
+              if (!mounted) return;
+              setState(() {
+                _selectedId = null;
+                _mobileShowingDetail = false;
+                _syncSelection();
+              });
+            }()),
+          ),
+        ],
+      ),
+    ], max: true);
   }
 }

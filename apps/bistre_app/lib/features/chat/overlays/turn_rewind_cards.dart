@@ -161,10 +161,8 @@ Widget buildRewindFileCard(
   };
   return BistreSpacing.only(b: 8).pad(
     FolioSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
+      child: bistreColumn(
+        [
           Row(
             spacing: 6,
             children: [
@@ -209,6 +207,8 @@ Widget buildRewindFileCard(
               maxHeight: 200,
             ),
         ],
+        spacing: 8,
+        max: true,
       ),
     ),
   );

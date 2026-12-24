@@ -47,10 +47,8 @@ Widget buildSubagentDrawerHeader(
   required VoidCallback onClose,
   VoidCallback? onOpenConflict,
 }) => BistreSpacing.only(s: 14, t: 12, e: 10, b: 10).pad(
-  Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
+  bistreColumn(
+    [
       BistrePanelHeader(
         title: l10n.t(L10nKey.subagentDrawerTitle),
         badge: buildSubagentControlButton(
@@ -97,6 +95,8 @@ Widget buildSubagentDrawerHeader(
         ],
       ),
     ],
+    spacing: 6,
+    max: true,
   ),
 );
 
@@ -185,41 +185,38 @@ class SubagentStepRow extends StatelessWidget {
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
     return BistreSpacing.only(b: 8).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: PressableArea(
-              label: l.joinMeta([stepTitle, sub, sLabel]),
-              expanded: open,
-              onPressed: onToggle,
-              child: Row(
-                spacing: 8,
-                children: [
-                  BistreStatusMark(
-                    shape: BistreStatusShape.dot,
-                    color: sColor,
-                    size: 7,
-                  ),
-                  InkText.compact(
-                    l.joinMeta([stepTitle, sub]),
-                    singleLine: true,
-                  ).exp,
-                  InkText.caption(sLabel, color: sColor, singleLine: true),
-                  BistreIcon(
-                    open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-                    size: 12,
-                    color: t.inkMuted,
-                  ),
-                ],
-              ).constrain(minHeight: 36),
-            ),
+      bistreColumn([
+        PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: PressableArea(
+            label: l.joinMeta([stepTitle, sub, sLabel]),
+            expanded: open,
+            onPressed: onToggle,
+            child: Row(
+              spacing: 8,
+              children: [
+                BistreStatusMark(
+                  shape: BistreStatusShape.dot,
+                  color: sColor,
+                  size: 7,
+                ),
+                InkText.compact(
+                  l.joinMeta([stepTitle, sub]),
+                  singleLine: true,
+                ).exp,
+                InkText.caption(sLabel, color: sColor, singleLine: true),
+                BistreIcon(
+                  open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+                  size: 12,
+                  color: t.inkMuted,
+                ),
+              ],
+            ).constrain(minHeight: 36),
           ),
-          DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
-        ],
-      ),
+        ),
+        DisclosureReveal(open: open, child: _buildDisclosureBody(t, l)),
+      ], max: true),
     );
   }
 
@@ -227,10 +224,8 @@ class SubagentStepRow extends StatelessWidget {
     BistreThemeData t,
     BistreLocalizationController l,
   ) => BistreSpacing.only(s: 15, t: 4).pad(
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
+    bistreColumn(
+      [
         if (loading)
           BistreLiveStatus(
             announcement: l.t(L10nKey.asyncPanelLoading),
@@ -246,6 +241,8 @@ class SubagentStepRow extends StatelessWidget {
         else
           for (final entry in entries!) _buildEntrySlice(t, l, entry),
       ],
+      spacing: 6,
+      max: true,
     ),
   );
 
@@ -311,10 +308,8 @@ class SubagentDirectComposer extends StatelessWidget {
           : L10nKey.subagentComposerPlaceholderStopped,
     );
     return const EdgeInsetsDirectional.all(12).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
+      bistreColumn(
+        [
           QuillInput(
             controller: controller,
             focusNode: focusNode,
@@ -349,6 +344,8 @@ class SubagentDirectComposer extends StatelessWidget {
             ],
           ),
         ],
+        spacing: 8,
+        max: true,
       ),
     );
   }

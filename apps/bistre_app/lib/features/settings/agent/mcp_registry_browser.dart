@@ -80,52 +80,47 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
     final searchLabel = l10n.t(L10nKey.settingsAgentMcpRegistrySearch);
     return ListenableBuilder(
       listenable: widget.controller,
-      builder: (context, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SettingsInputActionBar(
-            controller: _query,
-            focusNode: _queryFocus,
-            placeholder: searchLabel,
-            semanticsLabel: searchLabel,
-            actionLabel: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
-            compact: true,
-            submitOnEnter: true,
-            actionEnabled: !_loading,
-            onSubmit: () => unawaited(_load(more: false)),
+      builder: (context, _) => bistreColumn([
+        SettingsInputActionBar(
+          controller: _query,
+          focusNode: _queryFocus,
+          placeholder: searchLabel,
+          semanticsLabel: searchLabel,
+          actionLabel: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
+          compact: true,
+          submitOnEnter: true,
+          actionEnabled: !_loading,
+          onSubmit: () => unawaited(_load(more: false)),
+        ),
+        const SizedBox(height: BistreSpacing.s4),
+        InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
+        const SizedBox(height: BistreSpacing.s8),
+        for (final e in _entries) ...[
+          _registryRow(
+            theme,
+            l10n,
+            e,
+            added: _isAdded(e.server),
+            onAdd: () => unawaited(widget.controller.addMcpServer(e.server)),
           ),
-          const SizedBox(height: BistreSpacing.s4),
-          InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
           const SizedBox(height: BistreSpacing.s8),
-          for (final e in _entries) ...[
-            _registryRow(
-              theme,
-              l10n,
-              e,
-              added: _isAdded(e.server),
-              onAdd: () => unawaited(widget.controller.addMcpServer(e.server)),
-            ),
-            const SizedBox(height: BistreSpacing.s8),
-          ],
-          BistreLiveStatus.text(
-            _failed
-                ? l10n.t(L10nKey.settingsAgentMcpRegistryFailed)
-                : !_loading && _entries.isEmpty
-                ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
-                : '',
-            color: _failed ? theme.statusWarn : theme.inkSecondary,
-            debounce: _failed
-                ? Duration.zero
-                : BistreLiveStatus.defaultDebounce,
-          ),
-          if (_cursor != null && !_failed && _entries.isNotEmpty)
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
-              compact: true,
-              onPressed: _loading ? null : () => unawaited(_load(more: true)),
-            ).align(AlignmentDirectional.centerStart),
         ],
-      ),
+        BistreLiveStatus.text(
+          _failed
+              ? l10n.t(L10nKey.settingsAgentMcpRegistryFailed)
+              : !_loading && _entries.isEmpty
+              ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
+              : '',
+          color: _failed ? theme.statusWarn : theme.inkSecondary,
+          debounce: _failed ? Duration.zero : BistreLiveStatus.defaultDebounce,
+        ),
+        if (_cursor != null && !_failed && _entries.isNotEmpty)
+          EngravedButton(
+            label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
+            compact: true,
+            onPressed: _loading ? null : () => unawaited(_load(more: true)),
+          ).align(AlignmentDirectional.centerStart),
+      ], max: true),
     );
   }
 }

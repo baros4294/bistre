@@ -97,26 +97,23 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
           )
         : null;
     if (!hasExtend) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          dot,
-          const SizedBox(width: 9),
-          text,
-          if (action != null) ...[
-            const SizedBox(width: BistreSpacing.s8),
-            action,
-          ],
-          if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
+      return bistreRow([
+        dot,
+        const SizedBox(width: 9),
+        text,
+        if (action != null) ...[
+          const SizedBox(width: BistreSpacing.s8),
+          action,
         ],
-      );
+        if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
+      ]);
     }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s4,
       children: [
-        Row(mainAxisSize: MainAxisSize.min, spacing: 9, children: [dot, text]),
+        bistreRow([dot, text], spacing: 9),
         if (action != null) action,
         EngravedButton(
           label: widget.extendLabel!,

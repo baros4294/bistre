@@ -329,22 +329,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackNavigation();
       },
-      child: ListenableSelector<(BootState, String?)>(
-        listenable: ctrl.session,
-        selector: () => (
-          ctrl.bootState,
-          ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
-        ),
-        builder: (context, boot, _) => switch (boot.$1) {
-          BootState.loading => ColoredBox(color: theme.bgCanvas),
-          BootState.failed => BootFailedPage(
-            diagnosticKey: boot.$2,
-            diagnosticDetail: ctrl.lastDiagnosticDetail,
-            bootDataDir: ctrl.session.bootDataDir,
-            onRetry: () => unawaited(ctrl.retryBootstrap()),
-          ),
-          BootState.ready => _buildReadyShell(context, theme, l10n, ctrl),
-        },
+      child: buildFolioBootGate(
+        ctrl,
+        (context) => _buildReadyShell(context, theme, l10n, ctrl),
       ),
     );
   }

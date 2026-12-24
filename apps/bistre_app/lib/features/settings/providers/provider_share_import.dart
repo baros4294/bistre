@@ -59,52 +59,49 @@ Widget buildProviderSidebarList({
     showSearch ? searchCtrl.text : '',
     (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
   );
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (phone)
-        BistreActionBar(secondary: [addBtn, importBtn])
-      else ...[
-        addBtn,
-        const SizedBox(height: BistreSpacing.s8),
-        importBtn,
-      ],
-      if (showSearch) ...[
-        const SizedBox(height: BistreSpacing.s8),
-        buildSettingsSearchField(
-          l10n,
-          fieldKey: const ValueKey('providers_sidebar_search'),
-          controller: searchCtrl,
-          focusNode: searchFocus,
-          placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-          onChanged: onSearchChanged,
-        ),
-      ],
-      const SizedBox(height: BistreSpacing.s12),
-      if (shown.isEmpty && ctrl.providers.isNotEmpty)
-        BistreLiveStatus.text(
-          l10n.t(L10nKey.commonNoMatches),
-          padding: BistreSpacing.xy(8, 10),
-          debounce: BistreLiveStatus.defaultDebounce,
-        )
-      else if (shown.isNotEmpty)
-        ...buildSettingsEntityList<EngineProvider>(
-          shown,
-          phone: phone,
-          itemBuilder: (p, cardRow) => ProviderListRow(
-            provider: p,
-            selected:
-                !cardRow &&
-                !creating &&
-                subpage != 'import' &&
-                selectedId == p.id,
-            isActiveGlobal: activeId == p.id && p.isReady,
-            cardRow: cardRow,
-            onTap: () => onSelectProvider(p),
-          ),
-        ),
+  return bistreColumn([
+    if (phone)
+      BistreActionBar(secondary: [addBtn, importBtn])
+    else ...[
+      addBtn,
+      const SizedBox(height: BistreSpacing.s8),
+      importBtn,
     ],
-  );
+    if (showSearch) ...[
+      const SizedBox(height: BistreSpacing.s8),
+      buildSettingsSearchField(
+        l10n,
+        fieldKey: const ValueKey('providers_sidebar_search'),
+        controller: searchCtrl,
+        focusNode: searchFocus,
+        placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+        onChanged: onSearchChanged,
+      ),
+    ],
+    const SizedBox(height: BistreSpacing.s12),
+    if (shown.isEmpty && ctrl.providers.isNotEmpty)
+      BistreLiveStatus.text(
+        l10n.t(L10nKey.commonNoMatches),
+        padding: BistreSpacing.xy(8, 10),
+        debounce: BistreLiveStatus.defaultDebounce,
+      )
+    else if (shown.isNotEmpty)
+      ...buildSettingsEntityList<EngineProvider>(
+        shown,
+        phone: phone,
+        itemBuilder: (p, cardRow) => ProviderListRow(
+          provider: p,
+          selected:
+              !cardRow &&
+              !creating &&
+              subpage != 'import' &&
+              selectedId == p.id,
+          isActiveGlobal: activeId == p.id && p.isReady,
+          cardRow: cardRow,
+          onTap: () => onSelectProvider(p),
+        ),
+      ),
+  ], max: true);
 }
 
 /// Renders the filterable loaded-models section inside provider detail settings.
@@ -135,42 +132,39 @@ class ProviderModelsList extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final rowH = 40.0 * textScaleOf(context);
     final listH = math.min(168.0, math.max(rowH, models.length * rowH));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 10),
-        QuillInput(
-          controller: filterCtrl,
-          focusNode: filterFocus,
-          placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
-          semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
-          maxLines: 1,
-          submitOnEnter: false,
-          onSubmitted: () {},
-          onChanged: onFilterChanged,
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: listH,
-          child: ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.builder(
-              itemCount: models.length,
-              itemBuilder: (_, index) {
-                final m = models[index];
-                return SelectableModelRow(
-                  model: m,
-                  selected: selectedModelId == m.id,
-                  onTap: () => onSelectModel(m.id),
-                  onConfigure: () => onConfigureModel(m.id),
-                  onHide: () => onHideModel(m.id),
-                );
-              },
-            ),
+    return bistreColumn([
+      const SizedBox(height: 10),
+      QuillInput(
+        controller: filterCtrl,
+        focusNode: filterFocus,
+        placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
+        semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
+        maxLines: 1,
+        submitOnEnter: false,
+        onSubmitted: () {},
+        onChanged: onFilterChanged,
+      ),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: listH,
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.builder(
+            itemCount: models.length,
+            itemBuilder: (_, index) {
+              final m = models[index];
+              return SelectableModelRow(
+                model: m,
+                selected: selectedModelId == m.id,
+                onTap: () => onSelectModel(m.id),
+                onConfigure: () => onConfigureModel(m.id),
+                onHide: () => onHideModel(m.id),
+              );
+            },
           ),
         ),
-      ],
-    );
+      ),
+    ], max: true);
   }
 }
 
@@ -303,48 +297,43 @@ class _ProviderShareImportCardState extends State<ProviderShareImportCard> {
       title: l10n.t(L10nKey.providerImportTitle),
       children: [
         (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SettingsInputActionBar(
-                controller: _code,
-                focusNode: _focus,
-                placeholder: l10n.t(L10nKey.providerImportPlaceholder),
-                semanticsLabel: l10n.t(L10nKey.providerImportTitle),
-                errorText: _failed
-                    ? l10n.t(L10nKey.providerImportInvalid)
-                    : null,
-                actionLabel: l10n.t(
-                  _confirmKeyImport
-                      ? L10nKey.providerImportConfirmKey
-                      : L10nKey.providerImportAction,
-                ),
-                primaryAction: true,
-                submitOnEnter: true,
-                responsive: true,
-                technical: true,
-                onChanged: (_) => setState(() {
-                  _failed = false;
-                  _confirmKeyImport = false;
-                }),
-                onSubmit: () => unawaited(_import()),
-                extraActions: [
-                  EngravedButton(
-                    label: l10n.t(L10nKey.shellSelectionPaste),
-                    compact: true,
-                    onPressed: () => unawaited(_pasteFromClipboard()),
-                  ),
-                ],
+          bistreColumn([
+            SettingsInputActionBar(
+              controller: _code,
+              focusNode: _focus,
+              placeholder: l10n.t(L10nKey.providerImportPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.providerImportTitle),
+              errorText: _failed ? l10n.t(L10nKey.providerImportInvalid) : null,
+              actionLabel: l10n.t(
+                _confirmKeyImport
+                    ? L10nKey.providerImportConfirmKey
+                    : L10nKey.providerImportAction,
               ),
-              const SizedBox(height: 8),
-              if (hasKey)
-                SettingsNoticeBox(
-                  message: l10n.t(L10nKey.providerImportKeyWarning),
-                )
-              else
-                InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
-            ],
-          ),
+              primaryAction: true,
+              submitOnEnter: true,
+              responsive: true,
+              technical: true,
+              onChanged: (_) => setState(() {
+                _failed = false;
+                _confirmKeyImport = false;
+              }),
+              onSubmit: () => unawaited(_import()),
+              extraActions: [
+                EngravedButton(
+                  label: l10n.t(L10nKey.shellSelectionPaste),
+                  compact: true,
+                  onPressed: () => unawaited(_pasteFromClipboard()),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (hasKey)
+              SettingsNoticeBox(
+                message: l10n.t(L10nKey.providerImportKeyWarning),
+              )
+            else
+              InkText.caption(l10n.t(L10nKey.providerImportSecurityNote)),
+          ], max: true),
         ),
       ],
     );

@@ -111,52 +111,49 @@ class _AppearanceThemeCustomizerState extends State<AppearanceThemeCustomizer> {
         open: _open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: BistreSpacing.only(t: BistreSpacing.s12).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  InkText.compact(
-                    l10n.t(L10nKey.settingsAppearanceAutoContrast),
-                    color: theme.inkPrimary,
-                  ).exp,
-                  BistreSwitch(
-                    value: overrides.autoContrast,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceAutoContrast,
-                    ),
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (v) =>
-                        _updateOverrides(overrides.copyWithAutoContrast(v)),
+          bistreColumn([
+            Row(
+              children: [
+                InkText.compact(
+                  l10n.t(L10nKey.settingsAppearanceAutoContrast),
+                  color: theme.inkPrimary,
+                ).exp,
+                BistreSwitch(
+                  value: overrides.autoContrast,
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsAppearanceAutoContrast,
                   ),
-                ],
-              ),
-              if (!overrides.isEmpty) ...[
-                const SizedBox(height: BistreSpacing.s8),
-                EngravedButton(
-                  key: const ValueKey<String>('appearance_reset_all_colors'),
-                  label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
-                  compact: true,
-                  onPressed: () => _updateOverrides(
-                    BistreCustomThemeOverrides(
-                      autoContrast: overrides.autoContrast,
-                    ),
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (v) =>
+                      _updateOverrides(overrides.copyWithAutoContrast(v)),
+                ),
+              ],
+            ),
+            if (!overrides.isEmpty) ...[
+              const SizedBox(height: BistreSpacing.s8),
+              EngravedButton(
+                key: const ValueKey<String>('appearance_reset_all_colors'),
+                label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
+                compact: true,
+                onPressed: () => _updateOverrides(
+                  BistreCustomThemeOverrides(
+                    autoContrast: overrides.autoContrast,
                   ),
-                ).align(AlignmentDirectional.centerStart),
-              ],
-              const SizedBox(height: BistreSpacing.s12),
-              for (final (titleKey, tokens) in _kSurfaceGroups) ...[
-                BistreSpacing.steb(
-                  0,
-                  BistreSpacing.s8,
-                  0,
-                  BistreSpacing.s4,
-                ).pad(InkText.caption(l10n.t(titleKey))),
-                for (final token in tokens)
-                  _buildTokenRow(theme, l10n, overrides, token),
-              ],
+                ),
+              ).align(AlignmentDirectional.centerStart),
             ],
-          ),
+            const SizedBox(height: BistreSpacing.s12),
+            for (final (titleKey, tokens) in _kSurfaceGroups) ...[
+              BistreSpacing.steb(
+                0,
+                BistreSpacing.s8,
+                0,
+                BistreSpacing.s4,
+              ).pad(InkText.caption(l10n.t(titleKey))),
+              for (final token in tokens)
+                _buildTokenRow(theme, l10n, overrides, token),
+            ],
+          ], max: true),
         ),
       ),
     );

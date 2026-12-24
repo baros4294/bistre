@@ -160,10 +160,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     String? cronErr(int i) =>
         _cronErrors[i] == null ? null : l10n.t(_cronErrors[i]!);
 
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s24,
-      children: [
+    final content = bistreColumn(
+      [
         // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
         // by a 1px divider (zero nested card cages).
         BistreSettingsSection(
@@ -261,10 +259,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                     compact: true,
                     onPressed: submitCron,
                   );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
-                    children: [
+                  return bistreColumn(
+                    [
                       if (narrow) ...[
                         name,
                         const SizedBox(height: 10),
@@ -285,6 +281,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                             : AlignmentDirectional.centerEnd,
                       ),
                     ],
+                    spacing: 10,
+                    max: true,
                   );
                 },
               ),
@@ -296,28 +294,23 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 BistreSettingRow(
                   label: job.name,
                   description: _formatCronMeta(l10n, job, ctrl.now()),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      BistreSwitch(
-                        value: job.enabled,
-                        semanticsLabel: job.name,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        onChanged: (enabled) =>
-                            unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
-                      ),
-                      BistreTwoPressConfirmButton.icon(
-                        key: ValueKey('cron_delete_${job.id}'),
-                        semanticsLabel: l10n.t(L10nKey.automationsDelete, {
-                          'name': job.name,
-                        }),
-                        confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
-                        onConfirmed: () =>
-                            unawaited(ctrl.deleteCronJob(job.id)),
-                      ),
-                    ],
-                  ),
+                  trailing: bistreRow([
+                    BistreSwitch(
+                      value: job.enabled,
+                      semanticsLabel: job.name,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onChanged: (enabled) =>
+                          unawaited(ctrl.toggleCronJobEnabled(job, enabled)),
+                    ),
+                    BistreTwoPressConfirmButton.icon(
+                      key: ValueKey('cron_delete_${job.id}'),
+                      semanticsLabel: l10n.t(L10nKey.automationsDelete, {
+                        'name': job.name,
+                      }),
+                      confirmLabel: l10n.t(L10nKey.automationsDeleteConfirm),
+                      onConfirmed: () => unawaited(ctrl.deleteCronJob(job.id)),
+                    ),
+                  ], spacing: 6),
                 ),
           ],
         ), // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
@@ -403,19 +396,16 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                         open:
                             _expandedSkillPath == sk.path &&
                             _expandedSkillBody.isNotEmpty,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            BistreSpacing.xy(0, 8).pad(const FolioDivider()),
-                            SingleChildScrollView(
-                              child: InkText(
-                                _expandedSkillBody,
-                                role: InkTextRole.codeBlock,
-                                color: theme.inkSecondary,
-                              ),
-                            ).constrain(maxHeight: 200),
-                          ],
-                        ),
+                        child: bistreColumn([
+                          BistreSpacing.xy(0, 8).pad(const FolioDivider()),
+                          SingleChildScrollView(
+                            child: InkText(
+                              _expandedSkillBody,
+                              role: InkTextRole.codeBlock,
+                              color: theme.inkSecondary,
+                            ),
+                          ).constrain(maxHeight: 200),
+                        ], max: true),
                       ),
                     ],
                   ),
@@ -424,6 +414,8 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         ),
         AppSkillsSection(controller: ctrl),
       ],
+      spacing: BistreSpacing.s24,
+      max: true,
     );
     return settingsScrollPage(
       context,

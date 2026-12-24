@@ -148,10 +148,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           totalBytes: ctrl.updateCheck?.downloadSizeBytes ?? 0,
           phase: 'downloading',
         );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 6,
-      children: [
+    return bistreColumn(
+      [
         InkText.caption(
           updateProgressLabel(BistreLocalizations.of(context), sample),
           color: BistreTheme.of(context).inkSecondary,
@@ -161,6 +159,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           reduceMotionOverride: ctrl.settings.reduceMotionOverride,
         ),
       ],
+      spacing: 6,
+      max: true,
     );
   }
 
@@ -324,10 +324,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           bottom: isUpToDate
               ? ValueListenableBuilder<UpdateDownloadProgress?>(
                   valueListenable: ctrl.updateDownloadProgress,
-                  builder: (_, progress, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
-                    children: [
+                  builder: (_, progress, _) => bistreColumn(
+                    [
                       BistreActionBar(
                         primary: checkButton,
                         secondary: [?reinstallButton],
@@ -335,6 +333,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                       if (ctrl.stagingUpdate || progress != null)
                         _buildOtaProgressPanel(progress),
                     ],
+                    spacing: 10,
+                    max: true,
                   ),
                 )
               : null,

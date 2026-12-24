@@ -191,10 +191,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       child: BistreSafeArea(
         bottom: false,
         child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: BistreSpacing.s8,
-            children: [
+          bistreColumn(
+            [
               if (stackTitle)
                 Wrap(
                   spacing: BistreSpacing.s8,
@@ -230,6 +228,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   onChanged: () => setState(_expandedMobileSearchTabs.clear),
                 ),
             ],
+            spacing: BistreSpacing.s8,
+            max: true,
           ),
         ),
       ),
@@ -295,50 +295,47 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        const FolioDivider(),
-        SettingsErrorBanner.padded(
-          ctrl,
-          horizontal: BistreSpacing.s12,
-          safeArea: true,
-        ),
-        Expanded(
-          // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
-          // without stealing horizontal drags from sliders inside Settings pages.
-          child: LayoutBuilder(
-            builder: (context, constraints) => GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragDown: (d) {
-                _dragDx = 0;
-                final fromStart = rtl
-                    ? constraints.maxWidth - d.localPosition.dx
-                    : d.localPosition.dx;
-                _backSwipeAllowed = fromStart <= _backSwipeBezelPx;
-              },
-              onHorizontalDragStart: (_) => _dragDx = 0,
-              onHorizontalDragUpdate: (d) {
-                if (!_backSwipeAllowed) return;
-                _dragDx += rtl ? -d.delta.dx : d.delta.dx;
-              },
-              onHorizontalDragEnd: (_) {
-                if (_backSwipeAllowed && _dragDx > 72) handleBack();
-                _resetDrag();
-              },
-              onHorizontalDragCancel: _resetDrag,
-              child: FolioFadeSlide(
-                key: ValueKey<SettingsTab?>(page),
-                beginOffset: Offset.zero,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: body,
-              ),
+    return bistreColumn([
+      header,
+      const FolioDivider(),
+      SettingsErrorBanner.padded(
+        ctrl,
+        horizontal: BistreSpacing.s12,
+        safeArea: true,
+      ),
+      Expanded(
+        // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
+        // without stealing horizontal drags from sliders inside Settings pages.
+        child: LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragDown: (d) {
+              _dragDx = 0;
+              final fromStart = rtl
+                  ? constraints.maxWidth - d.localPosition.dx
+                  : d.localPosition.dx;
+              _backSwipeAllowed = fromStart <= _backSwipeBezelPx;
+            },
+            onHorizontalDragStart: (_) => _dragDx = 0,
+            onHorizontalDragUpdate: (d) {
+              if (!_backSwipeAllowed) return;
+              _dragDx += rtl ? -d.delta.dx : d.delta.dx;
+            },
+            onHorizontalDragEnd: (_) {
+              if (_backSwipeAllowed && _dragDx > 72) handleBack();
+              _resetDrag();
+            },
+            onHorizontalDragCancel: _resetDrag,
+            child: FolioFadeSlide(
+              key: ValueKey<SettingsTab?>(page),
+              beginOffset: Offset.zero,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: body,
             ),
           ),
         ),
-      ],
-    );
+      ),
+    ], max: true);
   }
 
   void _resetDrag() {

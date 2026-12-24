@@ -22,6 +22,28 @@ import '../chrome/tab_switcher_modal.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
 
+/// Shared boot-state gate used by both the main shell and Quick Ask.
+Widget buildFolioBootGate(FolioController ctrl, WidgetBuilder readyBuilder) =>
+    ListenableSelector<(BootState, String?)>(
+      listenable: ctrl.session,
+      selector: () => (
+        ctrl.bootState,
+        ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
+      ),
+      builder: (context, boot, _) => switch (boot.$1) {
+        BootState.loading => ColoredBox(
+          color: BistreTheme.of(context).bgCanvas,
+        ),
+        BootState.failed => BootFailedPage(
+          diagnosticKey: boot.$2,
+          diagnosticDetail: ctrl.lastDiagnosticDetail,
+          bootDataDir: ctrl.session.bootDataDir,
+          onRetry: () => unawaited(ctrl.retryBootstrap()),
+        ),
+        BootState.ready => readyBuilder(context),
+      },
+    );
+
 /// True when any shell modal overlay (palette, switcher, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
@@ -219,6 +241,15 @@ List<Widget> _buildDetailOverlays(
       key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
       controller: controller,
     ),
+  ...buildFolioDetailOverlays(controller, l10n),
+];
+
+/// Shared Turn Details and Attachment Viewer modal overlays hosted by both
+/// `FolioShellScreen` and `QuickAskScreen`.
+List<Widget> buildFolioDetailOverlays(
+  FolioController controller,
+  BistreLocalizationController l10n,
+) => <Widget>[
   if (controller.inspectingTurnNode case final inspected?)
     TurnDetailsModal(
       node: inspected,
@@ -228,6 +259,26 @@ List<Widget> _buildDetailOverlays(
   if (controller.previewingAttachment case final att?)
     _buildAttachmentViewerModal(controller, l10n, att),
 ];
+
+/// Leaf-scoped detail overlay host for surfaces (such as `QuickAskScreen`) that
+/// mount only `TurnDetailsModal` and `AttachmentViewerModal`.
+Widget buildFolioDetailOverlayLayer(FolioController controller) =>
+    ListenableSelector<Object>(
+      listenable: controller,
+      selector: () => (
+        controller.inspectingTurnNode,
+        controller.previewingAttachment,
+        controller.reduceMotionOverride,
+      ),
+      builder: (context, _, _) {
+        final overlays = buildFolioDetailOverlays(
+          controller,
+          BistreLocalizations.of(context),
+        );
+        if (overlays.isEmpty) return const SizedBox.shrink();
+        return Stack(fit: StackFit.expand, children: overlays);
+      },
+    );
 
 Widget _buildAttachmentViewerModal(
   FolioController ctrl,
@@ -321,14 +372,26 @@ VoidCallback attachShellQuickAskListeners(
     if (isMounted()) composerFocus.requestFocus();
   }
 
+  void onCaptureFromQuickAsk(QuickAskCapturePayload payload) {
+    if (!isMounted() || ctrl.disposed) return;
+    if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
+    for (final path in payload.attachmentPaths) {
+      ctrl.attachLocalFile(path);
+    }
+  }
+
   final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
     onQuickEntry,
   );
   final detachOpen = BistreQuickAskHost.attachOpenThreadFromQuickAskListener(
     onOpenThread,
   );
+  final detachCapture = BistreQuickAskHost.attachCaptureToMainListener(
+    onCaptureFromQuickAsk,
+  );
   return () {
     detachQuickEntry();
     detachOpen();
+    detachCapture();
   };
 }

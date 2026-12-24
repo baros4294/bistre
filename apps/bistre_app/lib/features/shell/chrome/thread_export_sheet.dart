@@ -104,46 +104,42 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     ).constrain(minHeight: 36),
   );
 
-  Widget _sec(String title, List<Widget> kids, [double gap = 8]) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: gap,
-    children: [InkText.caption(title, isHeader: true), ...kids],
-  );
+  Widget _sec(String title, List<Widget> kids, [double gap = 8]) =>
+      bistreColumn(
+        [InkText.caption(title, isHeader: true), ...kids],
+        spacing: gap,
+        max: true,
+      );
 
-  Widget _buildFooter(BistreLocalizationController l10n) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: BistreSpacing.s12,
-    children: [
-      const FolioDivider(),
-      Wrap(
-        alignment: WrapAlignment.end,
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        children: [
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
-            onPressed: widget.onClose,
-          ),
-          EngravedButton(
-            key: const ValueKey('thread_export_confirm'),
-            label: l10n.t(L10nKey.chatExportConfirm),
-            primary: true,
-            onPressed: () {
-              widget.onClose();
-              _format.run(
-                l10n,
-                widget.controller,
-                branchScope: _branchScope,
-                includeThinking: _includeThinking,
-                includeTools: _includeTools,
-              );
-            },
-          ),
-        ],
-      ),
-    ],
-  );
+  Widget _buildFooter(BistreLocalizationController l10n) => bistreColumn([
+    const FolioDivider(),
+    Wrap(
+      alignment: WrapAlignment.end,
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s8,
+      children: [
+        EngravedButton(
+          label: l10n.t(L10nKey.threadCancel),
+          onPressed: widget.onClose,
+        ),
+        EngravedButton(
+          key: const ValueKey('thread_export_confirm'),
+          label: l10n.t(L10nKey.chatExportConfirm),
+          primary: true,
+          onPressed: () {
+            widget.onClose();
+            _format.run(
+              l10n,
+              widget.controller,
+              branchScope: _branchScope,
+              includeThinking: _includeThinking,
+              includeTools: _includeTools,
+            );
+          },
+        ),
+      ],
+    ),
+  ], spacing: BistreSpacing.s12);
 
   Widget _formatSection(
     BistreThemeData t,
@@ -194,48 +190,43 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       footer: _buildFooter(l10n),
       child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: [
-            _formatSection(t, l10n, stacked),
-            _sec(l10n.t(L10nKey.chatExportBranchScope), [
-              BistreSegmentedControl<String>(
-                expand: true,
-                semanticsLabel: l10n.t(L10nKey.chatExportBranchScope),
-                selected: _branchScope,
-                onSelected: (v) => setState(() => _branchScope = v),
-                options: [
-                  BistreSegmentedOption(
-                    value: 'active_branch',
-                    label: l10n.t(L10nKey.chatExportScopeActive),
-                  ),
-                  BistreSegmentedOption(
-                    value: 'all_branches',
-                    label: l10n.t(L10nKey.chatExportScopeAll),
-                  ),
-                ],
-              ),
-            ]),
-            _sec(l10n.t(L10nKey.chatExportContent), [
-              _checkRow(
-                t,
-                'export_include_thinking',
-                l10n.t(L10nKey.chatExportIncludeThinking),
-                _includeThinking,
-                () => setState(() => _includeThinking = !_includeThinking),
-              ),
-              _checkRow(
-                t,
-                'export_include_tools',
-                l10n.t(L10nKey.chatExportIncludeTools),
-                _includeTools,
-                () => setState(() => _includeTools = !_includeTools),
-              ),
-            ], BistreSpacing.s4),
-          ],
-        ),
+        child: bistreColumn([
+          _formatSection(t, l10n, stacked),
+          _sec(l10n.t(L10nKey.chatExportBranchScope), [
+            BistreSegmentedControl<String>(
+              expand: true,
+              semanticsLabel: l10n.t(L10nKey.chatExportBranchScope),
+              selected: _branchScope,
+              onSelected: (v) => setState(() => _branchScope = v),
+              options: [
+                BistreSegmentedOption(
+                  value: 'active_branch',
+                  label: l10n.t(L10nKey.chatExportScopeActive),
+                ),
+                BistreSegmentedOption(
+                  value: 'all_branches',
+                  label: l10n.t(L10nKey.chatExportScopeAll),
+                ),
+              ],
+            ),
+          ]),
+          _sec(l10n.t(L10nKey.chatExportContent), [
+            _checkRow(
+              t,
+              'export_include_thinking',
+              l10n.t(L10nKey.chatExportIncludeThinking),
+              _includeThinking,
+              () => setState(() => _includeThinking = !_includeThinking),
+            ),
+            _checkRow(
+              t,
+              'export_include_tools',
+              l10n.t(L10nKey.chatExportIncludeTools),
+              _includeTools,
+              () => setState(() => _includeTools = !_includeTools),
+            ),
+          ], BistreSpacing.s4),
+        ], spacing: BistreSpacing.s16),
       ),
     );
   }

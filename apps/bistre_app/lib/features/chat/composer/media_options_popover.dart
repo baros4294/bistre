@@ -125,12 +125,8 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   List<T> _orDefault<T>(List<T> values, List<T> fallback) =>
       values.isNotEmpty ? values : fallback;
 
-  Widget _col(List<Widget> children, {double spacing = 0}) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: spacing,
-    children: children,
-  );
+  Widget _col(List<Widget> children, {double spacing = 0}) =>
+      bistreColumn(children, spacing: spacing);
 
   @override
   Widget build(BuildContext context) {

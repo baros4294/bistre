@@ -276,18 +276,15 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       return built;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < blocks.length; i++) ...[
-          if (i > 0)
-            SizedBox(
-              height: _gapBetween(blocks[i - 1], blocks[i], codeGap, bodyGap),
-            ),
-          resolveBlock(i),
-        ],
+    return bistreColumn([
+      for (var i = 0; i < blocks.length; i++) ...[
+        if (i > 0)
+          SizedBox(
+            height: _gapBetween(blocks[i - 1], blocks[i], codeGap, bodyGap),
+          ),
+        resolveBlock(i),
       ],
-    );
+    ], max: true);
   }
 
   double _gapBetween(
@@ -481,31 +478,24 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         border: BorderDirectional(start: BorderSide(color: accent, width: 2.5)),
       ),
       child: BistreSpacing.steb(BistreSpacing.s12, 8, BistreSpacing.s12, 8).pad(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (calloutLabel != null && calloutIcon != null) ...[
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  BistreIcon(calloutIcon, size: 14, color: accent),
-                  InkText.label(calloutLabel, color: accent).flexible,
-                ],
-              ),
-              if (quote.blocks.isNotEmpty) const SizedBox(height: 6),
-            ],
-            if (quote.blocks.isNotEmpty)
-              _buildBlockColumn(
-                context,
-                theme,
-                quote.blocks,
-                inQuote: true,
-                listDepth: listDepth,
-                tight: true,
-              ),
+        bistreColumn([
+          if (calloutLabel != null && calloutIcon != null) ...[
+            bistreRow([
+              BistreIcon(calloutIcon, size: 14, color: accent),
+              InkText.label(calloutLabel, color: accent).flexible,
+            ], spacing: 6),
+            if (quote.blocks.isNotEmpty) const SizedBox(height: 6),
           ],
-        ),
+          if (quote.blocks.isNotEmpty)
+            _buildBlockColumn(
+              context,
+              theme,
+              quote.blocks,
+              inQuote: true,
+              listDepth: listDepth,
+              tight: true,
+            ),
+        ], max: true),
       ),
     );
   }
@@ -526,10 +516,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       _ => '▪',
     };
     return BistreSpacing.only(s: listDepth == 0 ? 4 : 16).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: itemGap,
-        children: [
+      bistreColumn(
+        [
           for (final item in list.items)
             _buildListItem(
               context,
@@ -542,6 +530,8 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               tight: list.tight,
             ),
         ],
+        spacing: itemGap,
+        max: true,
       ),
     );
   }

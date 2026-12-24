@@ -179,6 +179,7 @@ static gboolean copy_picture(FlValue* args) {
 }
 
 static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data);
+static gboolean send_to_main_from_quick_ask_cb(FlValue* payload, gpointer data);
 
 // Calls from Dart on `bistre/desktop_host`; `user_data` is `MyApplication`.
 static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
@@ -233,7 +234,7 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     if (self->quick_ask == nullptr) {
       self->quick_ask = quick_ask_linux_create(
           GTK_APPLICATION(self), self->dart_entrypoint_arguments,
-          open_in_main_from_quick_ask_cb, self);
+          open_in_main_from_quick_ask_cb, send_to_main_from_quick_ask_cb, self);
     }
     quick_ask_linux_show(self->quick_ask, token);
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
@@ -428,6 +429,16 @@ static gboolean has_quick_ask_arg(char** args) {
 
 static void create_main_window(MyApplication* self);
 
+static gboolean send_to_main_from_quick_ask_cb(FlValue* payload, gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  if (self == nullptr || self->host_channel == nullptr || payload == nullptr) {
+    return FALSE;
+  }
+  fl_method_channel_invoke_method(self->host_channel, "onCaptureFromQuickAsk",
+                                  payload, nullptr, nullptr, nullptr);
+  return TRUE;
+}
+
 static void open_in_main_from_quick_ask_cb(const gchar* thread_id, gpointer data) {
   MyApplication* self = MY_APPLICATION(data);
   if (self == nullptr) return;
@@ -458,7 +469,7 @@ static void my_application_activate(GApplication* application) {
     if (self->quick_ask == nullptr) {
       self->quick_ask = quick_ask_linux_create(
           GTK_APPLICATION(self), self->dart_entrypoint_arguments,
-          open_in_main_from_quick_ask_cb, self);
+          open_in_main_from_quick_ask_cb, send_to_main_from_quick_ask_cb, self);
     }
     quick_ask_linux_show(self->quick_ask, g_getenv("XDG_ACTIVATION_TOKEN"));
     return;

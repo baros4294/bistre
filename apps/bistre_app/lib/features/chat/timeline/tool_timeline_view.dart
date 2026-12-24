@@ -287,68 +287,62 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           widget.maxHeight,
           itemCount * rowExtent + 16.0,
         );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (canSplit)
-              BistreSpacing.only(b: 6)
-                  .pad(
-                    EngravedButton(
-                      label: split
-                          ? l10n.t(L10nKey.toolDiffUnified)
-                          : l10n.t(L10nKey.toolDiffSplit),
-                      compact: true,
-                      onPressed: () => setState(() => _split = !split),
-                    ),
-                  )
-                  .align(AlignmentDirectional.centerEnd),
-            SizedBox(
-              height: viewportHeight,
-              child: bistrePanel(
-                theme.bgCanvas,
-                radius: BistreRadius.control,
-                border: theme.borderHairline,
-                // Diffs are source code: always left-to-right, even in RTL chats.
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: !split && widget.horizontalScroll
-                      ? SingleChildScrollView(
-                          child: FocusableHorizontalScroller(
-                            fadeColor: theme.bgCanvas,
-                            padding: const EdgeInsetsDirectional.all(8),
-                            borderRadius: BistreRadius.control,
-                            child: IntrinsicWidth(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (final line in unifiedLines)
-                                    _diffLine(line, theme, unwrapped: true),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
+        return bistreColumn([
+          if (canSplit)
+            BistreSpacing.only(b: 6)
+                .pad(
+                  EngravedButton(
+                    label: split
+                        ? l10n.t(L10nKey.toolDiffUnified)
+                        : l10n.t(L10nKey.toolDiffSplit),
+                    compact: true,
+                    onPressed: () => setState(() => _split = !split),
+                  ),
+                )
+                .align(AlignmentDirectional.centerEnd),
+          SizedBox(
+            height: viewportHeight,
+            child: bistrePanel(
+              theme.bgCanvas,
+              radius: BistreRadius.control,
+              border: theme.borderHairline,
+              // Diffs are source code: always left-to-right, even in RTL chats.
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: !split && widget.horizontalScroll
+                    ? SingleChildScrollView(
+                        child: FocusableHorizontalScroller(
+                          fadeColor: theme.bgCanvas,
                           padding: const EdgeInsetsDirectional.all(8),
-                          itemExtent: rowExtent,
-                          addAutomaticKeepAlives: false,
-                          addRepaintBoundaries: false,
-                          itemCount: itemCount,
-                          itemBuilder: (_, index) {
-                            if (split) {
-                              final row = splitRows[index];
-                              return row.header
-                                  ? _diffLine(row.left ?? '', theme)
-                                  : _splitDiffRowView(row, theme);
-                            }
-                            return _diffLine(unifiedLines[index], theme);
-                          },
+                          borderRadius: BistreRadius.control,
+                          child: IntrinsicWidth(
+                            child: bistreColumn([
+                              for (final line in unifiedLines)
+                                _diffLine(line, theme, unwrapped: true),
+                            ], max: true),
+                          ),
                         ),
-                ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsetsDirectional.all(8),
+                        itemExtent: rowExtent,
+                        addAutomaticKeepAlives: false,
+                        addRepaintBoundaries: false,
+                        itemCount: itemCount,
+                        itemBuilder: (_, index) {
+                          if (split) {
+                            final row = splitRows[index];
+                            return row.header
+                                ? _diffLine(row.left ?? '', theme)
+                                : _splitDiffRowView(row, theme);
+                          }
+                          return _diffLine(unifiedLines[index], theme);
+                        },
+                      ),
               ),
             ),
-          ],
-        );
+          ),
+        ], max: true);
       },
     );
   }

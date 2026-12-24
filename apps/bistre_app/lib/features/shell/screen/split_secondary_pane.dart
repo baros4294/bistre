@@ -207,10 +207,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
     return (const EdgeInsetsDirectional.only(bottom: 10)).pad(
       FolioSurface(
         tone: isUser ? FolioTone.canvas : FolioTone.elevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
+        child: bistreColumn(
+          [
             InkText.caption(
               isUser
                   ? l10n.t(L10nKey.shellRoleUser)
@@ -219,6 +217,8 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
             ),
             body,
           ],
+          spacing: 4,
+          max: true,
         ),
       ),
     );
@@ -234,46 +234,42 @@ class _SplitSecondaryPaneState extends State<SplitSecondaryPane> {
 
     return ColoredBox(
       color: theme.bgCanvas,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(theme, l10n, ctrl, thread),
-          const FolioDivider(),
-          (_nodes.isEmpty
-                  ? InkText.compact(
-                      l10n.t(L10nKey.chatEmptyIntro),
-                      color: theme.inkMuted,
-                    ).centered
-                  : LayoutBuilder(
-                      builder: (context, constraints) => CodeWrapScope(
-                        wrapByDefault: ctrl.codeWrapFor(
-                          constraints.maxWidth,
-                          textScale: textScaleOf(context),
-                        ),
-                        overrides: _codeWrapOverrides,
-                        child: BistreSelectableRegion(
-                          onQuoteSelection: widget.onQuoteSelection,
-                          child: ScrollEdgeFade(
-                            fadeColor: theme.bgCanvas,
-                            child: ListView.builder(
-                              padding: const EdgeInsetsDirectional.all(16),
-                              itemCount: _nodes.length,
-                              itemBuilder: (context, index) =>
-                                  _buildMessageCard(
-                                    context,
-                                    theme,
-                                    l10n,
-                                    ctrl,
-                                    _nodes[index],
-                                  ),
+      child: bistreColumn([
+        _buildHeader(theme, l10n, ctrl, thread),
+        const FolioDivider(),
+        (_nodes.isEmpty
+                ? InkText.compact(
+                    l10n.t(L10nKey.chatEmptyIntro),
+                    color: theme.inkMuted,
+                  ).centered
+                : LayoutBuilder(
+                    builder: (context, constraints) => CodeWrapScope(
+                      wrapByDefault: ctrl.codeWrapFor(
+                        constraints.maxWidth,
+                        textScale: textScaleOf(context),
+                      ),
+                      overrides: _codeWrapOverrides,
+                      child: BistreSelectableRegion(
+                        onQuoteSelection: widget.onQuoteSelection,
+                        child: ScrollEdgeFade(
+                          fadeColor: theme.bgCanvas,
+                          child: ListView.builder(
+                            padding: const EdgeInsetsDirectional.all(16),
+                            itemCount: _nodes.length,
+                            itemBuilder: (context, index) => _buildMessageCard(
+                              context,
+                              theme,
+                              l10n,
+                              ctrl,
+                              _nodes[index],
                             ),
                           ),
                         ),
                       ),
-                    ))
-              .exp,
-        ],
-      ),
+                    ),
+                  ))
+            .exp,
+      ], max: true),
     );
   }
 }

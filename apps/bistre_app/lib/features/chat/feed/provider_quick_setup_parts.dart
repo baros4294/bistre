@@ -51,10 +51,8 @@ Widget buildQuickSetupPresetSelector(
   required List<EngineProviderPreset> presets,
   required String? activeSlug,
   required ValueChanged<EngineProviderPreset> onSelected,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  spacing: BistreSpacing.s8,
-  children: [
+}) => bistreColumn(
+  [
     InkText.caption(
       l10n.t(L10nKey.providerSetupServerPreset),
       color: theme.inkMuted,
@@ -75,6 +73,8 @@ Widget buildQuickSetupPresetSelector(
       ],
     ),
   ],
+  spacing: BistreSpacing.s8,
+  max: true,
 );
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard].

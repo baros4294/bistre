@@ -102,54 +102,46 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       onClose: widget.onClose,
       maxWidth: 720,
       maxHeight: 620,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          BistreLiveStatus.beside(
-            announcement: err,
-            child: const FolioDivider(),
+      child: bistreColumn([
+        BistreLiveStatus.beside(announcement: err, child: const FolioDivider()),
+        ScrollEdgeFade.singleChild(
+          fadeColor: t.bgElevated,
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+          child: bistreColumn(
+            [
+              _metaBlock(t, l, files),
+              if (diff.isEmpty)
+                InkText.compact(
+                  l.t(L10nKey.subagentConflictNoDiff),
+                  color: t.inkMuted,
+                )
+              else
+                ToolDiffViewer(
+                  diffText: diff,
+                  callId: 'wt_${widget.details.subRunId}',
+                  maxHeight: 340,
+                  horizontalScroll: true,
+                ),
+            ],
+            spacing: 12,
+            max: true,
           ),
-          ScrollEdgeFade.singleChild(
-            fadeColor: t.bgElevated,
-            padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                _metaBlock(t, l, files),
-                if (diff.isEmpty)
-                  InkText.compact(
-                    l.t(L10nKey.subagentConflictNoDiff),
-                    color: t.inkMuted,
-                  )
-                else
-                  ToolDiffViewer(
-                    diffText: diff,
-                    callId: 'wt_${widget.details.subRunId}',
-                    maxHeight: 340,
-                    horizontalScroll: true,
-                  ),
-              ],
-            ),
-          ).flexible,
-          if (err.isNotEmpty)
-            SubagentInlineErrorBanner(
-              message: err,
-              busy: _busy,
-              announce: false,
-              onRetry: _retryAction == null ? null : () => _act(_retryAction!),
-            ),
-          if (_busy)
-            FolioProgressBar(
-              progress: null,
-              semanticsLabel: l.t(L10nKey.asyncPanelLoading),
-            ),
-          const FolioDivider(),
-          _actionsBar(l),
-        ],
-      ),
+        ).flexible,
+        if (err.isNotEmpty)
+          SubagentInlineErrorBanner(
+            message: err,
+            busy: _busy,
+            announce: false,
+            onRetry: _retryAction == null ? null : () => _act(_retryAction!),
+          ),
+        if (_busy)
+          FolioProgressBar(
+            progress: null,
+            semanticsLabel: l.t(L10nKey.asyncPanelLoading),
+          ),
+        const FolioDivider(),
+        _actionsBar(l),
+      ], spacing: 10),
     );
   }
 

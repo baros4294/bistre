@@ -241,10 +241,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           controller: subTabScroll,
           padding: settingsPagePadding(context, top: 22, bottom: 32),
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s16,
-              children: [
+            bistreColumn(
+              [
                 buildSettingsSubTabBar<AgentSubTab>(
                   context,
                   keyPrefix: 'agent',
@@ -261,6 +259,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     embedded: true,
                   ),
               ],
+              spacing: BistreSpacing.s16,
+              max: true,
             ),
           ],
         ),
@@ -481,87 +481,84 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     ? L10nKey.placeholderServerUrl
                     : L10nKey.placeholderMcpCommand,
               );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+              return bistreColumn([
+                Row(
+                  spacing: 8,
+                  children: [
+                    const BistreIcon.accent(BistreUiIcon.server),
+                    SettingsPageHeader(
+                      title: tr(L10nKey.settingsAgentMcpTitle),
+                      role: InkTextRole.titleMedium,
+                    ).exp,
+                    if (!narrow)
+                      Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (servers.isNotEmpty) ...[
+                  for (final srv in servers) ...[
+                    McpServerRow(
+                      controller: ctrl,
+                      server: srv,
+                      report: _mcpOutcomes[srv.id]?.report,
+                      failure: _mcpOutcomes[srv.id]?.failure,
+                      onDiscover: _discoveringIdBusy
+                          ? null
+                          : () => unawaited(_discoverServer(srv)),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  const SizedBox(height: 6),
+                ],
+                BistreSegmentedControl<String>(
+                  semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
+                  selected: _mcpTransport,
+                  onSelected: (v) => setState(() {
+                    _mcpTransport = v;
+                    _mcpErrors[0] = _mcpErrors[1] = null;
+                  }),
+                  options: settingsSegmentedOptions(_l, const [
+                    ('http', L10nKey.settingsAgentTransportHttp),
+                    ('stdio', L10nKey.settingsAgentTransportStdio),
+                  ]),
+                ).align(AlignmentDirectional.centerStart),
+                if (narrow) ...[
+                  const SizedBox(height: 8),
+                  BistreActionBar(secondary: secondary),
+                ],
+                const SizedBox(height: 12),
+                if (narrow) ...[
+                  nameF,
+                  const SizedBox(height: 8),
+                  targetF,
+                ] else
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 8,
                     children: [
-                      const BistreIcon.accent(BistreUiIcon.server),
-                      SettingsPageHeader(
-                        title: tr(L10nKey.settingsAgentMcpTitle),
-                        role: InkTextRole.titleMedium,
-                      ).exp,
-                      if (!narrow)
-                        Wrap(spacing: 6, runSpacing: 6, children: secondary),
+                      Expanded(flex: 2, child: nameF),
+                      Expanded(flex: 3, child: targetF),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  if (servers.isNotEmpty) ...[
-                    for (final srv in servers) ...[
-                      McpServerRow(
-                        controller: ctrl,
-                        server: srv,
-                        report: _mcpOutcomes[srv.id]?.report,
-                        failure: _mcpOutcomes[srv.id]?.failure,
-                        onDiscover: _discoveringIdBusy
-                            ? null
-                            : () => unawaited(_discoverServer(srv)),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    const SizedBox(height: 6),
-                  ],
-                  BistreSegmentedControl<String>(
-                    semanticsLabel: tr(L10nKey.settingsAgentMcpTransport),
-                    selected: _mcpTransport,
-                    onSelected: (v) => setState(() {
-                      _mcpTransport = v;
-                      _mcpErrors[0] = _mcpErrors[1] = null;
-                    }),
-                    options: settingsSegmentedOptions(_l, const [
-                      ('http', L10nKey.settingsAgentTransportHttp),
-                      ('stdio', L10nKey.settingsAgentTransportStdio),
-                    ]),
-                  ).align(AlignmentDirectional.centerStart),
-                  if (narrow) ...[
-                    const SizedBox(height: 8),
-                    BistreActionBar(secondary: secondary),
-                  ],
-                  const SizedBox(height: 12),
-                  if (narrow) ...[
-                    nameF,
-                    const SizedBox(height: 8),
-                    targetF,
-                  ] else
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: [
-                        Expanded(flex: 2, child: nameF),
-                        Expanded(flex: 3, child: targetF),
-                      ],
-                    ),
-                  const SizedBox(height: 10),
-                  EngravedButton(
-                    label: tr(L10nKey.settingsAgentMcpAdd),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => unawaited(_addMcpServer()),
-                  ).align(AlignmentDirectional.centerEnd),
-                  DisclosureReveal(
-                    open: _registryOpen,
-                    childBuilder: (_) =>
-                        const EdgeInsetsDirectional.only(top: 12).pad(
-                          BistreSettingAnchor(
-                            anchorKey: 'agent.mcp.registry',
-                            borderRadius: BistreRadius.control,
-                            child: McpRegistryBrowser(controller: ctrl),
-                          ),
+                const SizedBox(height: 10),
+                EngravedButton(
+                  label: tr(L10nKey.settingsAgentMcpAdd),
+                  primary: true,
+                  compact: true,
+                  onPressed: () => unawaited(_addMcpServer()),
+                ).align(AlignmentDirectional.centerEnd),
+                DisclosureReveal(
+                  open: _registryOpen,
+                  childBuilder: (_) =>
+                      const EdgeInsetsDirectional.only(top: 12).pad(
+                        BistreSettingAnchor(
+                          anchorKey: 'agent.mcp.registry',
+                          borderRadius: BistreRadius.control,
+                          child: McpRegistryBrowser(controller: ctrl),
                         ),
-                  ),
-                ],
-              );
+                      ),
+                ),
+              ], max: true);
             },
           ),
         ),

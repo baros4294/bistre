@@ -70,10 +70,8 @@ Widget buildProjectFolderRow({
   anchorKey: 'projects.folder',
   label: l10n.t(L10nKey.settingsProjectsFolder),
   description: l10n.t(L10nKey.settingsProjectsFolderHint),
-  bottom: Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: BistreSpacing.s8,
-    children: [
+  bottom: bistreColumn(
+    [
       if (folder.isNotEmpty)
         OwnDirection(
           text: folder,
@@ -103,5 +101,7 @@ Widget buildProjectFolderRow({
         ],
       ),
     ],
+    spacing: BistreSpacing.s8,
+    max: true,
   ),
 );

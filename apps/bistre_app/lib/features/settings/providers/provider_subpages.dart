@@ -299,10 +299,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         title: l10n.t(L10nKey.chatReasoningEffort),
         children: [
           BistreSpacing.xy(BistreSpacing.s16, 14).pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 6,
-              children: [
+            bistreColumn(
+              [
                 if (isExplicitThinkingValue(_cfg.defaultThinkingEffort))
                   InkText.caption(
                     thinkingDisplayLabel(l10n, _cfg.defaultThinkingEffort),
@@ -316,6 +314,8 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
                       _patch(_cfg.copyWith(defaultThinkingEffort: effort)),
                 ),
               ],
+              spacing: 6,
+              max: true,
             ),
           ),
           SettingsInputRow(
@@ -352,29 +352,23 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       ),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsSubpageHeader(onBack: widget.onBack, title: pageTitle),
-        if (!loaded) ...[
-          const SizedBox(height: BistreSpacing.s12),
-          BistreStatusNote(
-            label: l10n.t(L10nKey.settingsProviderLoadingAdvanced),
-          ),
-        ],
-        const SizedBox(height: BistreSpacing.s16),
-        IgnorePointer(
-          ignoring: !loaded,
-          child: ExcludeFocus(
-            excluding: !loaded,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: sections,
-            ),
-          ),
+    return bistreColumn([
+      SettingsSubpageHeader(onBack: widget.onBack, title: pageTitle),
+      if (!loaded) ...[
+        const SizedBox(height: BistreSpacing.s12),
+        BistreStatusNote(
+          label: l10n.t(L10nKey.settingsProviderLoadingAdvanced),
         ),
       ],
-    );
+      const SizedBox(height: BistreSpacing.s16),
+      IgnorePointer(
+        ignoring: !loaded,
+        child: ExcludeFocus(
+          excluding: !loaded,
+          child: bistreColumn(sections, max: true),
+        ),
+      ),
+    ], max: true);
   }
 }
 
@@ -577,10 +571,8 @@ class _ProviderModelConfigSubpageState
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s16,
-      children: [
+    return bistreColumn(
+      [
         SettingsSubpageHeader(
           onBack: widget.onBack,
           title: widget.modelId,
@@ -637,6 +629,8 @@ class _ProviderModelConfigSubpageState
           ],
         ),
       ],
+      spacing: BistreSpacing.s16,
+      max: true,
     );
   }
 }

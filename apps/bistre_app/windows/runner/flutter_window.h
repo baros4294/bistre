@@ -118,6 +118,7 @@ class FlutterWindow : public Win32Window {
   void RestoreFromTray();
   void ShowQuickAskWindow();
   void OpenFromQuickAsk(const std::string& thread_id);
+  bool SendToMainFromQuickAsk(const flutter::EncodableMap& payload);
   struct PlayChunk {
     WAVEHDR hdr{};
     std::vector<uint8_t> pcm;

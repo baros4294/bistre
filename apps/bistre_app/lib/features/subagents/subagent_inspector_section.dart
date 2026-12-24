@@ -52,10 +52,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
     return SubagentOverlayHost(
       controller: widget.controller,
       child: Builder(
-        builder: (ctx) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
+        builder: (ctx) => bistreColumn(
+          [
             if (widget.showHeader)
               BistrePanelHeader(
                 title: l10n.t(L10nKey.subagentTitle),
@@ -69,6 +67,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
             else
               for (final node in tree) ...subtree(ctx, node),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );
@@ -89,10 +89,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
       subagentSurfaceBox(
         t,
         padding: BistreSpacing.xy(10, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
+        child: bistreColumn(
+          [
             Row(
               spacing: 8,
               children: [
@@ -129,6 +127,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
               ),
             ),
           ],
+          spacing: 4,
+          max: true,
         ),
       ),
     );
@@ -155,10 +155,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
         : costStr;
     final p0 = r.partialThinkingBuffer.trim();
     final preview = p0.isNotEmpty ? p0 : r.partialTextBuffer.trim();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
-      children: [
+    return bistreColumn(
+      [
         if (preview.isNotEmpty)
           InkText.compact(
             preview,
@@ -181,6 +179,8 @@ class _SubagentInspectorSectionState extends State<SubagentInspectorSection>
           ],
         ),
       ],
+      spacing: 4,
+      max: true,
     );
   }
 }

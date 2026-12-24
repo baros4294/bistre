@@ -16,10 +16,8 @@ Widget buildContextNotSentSkillsSection(
       .toList();
   if (skipped.isEmpty) return const SizedBox.shrink();
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
+  return bistreColumn(
+    [
       const SizedBox.shrink(),
       const FolioDivider(),
       InkText.caption(
@@ -46,5 +44,7 @@ Widget buildContextNotSentSkillsSection(
           ],
         ),
     ],
+    spacing: 6,
+    max: true,
   );
 }

@@ -42,11 +42,7 @@ Widget _mcpTokenRow(
           ),
           control: trailing == null
               ? tok
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 8,
-                  children: [tok, trailing],
-                ),
+              : bistreRow([tok, trailing], spacing: 8),
         ),
       );
 }
@@ -79,38 +75,35 @@ Widget buildContextMcpPage(
     ),
     ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final srv in breakdown.mcp) ...[
-            _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
-            for (final t in srv.tools)
-              _mcpTokenRow(
-                theme,
-                l10n,
-                t.deferred
-                    ? l10n.t(L10nKey.chatContextToolOnDemand, {'name': t.name})
-                    : t.name,
-                t.tokens,
-                muted: t.deferred || t.disabled,
-                trailing: onToggleTool == null
-                    ? null
-                    : BistreSwitch(
-                        key: ValueKey(
-                          'context_mcp_toggle_${srv.serverId}_${t.name}',
-                        ),
-                        value: !t.disabled,
-                        semanticsLabel: t.name,
-                        onChanged: (on) =>
-                            unawaited(onToggleTool(srv.serverId, t.name, on)),
+      child: bistreColumn([
+        for (final srv in breakdown.mcp) ...[
+          _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
+          for (final t in srv.tools)
+            _mcpTokenRow(
+              theme,
+              l10n,
+              t.deferred
+                  ? l10n.t(L10nKey.chatContextToolOnDemand, {'name': t.name})
+                  : t.name,
+              t.tokens,
+              muted: t.deferred || t.disabled,
+              trailing: onToggleTool == null
+                  ? null
+                  : BistreSwitch(
+                      key: ValueKey(
+                        'context_mcp_toggle_${srv.serverId}_${t.name}',
                       ),
-              ),
-          ],
-          if (breakdown.mcpTruncated)
-            BistreSpacing.only(t: 6)
-                .pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
+                      value: !t.disabled,
+                      semanticsLabel: t.name,
+                      onChanged: (on) =>
+                          unawaited(onToggleTool(srv.serverId, t.name, on)),
+                    ),
+            ),
         ],
-      ),
+        if (breakdown.mcpTruncated)
+          BistreSpacing.only(t: 6)
+              .pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
+      ], max: true),
     ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
   ], spacing: BistreSpacing.s8);
 }

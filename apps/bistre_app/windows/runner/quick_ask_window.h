@@ -18,8 +18,10 @@
 // the main FlutterWindow's position, z-order, or tray state.
 class QuickAskWindow : public Win32Window {
  public:
-  QuickAskWindow(const flutter::DartProject& base_project,
-                 std::function<void(const std::string& thread_id)> on_open_in_main);
+  QuickAskWindow(
+      const flutter::DartProject& base_project,
+      std::function<void(const std::string& thread_id)> on_open_in_main,
+      std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main);
   ~QuickAskWindow() override;
 
   // Brings the floating mini-window to the foreground (always-on-top) with keyboard focus.
@@ -44,6 +46,7 @@ class QuickAskWindow : public Win32Window {
 
   flutter::DartProject project_;
   std::function<void(const std::string& thread_id)> on_open_in_main_;
+  std::function<bool(const flutter::EncodableMap& payload)> on_send_to_main_;
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   HWND file_drop_hwnd_ = nullptr;

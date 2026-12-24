@@ -124,10 +124,8 @@ Widget _buildMathExpr(
   List<MathNode> nodes,
   TextStyle style,
   Color hairlineColor,
-) => Row(
-  mainAxisSize: MainAxisSize.min,
-  children: [for (final n in nodes) _buildMathNode(n, style, hairlineColor)],
-);
+) =>
+    bistreRow([for (final n in nodes) _buildMathNode(n, style, hairlineColor)]);
 
 Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
   final rawFontSize = style.fontSize ?? 16.0;
@@ -153,66 +151,54 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
         denominator: child(den, 0.84),
       ),
     ),
-    MathSqrtNode(:final body) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        glyph('√', 1.08),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
-          ),
-          child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
+    MathSqrtNode(:final body) => bistreRow([
+      glyph('√', 1.08),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
         ),
-      ],
-    ),
-    MathScriptNode(:final base, :final sup, :final sub) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildMathNode(base, style, hairlineColor),
+        child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
+      ),
+    ]),
+    MathScriptNode(:final base, :final sup, :final sub) => bistreRow([
+      _buildMathNode(base, style, hairlineColor),
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (sup != null)
+            Transform.translate(
+              offset: Offset(0, -fontSize * 0.18),
+              child: child(sup, 0.68),
+            ),
+          if (sub != null)
+            Transform.translate(
+              offset: Offset(0, fontSize * 0.14),
+              child: child(sub, 0.68),
+            ),
+        ],
+      ),
+    ]),
+    MathMatrixNode(:final rows) => bistreRow([
+      glyph('[', 1.45),
+      BistreSpacing.sym(4).pad(
         Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (sup != null)
-              Transform.translate(
-                offset: Offset(0, -fontSize * 0.18),
-                child: child(sup, 0.68),
-              ),
-            if (sub != null)
-              Transform.translate(
-                offset: Offset(0, fontSize * 0.14),
-                child: child(sub, 0.68),
+            for (final row in rows)
+              BistreSpacing.symV(2).pad(
+                bistreRow([
+                  for (var c = 0; c < row.length; c++) ...[
+                    if (c > 0) const SizedBox(width: 12),
+                    child(row[c], 0.92),
+                  ],
+                ]),
               ),
           ],
         ),
-      ],
-    ),
-    MathMatrixNode(:final rows) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        glyph('[', 1.45),
-        BistreSpacing.sym(4).pad(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final row in rows)
-                BistreSpacing.symV(2).pad(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var c = 0; c < row.length; c++) ...[
-                        if (c > 0) const SizedBox(width: 12),
-                        child(row[c], 0.92),
-                      ],
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        glyph(']', 1.45),
-      ],
-    ),
+      ),
+      glyph(']', 1.45),
+    ]),
   };
 }
 

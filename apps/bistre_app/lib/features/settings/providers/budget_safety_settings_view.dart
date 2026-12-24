@@ -162,10 +162,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       child: SingleChildScrollView(
         controller: _scrollCtrl,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s24,
-          children: [
+        child: bistreColumn(
+          [
             BudgetTodaySpendCard(
               spendBadgeLabel: spendBadgeLabel,
               isUnlimited: isUnlimited,
@@ -212,10 +210,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   BistreSettingRow(
                     anchorKey: 'trust.custom_amount',
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    bottom: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 10,
-                      children: [
+                    bottom: bistreColumn(
+                      [
                         _buildDailyLimitInput(context, l10n),
                         Wrap(
                           spacing: 6,
@@ -251,6 +247,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                           ],
                         ),
                       ],
+                      spacing: 10,
+                      max: true,
                     ),
                   ),
               ],
@@ -332,6 +330,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               ],
             ),
           ],
+          spacing: BistreSpacing.s24,
+          max: true,
         ),
       ),
     );

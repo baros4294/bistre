@@ -48,18 +48,14 @@ class AccentSwatchPill extends StatelessWidget {
           selectedBorderColor: swatch,
           checkColor: theme.inkPrimary,
           padding: BistreSpacing.steb(10, 6, 10, 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 7,
-            children: [
-              bistreDot(swatch, 12),
-              InkText.caption(
-                label,
-                singleLine: true,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-              ).flexible,
-            ],
-          ),
+          child: bistreRow([
+            bistreDot(swatch, 12),
+            InkText.caption(
+              label,
+              singleLine: true,
+              color: selected ? theme.inkPrimary : theme.inkSecondary,
+            ).flexible,
+          ], spacing: 7),
         ),
       ),
     );
@@ -131,10 +127,8 @@ Widget buildAppearanceFontPickerList(
             .where((f) => f.familyName.toLowerCase().contains(filter))
             .toList(growable: false);
   final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
+  return bistreColumn(
+    [
       SettingsInputActionBar(
         controller: filterCtrl,
         focusNode: filterFocus,
@@ -191,6 +185,8 @@ Widget buildAppearanceFontPickerList(
         ),
       ),
     ],
+    spacing: 8,
+    max: true,
   );
 }
 
@@ -348,19 +344,15 @@ Widget appearanceSliderSettingRow({
 }) => BistreSettingRow(
   anchorKey: anchorKey,
   label: label,
-  trailing: Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 8,
-    children: [
-      InkText.caption(valueText, color: theme.inkSecondary),
-      if (onReset != null)
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAppearanceFontReset),
-          compact: true,
-          onPressed: onReset,
-        ),
-    ],
-  ),
+  trailing: bistreRow([
+    InkText.caption(valueText, color: theme.inkSecondary),
+    if (onReset != null)
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsAppearanceFontReset),
+        compact: true,
+        onPressed: onReset,
+      ),
+  ], spacing: 8),
   bottom: BistreSlider(
     value: value,
     min: min,

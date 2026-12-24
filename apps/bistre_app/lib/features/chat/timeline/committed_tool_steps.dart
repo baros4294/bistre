@@ -283,11 +283,7 @@ Future<void> approvePlanRun(
 Widget _standaloneCard(List<Widget> children) => BistreSpacing.only(b: 12).pad(
   FolioSurface(
     tone: FolioTone.elevated,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: children,
-    ),
+    child: bistreColumn(children, spacing: 8, max: true),
   ),
 );
 

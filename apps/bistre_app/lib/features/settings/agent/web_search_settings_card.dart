@@ -124,17 +124,13 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
           spacing: 10,
           children: [
             LabelControlLayout(
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.globe),
-                  SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsAgentWebSearch),
-                    role: InkTextRole.titleMedium,
-                  ).flexible,
-                ],
-              ),
+              label: bistreRow([
+                const BistreIcon.accent(BistreUiIcon.globe),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsAgentWebSearch),
+                  role: InkTextRole.titleMedium,
+                ).flexible,
+              ], spacing: 8),
               control: BistreDropdown(
                 key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),

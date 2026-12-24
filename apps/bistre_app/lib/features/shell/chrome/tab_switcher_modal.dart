@@ -288,21 +288,17 @@ class _TabSwitcherModalState extends State<TabSwitcherModal> {
                         ],
                         if (streaming) ...[
                           const SizedBox(height: BistreSpacing.s8),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 6,
-                            children: [
-                              StreamingPulseDot(
-                                color: theme.accentBrass,
-                                reduceMotionOverride: ctrl.reduceMotionOverride,
-                              ),
-                              InkText.caption(
-                                l10n.t(L10nKey.shellTabsReplyingBackground),
-                                color: theme.accentBrass,
-                                singleLine: true,
-                              ).flexible,
-                            ],
-                          ),
+                          bistreRow([
+                            StreamingPulseDot(
+                              color: theme.accentBrass,
+                              reduceMotionOverride: ctrl.reduceMotionOverride,
+                            ),
+                            InkText.caption(
+                              l10n.t(L10nKey.shellTabsReplyingBackground),
+                              color: theme.accentBrass,
+                              singleLine: true,
+                            ).flexible,
+                          ], spacing: 6),
                         ],
                       ],
                     ),

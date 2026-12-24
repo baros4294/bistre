@@ -83,17 +83,13 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         semanticsLabel: label,
         active: active,
         expanded: isOpen,
-        leading: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            BistreUiIcon.terminal.glyph(
-              14,
-              active ? theme.accentBrass : theme.inkSecondary,
-            ),
-            if (active) bistreDot(theme.accentBrass, 6),
-          ],
-        ),
+        leading: bistreRow([
+          BistreUiIcon.terminal.glyph(
+            14,
+            active ? theme.accentBrass : theme.inkSecondary,
+          ),
+          if (active) bistreDot(theme.accentBrass, 6),
+        ], spacing: 4),
         onPressed: () {
           _prefillCtrl.text = ctrl.replyPrefill;
           _popover.toggle();

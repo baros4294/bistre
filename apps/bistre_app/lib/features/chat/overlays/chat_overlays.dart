@@ -71,10 +71,8 @@ class PinnedRepliesModal extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineNode node,
   ) => FolioSurface(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s4,
-      children: [
+    child: bistreColumn(
+      [
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -128,6 +126,8 @@ class PinnedRepliesModal extends StatelessWidget {
           ),
         ),
       ],
+      spacing: BistreSpacing.s4,
+      max: true,
     ),
   );
 }
@@ -198,10 +198,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       closeIconSize: 15,
       child: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s8,
-          children: [
+        child: bistreColumn(
+          [
             // The plain summary first: model, tokens, time, cost.
             if (widget.node.usageMeta case final usage?) ...[
               InkText.label(
@@ -245,6 +243,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                 ),
               ),
           ],
+          spacing: BistreSpacing.s8,
+          max: true,
         ),
       ),
     );
@@ -256,10 +256,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     return BistreSpacing.only(t: 12).pad(
       exchange == null
           ? InkText.caption(_l.t(L10nKey.chatTurnRawGone))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [
+          : bistreColumn(
+              [
                 _foldableCodeBlock(
                   L10nKey.chatTurnRawRequest,
                   '${exchange.url}\n\n${exchange.requestBody}',
@@ -277,6 +275,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
                 if (exchange.truncated)
                   InkText.caption(_l.t(L10nKey.chatTurnRawTruncated)),
               ],
+              spacing: 8,
+              max: true,
             ),
     );
   }
@@ -287,38 +287,35 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     bool open,
     VoidCallback onToggle, {
     ValueChanged<String>? onCopy,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      BistrePanelHeader(
-        title: _l.t(title),
-        badge: onCopy == null
-            ? null
-            : BistreIconButton(
-                icon: BistreUiIcon.copy,
-                size: 13,
-                semanticsLabel: _l.t(L10nKey.chatActionCopy),
-                onPressed: () => onCopy(text),
-              ),
-        trailing: BistreIconButton(
-          icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-          size: 14,
-          expanded: open,
-          semanticsLabel: _l.t(title),
-          onPressed: onToggle,
+  }) => bistreColumn([
+    BistrePanelHeader(
+      title: _l.t(title),
+      badge: onCopy == null
+          ? null
+          : BistreIconButton(
+              icon: BistreUiIcon.copy,
+              size: 13,
+              semanticsLabel: _l.t(L10nKey.chatActionCopy),
+              onPressed: () => onCopy(text),
+            ),
+      trailing: BistreIconButton(
+        icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+        size: 14,
+        expanded: open,
+        semanticsLabel: _l.t(title),
+        onPressed: onToggle,
+      ),
+    ),
+    DisclosureReveal(
+      open: open,
+      child: BistreSpacing.only(t: BistreSpacing.s8).pad(
+        FolioSurface(
+          borderRadius: BistreRadius.r8,
+          child: InkText(text, role: InkTextRole.codeBlock),
         ),
       ),
-      DisclosureReveal(
-        open: open,
-        child: BistreSpacing.only(t: BistreSpacing.s8).pad(
-          FolioSurface(
-            borderRadius: BistreRadius.r8,
-            child: InkText(text, role: InkTextRole.codeBlock),
-          ),
-        ),
-      ),
-    ],
-  );
+    ),
+  ], max: true);
 }
 
 /// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
@@ -485,46 +482,42 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
   Widget _note(String message) =>
       BistreSpacing.symV(16).pad(InkText.compact(message, color: _t.inkMuted));
 
-  Widget _textPanel(String text, {required bool cut}) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Stack(
-        children: [
-          ScrollEdgeFade.singleChild(
-            fadeColor: _t.bgElevated,
-            child: FolioSurface(
-              borderRadius: BistreRadius.r8,
-              child: BistreSelectableRegion(
-                child: InkText(text, role: InkTextRole.codeBlock),
-              ),
+  Widget _textPanel(String text, {required bool cut}) => bistreColumn([
+    Stack(
+      children: [
+        ScrollEdgeFade.singleChild(
+          fadeColor: _t.bgElevated,
+          child: FolioSurface(
+            borderRadius: BistreRadius.r8,
+            child: BistreSelectableRegion(
+              child: InkText(text, role: InkTextRole.codeBlock),
             ),
-          ),
-          PositionedDirectional(
-            top: 4,
-            end: 4,
-            child: BistreIconButton(
-              icon: BistreUiIcon.copy,
-              size: 14,
-              semanticsLabel: _l.t(L10nKey.chatActionCopy),
-              onPressed: () => unawaited(
-                Clipboard.setData(ClipboardData(text: text))
-                    .then((_) => widget.onCopied?.call()),
-              ),
-            ),
-          ),
-        ],
-      ).flexible,
-      if (cut)
-        BistreSpacing.only(t: 8).pad(
-          InkText.caption(
-            _l.t(L10nKey.viewerTextCut, {
-              'size': _l.fileSize(kMaxViewerTextBytes),
-            }),
           ),
         ),
-    ],
-  );
+        PositionedDirectional(
+          top: 4,
+          end: 4,
+          child: BistreIconButton(
+            icon: BistreUiIcon.copy,
+            size: 14,
+            semanticsLabel: _l.t(L10nKey.chatActionCopy),
+            onPressed: () => unawaited(
+              Clipboard.setData(ClipboardData(text: text))
+                  .then((_) => widget.onCopied?.call()),
+            ),
+          ),
+        ),
+      ],
+    ).flexible,
+    if (cut)
+      BistreSpacing.only(t: 8).pad(
+        InkText.caption(
+          _l.t(L10nKey.viewerTextCut, {
+            'size': _l.fileSize(kMaxViewerTextBytes),
+          }),
+        ),
+      ),
+  ]);
 }
 
 /// Longest side an attachment preview is decoded at.

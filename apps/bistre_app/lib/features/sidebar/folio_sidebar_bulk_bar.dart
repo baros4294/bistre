@@ -229,14 +229,10 @@ Widget _bulkChipButton(
           : theme.borderHairline,
       borderWidth: focused ? 1.4 : 1,
       padding: BistreSpacing.steb(8, 5, 8, 5),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 5,
-        children: [
-          if (icon != null) BistreIcon(icon, size: 12, color: fg),
-          InkText.caption(label, color: fg),
-        ],
-      ),
+      child: bistreRow([
+        if (icon != null) BistreIcon(icon, size: 12, color: fg),
+        InkText.caption(label, color: fg),
+      ], spacing: 5),
     ),
   );
 }

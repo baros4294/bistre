@@ -158,10 +158,8 @@ class SettingsLabeledInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
-      children: [
+    return bistreColumn(
+      [
         InkText.caption(label, color: theme.inkMuted),
         QuillInput(
           key: inputKey,
@@ -179,6 +177,8 @@ class SettingsLabeledInput extends StatelessWidget {
           onSubmitted: onSubmitted,
         ),
       ],
+      spacing: 4,
+      max: true,
     );
   }
 }
@@ -257,23 +257,20 @@ class SettingsInputActionBar extends StatelessWidget {
             children: [field.exp, btn],
           );
     if (!narrow && extraActions.isEmpty) return top;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        top,
-        SizedBox(height: narrow ? 10 : BistreSpacing.s8),
-        if (narrow)
-          extraActions.isEmpty
-              ? btn.align(AlignmentDirectional.centerStart)
-              : BistreActionBar(primary: btn, secondary: extraActions)
-        else
-          Wrap(
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            children: extraActions,
-          ),
-      ],
-    );
+    return bistreColumn([
+      top,
+      SizedBox(height: narrow ? 10 : BistreSpacing.s8),
+      if (narrow)
+        extraActions.isEmpty
+            ? btn.align(AlignmentDirectional.centerStart)
+            : BistreActionBar(primary: btn, secondary: extraActions)
+      else
+        Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          children: extraActions,
+        ),
+    ], max: true);
   }
 
   @override
@@ -373,10 +370,10 @@ class SettingsInputRow extends StatelessWidget {
       anchorKey: anchorKey,
       bottom: bottomExtra == null
           ? input
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          : bistreColumn(
+              [input, bottomExtra!],
               spacing: BistreSpacing.s8,
-              children: [input, bottomExtra!],
+              max: true,
             ),
     );
   }

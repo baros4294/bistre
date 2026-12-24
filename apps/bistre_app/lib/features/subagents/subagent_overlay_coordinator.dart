@@ -248,10 +248,8 @@ Widget buildSubagentApprovalCard(
         color: theme.bgElevated,
         radius: BistreRadius.tiny,
         borderColor: theme.statusWarn,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 6,
-          children: [
+        child: bistreColumn(
+          [
             Row(
               spacing: 6,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,16 +277,14 @@ Widget buildSubagentApprovalCard(
               PressableArea(
                 label: inspectLbl,
                 onPressed: onInspect,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    InkText.caption(inspectLbl, color: theme.accentWax),
-                    BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
-                  ],
-                ),
+                child: bistreRow([
+                  InkText.caption(inspectLbl, color: theme.accentWax),
+                  BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
+                ], spacing: 4),
               ).align(AlignmentDirectional.centerEnd),
           ],
+          spacing: 6,
+          max: true,
         ),
       ),
     ),

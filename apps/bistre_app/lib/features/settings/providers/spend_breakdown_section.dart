@@ -199,10 +199,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
     }
 
     return BistreSpacing.xy(16, 12).pad(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
+      bistreColumn(
+        [
           wrap(spread: true, [
             wrap([
               for (final r in SpendBreakdownRange.values)
@@ -246,6 +244,8 @@ class _SpendBreakdownSectionState extends State<SpendBreakdownSection> {
             ]),
           ]),
         ],
+        spacing: 8,
+        max: true,
       ),
     );
   }
@@ -407,27 +407,21 @@ class BudgetTodaySpendCard extends StatelessWidget {
       padding: const EdgeInsetsDirectional.all(20),
       borderRadius: BistreRadius.r14,
       boxShadow: theme.cardShadow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
+      child: bistreColumn(
+        [
           Wrap(
             spacing: 8,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [
-                  const BistreIcon.accent(BistreUiIcon.shield),
-                  SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                    role: InkTextRole.titleMedium,
-                  ).flexible,
-                ],
-              ),
+              bistreRow([
+                const BistreIcon.accent(BistreUiIcon.shield),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                  role: InkTextRole.titleMedium,
+                ).flexible,
+              ], spacing: 8),
               WaxSealBadge(
                 label: spendBadgeLabel,
                 status: isUnlimited || !warn
@@ -445,6 +439,8 @@ class BudgetTodaySpendCard extends StatelessWidget {
               reduceMotionOverride: reduceMotionOverride,
             ),
         ],
+        spacing: 12,
+        max: true,
       ),
     );
   }

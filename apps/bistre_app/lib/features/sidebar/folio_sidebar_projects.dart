@@ -246,29 +246,26 @@ class ProjectHeaderRow extends StatelessWidget {
               ).exp,
               RestAccessibleActions(
                 visible: showActions,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    BistreIconButton(
-                      icon: BistreUiIcon.plus,
-                      size: 13,
-                      dimension: 26,
-                      semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
-                        'name': name,
-                      }),
-                      onPressed: onNewChat,
-                    ),
-                    BistreIconButton(
-                      icon: BistreUiIcon.settings,
-                      size: 13,
-                      dimension: 26,
-                      semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
-                        'name': name,
-                      }),
-                      onPressed: onEdit,
-                    ),
-                  ],
-                ),
+                child: bistreRow([
+                  BistreIconButton(
+                    icon: BistreUiIcon.plus,
+                    size: 13,
+                    dimension: 26,
+                    semanticsLabel: l10n.t(L10nKey.sidebarProjectNewChatIn, {
+                      'name': name,
+                    }),
+                    onPressed: onNewChat,
+                  ),
+                  BistreIconButton(
+                    icon: BistreUiIcon.settings,
+                    size: 13,
+                    dimension: 26,
+                    semanticsLabel: l10n.t(L10nKey.sidebarProjectSettings, {
+                      'name': name,
+                    }),
+                    onPressed: onEdit,
+                  ),
+                ]),
               ),
             ],
           ),

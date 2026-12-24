@@ -163,10 +163,8 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
     return BistreSpacing.symV(10).pad(
       FolioSurface(
         padding: BistreSpacing.steb(14, 12, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
+        child: bistreColumn(
+          [
             BistrePanelHeader(
               title: l10n.t(L10nKey.chatCompactedTitle),
               titleColor: theme.accentBrass,
@@ -192,6 +190,8 @@ class _CompactionSummaryCardState extends State<CompactionSummaryCard>
                 children: actions,
               ),
           ],
+          spacing: 8,
+          max: true,
         ),
       ),
     );
@@ -226,19 +226,15 @@ Widget buildStreamingPassageCard(
         ToolTimelineStep(entry: e),
   ];
   final phone = isPhoneWidth(context);
-  final staticHeaderPrefix = Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: BistreSpacing.s8,
-    children: [
-      providerLabIcon(provider, modelId: modelId, size: 15),
-      InkText.label(
-        assistantName,
-        color: theme.inkPrimary,
-        singleLine: true,
-      ).flexible,
-      FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-    ],
-  );
+  final staticHeaderPrefix = bistreRow([
+    providerLabIcon(provider, modelId: modelId, size: 15),
+    InkText.label(
+      assistantName,
+      color: theme.inkPrimary,
+      singleLine: true,
+    ).flexible,
+    FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
+  ], spacing: BistreSpacing.s8);
   final staticHeaderRow = Row(
     spacing: BistreSpacing.s12,
     children: [
@@ -308,11 +304,7 @@ Widget buildStreamingPassageCard(
       final isBubbles = layoutMode == FolioLayoutMode.bubbles;
       final contentCol = contentChildren.isEmpty
           ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: contentChildren,
-            );
+          : bistreColumn(contentChildren, spacing: 8, max: true);
       final body = contentCol == null
           ? null
           : isBubbles
@@ -329,10 +321,10 @@ Widget buildStreamingPassageCard(
       return BistreSpacing.symV(
         isBubbles ? BistreSpacing.s8 : BistreSpacing.s12,
       ).pad(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        bistreColumn(
+          [headerRow, ?body],
           spacing: isBubbles ? BistreSpacing.s8 : 10,
-          children: [headerRow, ?body],
+          max: true,
         ),
       );
     },

@@ -434,10 +434,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           BistreSettingRow(
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
-            bottom: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
+            bottom: bistreColumn(
+              [
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -509,6 +507,8 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                   ],
                 ),
               ],
+              spacing: 12,
+              max: true,
             ),
           ),
           AppearanceThemeCustomizer(controller: ctrl),

@@ -92,73 +92,68 @@ class _SessionTreeOverlayState extends State<SessionTreeOverlay> {
       maxWidth: 620,
       maxHeight: 540,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          QuillInput(
-            controller: _filterCtrl,
-            focusNode: _filterFocus,
-            placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.shellSearchPlaceholder),
-            maxLines: 1,
-            compact: true,
-            onSubmitted: () {},
-            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-          ),
-          const SizedBox(height: 10),
-          const FolioDivider(),
-          const SizedBox(height: 8),
-          (filtered.isEmpty
-                  ? InkText.compact(
-                      l10n.t(L10nKey.chatTreeEmpty),
-                      color: theme.inkMuted,
-                    ).centered
-                  : ScrollEdgeFade(
-                      fadeColor: theme.bgElevated,
-                      child: ListView.builder(
-                        itemCount: filtered.length,
-                        itemBuilder: (context, idx) {
-                          final node = filtered[idx];
-                          final onActivePath = visibleIds.contains(node.id);
-                          final depth = _depthOf(node, byId);
-                          return _treeNodeRow(
-                            theme,
-                            depth: depth,
-                            onActivePath: onActivePath,
-                            summary: plainPreview(node.preview),
-                            roleLabel: node.role == 'assistant'
-                                ? ctrl.activeAssistant?.name ??
-                                      l10n.t(L10nKey.shellRoleAssistant)
-                                : node.role == 'compaction_summary'
-                                ? l10n.t(L10nKey.chatCompactedTitle)
-                                : ctrl.settings.userDisplayName
-                                      .trim()
-                                      .isNotEmpty
-                                ? ctrl.settings.userDisplayName.trim()
-                                : l10n.t(L10nKey.shellRoleUser),
-                            forkLabel: l10n.t(L10nKey.chatActionBranchNewChat),
-                            onSelect: () {
-                              final activeId = ctrl.activeThread?.id;
-                              widget.onClose();
-                              if (activeId != null) {
-                                unawaited(ctrl.revealNode(activeId, node.id));
-                              } else {
-                                ctrl.focusBranchNode(node.id);
-                              }
-                            },
-                            onFork: ctrl.isStreaming
-                                ? null
-                                : () {
-                                    widget.onClose();
-                                    unawaited(ctrl.branchIntoNewChat(node.id));
-                                  },
-                          );
-                        },
-                      ),
-                    ))
-              .exp,
-        ],
-      ),
+      child: bistreColumn([
+        QuillInput(
+          controller: _filterCtrl,
+          focusNode: _filterFocus,
+          placeholder: l10n.t(L10nKey.shellSearchPlaceholder),
+          semanticsLabel: l10n.t(L10nKey.shellSearchPlaceholder),
+          maxLines: 1,
+          compact: true,
+          onSubmitted: () {},
+          onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+        ),
+        const SizedBox(height: 10),
+        const FolioDivider(),
+        const SizedBox(height: 8),
+        (filtered.isEmpty
+                ? InkText.compact(
+                    l10n.t(L10nKey.chatTreeEmpty),
+                    color: theme.inkMuted,
+                  ).centered
+                : ScrollEdgeFade(
+                    fadeColor: theme.bgElevated,
+                    child: ListView.builder(
+                      itemCount: filtered.length,
+                      itemBuilder: (context, idx) {
+                        final node = filtered[idx];
+                        final onActivePath = visibleIds.contains(node.id);
+                        final depth = _depthOf(node, byId);
+                        return _treeNodeRow(
+                          theme,
+                          depth: depth,
+                          onActivePath: onActivePath,
+                          summary: plainPreview(node.preview),
+                          roleLabel: node.role == 'assistant'
+                              ? ctrl.activeAssistant?.name ??
+                                    l10n.t(L10nKey.shellRoleAssistant)
+                              : node.role == 'compaction_summary'
+                              ? l10n.t(L10nKey.chatCompactedTitle)
+                              : ctrl.settings.userDisplayName.trim().isNotEmpty
+                              ? ctrl.settings.userDisplayName.trim()
+                              : l10n.t(L10nKey.shellRoleUser),
+                          forkLabel: l10n.t(L10nKey.chatActionBranchNewChat),
+                          onSelect: () {
+                            final activeId = ctrl.activeThread?.id;
+                            widget.onClose();
+                            if (activeId != null) {
+                              unawaited(ctrl.revealNode(activeId, node.id));
+                            } else {
+                              ctrl.focusBranchNode(node.id);
+                            }
+                          },
+                          onFork: ctrl.isStreaming
+                              ? null
+                              : () {
+                                  widget.onClose();
+                                  unawaited(ctrl.branchIntoNewChat(node.id));
+                                },
+                        );
+                      },
+                    ),
+                  ))
+            .exp,
+      ], max: true),
     );
   }
 

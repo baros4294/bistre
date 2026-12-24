@@ -70,7 +70,7 @@ Widget _sidebarRowFrame(
             if (!hideActions)
               RestAccessibleActions(
                 visible: showActions,
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+                child: bistreRow(actions),
               ),
             if (!showActions && restBadge != null) restBadge,
           ],

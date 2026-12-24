@@ -263,10 +263,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             stackAll ||
             (rowInnerWidth - _cachedQuickKeycap - 12 < minLabelWidth);
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: BistreSpacing.s16,
-          children: [
+        return bistreColumn(
+          [
             BistreSettingsSection(
               anchorKey: 'appearance.shortcuts',
               title: l10n.t(L10nKey.settingsTabShortcuts),
@@ -314,6 +312,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               },
             ).align(AlignmentDirectional.centerStart),
           ],
+          spacing: BistreSpacing.s16,
+          max: true,
         );
       },
     );
@@ -344,41 +344,38 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       anchorKey: 'appearance.shortcuts.quick_entry',
       title: l10n.t(L10nKey.shortcutsQuickEntryTitle),
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _shortcutRow(
-              theme,
-              label: l10n.t(L10nKey.shortcutsQuickEntry),
-              combo: combo,
-              emptyLabel: l10n.t(L10nKey.shortcutsOff),
-              recording: _recordingActionId == _kQuickEntryId,
-              recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-              stacked: stacked,
-              onTap: () => _startRecording(_kQuickEntryId),
-            ),
-            BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
-                  buildQuickEntryNoticeText(theme, l10n, combo),
-                  if (combo.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    EngravedButton(
-                      label: l10n.t(L10nKey.shortcutsTurnOff),
-                      compact: true,
-                      onPressed: () {
-                        _cancelRecording();
-                        unawaited(ctrl.setQuickEntryShortcut(''));
-                      },
-                    ),
-                  ],
+        bistreColumn([
+          _shortcutRow(
+            theme,
+            label: l10n.t(L10nKey.shortcutsQuickEntry),
+            combo: combo,
+            emptyLabel: l10n.t(L10nKey.shortcutsOff),
+            recording: _recordingActionId == _kQuickEntryId,
+            recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
+            stacked: stacked,
+            onTap: () => _startRecording(_kQuickEntryId),
+          ),
+          BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14).pad(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkText.caption(l10n.t(L10nKey.shortcutsQuickEntryHint)),
+                buildQuickEntryNoticeText(theme, l10n, combo),
+                if (combo.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  EngravedButton(
+                    label: l10n.t(L10nKey.shortcutsTurnOff),
+                    compact: true,
+                    onPressed: () {
+                      _cancelRecording();
+                      unawaited(ctrl.setQuickEntryShortcut(''));
+                    },
+                  ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ], max: true),
       ],
     );
   }

@@ -103,26 +103,21 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     BuildContext context,
     FolioController ctrl,
     _ChatFilesData data,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    spacing: BistreSpacing.s8,
-    children: [
-      for (final f in data.files)
-        _chatFileRow(
-          BistreTheme.of(context),
-          BistreLocalizations.of(context),
-          f,
-          onOpen: () => ctrl.openSentAttachment(f.attachment),
-          onShowInChat: () {
-            if (ctrl.activeThread?.id case final threadId?) {
-              unawaited(ctrl.revealNode(threadId, f.nodeId));
-            }
-          },
-        ),
-      for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
-    ],
-  );
+  ) => bistreColumn([
+    for (final f in data.files)
+      _chatFileRow(
+        BistreTheme.of(context),
+        BistreLocalizations.of(context),
+        f,
+        onOpen: () => ctrl.openSentAttachment(f.attachment),
+        onShowInChat: () {
+          if (ctrl.activeThread?.id case final threadId?) {
+            unawaited(ctrl.revealNode(threadId, f.nodeId));
+          }
+        },
+      ),
+    for (final cp in data.checkpoints) _buildCheckpointCard(context, cp),
+  ], spacing: BistreSpacing.s8);
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -170,10 +165,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       padding: const EdgeInsetsDirectional.all(14),
       child: InkText.compact(emptyLabel, color: theme.inkSecondary),
     );
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: BistreSpacing.s12,
-      children: [
+    final content = bistreColumn(
+      [
         BistreDropdown<ChatFileFilter>(
           key: const ValueKey<String>('studio_files_filter_dropdown'),
           alignStart: true,
@@ -203,6 +196,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
               : _buildItems(ctx, ctrl, data),
         ),
       ],
+      spacing: BistreSpacing.s12,
+      max: true,
     );
     if (widget.embedded) return content;
     return ScrollEdgeFade.singleChild(

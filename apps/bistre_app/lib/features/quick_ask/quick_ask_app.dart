@@ -10,6 +10,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../../platform/desktop_host.dart';
 import '../shell/controller/folio_controller.dart';
+import '../shell/screen/folio_shell_overlays.dart' show buildFolioBootGate;
 import 'quick_ask_screen.dart';
 
 const String kQuickAskBoundsKvKey = 'ui.quick_ask_window_bounds';
@@ -90,12 +91,15 @@ class _BistreQuickAskAppState extends State<BistreQuickAskApp> {
   );
 
   @override
-  Widget build(BuildContext context) => BistreRootAppShell(
-    l10nController: widget.l10nController,
-    folioController: widget.folioController,
-    appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
-    home: QuickAskScreen(controller: widget.folioController),
-  );
+  Widget build(BuildContext context) {
+    final ctrl = widget.folioController;
+    return BistreRootAppShell(
+      l10nController: widget.l10nController,
+      folioController: ctrl,
+      appTitle: () => widget.l10nController.t(L10nKey.quickAskTitle),
+      home: buildFolioBootGate(ctrl, (_) => QuickAskScreen(controller: ctrl)),
+    );
+  }
 }
 
 /// Live-region status notice for global Quick Entry shortcut conflicts or

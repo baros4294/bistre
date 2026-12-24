@@ -36,19 +36,15 @@ class AssistantIconPickerRow extends StatelessWidget {
     return BistreSettingRow(
       anchorKey: 'assistants.icon',
       label: l10n.t(L10nKey.settingsAssistantsIconLabel),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: BistreSpacing.s8,
-        children: [
-          AssistantIcon(iconSlug: iconSlug, size: 18, color: theme.accentBrass),
-          BistreIconButton(
-            icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-            expanded: open,
-            semanticsLabel: l10n.t(L10nKey.settingsAssistantsIconLabel),
-            onPressed: onToggleOpen,
-          ),
-        ],
-      ),
+      trailing: bistreRow([
+        AssistantIcon(iconSlug: iconSlug, size: 18, color: theme.accentBrass),
+        BistreIconButton(
+          icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+          expanded: open,
+          semanticsLabel: l10n.t(L10nKey.settingsAssistantsIconLabel),
+          onPressed: onToggleOpen,
+        ),
+      ], spacing: BistreSpacing.s8),
       bottom: open ? _buildPicker(context, theme, l10n) : null,
     );
   }
@@ -86,58 +82,55 @@ class AssistantIconPickerRow extends StatelessWidget {
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      EngravedButton(
-        label: l10n.t(L10nKey.settingsAssistantsParamsDefault),
-        compact: true,
-        onPressed: iconSlug.isEmpty ? null : () => onSelectPreset(''),
-      ).align(AlignmentDirectional.centerStart),
-      const SizedBox(height: BistreSpacing.s8),
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final preset in AssistantPresetIcon.values)
-            _tile(
-              theme,
-              label: l10n.t(preset.labelKey),
-              selected: iconSlug == preset.storedSlug,
-              onTap: () => onSelectPreset(preset.storedSlug),
-              child: AssistantIcon(
-                iconSlug: preset.storedSlug,
-                size: 18,
-                color: iconSlug == preset.storedSlug
-                    ? theme.accentBrass
-                    : theme.inkPrimary,
-              ),
+  ) => bistreColumn([
+    EngravedButton(
+      label: l10n.t(L10nKey.settingsAssistantsParamsDefault),
+      compact: true,
+      onPressed: iconSlug.isEmpty ? null : () => onSelectPreset(''),
+    ).align(AlignmentDirectional.centerStart),
+    const SizedBox(height: BistreSpacing.s8),
+    Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final preset in AssistantPresetIcon.values)
+          _tile(
+            theme,
+            label: l10n.t(preset.labelKey),
+            selected: iconSlug == preset.storedSlug,
+            onTap: () => onSelectPreset(preset.storedSlug),
+            child: AssistantIcon(
+              iconSlug: preset.storedSlug,
+              size: 18,
+              color: iconSlug == preset.storedSlug
+                  ? theme.accentBrass
+                  : theme.inkPrimary,
             ),
-          for (final entry in LabIconCatalog.all.take(12))
-            _tile(
-              theme,
-              label: entry.displayName,
-              selected: iconSlug == entry.slug,
-              onTap: () => onSelectPreset(entry.slug),
-              child: LabIcon(iconSlug: entry.slug, size: 18),
-            ),
-        ],
-      ),
-      const SizedBox(height: BistreSpacing.s12),
-      InkText.caption(l10n.t(L10nKey.settingsAssistantCustomEmoji)),
-      const SizedBox(height: 6),
-      QuillInput(
-        controller: emojiController,
-        focusNode: emojiFocusNode,
-        placeholder: l10n.t(L10nKey.settingsAssistantCustomEmojiPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.settingsAssistantCustomEmoji),
-        maxLines: 1,
-        compact: true,
-        submitOnEnter: false,
-        onChanged: onEmojiChanged,
-        onSubmitted: () {},
-      ).constrain(maxWidth: textScaledWidth(context, 220)),
-    ],
-  );
+          ),
+        for (final entry in LabIconCatalog.all.take(12))
+          _tile(
+            theme,
+            label: entry.displayName,
+            selected: iconSlug == entry.slug,
+            onTap: () => onSelectPreset(entry.slug),
+            child: LabIcon(iconSlug: entry.slug, size: 18),
+          ),
+      ],
+    ),
+    const SizedBox(height: BistreSpacing.s12),
+    InkText.caption(l10n.t(L10nKey.settingsAssistantCustomEmoji)),
+    const SizedBox(height: 6),
+    QuillInput(
+      controller: emojiController,
+      focusNode: emojiFocusNode,
+      placeholder: l10n.t(L10nKey.settingsAssistantCustomEmojiPlaceholder),
+      semanticsLabel: l10n.t(L10nKey.settingsAssistantCustomEmoji),
+      maxLines: 1,
+      compact: true,
+      submitOnEnter: false,
+      onChanged: onEmojiChanged,
+      onSubmitted: () {},
+    ).constrain(maxWidth: textScaledWidth(context, 220)),
+  ], max: true);
 }

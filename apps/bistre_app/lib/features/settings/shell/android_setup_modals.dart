@@ -210,10 +210,8 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxWidthCap: 480,
           maxHeightFactor: 0.84,
           body: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s12,
-              children: [
+            bistreColumn(
+              [
                 WaxSealBadge(
                   label: l10n.t(badgeKey),
                   status: st.installed && st.permissionGranted
@@ -232,6 +230,8 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                   child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
                 ),
               ],
+              spacing: BistreSpacing.s12,
+              max: true,
             ),
           ],
           actions: [

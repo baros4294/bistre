@@ -176,10 +176,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
         count == 0
         ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        : bistreColumn(
+            [for (var i = 0; i < count; i++) row(i)],
             spacing: BistreSpacing.s8,
-            children: [for (var i = 0; i < count; i++) row(i)],
+            max: true,
           );
     final sections = <Widget>[
       if (goal != null)
@@ -210,10 +210,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         section(
           'queued',
           l10n.t(L10nKey.composerSteerQueued, {'count': steering.length}),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
+          bistreColumn(
+            [
               for (final s in steering)
                 Row(
                   children: [
@@ -231,6 +229,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
                   ],
                 ),
             ],
+            spacing: 6,
+            max: true,
           ),
           count: steering.length,
           defaultOpen: true,
@@ -283,42 +283,36 @@ class _RunsDockPanelState extends State<RunsDockPanel>
 
     return ColoredBox(
       color: theme.bgSurface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BistreSpacing.steb(14, 10, 8, 10).pad(
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.studioTitle),
-              titleColor: theme.inkPrimary,
-              leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
-              trailing: bistreCloseButton(
-                l10n.t(L10nKey.shellClose),
-                ctrl.toggleStudioPane,
-                size: 14,
-                dimension: 30,
-              ),
+      child: bistreColumn([
+        BistreSpacing.steb(14, 10, 8, 10).pad(
+          BistrePanelHeader(
+            title: l10n.t(L10nKey.studioTitle),
+            titleColor: theme.inkPrimary,
+            leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
+            trailing: bistreCloseButton(
+              l10n.t(L10nKey.shellClose),
+              ctrl.toggleStudioPane,
+              size: 14,
+              dimension: 30,
             ),
           ),
+        ),
+        const FolioDivider(),
+        ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgSurface,
+          padding: BistreSpacing.only(b: 16),
+          child: bistreColumn([
+            for (var i = 0; i < sections.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              sections[i],
+            ],
+          ], max: true),
+        ).exp,
+        if (showFooter) ...[
           const FolioDivider(),
-          ScrollEdgeFade.singleChild(
-            fadeColor: theme.bgSurface,
-            padding: BistreSpacing.only(b: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < sections.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  sections[i],
-                ],
-              ],
-            ),
-          ).exp,
-          if (showFooter) ...[
-            const FolioDivider(),
-            _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
-          ],
+          _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
         ],
-      ),
+      ], max: true),
     ).constrain(
       maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 328.0),
     );
@@ -351,10 +345,8 @@ Widget _nextRequestSectionBody(
       onPressed: () => unawaited(controller.refreshPromptInspector()),
     ).align(AlignmentDirectional.centerStart);
   }
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 6,
-    children: [
+  return bistreColumn(
+    [
       Row(
         children: [
           InkText.caption(
@@ -388,6 +380,8 @@ Widget _nextRequestSectionBody(
         ),
       ).constrain(maxHeight: 240),
     ],
+    spacing: 6,
+    max: true,
   );
 }
 

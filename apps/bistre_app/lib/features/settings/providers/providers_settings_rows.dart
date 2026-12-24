@@ -180,10 +180,8 @@ class ProviderIconRow extends StatelessWidget {
           ? null
           : onUploadCustom == null
           ? picker
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
-              children: [
+          : bistreColumn(
+              [
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -203,6 +201,8 @@ class ProviderIconRow extends StatelessWidget {
                 ),
                 picker,
               ],
+              spacing: BistreSpacing.s8,
+              max: true,
             ),
     );
   }
@@ -328,104 +328,96 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
           obscureText: obs,
           technical: i > 0,
         );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
-        const SizedBox(height: 4),
-        InkText.compact(
-          l10n.t(L10nKey.providerAddSubtitle),
-          color: theme.inkSecondary,
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        buildProviderPresetPicker(
-          l10n,
-          ctrl.gateway.providerPresets(),
-          selectedDialect: _dialect,
-          selectedIconSlug: _iconSlug,
-          onSelected: (tpl) => setState(() => _applyPreset(tpl)),
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        BistreSettingsSection(
-          children: [
-            ProviderIconRow(
-              searchFieldKey: const ValueKey('provider_create_icon_search'),
-              iconSlug: _iconSlug,
-              open: _iconPickerOpen,
-              onToggle: () =>
-                  setState(() => _iconPickerOpen = !_iconPickerOpen),
-              onSelected: (e) => setState(() {
-                _iconSlug = e.slug;
-                _iconPickerOpen = false;
-              }),
-            ),
-            field(
-              0,
-              L10nKey.providerFieldName,
-              L10nKey.providerFieldNamePlaceholder,
-            ),
-            settingsDropdownRow(
-              dropdownKey: const ValueKey('provider_add_format_dropdown'),
-              label: l10n.t(L10nKey.settingsProviderApiFormat),
-              selected: _dialect,
-              onSelected: (v) => setState(() => _dialect = v),
-              options: settingsDropdownOptions(l10n, const [
-                ('openai', L10nKey.providerDialectOpenai),
-                ('google_gemini', L10nKey.providerDialectGemini),
-                ('anthropic', L10nKey.providerDialectAnthropic),
-                ('custom_openai', L10nKey.providerDialectCustom),
-              ]),
-            ),
-            field(
-              1,
-              L10nKey.providerFieldBaseUrl,
-              L10nKey.placeholderServerUrl,
-            ),
-            field(
-              2,
-              L10nKey.providerFieldModel,
-              L10nKey.providerFieldModelPlaceholder,
-            ),
-            field(
-              3,
-              L10nKey.providerFieldApiKey,
-              L10nKey.providerFieldApiKeyPlaceholder,
-              d: L10nKey.providerVaultNote,
-              obs: true,
-            ),
-            (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-              Row(
-                spacing: 10,
-                children: [
+    return bistreColumn([
+      SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
+      const SizedBox(height: 4),
+      InkText.compact(
+        l10n.t(L10nKey.providerAddSubtitle),
+        color: theme.inkSecondary,
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+      buildProviderPresetPicker(
+        l10n,
+        ctrl.gateway.providerPresets(),
+        selectedDialect: _dialect,
+        selectedIconSlug: _iconSlug,
+        onSelected: (tpl) => setState(() => _applyPreset(tpl)),
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+      BistreSettingsSection(
+        children: [
+          ProviderIconRow(
+            searchFieldKey: const ValueKey('provider_create_icon_search'),
+            iconSlug: _iconSlug,
+            open: _iconPickerOpen,
+            onToggle: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
+            onSelected: (e) => setState(() {
+              _iconSlug = e.slug;
+              _iconPickerOpen = false;
+            }),
+          ),
+          field(
+            0,
+            L10nKey.providerFieldName,
+            L10nKey.providerFieldNamePlaceholder,
+          ),
+          settingsDropdownRow(
+            dropdownKey: const ValueKey('provider_add_format_dropdown'),
+            label: l10n.t(L10nKey.settingsProviderApiFormat),
+            selected: _dialect,
+            onSelected: (v) => setState(() => _dialect = v),
+            options: settingsDropdownOptions(l10n, const [
+              ('openai', L10nKey.providerDialectOpenai),
+              ('google_gemini', L10nKey.providerDialectGemini),
+              ('anthropic', L10nKey.providerDialectAnthropic),
+              ('custom_openai', L10nKey.providerDialectCustom),
+            ]),
+          ),
+          field(1, L10nKey.providerFieldBaseUrl, L10nKey.placeholderServerUrl),
+          field(
+            2,
+            L10nKey.providerFieldModel,
+            L10nKey.providerFieldModelPlaceholder,
+          ),
+          field(
+            3,
+            L10nKey.providerFieldApiKey,
+            L10nKey.providerFieldApiKeyPlaceholder,
+            d: L10nKey.providerVaultNote,
+            obs: true,
+          ),
+          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+            Row(
+              spacing: 10,
+              children: [
+                EngravedButton(
+                  label: l10n.t(L10nKey.providerAddButton),
+                  primary: true,
+                  onPressed: () async {
+                    final created = await ctrl.createProvider(
+                      name: _fields.ctrls[0].text,
+                      dialect: _dialect,
+                      baseUrl: _fields.ctrls[1].text,
+                      defaultModel: _fields.ctrls[2].text,
+                      iconSlug: _iconSlug,
+                      apiKey: _fields.ctrls[3].text,
+                    );
+                    if (created != null && mounted) widget.onCreated(created);
+                  },
+                ),
+                if (ctrl.providers.isNotEmpty)
                   EngravedButton(
-                    label: l10n.t(L10nKey.providerAddButton),
-                    primary: true,
-                    onPressed: () async {
-                      final created = await ctrl.createProvider(
-                        name: _fields.ctrls[0].text,
-                        dialect: _dialect,
-                        baseUrl: _fields.ctrls[1].text,
-                        defaultModel: _fields.ctrls[2].text,
-                        iconSlug: _iconSlug,
-                        apiKey: _fields.ctrls[3].text,
-                      );
-                      if (created != null && mounted) widget.onCreated(created);
-                    },
+                    label: l10n.t(L10nKey.threadCancel),
+                    onPressed: widget.onCancel,
                   ),
-                  if (ctrl.providers.isNotEmpty)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.threadCancel),
-                      onPressed: widget.onCancel,
-                    ),
-                ],
-              ),
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s16),
-        ProviderShareImportCard(controller: ctrl, onImported: widget.onCreated),
-      ],
-    );
+          ),
+        ],
+      ),
+      const SizedBox(height: BistreSpacing.s16),
+      ProviderShareImportCard(controller: ctrl, onImported: widget.onCreated),
+    ], max: true);
   }
 }
 

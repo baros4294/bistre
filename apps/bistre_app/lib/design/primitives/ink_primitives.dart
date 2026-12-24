@@ -52,10 +52,12 @@ class BistreScaffold extends StatelessWidget {
             bottom: insets.bottom > pad.bottom ? insets.bottom : pad.bottom,
           )
           .pad(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [header, const FolioDivider(), body.exp, footer],
-            ),
+            bistreColumn([
+              header,
+              const FolioDivider(),
+              body.exp,
+              footer,
+            ], max: true),
           ),
     );
   }
@@ -356,27 +358,24 @@ class _EngravedButtonState extends State<EngravedButton> {
                       Center(
                         widthFactor: 1,
                         heightFactor: 1,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (leadingWidget != null) ...[
-                              tint(leadingWidget),
-                              if (widget.label.isNotEmpty)
-                                const SizedBox(width: 7),
-                            ],
+                        child: bistreRow([
+                          if (leadingWidget != null) ...[
+                            tint(leadingWidget),
                             if (widget.label.isNotEmpty)
-                              InkText.label(
-                                widget.label,
-                                color: fg,
-                                singleLine: true,
-                                softWrap: false,
-                              ).flexible,
-                            if (widget.trailing != null) ...[
-                              const SizedBox(width: 6),
-                              tint(widget.trailing!),
-                            ],
+                              const SizedBox(width: 7),
                           ],
-                        ),
+                          if (widget.label.isNotEmpty)
+                            InkText.label(
+                              widget.label,
+                              color: fg,
+                              singleLine: true,
+                              softWrap: false,
+                            ).flexible,
+                          if (widget.trailing != null) ...[
+                            const SizedBox(width: 6),
+                            tint(widget.trailing!),
+                          ],
+                        ]),
                       ),
                     ),
               ).constrain(minHeight: minH, minWidth: 40),
@@ -418,22 +417,18 @@ class WaxSealBadge extends StatelessWidget {
         radius: BistreRadius.full,
         border: accent,
         padding: BistreSpacing.xy(BistreSpacing.s12, 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: BistreSpacing.s8,
-          children: [
-            CustomPaint(
-              size: const Size.square(10),
-              painter: SealGlyphPainter(color: accent, status: status),
-            ),
-            InkText.caption(
-              label,
-              color: accent,
-              singleLine: true,
-              tabularFigures: tabularFigures,
-            ).flexible,
-          ],
-        ),
+        child: bistreRow([
+          CustomPaint(
+            size: const Size.square(10),
+            painter: SealGlyphPainter(color: accent, status: status),
+          ),
+          InkText.caption(
+            label,
+            color: accent,
+            singleLine: true,
+            tabularFigures: tabularFigures,
+          ).flexible,
+        ], spacing: BistreSpacing.s8),
       ),
     );
   }
@@ -767,17 +762,13 @@ class InkChip extends StatelessWidget {
               Center(
                 widthFactor: 1,
                 heightFactor: 1,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    if (leading case final lead?) lead,
-                    InkText.caption(
-                      label,
-                      color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    ).flexible,
-                  ],
-                ),
+                child: bistreRow([
+                  if (leading case final lead?) lead,
+                  InkText.caption(
+                    label,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                  ).flexible,
+                ], spacing: 6),
               ),
             ),
           ).constrain(minHeight: 36, minWidth: 36),
