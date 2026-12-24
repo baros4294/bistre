@@ -712,14 +712,11 @@ class FolioDivider extends StatelessWidget {
   final bool vertical;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SizedBox(
-      width: vertical ? 1 : double.infinity,
-      height: vertical ? double.infinity : 1,
-      child: ColoredBox(color: theme.borderHairline),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+    width: vertical ? 1 : double.infinity,
+    height: vertical ? double.infinity : 1,
+    child: ColoredBox(color: BistreTheme.of(context).borderHairline),
+  );
 }
 
 /// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics & focus ring.

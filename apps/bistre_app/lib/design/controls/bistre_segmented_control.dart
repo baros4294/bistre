@@ -61,8 +61,7 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       dir,
       hasLeading,
     );
-    final cached = _widthCache[key];
-    if (cached != null) return cached;
+    if (_widthCache[key] case final cached?) return cached;
     final width =
         measureSingleLineWidth(
           opt.label,
@@ -85,23 +84,15 @@ class BistreSegmentedControl<T> extends StatelessWidget {
     BistreThemeData theme,
     List<double> contentW,
     double totalContentW,
-    double totalNeeded,
     double avail,
   ) {
-    final fitsFull = totalNeeded <= avail;
+    final fitsFull = totalContentW + _chromeFor(_tilePadH, 4.0) <= avail;
     final compactChrome = _chromeFor(_compactPadH, 2.0);
     final fitScale =
         !fitsFull && totalContentW + compactChrome > avail && totalContentW > 0
         ? (expand ? (avail - compactChrome) / totalContentW : 0.0)
         : 1.0;
     final padH = fitsFull ? _tilePadH : _compactPadH;
-    Widget tile(int i) => _buildSegmentTile<T>(
-      theme,
-      options[i],
-      options[i].value == selected,
-      () => onSelected(options[i].value),
-      padH,
-    );
     Widget row(bool useExpand) => bistreRow(
       [
         for (var i = 0; i < options.length; i++)
@@ -110,9 +101,9 @@ class BistreSegmentedControl<T> extends StatelessWidget {
                   flex: (contentW[i] + padH * 2 + (fitsFull ? 4.0 : 0.0))
                       .ceil()
                       .clamp(1, 10000),
-                  child: tile(i),
+                  child: _tile(theme, options[i], padH),
                 )
-              : tile(i),
+              : _tile(theme, options[i], padH),
       ],
       spacing: _tileGap,
       max: useExpand,
@@ -124,13 +115,14 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       );
     }
     final inner = row(expand);
-    if (fitScale >= 1.0) return inner;
-    return MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
-      ),
-      child: inner,
-    );
+    return fitScale >= 1.0
+        ? inner
+        : MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
+            ),
+            child: inner,
+          );
   }
 
   @override
@@ -146,31 +138,69 @@ class BistreSegmentedControl<T> extends StatelessWidget {
       for (final opt in options) _measureContentWidth(opt, style, scaler, dir),
     ];
     final totalContentW = contentW.fold<double>(0.0, (a, b) => a + b);
-    final totalNeeded = totalContentW + _chromeFor(_tilePadH, 4.0);
-
     return Semantics(
       container: true,
       label: semanticsLabel,
       child: _IntrinsicHintBox(
-        intrinsicSize: Size(totalNeeded, 38.0),
+        intrinsicSize: Size(totalContentW + _chromeFor(_tilePadH, 4.0), 38.0),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
             theme.bgSurface,
             radius: BistreRadius.control,
             border: theme.borderControl,
-            child: (const EdgeInsetsDirectional.all(3)).pad(
-              _buildContent(
-                context,
-                theme,
-                contentW,
-                totalContentW,
-                totalNeeded,
-                constraints.maxWidth,
-              ),
+            padding: const EdgeInsetsDirectional.all(3),
+            child: _buildContent(
+              context,
+              theme,
+              contentW,
+              totalContentW,
+              constraints.maxWidth,
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _tile(
+    BistreThemeData theme,
+    BistreSegmentedOption<T> option,
+    double padH,
+  ) {
+    final isSelected = option.value == selected;
+    return BistreInteractive(
+      onTap: () {
+        BistreHaptics.selection();
+        onSelected(option.value);
+      },
+      selected: isSelected,
+      inMutuallyExclusiveGroup: true,
+      semanticsLabel: option.label,
+      pressScale: 1.0,
+      focusBorderRadius: BistreRadius.r6,
+      builder: (context, hovered, _) => bistrePanel(
+        isSelected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
+        radius: BistreRadius.chip,
+        border: isSelected && theme.cardShadow.isEmpty
+            ? theme.borderControl
+            : theme.borderControl.withValues(alpha: 0),
+        boxShadow: isSelected ? theme.cardShadow : null,
+        padding: BistreSpacing.xy(padH, 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 5,
+          children: [
+            if (option.leading != null) option.leading!,
+            InkText.caption(
+              option.label,
+              color: isSelected ? theme.inkPrimary : theme.inkSecondary,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              singleLine: true,
+            ).flexible,
+          ],
+        ),
+      ).constrain(minHeight: 32),
     );
   }
 }
@@ -188,10 +218,8 @@ class _IntrinsicHintBox extends SingleChildRenderObjectWidget {
       _RenderIntrinsicHintBox(intrinsicSize);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderIntrinsicHintBox renderObject,
-  ) => renderObject.intrinsicSize = intrinsicSize;
+  void updateRenderObject(BuildContext _, _RenderIntrinsicHintBox r) =>
+      r.intrinsicSize = intrinsicSize;
 }
 
 class _RenderIntrinsicHintBox extends RenderProxyBox {
@@ -221,44 +249,3 @@ class _RenderIntrinsicHintBox extends RenderProxyBox {
   Size computeDryLayout(BoxConstraints constraints) =>
       constraints.constrain(_intrinsicSize);
 }
-
-Widget _buildSegmentTile<T>(
-  BistreThemeData theme,
-  BistreSegmentedOption<T> option,
-  bool selected,
-  VoidCallback onTap,
-  double padH,
-) => BistreInteractive(
-  onTap: () {
-    BistreHaptics.selection();
-    onTap();
-  },
-  selected: selected,
-  inMutuallyExclusiveGroup: true,
-  semanticsLabel: option.label,
-  pressScale: 1.0,
-  focusBorderRadius: BistreRadius.r6,
-  builder: (context, hovered, _) => bistrePanel(
-    selected ? theme.bgElevated : (hovered ? theme.hoverTint : null),
-    radius: BistreRadius.chip,
-    border: selected && theme.cardShadow.isEmpty
-        ? theme.borderControl
-        : theme.borderControl.withValues(alpha: 0),
-    boxShadow: selected ? theme.cardShadow : null,
-    padding: BistreSpacing.xy(padH, 6),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      spacing: 5,
-      children: [
-        if (option.leading != null) option.leading!,
-        InkText.caption(
-          option.label,
-          color: selected ? theme.inkPrimary : theme.inkSecondary,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-          singleLine: true,
-        ).flexible,
-      ],
-    ),
-  ).constrain(minHeight: 32),
-);

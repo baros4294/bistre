@@ -155,7 +155,22 @@ Widget buildFolioModalOverlays({
       onSelectGlobalSearchHit,
       globalSearchInitialQuery: globalSearchInitialQuery,
     ),
-    ..._buildDetailOverlays(controller, BistreLocalizations.of(context)),
+    if (controller.pinnedPanelOpen)
+      PinnedRepliesModal(
+        controller: controller,
+        onClose: controller.closePinnedPanel,
+      ),
+    if (controller.projectEditorOpen)
+      InlineProjectEditorModal(
+        key: ValueKey('project_editor_${controller.editingProjectId}'),
+        controller: controller,
+      ),
+    if (controller.assistantEditorOpen)
+      InlineAssistantEditorModal(
+        key: ValueKey('assistant_editor_${controller.editingAssistantId}'),
+        controller: controller,
+      ),
+    ...buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
   ]),
 );
 
@@ -213,25 +228,6 @@ List<Widget> _buildNavigationOverlays(
       checkpointId: ctrl.rewindCheckpointId,
       onClose: ctrl.closeRewindMenu,
     ),
-];
-
-List<Widget> _buildDetailOverlays(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) => <Widget>[
-  if (ctrl.pinnedPanelOpen)
-    PinnedRepliesModal(controller: ctrl, onClose: ctrl.closePinnedPanel),
-  if (ctrl.projectEditorOpen)
-    InlineProjectEditorModal(
-      key: ValueKey('project_editor_${ctrl.editingProjectId}'),
-      controller: ctrl,
-    ),
-  if (ctrl.assistantEditorOpen)
-    InlineAssistantEditorModal(
-      key: ValueKey('assistant_editor_${ctrl.editingAssistantId}'),
-      controller: ctrl,
-    ),
-  ...buildFolioDetailOverlays(ctrl, l10n),
 ];
 
 /// Shared Turn Details and Attachment Viewer modal overlays hosted by both
@@ -314,6 +310,7 @@ Widget buildFolioToastOverlay(
   builder: (context, s, _) {
     final toast = controller.toast.value;
     if (toast == null) return const SizedBox.shrink();
+    String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
     return FolioToastBanner(
       key: ValueKey<int>(toast.id),
       clearHeader: s.$2,
@@ -326,19 +323,18 @@ Widget buildFolioToastOverlay(
       reduceMotionOverride: controller.reduceMotionOverride,
       actionLabel: toast.actionKey == null ? null : l10n.t(toast.actionKey!),
       onAction: toast.onAction,
-      extendLabel: toast.canExtend ? l10n.t(L10nKey.toastExtendTime) : null,
-      extendSemanticsLabel: toast.canExtend
-          ? l10n.t(L10nKey.toastExtendTimeSemantics)
-          : null,
+      extendLabel: opt(toast.canExtend, L10nKey.toastExtendTime),
+      extendSemanticsLabel: opt(
+        toast.canExtend,
+        L10nKey.toastExtendTimeSemantics,
+      ),
       onExtend: toast.canExtend ? controller.toast.extend : null,
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: () => controller.dismissToast(triggerExpire: true),
       onPauseChanged: controller.toast.setPaused,
       pauseForAccessibleNavigation: toast.extendable,
       expiryWarning: toast.expiryWarning,
-      expiryWarningLabel: toast.extendable
-          ? l10n.t(L10nKey.toastExpiryWarning)
-          : null,
+      expiryWarningLabel: opt(toast.extendable, L10nKey.toastExpiryWarning),
     );
   },
 );
@@ -360,26 +356,19 @@ VoidCallback attachShellQuickAskListeners(
   ctrl.session.onFocusComposerRequested = () {
     if (isMounted()) composerFocus.requestFocus();
   };
-
-  void onCaptureFromQuickAsk(QuickAskCapturePayload payload) {
-    if (!isMounted() || ctrl.disposed) return;
-    if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
-    payload.attachmentPaths.forEach(ctrl.attachLocalFile);
-  }
-
-  final detachQuickEntry = BistreDesktopHost.attachQuickEntryListener(
-    onQuickEntry,
-  );
-  final detachOpen = BistreQuickAskHost.attachOpenThreadHandoffListener(
-    ctrl.enqueueHostHandoff,
-  );
-  final detachCapture = BistreQuickAskHost.attachCaptureToMainListener(
-    onCaptureFromQuickAsk,
-  );
+  final disposers = <VoidCallback>[
+    BistreDesktopHost.attachQuickEntryListener(onQuickEntry),
+    BistreQuickAskHost.attachOpenThreadHandoffListener(ctrl.enqueueHostHandoff),
+    BistreQuickAskHost.attachCaptureToMainListener((payload) {
+      if (!isMounted() || ctrl.disposed) return;
+      if (payload.text.isNotEmpty) ctrl.insertDraftText(payload.text);
+      payload.attachmentPaths.forEach(ctrl.attachLocalFile);
+    }),
+  ];
   return () {
     ctrl.session.onFocusComposerRequested = null;
-    detachQuickEntry();
-    detachOpen();
-    detachCapture();
+    for (final detach in disposers) {
+      detach();
+    }
   };
 }

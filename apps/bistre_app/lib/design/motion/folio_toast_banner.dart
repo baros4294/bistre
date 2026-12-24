@@ -131,6 +131,11 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
     );
   }
 
+  void _setHover(bool value) {
+    _hovered = value;
+    _syncPaused();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -164,14 +169,8 @@ class _FolioToastBannerState extends State<FolioToastBanner> {
               liveRegion: true,
               label: warningLabel,
               child: MouseRegion(
-                onEnter: (_) {
-                  _hovered = true;
-                  _syncPaused();
-                },
-                onExit: (_) {
-                  _hovered = false;
-                  _syncPaused();
-                },
+                onEnter: (_) => _setHover(true),
+                onExit: (_) => _setHover(false),
                 child: Focus(
                   canRequestFocus: false,
                   skipTraversal: true,
