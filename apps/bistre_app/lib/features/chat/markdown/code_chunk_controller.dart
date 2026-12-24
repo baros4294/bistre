@@ -55,12 +55,9 @@ final class OpenTailHighlightCache {
           completeLines.length > _linesText.length &&
           completeLines.startsWith(_linesText);
       if (!isAppend) _lineSpans.clear();
-      final source = isAppend
-          ? completeLines.substring(_linesText.length)
-          : completeLines;
       _lineSpans.add(
         highlightCodeSpans(
-          source,
+          isAppend ? completeLines.substring(_linesText.length) : completeLines,
           theme,
           language: language,
           cacheResult: false,

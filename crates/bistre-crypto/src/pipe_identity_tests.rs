@@ -58,3 +58,14 @@ fn peer_identity_policy_accepts_same_user_medium_and_high_rejects_low_and_appcon
         MIN_REQUIRED_INTEGRITY_RID
     ));
 }
+
+#[test]
+fn token_info_buffer_layout_checks_bounds() -> BistreResult<()> {
+    assert!(token_info_buffer_layout(0).is_err());
+    assert_eq!(token_info_buffer_layout(1)?, (1, 8));
+    assert_eq!(token_info_buffer_layout(8)?, (1, 8));
+    assert_eq!(token_info_buffer_layout(9)?, (2, 16));
+    assert_eq!(token_info_buffer_layout(MAX_TOKEN_INFO_BYTES)?, (512, 4096));
+    assert!(token_info_buffer_layout(MAX_TOKEN_INFO_BYTES + 1).is_err());
+    Ok(())
+}
