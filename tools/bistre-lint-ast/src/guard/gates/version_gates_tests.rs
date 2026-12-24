@@ -164,14 +164,15 @@ fn version_sync_checks_readme_version_strings() -> Result<(), String> {
         b"name: bistre_app\nversion: 2.7.1+32\n",
     )?;
 
-    // All README version references synchronized.
+    // All README version references synchronized; legacy ampersand heading is ignored.
     atomic_write_bytes(
         &tmp.join("README.md"),
         concat!(
             "https://example.invalid/releases/download/v2.7.1/bistre-v2.7.1-linux-x64.AppImage\n",
             "https://example.invalid/releases/download/v2.7.1/sha256sums-linux-x64.txt\n",
             "https://img.shields.io/badge/version-v2.7.1-9C5D18 alt=\"Version v2.7.1\"\n",
-            "**Platform & ABI policy (v2.7.1):** Linux. **macOS and iOS are unsupported in v2.7.1.**\n",
+            "**Platform ABI policy (v2.7.1):** Linux. **macOS and iOS are unsupported in v2.7.1.**\n",
+            "**Platform & ABI policy (v2.6.0):** legacy heading is not matched.\n",
         )
         .as_bytes(),
     )?;
@@ -179,14 +180,14 @@ fn version_sync_checks_readme_version_strings() -> Result<(), String> {
     check_toolchain_and_version_sync(&tmp, &mut ok_hits);
     assert!(!ok_hits.iter().any(|f| f.file == "README.md"));
 
-    // Drifted Platform & ABI policy strings are flagged.
+    // Drifted Platform ABI policy strings are flagged.
     atomic_write_bytes(
         &tmp.join("README.md"),
         concat!(
             "https://example.invalid/releases/download/v2.7.1/bistre-v2.7.1-linux-x64.AppImage\n",
             "https://example.invalid/releases/download/v2.7.1/sha256sums-linux-x64.txt\n",
             "https://img.shields.io/badge/version-v2.7.1-9C5D18 alt=\"Version v2.7.1\"\n",
-            "**Platform & ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n",
+            "**Platform ABI policy (v2.7.0):** Linux. **macOS and iOS are unsupported in v2.7.0.**\n",
         )
         .as_bytes(),
     )?;
@@ -219,7 +220,7 @@ fn version_sync_checks_readme_version_strings() -> Result<(), String> {
         concat!(
             "https://example.invalid/releases/download/v2.8.0-rc.1/bistre-v2.8.0-rc.1-linux-x64.AppImage\n",
             "https://img.shields.io/badge/version-v2.8.0-rc.1-9C5D18 alt=\"Version v2.8.0-rc.1\"\n",
-            "**Platform & ABI policy (v2.8.0-rc.1):** Linux. **macOS and iOS are unsupported in v2.8.0-rc.1.**\n",
+            "**Platform ABI policy (v2.8.0-rc.1):** Linux. **macOS and iOS are unsupported in v2.8.0-rc.1.**\n",
         )
         .as_bytes(),
     )?;
