@@ -144,16 +144,15 @@ Future<void> main(List<String> args) async {
         '[BISTRE_PERF] first_frame_ms=${bootClock.elapsedMilliseconds} rss_bytes=${ProcessInfo.currentRss}',
       );
     }
+    unawaited(
+      _bootstrapAfterFirstFrame(
+        l10nController: l10nController,
+        folioController: folioController,
+        perfProbe: perfProbe,
+        isQuickAsk: isQuickAsk,
+      ),
+    );
   });
-
-  unawaited(
-    _bootstrapAfterFirstFrame(
-      l10nController: l10nController,
-      folioController: folioController,
-      perfProbe: perfProbe,
-      isQuickAsk: isQuickAsk,
-    ),
-  );
 
   perfProbe?.recordRunApp();
   runApp(
