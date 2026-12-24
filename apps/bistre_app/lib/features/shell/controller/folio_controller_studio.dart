@@ -358,8 +358,7 @@ mixin FolioStudioMixin on FolioControllerBase {
     threadId: threadId,
   );
 
-  Future<String> loadSkillBody(String p) =>
-      threadStore.workspaceRootPath.isEmpty
+  Future<String> loadSkillBody(String p) => p.isEmpty
       ? Future<String>.value('')
       : runNonFatal(
           'skill_body',

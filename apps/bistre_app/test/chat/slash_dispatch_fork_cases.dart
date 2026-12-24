@@ -311,4 +311,160 @@ void registerSlashDispatchAndForkTests() {
       });
     },
   );
+
+  testWidgets(
+    'installed app skills appear in / menu with Skills badge and run without a workspace',
+    (t) async {
+      final gw = seedTripGateway()
+        ..on<List<EngineSkillIndex>>(
+          'listAppSkills',
+          (_) => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'release-notes',
+              description: 'Draft release notes',
+              path: '/data/skills/release-notes/SKILL.md',
+            ),
+          ],
+        )
+        ..on<String>(
+          'loadSkillBody',
+          (c) => c.arg(1) == '/data/skills/release-notes/SKILL.md'
+              ? 'Write concise release notes.'
+              : '',
+        );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        expect(s.controller.workspaceRootPath, isEmpty);
+        await t.tap(_composerEditable());
+        await t.enterText(_composerEditable(), '/');
+        await pumpFrames(t, 4);
+
+        final menu = t.widget<ComposerTriggerMenu>(
+          find.byType(ComposerTriggerMenu),
+        );
+        final item = menu.items.singleWhere((i) => i.token == '/release-notes');
+        expect(item.description, 'Draft release notes');
+        expect(item.badge, s.t(L10nKey.skillsHubTitle));
+        expect(item.badge, isNot(s.t(L10nKey.memoryTitle)));
+
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        await t.enterText(_composerEditable(), '/release-notes');
+        await t.pump();
+        await t.tap(sendBtn);
+        await pumpFrames(t, 4);
+
+        final loadCall = gw.callsTo('loadSkillBody').single;
+        expect(loadCall.arg(0), '');
+        expect(loadCall.arg(1), '/data/skills/release-notes/SKILL.md');
+        expect(
+          t.widget<EditableText>(_composerEditable()).controller.text,
+          'Write concise release notes.\n',
+        );
+        expect(gw.callsTo('sendAndStreamReply'), isEmpty);
+      });
+    },
+  );
+
+  testWidgets(
+    'workspace skills shadow same-named app skills and disabled app skills are excluded',
+    (t) async {
+      final gw = seedTripGateway()
+        ..on<List<EngineSkillIndex>>(
+          'discoverWorkspaceSkills',
+          (_) => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'review',
+              description: 'Workspace review',
+              path: '/ws/skills/review/SKILL.md',
+            ),
+          ],
+        )
+        ..on<List<EngineSkillIndex>>(
+          'listAppSkills',
+          (_) => const <EngineSkillIndex>[
+            EngineSkillIndex(
+              name: 'review',
+              description: 'App review',
+              path: '/data/skills/review/SKILL.md',
+            ),
+            EngineSkillIndex(
+              name: 'deploy',
+              description: 'Deploy checklist',
+              path: '/data/skills/deploy/SKILL.md',
+            ),
+            EngineSkillIndex(
+              name: 'off-skill',
+              description: 'Disabled skill',
+              path: '/data/skills/off-skill/SKILL.md',
+            ),
+          ],
+        )
+        ..on<List<EngineSkillStateEntry>>(
+          'listSkillsState',
+          (_) => const <EngineSkillStateEntry>[
+            EngineSkillStateEntry(
+              slug: 'off-skill',
+              name: 'off-skill',
+              description: 'Disabled skill',
+              source: 'app',
+              enabledGlobal: false,
+              effectiveEnabled: false,
+              loaded: false,
+              notSent: true,
+              readOnly: false,
+              disableModelInvocation: false,
+            ),
+          ],
+        )
+        ..on<String>(
+          'loadSkillBody',
+          (c) => c.arg(1) == '/ws/skills/review/SKILL.md'
+              ? 'Workspace review body'
+              : 'App review body',
+        );
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        await s.controller.setWorkspaceRootPath('/ws');
+        await s.controller.refreshMemorySkillsAndCron();
+        await s.controller.ensureLibraryLoaded();
+
+        await t.tap(_composerEditable());
+        await t.enterText(_composerEditable(), '/');
+        await pumpFrames(t, 4);
+
+        final menu = t.widget<ComposerTriggerMenu>(
+          find.byType(ComposerTriggerMenu),
+        );
+        final reviewItems = menu.items
+            .where((i) => i.token == '/review')
+            .toList();
+        expect(reviewItems, hasLength(1));
+        expect(reviewItems.single.description, 'Workspace review');
+        expect(reviewItems.single.badge, s.t(L10nKey.skillsHubTitle));
+        expect(menu.items.any((i) => i.token == '/deploy'), isTrue);
+        expect(menu.items.any((i) => i.token == '/off-skill'), isFalse);
+
+        final sendBtn = find.byWidgetPredicate(
+          (w) =>
+              w is BistreInteractive &&
+              w.semanticsLabel == s.t(L10nKey.shellComposerSend),
+        );
+        await t.enterText(_composerEditable(), '/review');
+        await t.pump();
+        await t.tap(sendBtn);
+        await pumpFrames(t, 4);
+
+        expect(
+          gw.callsTo('loadSkillBody').single.arg(1),
+          '/ws/skills/review/SKILL.md',
+        );
+        expect(
+          t.widget<EditableText>(_composerEditable()).controller.text,
+          'Workspace review body\n',
+        );
+      });
+    },
+  );
 }

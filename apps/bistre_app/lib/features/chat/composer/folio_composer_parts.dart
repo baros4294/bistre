@@ -307,15 +307,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             ],
           ])
             entry(t, d, i),
-          for (final s in ctrl.discoveredSkills)
-            if (ctrl.catalog.isSkillEnabled(s.name))
-              ComposerTriggerItem(
-                token: '/${s.name}',
-                label: '/${s.name}',
-                description: s.description,
-                icon: BistreUiIcon.think,
-                badge: l10n.t(L10nKey.settingsTabMemory),
-              ),
+          for (final s in ctrl.catalog.enabledInvokableSkills)
+            ComposerTriggerItem(
+              token: '/${s.name}',
+              label: '/${s.name}',
+              description: s.description,
+              icon: BistreUiIcon.think,
+              badge: l10n.t(L10nKey.skillsHubTitle),
+            ),
         ]
       : <ComposerTriggerItem>[
           entry(
