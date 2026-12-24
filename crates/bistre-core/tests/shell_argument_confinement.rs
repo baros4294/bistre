@@ -494,6 +494,108 @@ fn git_ref_listings_allow_readonly_flags() -> std::io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn dotnet_blocks_bypass_flags() {
+    for blocked in [
+        "dotnet build -bl",
+        "dotnet build /bl:out.binlog",
+        "dotnet build --binarylogger",
+        "dotnet build -fl1",
+        "dotnet build -fl9",
+        "dotnet build -flp1:LogFile=canary.log",
+        "dotnet build -flp9:LogFile=canary.log",
+        "dotnet build --fileloggerparameters:LogFile=canary.log",
+        "dotnet build --distributedlogger:foo",
+        "dotnet build --distributedfilelogger",
+        "dotnet build -dfl",
+        "dotnet build --consoleloggerparameters:ErrorsOnly",
+        "dotnet build -clp:ErrorsOnly",
+        "dotnet build --preprocess:out.xml",
+        "dotnet build -pp:out.xml",
+        "dotnet build --restoreproperty:Foo=Bar",
+        "dotnet build -rp:Foo=Bar",
+        "dotnet build --getproperty:OutputPath",
+        "dotnet build -getProperty:OutputPath",
+        "dotnet restore --configfile canary.config",
+        "dotnet restore --source local_feed",
+        "dotnet restore -s local_feed",
+        "dotnet restore --packages custom_pkgs",
+        "dotnet test --settings canary.runsettings",
+        "dotnet test -s canary.runsettings",
+        "dotnet test --test-adapter-path custom_adapters",
+        "dotnet test --diag canary.log",
+        "dotnet test -d canary.log",
+        "dotnet test --results-directory out_dir",
+        "dotnet test -r out_dir",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "dotnet build -c Release -v minimal",
+        "dotnet build --no-restore",
+        "dotnet test --filter MyTest",
+        "dotnet restore",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, false).is_some(),
+            "{benign}"
+        );
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+}
+
+#[test]
+fn rustc_blocks_bypass_flags() {
+    for blocked in [
+        "rustc src/main.rs --crate-name canary",
+        "rustc src/main.rs --crate-name=canary",
+        "rustc src/main.rs --crate-type dylib",
+        "rustc src/main.rs --crate-type=dylib",
+        "rustc src/main.rs --crate-n canary",
+        "rustc src/main.rs --crate-t dylib",
+        "rustc src/main.rs --out-d out",
+        "rustc src/main.rs -l foo",
+        "rustc src/main.rs -lfoo",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "rustc src/main.rs",
+        "rustc src/main.rs --edition 2021",
+        "rustc src/main.rs --test",
+    ] {
+        assert!(
+            parse_direct_invocation_syntax(benign, false).is_some(),
+            "{benign}"
+        );
+        assert!(
+            parse_direct_invocation_syntax(benign, true).is_some(),
+            "{benign}"
+        );
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config {
         cases: 64,

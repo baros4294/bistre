@@ -18,6 +18,7 @@ int safeUtf16Length(
 /// Immutable chunked rope snapshot of streaming text (`O(1)` per frame, zero `O(T^2)` `.toString()`).
 final class LiveTextRope {
   LiveTextRope._(
+    this._sourceToken,
     this._chunks,
     this._chunkCount,
     this._chunkEnds,
@@ -25,6 +26,7 @@ final class LiveTextRope {
     this._tail,
   );
 
+  final Object _sourceToken;
   final List<String> _chunks;
   final int _chunkCount, _committedLength;
   final List<int> _chunkEnds;
@@ -35,6 +37,10 @@ final class LiveTextRope {
   bool get isEmpty => length == 0;
   bool get isNotEmpty => length > 0;
   int get chunkCount => _chunkCount;
+
+  /// Returns whether [other] was snapshotted from the same unbroken accumulator stream.
+  bool sameSource(LiveTextRope? other) =>
+      other != null && identical(_sourceToken, other._sourceToken);
 
   int _chunkIndexFor(int offset) {
     var lo = 0;
@@ -237,12 +243,14 @@ final class ChunkedPendingQueue {
 final class ChunkedTextAccumulator {
   static const int _kFreezeThresholdChars = 1024;
 
+  Object _sourceToken = Object();
   List<String> _chunks = <String>[];
   List<int> _chunkEnds = <int>[];
   final StringBuffer _tail = StringBuffer();
   int _committedLength = 0;
 
   void reset() {
+    _sourceToken = Object();
     _chunks = <String>[];
     _chunkEnds = <int>[];
     _tail.clear();
@@ -262,6 +270,7 @@ final class ChunkedTextAccumulator {
   }
 
   LiveTextRope snapshot() => LiveTextRope._(
+    _sourceToken,
     _chunks,
     _chunks.length,
     _chunkEnds,
