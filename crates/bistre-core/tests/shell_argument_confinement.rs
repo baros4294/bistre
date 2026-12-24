@@ -217,7 +217,7 @@ fn unified_confinement_preserves_benign_tool_selectors() {
 }
 
 #[test]
-fn build_runners_block_bypass_flags() {
+fn make_blocks_bypass_flags() {
     for blocked in [
         "make test --makefile custom.mk",
         "make test --makef custom.mk",
@@ -242,6 +242,23 @@ fn build_runners_block_bypass_flags() {
         "make test -C sub",
         "make test SHELL=/bin/sh",
         "make -j4",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn just_blocks_bypass_flags() {
+    for blocked in [
         "just test --command true",
         "just test --comm true",
         "just test -c true",
@@ -265,6 +282,23 @@ fn build_runners_block_bypass_flags() {
         "just test -s",
         "just test -f custom.just",
         "just test FOO=bar",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+}
+
+#[test]
+fn cmake_blocks_bypass_flags() {
+    for blocked in [
         "cmake build --toolchain custom.cmake",
         "cmake build --toolc custom.cmake",
         "cmake build --build out",
