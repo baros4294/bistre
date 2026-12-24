@@ -546,4 +546,34 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn approval_memory_end_run_and_forget_thread_isolate_targets() {
+        let mut memory = ApprovalMemory::default();
+        let args = json!({"command": "git status"});
+
+        memory.deny("run-1", "shell", &args);
+        memory.deny("run-2", "shell", &args);
+        memory.end_run("run-1");
+        assert!(!memory.was_denied("run-1", "shell", &args));
+        assert!(memory.was_denied("run-2", "shell", &args));
+
+        assert!(memory.grant(
+            "thread-1",
+            "shell",
+            &args,
+            ToolRiskTier::Tier0ReadOnly,
+            None
+        ));
+        assert!(memory.grant(
+            "thread-2",
+            "shell",
+            &args,
+            ToolRiskTier::Tier0ReadOnly,
+            None
+        ));
+        memory.forget_thread("thread-1");
+        assert!(!memory.is_granted("thread-1", "shell", &args, None));
+        assert!(memory.is_granted("thread-2", "shell", &args, None));
+    }
 }
