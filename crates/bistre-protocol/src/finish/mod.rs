@@ -379,6 +379,7 @@ pub fn finish_of_frame(dialect: ProviderDialect, val: &Value) -> Option<FinishKi
         ProviderDialect::OpenAi => openai_finish_of_frame(kind, val),
         ProviderDialect::CustomOpenAi => chat_finish(val),
         ProviderDialect::GoogleGemini => gemini_finish_of_frame(val),
+        ProviderDialect::Unknown => None,
     }
 }
 

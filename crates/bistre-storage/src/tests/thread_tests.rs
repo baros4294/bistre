@@ -687,3 +687,41 @@ fn a_summary_opens_a_new_chat_with_the_source_settings() -> Result<(), Box<dyn s
     );
     Ok(())
 }
+
+#[test]
+fn kv_meta_frontier_invalidation_clears_matching() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("kv_frontier.sqlite"))?;
+    let tid = "thread-1";
+    let frontier_key = format!("{COMPACTION_FRONTIER_KV_PREFIX}{tid}");
+    let empty_frontier_key = COMPACTION_FRONTIER_KV_PREFIX.to_owned();
+
+    storage.set_kv_meta(frontier_key.clone(), r#"{"v":1}"#.to_owned())?;
+    storage.set_kv_meta(empty_frontier_key.clone(), r#"{"v":0}"#.to_owned())?;
+
+    storage.set_kv_meta("settings.ui_prefs".to_owned(), "{}".to_owned())?;
+    assert!(storage.get_kv_meta(&frontier_key)?.is_some());
+    storage.delete_kv_meta("settings.ui_prefs".to_owned())?;
+    assert_eq!(storage.get_kv_meta("settings.ui_prefs")?, None);
+    assert!(storage.get_kv_meta(&frontier_key)?.is_some());
+
+    storage.set_kv_meta("thread_context_start:".to_owned(), "pin".to_owned())?;
+    assert!(storage.get_kv_meta(&empty_frontier_key)?.is_some());
+
+    for prefix in [
+        "thread_context_start:",
+        "thread_excluded:",
+        "thread_masked_tools:",
+    ] {
+        let key = format!("{prefix}{tid}");
+        storage.set_kv_meta(frontier_key.clone(), r#"{"v":1}"#.to_owned())?;
+        storage.set_kv_meta(key.clone(), "val".to_owned())?;
+        assert_eq!(storage.get_kv_meta(&frontier_key)?, None);
+
+        storage.set_kv_meta(frontier_key.clone(), r#"{"v":2}"#.to_owned())?;
+        storage.delete_kv_meta(key.clone())?;
+        assert_eq!(storage.get_kv_meta(&key)?, None);
+        assert_eq!(storage.get_kv_meta(&frontier_key)?, None);
+    }
+    Ok(())
+}

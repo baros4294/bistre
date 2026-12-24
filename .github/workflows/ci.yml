@@ -1607,6 +1607,12 @@ jobs:
             run_gate "Flutter Windows Release Build" "cd apps/bistre_app && flutter build windows --release --no-pub" \
               "Build Windows release bundle" no \
               bash -c 'cd apps/bistre_app && flutter build windows --release --no-pub'
+            run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
+              "Build and run Windows native HostAudio tests" no \
+              bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
+            run_gate "Windows Dart Voice Contract Tests" "cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart" \
+              "Run Windows Dart voice and audio contract tests" no \
+              bash -c 'cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart'
             run_gate "Spec 11 Cold-Start & Idle RSS" "just perf" \
               "Measure Windows cold-start & idle RSS" yes \
               dart run tools/bistre_guard/bin/bistre_guard.dart perf --strict --skip-streaming --rss-report-only
@@ -1691,6 +1697,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-
@@ -1860,6 +1868,7 @@ jobs:
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1881,7 +1890,21 @@ jobs:
             "https://repo1.maven.org/maven2"
             "https://maven-central.storage-download.googleapis.com/maven2"
           )
-          while [ "$attempt" -le "$max_attempts" ]; do
+          offline_tried=0
+          if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
+            offline_tried=1
+            : > "$log_tmp"
+            set +e
+            ./gradlew --offline testDebugUnitTest -Ptarget-platform=android-arm64 \
+              "-Probolectric.dependency.repo.url=${robolectric_repos[0]}" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            if [ "$rc" -ne 0 ] && grep -Eiq 'available for offline mode|in offline mode|Could not resolve|MavenArtifactFetcher' "$log_tmp"; then
+              echo "::warning::Offline Gradle run missed a cached dependency; falling back to online mode." >&2
+              offline_tried=0
+            fi
+          fi
+          while [ "$offline_tried" -eq 0 ] && [ "$attempt" -le "$max_attempts" ]; do
             : > "$log_tmp"
             repo_url="${robolectric_repos[$((attempt - 1))]}"
             set +e
@@ -1967,6 +1990,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            !~/.gradle/caches/**/*.lock
+            !~/.gradle/caches/**/gc.properties
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-

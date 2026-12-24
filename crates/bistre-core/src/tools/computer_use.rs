@@ -451,6 +451,7 @@ pub(crate) fn append_transient_images(
                 items.push(json!({ "type": "user_input", "content": parts }));
             }
         }
+        bistre_protocol::ProviderDialect::Unknown => {}
     }
 }
 

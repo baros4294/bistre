@@ -3,11 +3,16 @@
 use std::path::Path;
 
 use bistre_protocol::{
-    BistreError, DiagnosticKey, MoneyMicros, ProviderDialect, RpcMutabilityKind,
-    atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
-    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
-    resolve_base_url, resolve_endpoint, resolve_under_data_dir,
+    BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros,
+    NodeRole, PromptScope, ProviderDialect, RewindFileAction, RewindMode, RpcMutabilityKind,
+    RunStatus, RunStepKind, ServiceTier, SpendPurpose, SteeringLane, SubagentControlAction,
+    SubagentInspectMode, SyncBackendKind, ThreadMode, ToolApprovalDecision, ToolRiskTier,
+    TrustPreset, UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet,
+    classify_rpc_method, is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
+    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
+    run_machine::RunKind,
 };
+use serde::de::DeserializeOwned;
 use serde_json::json;
 use tempfile::tempdir;
 
@@ -93,4 +98,288 @@ fn rpc_classification_meta_projection_and_search_snippets_enforce_contracts() {
 
     let snippet = build_search_snippet("prefix İstanbul target suffix", "target", true);
     assert!(snippet.contains("[target]"));
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            collect_rs_files(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn strip_attr_comments(body: &str) -> String {
+    let mut out = String::new();
+    let mut in_attr = false;
+    for line in body.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        for ch in code.chars() {
+            if ch == '#' {
+                in_attr = true;
+            } else if in_attr && ch == ']' {
+                in_attr = false;
+            } else if !in_attr {
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
+
+fn scan_unit_deserialize_enums(src_dir: &Path) -> Result<Vec<(String, bool)>, std::io::Error> {
+    let mut files = Vec::new();
+    collect_rs_files(src_dir, &mut files)?;
+    files.sort();
+    let mut found = Vec::new();
+    for path in files {
+        let text = std::fs::read_to_string(&path)?;
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let Some(rest) = trimmed.strip_prefix("pub enum ") else {
+                continue;
+            };
+            let name = rest
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or("")
+                .to_owned();
+            let mut has_deserialize = false;
+            let mut back = idx;
+            while back > 0 {
+                back -= 1;
+                let prev = lines.get(back).copied().unwrap_or("").trim();
+                if prev.starts_with("#[") || prev.starts_with("///") || prev.is_empty() {
+                    if prev.contains("Deserialize") {
+                        has_deserialize = true;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if !has_deserialize {
+                continue;
+            }
+            let mut depth = 0_i32;
+            let mut body = String::new();
+            for body_line in lines.iter().skip(idx) {
+                for ch in body_line.chars() {
+                    if ch == '{' {
+                        depth += 1;
+                    } else if ch == '}' {
+                        depth -= 1;
+                    }
+                }
+                if body_line != line {
+                    body.push_str(body_line);
+                    body.push('\n');
+                }
+                if depth == 0 && body_line.contains('}') {
+                    break;
+                }
+            }
+            let inner = body.trim_end().trim_end_matches('}');
+            let stripped = strip_attr_comments(inner);
+            if !stripped.contains('(') && !stripped.contains('{') {
+                found.push((name, inner.contains("#[serde(other)]")));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(found)
+}
+
+fn decode_unknown<T: DeserializeOwned>() -> Result<T, serde_json::Error> {
+    serde_json::from_str("\"future_additive_variant_v99\"")
+}
+
+#[test]
+fn unit_enums_declare_serde_other() -> TestResult {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let enums = scan_unit_deserialize_enums(&src_dir)?;
+    let missing: Vec<&str> = enums
+        .iter()
+        .filter(|(_, has_other)| !has_other)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        missing,
+        Vec::<&str>::new(),
+        "every unit-only Deserialize pub enum must declare #[serde(other)]"
+    );
+
+    let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
+    let expected = vec![
+        "BackgroundTaskStatus",
+        "DiagnosticKey",
+        "GoalStatus",
+        "NodeRole",
+        "PromptScope",
+        "ProviderDialect",
+        "RewindFileAction",
+        "RewindMode",
+        "RunKind",
+        "RunStatus",
+        "RunStepKind",
+        "ServiceTier",
+        "SpendPurpose",
+        "SteeringLane",
+        "SubagentControlAction",
+        "SubagentInspectMode",
+        "SyncBackendKind",
+        "ThreadMode",
+        "ToolApprovalDecision",
+        "ToolRiskTier",
+        "TrustPreset",
+        "UnattendedPolicy",
+        "VaultState",
+    ];
+    assert_eq!(names, expected);
+    Ok(())
+}
+
+#[test]
+fn default_enums_decode_unknown_safely() -> TestResult {
+    assert_eq!(decode_unknown::<TrustPreset>()?, TrustPreset::Strict);
+    assert_eq!(
+        decode_unknown::<UnattendedPolicy>()?,
+        UnattendedPolicy::PauseAndNotify
+    );
+    assert_eq!(decode_unknown::<ServiceTier>()?, ServiceTier::Auto);
+    assert_eq!(
+        decode_unknown::<SyncBackendKind>()?,
+        SyncBackendKind::Disabled
+    );
+    assert_eq!(
+        decode_unknown::<ToolApprovalDecision>()?,
+        ToolApprovalDecision::Deny
+    );
+    assert_eq!(decode_unknown::<GoalStatus>()?, GoalStatus::Active);
+    assert_eq!(
+        decode_unknown::<BackgroundTaskStatus>()?,
+        BackgroundTaskStatus::Failed
+    );
+    assert_eq!(decode_unknown::<ThreadMode>()?, ThreadMode::Act);
+    assert_eq!(decode_unknown::<VaultState>()?, VaultState::Locked);
+    assert_eq!(decode_unknown::<PromptScope>()?, PromptScope::User);
+    assert_eq!(decode_unknown::<SteeringLane>()?, SteeringLane::FollowUp);
+    assert_eq!(decode_unknown::<RunStatus>()?, RunStatus::Failed);
+    assert_eq!(
+        decode_unknown::<ToolRiskTier>()?,
+        ToolRiskTier::Tier3Blocked
+    );
+    assert_eq!(decode_unknown::<SpendPurpose>()?, SpendPurpose::Chat);
+    assert_eq!(
+        decode_unknown::<SubagentInspectMode>()?,
+        SubagentInspectMode::Index
+    );
+
+    assert_eq!(
+        serde_json::from_str::<TrustPreset>("\"parchment\"")?,
+        TrustPreset::Strict
+    );
+    assert_eq!(
+        serde_json::from_str::<ThreadMode>("\"chat\"")?,
+        ThreadMode::Act
+    );
+    assert!(serde_json::from_str::<TrustPreset>("42").is_err());
+    assert!(serde_json::from_str::<SyncBackendKind>("[]").is_err());
+    Ok(())
+}
+
+#[test]
+fn unknown_variant_enums_decode_fallback() -> TestResult {
+    assert_eq!(decode_unknown::<DiagnosticKey>()?, DiagnosticKey::Unknown);
+    assert_eq!(
+        decode_unknown::<ProviderDialect>()?,
+        ProviderDialect::Unknown
+    );
+    assert_eq!(decode_unknown::<NodeRole>()?, NodeRole::Unknown);
+    assert_eq!(decode_unknown::<RunStepKind>()?, RunStepKind::Unknown);
+    assert_eq!(decode_unknown::<RewindMode>()?, RewindMode::Unknown);
+    assert_eq!(
+        decode_unknown::<RewindFileAction>()?,
+        RewindFileAction::Unknown
+    );
+    assert_eq!(decode_unknown::<RunKind>()?, RunKind::Unknown);
+    assert_eq!(
+        decode_unknown::<SubagentControlAction>()?,
+        SubagentControlAction::Unknown
+    );
+    assert_eq!(
+        serde_json::from_str::<EngineEvent>(r#"{"kind":"future_event_v99"}"#)?,
+        EngineEvent::Unknown
+    );
+    assert!(serde_json::from_str::<ProviderDialect>("123").is_err());
+    assert!(serde_json::from_str::<NodeRole>("true").is_err());
+    Ok(())
+}
+
+#[test]
+fn nested_events_decode_unknown_enums() -> TestResult {
+    let goal: EngineEvent = serde_json::from_str(
+        r#"{"kind":"goal_updated","thread_id":"t1","objective":"obj","status":"future_status","completed":false,"summary":"s","verification":"v","check_count":0,"max_checks":2}"#,
+    )?;
+    assert!(matches!(
+        goal,
+        EngineEvent::GoalUpdated {
+            status: GoalStatus::Active,
+            ..
+        }
+    ));
+
+    let bg: EngineEvent = serde_json::from_str(
+        r#"{"kind":"background_task_updated","task":{"id":"b1","thread_id":"t1","run_id":null,"label":"l","command":"c","status":"future_bg","is_daemon":false,"exit_code":null,"output_tail":"","output_overflow_path":null,"started_at_ms":1,"finished_at_ms":null}}"#,
+    )?;
+    assert!(matches!(
+        bg,
+        EngineEvent::BackgroundTaskUpdated { task } if task.status == BackgroundTaskStatus::Failed
+    ));
+
+    let approval: EngineEvent = serde_json::from_str(
+        r#"{"kind":"tool_approval_requested","thread_id":"t1","run_id":"r1","call_id":"c1","tool_name":"shell","arguments_json":"{}","risk_tier":"future_tier"}"#,
+    )?;
+    assert!(matches!(
+        approval,
+        EngineEvent::ToolApprovalRequested {
+            risk_tier: ToolRiskTier::Tier3Blocked,
+            ..
+        }
+    ));
+
+    let run: EngineEvent = serde_json::from_str(
+        r#"{"kind":"run_state_changed","run":{"id":"r1","thread_id":"t1","parent_run_id":null,"root_node_id":null,"mode":"future_mode","status":"future_run_status","step_index":0,"max_steps":4,"unattended_policy":"future_policy","worktree_path":null,"retry_after_ms":null,"last_heartbeat_ms":1,"partial_text_buffer":"","partial_thinking_buffer":"","cost_micros":0,"error_key":null,"created_at_ms":1,"updated_at_ms":1}}"#,
+    )?;
+    assert!(matches!(
+        run,
+        EngineEvent::RunStateChanged { run }
+            if run.mode == ThreadMode::Act
+                && run.status == RunStatus::Failed
+                && run.unattended_policy == UnattendedPolicy::PauseAndNotify
+    ));
+
+    let node: EngineEvent = serde_json::from_str(
+        r#"{"kind":"node_committed","node":{"id":"n1","thread_id":"t1","parent_id":null,"role":"future_role","content":"hi","provider_meta_json":null,"created_at_ms":1}}"#,
+    )?;
+    assert!(matches!(
+        node,
+        EngineEvent::NodeCommitted { node } if node.role == NodeRole::Unknown
+    ));
+
+    let sub: EngineEvent = serde_json::from_str(
+        r#"{"kind":"subagent_transcript_updated","thread_id":"t1","parent_run_id":"r1","sub_run_id":"sr1","role":"future_role","content":"ok","step_index":1}"#,
+    )?;
+    assert!(matches!(
+        sub,
+        EngineEvent::SubagentTranscriptUpdated {
+            role: NodeRole::Unknown,
+            ..
+        }
+    ));
+    Ok(())
 }
