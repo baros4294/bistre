@@ -1038,6 +1038,12 @@ jobs:
           key: setup-java-${{ runner.os }}-x64-gradle-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             setup-java-${{ runner.os }}-x64-gradle-
+      - name: Install Gradle Maven Central mirror init script
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
       - name: Install pinned Rust toolchain (aarch64-linux-android, x86_64-linux-android)
         shell: bash
         run: |
