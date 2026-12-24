@@ -222,6 +222,8 @@ pub struct InProcessEngine {
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
     breakdown_cache: context_breakdown::InvariantBreakdownCache,
+    /// Optional deterministic replay seams (`None` in production builds).
+    replay: run_machine::replay::ReplayConfig,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -254,7 +256,23 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        Self::open_with_http(data_dir, power_backend, vault_key, None, false)
+        Self::open_with_http(
+            data_dir,
+            power_backend,
+            vault_key,
+            None,
+            false,
+            run_machine::replay::ReplayConfig::default(),
+        )
+    }
+
+    pub(crate) fn open_with_replay(
+        data_dir: impl AsRef<Path>,
+        power_backend: Arc<dyn PowerGuardBackend>,
+        vault_key: Option<VaultKey>,
+        replay: run_machine::replay::ReplayConfig,
+    ) -> BistreResult<Arc<Self>> {
+        Self::open_with_http(data_dir, power_backend, vault_key, None, true, replay)
     }
 
     /// Opens the engine over a test provider client (`http_clients::provider_client_resolving`).
@@ -269,6 +287,7 @@ impl InProcessEngine {
             Some(VaultKey::generate()?),
             Some(http),
             true,
+            run_machine::replay::ReplayConfig::default(),
         )?;
         // Tests are hermetic: never fetch live price lists from the internet.
         let mut settings = engine.storage.load_settings()?;
@@ -283,6 +302,7 @@ impl InProcessEngine {
         vault_key: Option<VaultKey>,
         preseeded_http: Option<reqwest::Client>,
         fast_test_sync: bool,
+        replay: run_machine::replay::ReplayConfig,
     ) -> BistreResult<Arc<Self>> {
         let started = std::time::Instant::now();
         let dir = data_dir.as_ref().to_path_buf();
@@ -351,6 +371,7 @@ impl InProcessEngine {
             workspace_env: agent::subagent::WorkspaceEnvRegistry::default(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
+            replay,
         }))
     }
 

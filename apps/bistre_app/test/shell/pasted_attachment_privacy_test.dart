@@ -656,30 +656,14 @@ void main() {
             Tristate.none,
           );
 
-          final inspectorBtn = iconButtonByLabel(
-            l10n.t(L10nKey.chatInspectorTitle),
-          );
-          expect(
-            _buttonFlags(tester, inspectorBtn).isToggled,
-            Tristate.isFalse,
-          );
-          await tester.tap(inspectorBtn);
+          final studioBtn = iconButtonByLabel(l10n.t(L10nKey.studioTitle));
+          expect(_buttonFlags(tester, studioBtn).isToggled, Tristate.isFalse);
+          await tester.tap(studioBtn);
           await tester.pumpAndSettle();
-          expect(_buttonFlags(tester, inspectorBtn).isToggled, Tristate.isTrue);
-          await tester.tap(inspectorBtn);
+          expect(_buttonFlags(tester, studioBtn).isToggled, Tristate.isTrue);
+          await tester.tap(studioBtn);
           await tester.pumpAndSettle();
-          expect(
-            _buttonFlags(tester, inspectorBtn).isToggled,
-            Tristate.isFalse,
-          );
-
-          expect(
-            _buttonFlags(
-              tester,
-              iconButtonByLabel(l10n.t(L10nKey.studioTitle)),
-            ).isToggled,
-            Tristate.isFalse,
-          );
+          expect(_buttonFlags(tester, studioBtn).isToggled, Tristate.isFalse);
 
           final overflowBtn = find.descendant(
             of: find.byType(ChatHeaderActions),

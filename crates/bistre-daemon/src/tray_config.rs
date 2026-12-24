@@ -32,21 +32,21 @@ impl Default for TrayLabels {
     }
 }
 
-fn read_kv_meta(engine: &InProcessEngine, key: &str, context: &str) -> Option<String> {
+fn read_kv_meta(engine: &InProcessEngine, key: &str, ctx: &str) -> Option<String> {
     match engine.storage().get_kv_meta(key) {
         Ok(val) => val,
         Err(err) => {
-            tracing::warn!(key = err.key.as_key(), "{context}");
+            tracing::warn!(key = err.key.as_key(), "{ctx}");
             None
         }
     }
 }
 
-fn parse_json_value(raw: &str, context: &str) -> Option<serde_json::Value> {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(v) => Some(v),
+fn parse_json_value(raw: &str, ctx: &str) -> Option<serde_json::Value> {
+    match serde_json::from_str(raw) {
+        Ok(val) => Some(val),
         Err(err) => {
-            tracing::warn!(error = %err, "{context}");
+            tracing::warn!(error = %err, "{ctx}");
             None
         }
     }
@@ -54,7 +54,7 @@ fn parse_json_value(raw: &str, context: &str) -> Option<serde_json::Value> {
 
 fn assign_non_empty(slot: &mut String, val: Option<&serde_json::Value>) {
     if let Some(s) = val
-        .and_then(serde_json::Value::as_str)
+        .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
@@ -71,11 +71,9 @@ pub(crate) fn tray_enabled_in_storage(engine: &InProcessEngine) -> bool {
 
 /// Parses `systemTrayEnabled` from a `settings.ui_prefs` JSON blob.
 pub(crate) fn parse_tray_enabled(raw: &str) -> bool {
-    parse_json_value(raw, "parsing tray preference JSON failed").is_some_and(|val| {
-        val.get("systemTrayEnabled")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-    })
+    parse_json_value(raw, "parsing tray preference JSON failed")
+        .and_then(|v| v.get("systemTrayEnabled")?.as_bool())
+        .unwrap_or(false)
 }
 
 /// Reads the configured global quick-entry shortcut from `settings.ui_prefs`.
@@ -83,18 +81,14 @@ pub(crate) fn parse_tray_enabled(raw: &str) -> bool {
 pub(crate) fn quick_entry_shortcut_in_storage(engine: &InProcessEngine) -> String {
     read_kv_meta(engine, UI_PREFS_KV_KEY, "reading shortcut failed").map_or_else(
         || DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned(),
-        |raw| parse_quick_entry_shortcut(&raw),
+        |r| parse_quick_entry_shortcut(&r),
     )
 }
 
 /// Parses `quickEntryShortcut` from a `settings.ui_prefs` JSON blob.
 pub(crate) fn parse_quick_entry_shortcut(raw: &str) -> String {
     parse_json_value(raw, "parsing shortcut JSON failed")
-        .and_then(|val| {
-            val.get("quickEntryShortcut")?
-                .as_str()
-                .map(|s| s.trim().to_owned())
-        })
+        .and_then(|v| Some(v.get("quickEntryShortcut")?.as_str()?.trim().to_owned()))
         .unwrap_or_else(|| DEFAULT_QUICK_ENTRY_SHORTCUT.to_owned())
 }
 
@@ -107,15 +101,14 @@ pub(crate) fn tray_labels_in_storage(engine: &InProcessEngine) -> TrayLabels {
 /// Parses localized `quickAsk`/`open`/`quit` labels from JSON, keeping defaults for missing/blank entries.
 pub(crate) fn parse_tray_labels(raw: &str) -> TrayLabels {
     let mut out = TrayLabels::default();
-    let Some(val) = parse_json_value(raw, "parsing tray labels JSON failed") else {
-        return out;
-    };
-    assign_non_empty(
-        &mut out.quick_ask,
-        val.get("quickAsk").or_else(|| val.get("quick_ask")),
-    );
-    assign_non_empty(&mut out.open, val.get("open"));
-    assign_non_empty(&mut out.quit, val.get("quit"));
+    if let Some(v) = parse_json_value(raw, "parsing tray labels JSON failed") {
+        assign_non_empty(
+            &mut out.quick_ask,
+            v.get("quickAsk").or_else(|| v.get("quick_ask")),
+        );
+        assign_non_empty(&mut out.open, v.get("open"));
+        assign_non_empty(&mut out.quit, v.get("quit"));
+    }
     out
 }
 
@@ -127,36 +120,28 @@ pub(crate) fn escape_dbusmenu_label(label: &str) -> String {
 /// Fallback 24x24 ARGB32 (network byte order) Bistre sepia-ink emblem for Linux tray hosts when
 /// the `bistre` theme icon is not installed system-wide (portable tarball / `AppImage`).
 pub(crate) fn fallback_argb32_icon_24() -> (i32, i32, Vec<u8>) {
-    const SIZE: usize = 24;
-    // Double-scaled integer coordinates (`2*x - 23`, center at 11.5) avoid float casts.
-    const OUTER_R2_SQ: i32 = 21 * 21;
-    const INNER_R2_SQ: i32 = 18 * 18;
-    let mut data = vec![0_u8; SIZE * SIZE * 4];
-
-    for y in 0..SIZE {
-        let y_i32 = i32::try_from(y).unwrap_or(0);
-        let dy2 = y_i32 * 2 - 23;
-        for x in 0..SIZE {
-            let x_i32 = i32::try_from(x).unwrap_or(0);
-            let dx2 = x_i32 * 2 - 23;
-            let dist_sq = dx2 * dx2 + dy2 * dy2;
-            if dist_sq > OUTER_R2_SQ {
+    const INK: [u8; 4] = [0xFF, 0x3B, 0x28, 0x1B];
+    const PAPER: [u8; 4] = [0xFF, 0xF6, 0xEF, 0xE2];
+    let mut data = vec![0_u8; 24 * 24 * 4];
+    for y in 0..24_i32 {
+        let dy2 = y * 2 - 23;
+        for x in 0..24_i32 {
+            let (dx2, dist_sq) = (x * 2 - 23, (x * 2 - 23).pow(2) + dy2 * dy2);
+            if dist_sq > 21 * 21 {
                 continue;
             }
-            let offset = (y * SIZE + x) * 4;
-            let is_nib = (9..=14).contains(&x) && (5..=18).contains(&y) && {
-                let half2 = if y < 12 { y_i32 - 4 } else { 19 - y_i32 };
-                dx2.abs() <= half2 + 1
-            };
-            let is_nib_slit = x == 12 && (11..=16).contains(&y);
-            // Warm paper disc (#F6EFE2) with sepia ink ring and nib (#3B281B).
-            let (a, r, g, b) = if dist_sq >= INNER_R2_SQ || (is_nib && !is_nib_slit) {
-                (0xFF, 0x3B, 0x28, 0x1B)
-            } else {
-                (0xFF, 0xF6, 0xEF, 0xE2)
-            };
-            if let Some(pixel) = data.get_mut(offset..offset + 4) {
-                pixel.copy_from_slice(&[a, r, g, b]);
+            let half2 = if y < 12 { y - 4 } else { 19 - y };
+            let nib = (9..=14).contains(&x)
+                && (5..=18).contains(&y)
+                && dx2.abs() <= half2 + 1
+                && !(x == 12 && (11..=16).contains(&y));
+            let idx = usize::try_from(y * 24 + x).unwrap_or(0) * 4;
+            if let Some(px) = data.get_mut(idx..idx + 4) {
+                px.copy_from_slice(if dist_sq >= 18 * 18 || nib {
+                    &INK
+                } else {
+                    &PAPER
+                });
             }
         }
     }

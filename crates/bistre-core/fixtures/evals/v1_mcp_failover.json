@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "scenario": "mcp_http_protocol_failover_end_to_end",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700011000000,
+  "server_id": "local_failover",
+  "server_name": "Local Failover MCP",
+  "remote_tool_name": "docs_lookup",
+  "tool_result_text": "failover-doc-hit:2025-11-25",
+  "user_prompt": "Query the local MCP docs_lookup tool after 2026-to-2025 transport failover.",
+  "llm_turns": [
+    {
+      "kind": "ok",
+      "text": "Calling MCP docs_lookup tool.",
+      "finish_kind": "tool_use",
+      "tool_calls": [
+        {
+          "call_id": "mcp-call-1",
+          "name": "mcp__local_failover__docs_lookup",
+          "arguments_json": "{\"query\":\"replay\"}"
+        }
+      ]
+    },
+    {
+      "kind": "ok",
+      "text": "MCP failover succeeded with failover-doc-hit:2025-11-25.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "expected": {
+    "final_status": "completed",
+    "final_assistant_text": "MCP failover succeeded with failover-doc-hit:2025-11-25.",
+    "expected_negotiated_protocol": "2025-11-25"
+  }
+}

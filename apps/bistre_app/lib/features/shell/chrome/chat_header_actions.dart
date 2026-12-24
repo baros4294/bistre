@@ -133,13 +133,6 @@ class ChatHeaderActions extends StatelessWidget {
       controller.searchPanelOpen,
       'search',
     ),
-    (
-      BistreUiIcon.sliders,
-      L10nKey.chatInspectorTitle,
-      controller.toggleInspector,
-      controller.inspectorOpen,
-      null,
-    ),
     if (canDockInspector)
       (
         BistreUiIcon.bookOpen,
@@ -246,8 +239,8 @@ class ChatHeaderActions extends StatelessWidget {
               ctx,
               BistreUiIcon.server,
               L10nKey.studioTitle,
-              controller.toggleStudioPane,
-              active: controller.studioPaneOpen,
+              controller.toggleWorkbench,
+              active: controller.workbenchOpen,
               trailing: badge.count > 0
                   ? _studioBadgePill(context, badge)
                   : null,
@@ -359,11 +352,11 @@ class ChatHeaderActions extends StatelessWidget {
     final btn = BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
-      active: controller.studioPaneOpen,
-      toggled: controller.studioPaneOpen,
+      active: controller.workbenchOpen,
+      toggled: controller.workbenchOpen,
       semanticsLabel: lbl,
       tooltip: lbl,
-      onPressed: controller.toggleStudioPane,
+      onPressed: controller.toggleWorkbench,
     );
     return b.count == 0
         ? btn

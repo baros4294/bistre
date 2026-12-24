@@ -15,9 +15,7 @@ use crate::continuation::{IncompleteReason, classify_incomplete};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
 use crate::events::{emit, note_write};
 use crate::provider_backoff::ProviderBackoff;
-use crate::turn_context::{
-    DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request, utc_now_unix_ms,
-};
+use crate::turn_context::{DELTA_FRAME, emit_delta, is_auto_retryable, reserve_paid_request};
 use crate::wallet::SpendReservation;
 use crate::{Arc, DiagnosticKey, EngineEvent, compaction, providers};
 
@@ -38,7 +36,7 @@ impl DurableRun<'_> {
             self.provider.dialect,
             &self.provider.base_url,
             self.model,
-            utc_now_unix_ms(),
+            self.services.now_unix_ms(),
         );
         let tools_enabled = step.tool_catalog.trust_preset != TrustPreset::Off;
         let chain_prev = step.chain.as_ref().map(|c| c.previous_id.as_str());
@@ -262,7 +260,16 @@ impl DurableRun<'_> {
             }
             self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
         };
-        let outcome = if let Some(resumed) =
+        let outcome = if let Some(transport) = &self.services.stream_transport {
+            crate::run_machine::replay::stream_durable_step(
+                transport.as_ref(),
+                (self.run_id, self.thread_id, request_id),
+                (self.provider, self.model),
+                step,
+                (&on_text, &on_thinking),
+            )
+            .await
+        } else if let Some(resumed) =
             crate::engine::run_machine::continuation::try_resume_tier0_dispatch(
                 &step.continuation_dispatch,
                 &self.services.http,

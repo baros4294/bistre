@@ -1,5 +1,5 @@
 pub(crate) mod compaction;
-pub(crate) mod compaction_salience;
+pub(crate) use bistre_protocol::run_machine::compaction_salience;
 pub(crate) mod context_breakdown;
 pub(crate) mod context_exclusion;
 pub(crate) mod context_prune;
