@@ -29,8 +29,7 @@ final class BackgroundTurnBuffer {
   final String threadId, nodeId;
   final int? runStartedAtMs;
   int? thinkingStartedAtMs;
-  final StringBuffer _textBuf = StringBuffer();
-  final StringBuffer _thinkingBuf = StringBuffer();
+  final _textBuf = StringBuffer(), _thinkingBuf = StringBuffer();
 
   String get text => _textBuf.toString();
   String get thinking => _thinkingBuf.toString();
@@ -182,13 +181,14 @@ class SessionStore extends ChangeNotifier {
   static final RegExp _reAttempt = RegExp(r'(?:^|;)attempt=(\d+)');
 
   BootState bootState = BootState.loading;
-  String? bootDataDir;
+  String? bootDataDir, activeThreadId, pendingCrashReport, pendingSharedText;
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
   bool contextUsageDeferred = false;
   int? engineInitMs, bootSnapshotMs, threadActivateMs, bootEventCursor;
-  bool disposed = false, engineShutDown = false;
-  bool eventStreamDisconnected = false;
+  bool disposed = false,
+      engineShutDown = false,
+      eventStreamDisconnected = false;
   int eventResubscribesLeft = kMaxEventResubscribes;
   StreamSubscription<BistreEvent>? eventSub;
   Timer? eventReconnectTimer, otaAutoCheckTimer;
@@ -198,31 +198,19 @@ class SessionStore extends ChangeNotifier {
   int lastAppliedEventSeq = -1;
   final Set<String> resolvedApprovalKeys = <String>{};
 
-  /// Mirrors the active thread ID so thread-scoped diagnostics stay isolated.
-  String? activeThreadId;
-
-  String? pendingCrashReport;
-  String? pendingSharedText;
   AndroidPendingPickerResult? lastRecoveredPickerResult;
   int lastAndroidVoiceFlags = 0;
-  ThreadDiagnosticState? globalDiagnostic;
-  ThreadDiagnosticState? settingsDiagnostic;
-  final Map<String, ThreadDiagnosticState> diagnosticsByThread =
-      <String, ThreadDiagnosticState>{};
-  final Map<String, ThreadBackoffState> backoffByThread =
-      <String, ThreadBackoffState>{};
-  final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
-      <String, List<EngineSteeringMessage>>{};
+  ThreadDiagnosticState? globalDiagnostic, settingsDiagnostic;
+  final diagnosticsByThread = <String, ThreadDiagnosticState>{};
+  final backoffByThread = <String, ThreadBackoffState>{};
+  final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
-  final Map<String, String> liveRuns = <String, String>{};
+  final liveRuns = <String, String>{}, parentRunIdByRunId = <String, String>{};
   final Map<String, LiveRunRecord> liveRunsByRunId = <String, LiveRunRecord>{};
-  final Map<String, String> parentRunIdByRunId = <String, String>{};
   final Set<String> startingRuns = <String>{};
-  final Map<String, BackgroundTurnBuffer> backgroundTurns =
-      <String, BackgroundTurnBuffer>{};
+  final backgroundTurns = <String, BackgroundTurnBuffer>{};
   final Set<String> unreadDone = <String>{};
-  final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
-      <String, List<ToolActivityEntry>>{};
+  final toolActivitiesByThread = <String, List<ToolActivityEntry>>{};
   final Set<String> dismissedInterruptions = <String>{};
 
   List<EngineAgentRun> agentRuns = const <EngineAgentRun>[];
@@ -266,9 +254,8 @@ class SessionStore extends ChangeNotifier {
 
   void clearDisconnectDiagnostic() {
     final key = globalDiagnostic?.key;
-    if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable') {
+    if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable')
       globalDiagnostic = null;
-    }
   }
 
   void markEventStreamDisconnected(String key, {String? detail}) {
@@ -309,9 +296,8 @@ class SessionStore extends ChangeNotifier {
       detail: event.detailCode,
       reason: extractReason(event.detailCode),
     );
-    if (targetTid == activeTid) {
+    if (targetTid == activeTid)
       chatState.lastDiagnosticDetail = event.detailCode;
-    }
   }
 
   static List<EngineAgentRun> mergeActiveAndRecentRuns(
@@ -408,11 +394,10 @@ class SessionStore extends ChangeNotifier {
     String? reason,
   }) {
     if (key == null) {
-      if (threadId != null) {
+      if (threadId != null)
         diagnosticsByThread.remove(threadId);
-      } else {
+      else
         globalDiagnostic = null;
-      }
       return;
     }
     final state = ThreadDiagnosticState(
@@ -420,11 +405,10 @@ class SessionStore extends ChangeNotifier {
       detail: detail,
       reason: reason,
     );
-    if (threadId != null && threadId.isNotEmpty) {
+    if (threadId != null && threadId.isNotEmpty)
       diagnosticsByThread[threadId] = state;
-    } else {
+    else
       globalDiagnostic = state;
-    }
   }
 
   void clearDiagnosticFor(String? threadId) {
@@ -467,11 +451,10 @@ class SessionStore extends ChangeNotifier {
     String threadId,
     List<EngineSteeringMessage> items,
   ) {
-    if (items.isEmpty) {
+    if (items.isEmpty)
       pendingSteeringByThread.remove(threadId);
-    } else {
+    else
       pendingSteeringByThread[threadId] = items;
-    }
   }
 
   /// Returns the subset of [candidateIds] with an active/starting run, active
@@ -499,17 +482,13 @@ class SessionStore extends ChangeNotifier {
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
 
-  void notifyFeed() {
-    if (!disposed) feedRevision.value++;
+  void _bump(ValueNotifier<int> n) {
+    if (!disposed) n.value++;
   }
 
-  void notifySidebarRun() {
-    if (!disposed) sidebarRunRevision.value++;
-  }
-
-  void notifyComposer() {
-    if (!disposed) composerRevision.value++;
-  }
+  void notifyFeed() => _bump(feedRevision);
+  void notifySidebarRun() => _bump(sidebarRunRevision);
+  void notifyComposer() => _bump(composerRevision);
 
   void bumpSubagentTranscriptRevision([String? subRunId]) {
     if (disposed) return;
