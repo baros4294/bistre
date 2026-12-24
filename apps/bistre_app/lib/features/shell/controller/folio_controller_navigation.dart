@@ -29,7 +29,7 @@ mixin FolioNavigationMixin on FolioControllerBase {
       ..systemFonts = await BistreFontManager.discoverSystemFonts()
       ..systemFontsLoaded = true
       ..loadingSystemFonts = false;
-    if (!session.disposed) notify(StoreMask.prefs);
+    if (!session.disposed) notify(StoreMask.panel);
   }
 
   /// Listenable for the active sidebar tab's inner list (filter query, plus catalog on assistants tab).
@@ -325,13 +325,13 @@ mixin FolioNavigationMixin on FolioControllerBase {
     prefs.settingsOpen = false;
     final hadDiag = session.settingsDiagnostic != null;
     session.clearSettingsDiagnostic();
-    notify(StoreMask.prefs | (hadDiag ? StoreMask.session : 0));
+    notify(StoreMask.panel | (hadDiag ? StoreMask.session : 0));
   }
 
   void setSettingsTab(SettingsTab tab) {
     prefs.settingsTab = tab;
     if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    notify(StoreMask.prefs);
+    notify(StoreMask.panel);
   }
 
   void toggleCommandPalette() {
@@ -374,10 +374,10 @@ mixin FolioNavigationMixin on FolioControllerBase {
         (prefs.searchPanelOpen, toggleSearchPanel),
         (
           prefs.workbenchOpen,
-          () => _setBoolFlag(
-            prefs.workbenchOpen,
-            () => prefs.workbenchOpen = false,
-          ),
+          () {
+            prefs.workbenchOpen = false;
+            notify(StoreMask.panel);
+          },
         ),
       ],
     ]) {

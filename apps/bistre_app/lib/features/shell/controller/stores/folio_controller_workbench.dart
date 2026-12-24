@@ -23,25 +23,25 @@ mixin FolioWorkbenchMixin on FolioControllerBase {
     if (prefs.toggleWorkbenchState(tab: tab)) {
       _refreshForWorkbenchTab(prefs.workbenchTab);
     }
-    notify(StoreMask.prefs);
+    notify(StoreMask.panel);
   }
 
   void openWorkbenchTab(WorkbenchTab tab) {
     if (prefs.openWorkbenchState(tab)) _refreshForWorkbenchTab(tab);
-    notify(StoreMask.prefs);
+    notify(StoreMask.panel);
   }
 
   void setWorkbenchTab(WorkbenchTab tab) {
     if (prefs.workbenchTab == tab) return;
     prefs.workbenchTab = tab;
     if (prefs.workbenchOpen) _refreshForWorkbenchTab(tab);
-    notify(StoreMask.prefs);
+    notify(StoreMask.panel);
   }
 
   void closeWorkbench() {
     if (!prefs.workbenchOpen) return;
     prefs.workbenchOpen = false;
-    notify(StoreMask.prefs);
+    notify(StoreMask.panel);
   }
 
   void toggleInspector() => toggleWorkbench(tab: WorkbenchTab.chat);
