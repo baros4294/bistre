@@ -179,9 +179,9 @@ Widget sidebarQuietFooter(
           icon: BistreUiIcon.server,
           size: 15,
           dimension: 32,
-          active: ctrl.studioPaneOpen,
+          active: ctrl.workbenchOpen,
           semanticsLabel: l10n.t(L10nKey.studioTitle),
-          onPressed: () => onCloseThen(ctrl.toggleStudioPane),
+          onPressed: () => onCloseThen(ctrl.toggleWorkbench),
         ),
       BistreIconButton(
         icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
