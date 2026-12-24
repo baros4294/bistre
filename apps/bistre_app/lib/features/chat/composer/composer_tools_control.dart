@@ -88,6 +88,16 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         effectivePreset = ctrl.effectiveTrustPreset,
         toolsOff = effectivePreset == 'off',
         webSearch = ctrl.effectiveWebSearchEndpoint,
+        webAccent = !toolsOff && webSearch.isNotEmpty
+            ? theme.statusOk
+            : theme.inkMuted,
+        webDetail = webSearch.isEmpty
+            ? null
+            : toolsOff
+            ? tr(L10nKey.chatToolsPausedByTrustOff)
+            : webSearch == 'auto' || webSearch == 'duckduckgo'
+            ? tr(L10nKey.settingsAgentWebFree)
+            : webSearch.replaceFirst('searxng:', ''),
         asst = ctrl.activeAssistant;
 
     final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
@@ -158,19 +168,30 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         ...div,
         // 2. Web search toggle (keyless Free default or configured endpoint)
         row(
-          _statusRow(
-            theme,
-            icon: BistreUiIcon.globe,
-            label: tr(L10nKey.chatToolsWebSearch),
-            muted: toolsOff,
-            detail: webSearch.isEmpty
-                ? null
-                : toolsOff
-                ? tr(L10nKey.chatToolsPausedByTrustOff)
-                : webSearch == 'auto' || webSearch == 'duckduckgo'
-                ? tr(L10nKey.settingsAgentWebFree)
-                : webSearch.replaceFirst('searxng:', ''),
-            active: !toolsOff && webSearch.isNotEmpty,
+          Row(
+            spacing: BistreSpacing.s8,
+            children: [
+              BistreIcon(BistreUiIcon.globe, size: 13, color: webAccent),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  InkText.caption(
+                    tr(L10nKey.chatToolsWebSearch),
+                    color: toolsOff ? theme.inkMuted : theme.inkPrimary,
+                    singleLine: true,
+                  ),
+                  if (webDetail != null)
+                    OwnDirection(
+                      text: webDetail,
+                      child: InkText.caption(
+                        webDetail,
+                        color: webAccent,
+                        singleLine: true,
+                      ),
+                    ),
+                ],
+              ).exp,
+            ],
           ),
           BistreSwitch(
             value: webSearch.isNotEmpty,
@@ -206,33 +227,5 @@ Widget buildComposerPlanModePill(
     ),
     onPressed: () =>
         unawaited(ctrl.setActiveThreadMode(isPlan ? 'act' : 'plan')),
-  );
-}
-
-Widget _statusRow(
-  BistreThemeData theme, {
-  required BistreUiIcon icon,
-  required String label,
-  String? detail,
-  bool active = false,
-  bool muted = false,
-}) {
-  final accent = active ? theme.statusOk : theme.inkMuted;
-  Widget line(String s, Color c) =>
-      InkText.caption(s, color: c, singleLine: true);
-  return Row(
-    spacing: BistreSpacing.s8,
-    children: [
-      BistreIcon(icon, size: 13, color: accent),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          line(label, muted ? theme.inkMuted : theme.inkPrimary),
-          // A folder path keeps its own order in RTL.
-          if (detail case final text?)
-            OwnDirection(text: text, child: line(text, accent)),
-        ],
-      ).exp,
-    ],
   );
 }

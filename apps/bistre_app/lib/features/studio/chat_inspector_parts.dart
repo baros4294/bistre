@@ -264,42 +264,34 @@ Widget buildInspectorReplyBehavior(
   TextEditingController prefillCtrl,
   FocusNode prefillFocus, {
   required bool hasThread,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  children: [
-    InkText.caption(
-      l10n.t(L10nKey.chatToolsPrefillLabel),
-      color: theme.inkSecondary,
-    ),
-    const SizedBox(height: 6),
-    QuillInput(
-      controller: prefillCtrl,
-      focusNode: prefillFocus,
-      placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
-      semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
-      maxLines: 2,
-      compact: true,
-      submitOnEnter: false,
-      onSubmitted: () {},
-      onChanged: ctrl.setReplyPrefill,
-    ),
-    if (hasThread) ...[
-      const SizedBox(height: 12),
+}) => bistreColumn([
+  InkText.caption(
+    l10n.t(L10nKey.chatToolsPrefillLabel),
+    color: theme.inkSecondary,
+  ),
+  QuillInput(
+    controller: prefillCtrl,
+    focusNode: prefillFocus,
+    placeholder: l10n.t(L10nKey.chatToolsPrefillPlaceholder),
+    semanticsLabel: l10n.t(L10nKey.chatToolsPrefillLabel),
+    maxLines: 2,
+    compact: true,
+    submitOnEnter: false,
+    onSubmitted: () {},
+    onChanged: ctrl.setReplyPrefill,
+  ),
+  if (hasThread)
+    BistreSpacing.only(t: 6).pad(
       Row(
         spacing: 8,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 2,
-            children: [
-              InkText.caption(
-                l10n.t(L10nKey.chatPersistentMode),
-                color: theme.inkPrimary,
-              ),
-              InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
-            ],
-          ).exp,
+          bistreColumn([
+            InkText.caption(
+              l10n.t(L10nKey.chatPersistentMode),
+              color: theme.inkPrimary,
+            ),
+            InkText.caption(l10n.t(L10nKey.chatPersistentModeHint)),
+          ], spacing: 2).exp,
           BistreSwitch(
             value: ctrl.isPersistentMode,
             semanticsLabel: l10n.t(L10nKey.chatPersistentMode),
@@ -308,6 +300,5 @@ Widget buildInspectorReplyBehavior(
           ),
         ],
       ),
-    ],
-  ],
-);
+    ),
+], spacing: 6);
