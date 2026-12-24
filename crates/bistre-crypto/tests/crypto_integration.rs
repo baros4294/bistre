@@ -130,3 +130,94 @@ fn snapshot_cipher_roundtrips_and_rejects_tampering_or_wrong_passphrase() -> Tes
     assert!(SCRUBBED_ENV_SUFFIXES.contains(&"_API_KEY"));
     Ok(())
 }
+
+#[test]
+fn open_regular_file_enforces_target_kind() -> TestResult {
+    use bistre_crypto::fs_confinement::open_regular_file_nofollow;
+    use std::io::Read;
+
+    let dir = tempdir()?;
+    let regular = dir.path().join("ok.bin");
+    atomic_write_bytes(&regular, b"hello-sync")?;
+    let (mut file, len) = open_regular_file_nofollow(&regular)?;
+    let mut contents = [0_u8; 10];
+    file.read_exact(&mut contents)?;
+    assert_eq!(len, 10);
+    assert_eq!(&contents, b"hello-sync");
+
+    let missing_err = open_regular_file_nofollow(&dir.path().join("absent.bin"))
+        .err()
+        .map(|e| (e.key, e.detail_code));
+    assert_eq!(
+        missing_err,
+        Some((
+            DiagnosticKey::SyncFailed,
+            Some("sync_att_missing".to_owned()),
+        ))
+    );
+
+    let subdir = dir.path().join("nested_dir");
+    std::fs::create_dir(&subdir)?;
+    let dir_err = open_regular_file_nofollow(&subdir)
+        .err()
+        .map(|e| (e.key, e.detail_code));
+    assert_eq!(
+        dir_err,
+        Some((
+            DiagnosticKey::SyncFailed,
+            Some("sync_att_not_file".to_owned()),
+        ))
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        use std::os::unix::net::UnixListener;
+
+        let link = dir.path().join("link.bin");
+        symlink(&regular, &link)?;
+        let link_err = open_regular_file_nofollow(&link)
+            .err()
+            .map(|e| (e.key, e.detail_code));
+        assert_eq!(
+            link_err,
+            Some((
+                DiagnosticKey::SyncFailed,
+                Some("sync_att_symlink".to_owned()),
+            ))
+        );
+
+        let sock_path = dir.path().join("non_regular.sock");
+        let _listener = UnixListener::bind(&sock_path)?;
+        let sock_err = open_regular_file_nofollow(&sock_path)
+            .err()
+            .map(|e| (e.key, e.detail_code));
+        assert_eq!(
+            sock_err,
+            Some((
+                DiagnosticKey::SyncFailed,
+                Some("sync_att_not_file".to_owned()),
+            ))
+        );
+
+        let locked = dir.path().join("locked.bin");
+        atomic_write_bytes(&locked, b"secret")?;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+        let open_probe = std::fs::File::open(&locked);
+        let unreadable_err = open_regular_file_nofollow(&locked)
+            .err()
+            .map(|e| (e.key, e.detail_code));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600))?;
+        if open_probe.is_err() {
+            assert_eq!(
+                unreadable_err,
+                Some((
+                    DiagnosticKey::SyncFailed,
+                    Some("sync_att_unreadable".to_owned()),
+                ))
+            );
+        }
+    }
+
+    Ok(())
+}
