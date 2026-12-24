@@ -445,4 +445,39 @@ Run `just guard` and `just phantom-recipe`.
       allJobs,
     );
   });
+
+  test('ci_planner.py keeps core crate edits on fast Linux tier and scopes Android/Windows edits', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_tier_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final coreEdit = runCiPlanner(tmp, 'pull_request', <String>[
+      'crates/bistre-core/src/lib.rs',
+    ]);
+    expect(
+      (coreEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'rust-linux'],
+    );
+    final coreOut = coreEdit['outputs'] as Map<String, dynamic>;
+    expect(coreOut['rust_linux'], 'true');
+    expect(coreOut['rust_windows'], 'false');
+    expect(coreOut['desktop_linux'], 'false');
+    expect(coreOut['desktop_windows'], 'false');
+    expect(coreOut['android'], 'false');
+
+    final androidEdit = runCiPlanner(tmp, 'pull_request', <String>[
+      'apps/bistre_app/android/app/build.gradle.kts',
+    ]);
+    expect(
+      (androidEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'android-arm64-16kb'],
+    );
+
+    final windowsEdit = runCiPlanner(tmp, 'pull_request', <String>[
+      'apps/bistre_app/windows/runner/main.cpp',
+    ]);
+    expect(
+      (windowsEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'flutter-desktop-windows'],
+    );
+  });
 }
