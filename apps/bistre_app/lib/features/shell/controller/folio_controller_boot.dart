@@ -21,12 +21,19 @@ mixin FolioBootMixin on FolioControllerBase {
   BootState get bootState => session.bootState;
 
   /// Retries a failed first load (the boot screen's "Try again").
-  Future<void> retryBootstrap() async {
+  Future<void> retryBootstrap({
+    bool deferPostBoot = false,
+    bool restoreMainWindowBounds = true,
+  }) async {
     final dir = session.bootDataDir;
     if (dir == null) return;
     session.bootState = BootState.loading;
     notify(StoreMask.session);
-    await bootstrap(dir);
+    await bootstrap(
+      dir,
+      deferPostBoot: deferPostBoot,
+      restoreMainWindowBounds: restoreMainWindowBounds,
+    );
   }
 
   /// Subscribes to engine events first, so nothing that happens during startup is missed, and
