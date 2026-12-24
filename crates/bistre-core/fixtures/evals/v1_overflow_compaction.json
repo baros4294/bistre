@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "scenario": "mid_turn_overflow_compaction_recovery",
+  "model": "test-chat-model",
+  "provider_id": "test-provider",
+  "initial_clock_ms": 1700008000000,
+  "seed_pairs": 8,
+  "user_prompt": "Summarize the entire conversation after compaction.",
+  "llm_turns": [
+    {
+      "kind": "error",
+      "diagnostic": "ProviderContextOverflow",
+      "detail": "context_length_exceeded"
+    },
+    {
+      "kind": "ok",
+      "text": "Recovered after overflow compaction.",
+      "finish_kind": "stop",
+      "tool_calls": []
+    }
+  ],
+  "expected": {
+    "final_status": "completed",
+    "final_assistant_text": "Recovered after overflow compaction.",
+    "expected_llm_calls": 2
+  }
+}
