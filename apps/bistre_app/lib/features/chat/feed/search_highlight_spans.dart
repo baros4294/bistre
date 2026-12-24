@@ -178,60 +178,6 @@ class SearchHighlightScope extends InheritedWidget {
       cursor.spec != oldWidget.cursor.spec;
 }
 
-/// Scopes search-highlight rebuilds to a single message whose spec actually changed.
-class SearchHighlightListener extends StatefulWidget {
-  const SearchHighlightListener({
-    super.key,
-    required this.listenable,
-    required this.resolveSpec,
-    required this.child,
-  });
-
-  final Listenable listenable;
-  final SearchHighlightSpec? Function() resolveSpec;
-  final Widget child;
-
-  @override
-  State<SearchHighlightListener> createState() =>
-      _SearchHighlightListenerState();
-}
-
-class _SearchHighlightListenerState extends State<SearchHighlightListener> {
-  SearchHighlightSpec? _spec;
-
-  @override
-  void initState() {
-    super.initState();
-    _spec = widget.resolveSpec();
-    widget.listenable.addListener(_onChanged);
-  }
-
-  @override
-  void didUpdateWidget(SearchHighlightListener oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.listenable != widget.listenable) {
-      oldWidget.listenable.removeListener(_onChanged);
-      widget.listenable.addListener(_onChanged);
-    }
-    _spec = widget.resolveSpec();
-  }
-
-  void _onChanged() {
-    final next = widget.resolveSpec();
-    if (next != _spec) setState(() => _spec = next);
-  }
-
-  @override
-  void dispose() {
-    widget.listenable.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      SearchHighlightScope.maybeWrap(spec: _spec, child: widget.child);
-}
-
 List<InlineSpan>? _highlightedSpans(
   String text,
   TextStyle style,

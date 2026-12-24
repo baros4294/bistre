@@ -231,7 +231,7 @@ Future<void> persistWebSearchEndpoint(
     clean,
     savedToastKey: L10nKey.toastSettingsSaved,
   )) {
-    ctrl.notify(StoreMask.catalog);
+    ctrl.notify(StoreMask.catalog | StoreMask.composerCatalog);
   }
 }
 

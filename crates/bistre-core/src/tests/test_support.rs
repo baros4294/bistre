@@ -215,6 +215,38 @@ impl MockServer {
         })
     }
 
+    /// Binds `127.0.0.1:0` and answers up to `expected` connections dynamically via `handler`.
+    pub(crate) async fn start_with_handler(
+        expected: usize,
+        handler: impl Fn(&RecordedRequest) -> Scripted + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let (tx, records) = mpsc::channel(expected.max(1));
+        let handler = std::sync::Arc::new(handler);
+        let task = tokio::spawn(async move {
+            let mut open = tokio::task::JoinSet::new();
+            for _ in 0..expected {
+                let Ok((sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let (tx, handler) = (tx.clone(), std::sync::Arc::clone(&handler));
+                open.spawn(async move {
+                    if let Err(err) = serve_dynamic(sock, &*handler, &tx).await {
+                        tracing::debug!(%err, "mock connection ended");
+                    }
+                });
+            }
+            while open.join_next().await.is_some() {}
+        });
+        Ok(Self {
+            base: format!("http://{addr}"),
+            records,
+            task,
+            expected,
+        })
+    }
+
     /// `http://127.0.0.1:<port>` with no trailing slash.
     pub(crate) fn base(&self) -> &str {
         &self.base
@@ -243,6 +275,23 @@ async fn serve_one(
     if tx.send(request).await.is_err() {
         return Ok(());
     }
+    write_scripted(&mut sock, scripted).await
+}
+
+async fn serve_dynamic(
+    mut sock: TcpStream,
+    handler: &(dyn Fn(&RecordedRequest) -> Scripted + Send + Sync),
+    tx: &mpsc::Sender<RecordedRequest>,
+) -> std::io::Result<()> {
+    let request = read_request(&mut sock).await?;
+    let scripted = handler(&request);
+    if tx.send(request).await.is_err() {
+        return Ok(());
+    }
+    write_scripted(&mut sock, scripted).await
+}
+
+async fn write_scripted(sock: &mut TcpStream, scripted: Scripted) -> std::io::Result<()> {
     let mut head = format!("HTTP/1.1 {} Scripted\r\n", scripted.status);
     for (k, v) in &scripted.headers {
         for part in [k.as_str(), ": ", v.as_str(), "\r\n"] {

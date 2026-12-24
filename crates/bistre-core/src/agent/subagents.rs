@@ -2,20 +2,27 @@
 //! fallback on non-git directories and Android, plus compact structured progress receipts
 //! so parent runs stay uncluttered (Spec 04).
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
 
+#[cfg(test)]
 use bistre_protocol::BistreResult;
+#[cfg(test)]
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use uuid::Uuid;
 
+#[cfg(test)]
 use crate::agent::subagent::worktree::{GIT_WORKTREE_TIMEOUT, git_cmd};
 #[cfg(test)]
 use crate::agent::subagent::worktree_overlay::overlay_dirty_tree;
+#[cfg(test)]
 use crate::process_util::{resolve_trusted_system_exe, run_bounded};
+#[cfg(test)]
 use crate::tool_spill::err_internal;
 
 /// Isolated workspace handle created for a background subagent run.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SubagentSandbox {
     pub sandbox_id: String,
@@ -75,27 +82,12 @@ pub(crate) async fn prepare_worktree_sandbox(
 }
 
 /// Cleans up a subagent sandbox cleanly (pruning `git worktree` registration if used).
+#[cfg(test)]
 pub(crate) async fn cleanup_worktree_sandbox(sandbox: &SubagentSandbox) -> BistreResult<()> {
-    let target = PathBuf::from(&sandbox.sandbox_path);
-    if sandbox.used_git_worktree
-        && let Some(git_exe) = resolve_trusted_system_exe("git")
-    {
-        let mut cmd = git_cmd(&git_exe, Path::new(&sandbox.source_root));
-        cmd.args(["worktree", "remove", "--force"]).arg(&target);
-        // A failed `worktree remove` is recovered below by deleting the directory, and git
-        // prunes the stale registration on its next `worktree prune`.
-        if let Ok(out) = run_bounded(cmd, GIT_WORKTREE_TIMEOUT).await
-            && !out.status.success()
-        {
-            tracing::debug!(code = ?out.status.code(), "git worktree remove failed; removing directory");
-        }
-    }
-    crate::off_worker::blocking(move || {
-        if std::fs::symlink_metadata(&target).is_ok() {
-            std::fs::remove_dir_all(&target).map_err(|_| err_internal("sandbox_cleanup"))?;
-        }
-        Ok(())
-    })
+    crate::agent::subagent::worktree::cleanup_subagent_worktree(
+        Path::new(&sandbox.source_root),
+        Path::new(&sandbox.sandbox_path),
+    )
     .await
 }
 
@@ -142,7 +134,7 @@ mod tests {
         let sb = prepare_worktree_sandbox(&src, &scratch).await?;
         assert!(!sb.used_git_worktree);
 
-        let sb_root = PathBuf::from(&sb.sandbox_path);
+        let sb_root = std::path::PathBuf::from(&sb.sandbox_path);
         assert!(std::fs::symlink_metadata(sb_root.join("main.rs")).is_ok());
         assert!(std::fs::symlink_metadata(sb_root.join(".env")).is_err());
 

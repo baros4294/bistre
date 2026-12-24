@@ -17,7 +17,6 @@ import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
-import '../../studio/chat_inspector_drawer.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../chrome/chat_header_actions.dart';
 import '../chrome/chat_tab_strip.dart';
@@ -70,15 +69,12 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   Map<ShortcutActivator, Intent>? _cachedShortcutMap;
   late final _shellActions = <Type, Action<Intent>>{
     _ShellIntent: CallbackAction<_ShellIntent>(
-      onInvoke: (i) {
-        _invokeShellAction(i.action);
-        return null;
-      },
+      onInvoke: (i) => _invokeShellAction(i.action),
     ),
   };
   VoidCallback? _detachQuickAskOpen;
 
-  void _invokeShellAction(String action) {
+  Object? _invokeShellAction(String action) {
     final c = widget.controller;
     (<String, VoidCallback>{
       'palette': c.toggleCommandPalette,
@@ -100,6 +96,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       'next_tab': () => unawaited(c.cycleTab(1)),
       'prev_tab': () => unawaited(c.cycleTab(-1)),
     })[action]?.call();
+    return null;
   }
 
   @override
@@ -165,9 +162,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
   }
 
-  void _registerSettingsBackHandler(bool Function()? handler) =>
-      _settingsBackHandler = handler;
-
   /// Intercepts system Back (Android 3-button and gesture) via `PopScope(canPop: false)`.
   /// Steps through Settings sub-pages, overlays, and mobile sidebar before requiring a
   /// second press within 2 s on the root chat screen to exit.
@@ -187,8 +181,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       if (ctrl.dismissActiveModal()) return true;
       for (final (open, dismiss) in [
         (_providerPopoverCtrl.isShowing, _providerPopoverCtrl.hide),
-        (ctrl.studioPaneOpen, ctrl.toggleStudioPane),
-        (ctrl.inspectorOpen, ctrl.toggleInspector),
+        (ctrl.workbenchOpen, ctrl.closeWorkbench),
         (ctrl.searchPanelOpen, _toggleSearch),
         if (!_isWideViewport && _mobileSidebarCtrl.isOpenOrOpening)
           (true, _mobileSidebarCtrl.close),
@@ -315,7 +308,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   bool _isModalOpen(FolioController ctrl, bool canDockInspector) =>
       !ctrl.settingsOpen &&
-      ((!canDockInspector && (ctrl.inspectorOpen || ctrl.studioPaneOpen)) ||
+      ((!canDockInspector && ctrl.workbenchOpen) ||
           hasFolioModalOverlayOpen(ctrl));
 
   @override
@@ -329,22 +322,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackNavigation();
       },
-      child: ListenableSelector<(BootState, String?)>(
-        listenable: ctrl.session,
-        selector: () => (
-          ctrl.bootState,
-          ctrl.bootState == BootState.failed ? ctrl.lastDiagnosticKey : null,
-        ),
-        builder: (context, boot, _) => switch (boot.$1) {
-          BootState.loading => ColoredBox(color: theme.bgCanvas),
-          BootState.failed => BootFailedPage(
-            diagnosticKey: boot.$2,
-            diagnosticDetail: ctrl.lastDiagnosticDetail,
-            bootDataDir: ctrl.session.bootDataDir,
-            onRetry: () => unawaited(ctrl.retryBootstrap()),
-          ),
-          BootState.ready => _buildReadyShell(context, theme, l10n, ctrl),
-        },
+      child: buildBootStateGate(
+        ctrl,
+        builder: (context, state) => state == BootState.loading
+            ? ColoredBox(color: theme.bgCanvas)
+            : _buildReadyShell(context, theme, l10n, ctrl),
       ),
     );
   }
@@ -402,17 +384,16 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       ),
     );
 
-    final panes = ListenableSelector<(bool, bool, bool, bool)>(
+    final panes = ListenableSelector<(bool, bool, bool)>(
       listenable: ctrl.prefs,
       selector: () => (
-        ctrl.studioPaneOpen,
-        ctrl.inspectorOpen,
+        ctrl.workbenchOpen,
         canDockInspector && ctrl.splitViewOpen,
         ctrl.reduceMotionOverride,
       ),
       child: workspace,
       builder: (context, d, ws) {
-        final (studioOpen, inspectorOpen, splitDocked, reduceMotion) = d;
+        final (workbenchOpen, splitDocked, reduceMotion) = d;
         final chatPanes = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -432,17 +413,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         );
         if (!canDockInspector) return chatPanes;
         return _trailingDock(
-          studioOpen,
+          workbenchOpen,
           reduceMotion,
           (_) => RunsDockPanel(controller: ctrl),
-          ctrl.toggleStudioPane,
-          _trailingDock(
-            inspectorOpen,
-            reduceMotion,
-            (_) => ChatInspectorDrawer(controller: ctrl),
-            ctrl.toggleInspector,
-            chatPanes,
-          ),
+          ctrl.closeWorkbench,
+          chatPanes,
         );
       },
     );
@@ -451,13 +426,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
         builder: (context, _) => bistreColumn([
-          _buildHeader(
-            theme,
-            l10n,
-            ctrl,
-            isWide: isWide,
-            canDockInspector: canDockInspector,
-          ),
+          _buildHeader(theme, l10n, ctrl, isWide, canDockInspector),
           buildFolioShellBanners(theme, l10n, ctrl),
         ]),
       ),
@@ -528,15 +497,29 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           selector: () =>
               (ctrl.settingsOpen, _isModalOpen(ctrl, canDockInspector)),
           child: baseLayout,
-          builder: (context, s, base) => s.$1
-              ? ListenableBuilder(
+          builder: (context, s, base) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: s.$1,
+                child: TickerMode(
+                  enabled: !s.$1,
+                  child: excludeInertSubtree(
+                    excluding: s.$1 || s.$2,
+                    child: base!,
+                  ),
+                ),
+              ),
+              if (s.$1)
+                ListenableBuilder(
                   listenable: ctrl,
                   builder: (context, _) => SettingsWorkspace(
                     controller: ctrl,
-                    onRegisterBackHandler: _registerSettingsBackHandler,
+                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
                   ),
-                )
-              : excludeInertSubtree(excluding: s.$2, child: base!),
+                ),
+            ],
+          ),
         ),
         buildFolioModalOverlays(
           controller: ctrl,
@@ -592,10 +575,10 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl, {
-    required bool isWide,
-    required bool canDockInspector,
-  }) {
+    FolioController ctrl,
+    bool isWide,
+    bool canDockInspector,
+  ) {
     final active = ctrl.activeThread, activeProv = ctrl.activeProvider;
     final modelSubtitle = ctrl.hasConfiguredProvider && activeProv != null
         ? l10n.t(L10nKey.shellModelOnProvider, {
