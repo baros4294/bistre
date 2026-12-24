@@ -56,8 +56,9 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -82,9 +83,15 @@ jobs:
             printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[]},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true"}}\n' > "$plan_json"
             exit 0
           }
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          is_non_main_dispatch=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${GITHUB_REF:-}" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            is_non_main_dispatch=true
+            BASE_SHA="$(git rev-parse --verify origin/main 2>/dev/null || true)"
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$is_non_main_dispatch" != "true" ]; then
             python3 tools/bistre_guard/scripts/ci_planner.py \
               --event "$EVENT_NAME" \
+              --ref "${GITHUB_REF:-}" \
               --github-output "$GITHUB_OUTPUT" | tee "$plan_json"
             exit 0
           fi
@@ -98,6 +105,7 @@ jobs:
           if [ ! -s "$changed" ]; then all; fi
           python3 tools/bistre_guard/scripts/ci_planner.py \
             --event "$EVENT_NAME" \
+            --ref "${GITHUB_REF:-}" \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
             --changed-file "$changed" \
@@ -1438,7 +1446,7 @@ jobs:
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
-    if: github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -1623,7 +1631,7 @@ jobs:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging }}
       PLAN_RUST: ${{ needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true' }}
-      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
+      PLAN_BENCH_STRESS: ${{ github.event_name == 'push' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true' }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android }}
