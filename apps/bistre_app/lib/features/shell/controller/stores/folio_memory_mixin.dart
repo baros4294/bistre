@@ -2,7 +2,7 @@ import '../../../../bridge/bistre_engine.dart';
 import '../../../../l10n/l10n_keys.g.dart';
 import '../folio_controller_base.dart';
 
-/// Memory-entry CRUD helpers for [FolioController].
+/// Memory entry CRUD operations for [FolioController].
 mixin FolioMemoryMixin on FolioControllerBase {
   Future<void> _upsertMem(
     String scope,

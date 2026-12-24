@@ -75,7 +75,7 @@ async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_s
         EngineEvent::ToolApprovalRequested { arguments_json, .. }
             if arguments_json.contains("cargo test")
     )));
-    assert!(engine.latest_event_cursor().await? >= c1);
+    assert!(engine.latest_event_cursor().await?.cursor >= c1);
     engine.shutdown().await?;
     drop(engine);
 

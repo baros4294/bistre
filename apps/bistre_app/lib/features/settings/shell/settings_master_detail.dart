@@ -8,6 +8,61 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
+/// Vertical drill-down row inside a [BistreSettingsSection]: optional leading icon,
+/// label, optional muted description, and trailing `chevronEnd` (zero nested card borders).
+class SettingsDrilldownRow extends StatelessWidget {
+  const SettingsDrilldownRow({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.description,
+    this.icon,
+    this.anchorKey,
+  });
+
+  final String label;
+  final String? description, anchorKey;
+  final BistreUiIcon? icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final tile = buildSettingsHoverTile(
+      label: label,
+      borderRadius: BorderRadius.zero,
+      onTap: onTap,
+      builder: (_, hovered) => DecoratedBox(
+        decoration: hovered
+            ? BoxDecoration(color: theme.hoverTint)
+            : const BoxDecoration(),
+        child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
+          Row(
+            spacing: BistreSpacing.s12,
+            children: [
+              if (icon case final lead?) lead.glyph(16, theme.accentBrass),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  InkText.compact(label, color: theme.inkPrimary),
+                  if (description != null && description!.isNotEmpty)
+                    InkText.caption(description!, color: theme.inkSecondary),
+                ],
+              ).exp,
+              BistreUiIcon.chevronEnd.glyph(14, theme.inkMuted),
+            ],
+          ),
+        ),
+      ).constrain(minHeight: minTapTarget),
+    );
+    return anchorKey == null
+        ? tile
+        : BistreSettingAnchor(anchorKey: anchorKey!, child: tile);
+  }
+}
+
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
 Widget buildSettingsHoverTile({
   Key? key,

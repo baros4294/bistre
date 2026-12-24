@@ -7,13 +7,14 @@
 //! Deriving the endpoint hash strictly from the canonical `data_dir` guarantees dev (`.bistre-dev/`)
 //! and production (`%LOCALAPPDATA%\Bistre`) daemons never collide.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use bistre_crypto::sha256_hex;
+pub use bistre_protocol::canonical_data_dir;
 use bistre_protocol::{
     BistreError, BistreResult, DaemonRpcRequest, DaemonRpcResponse, DiagnosticKey,
-    IPC_PROTOCOL_VERSION, canonicalize_existing_ancestor,
+    IPC_PROTOCOL_VERSION,
 };
 
 pub use crate::framing::{
@@ -28,18 +29,6 @@ pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
 pub const DAEMON_VERSION_PROBE: &str = "daemon_version_probe";
 /// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
-
-/// Canonicalizes `data_dir` identically across existing and not-yet-created paths so client,
-/// daemon, and keyring always derive the exact same identity (`D5-2`).
-#[must_use]
-pub fn canonical_data_dir(data_dir: &Path) -> PathBuf {
-    let abs = if data_dir.is_absolute() {
-        data_dir.to_path_buf()
-    } else {
-        std::env::current_dir().map_or_else(|_| data_dir.to_path_buf(), |cwd| cwd.join(data_dir))
-    };
-    canonicalize_existing_ancestor(&abs)
-}
 
 fn canonical_hash_key(data_dir: &Path) -> String {
     let canon = canonical_data_dir(data_dir);

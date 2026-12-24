@@ -72,7 +72,7 @@ void main() {
       final c = s.controller;
       Finder f(L10nKey k) => find.text(s.t(k));
       await c.addMcpServer(kStdioLocalFilesMcp);
-      await openSettingsTab(t, c, SettingsTab.agent);
+      await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'agent');
       expect(
         find.text(s.t(L10nKey.settingsAgentToolReadFile), skipOffstage: false),
         findsOneWidget,
@@ -119,7 +119,12 @@ void main() {
 
   testWidgets('Agent tools on phone and Android setup modals', (t) async {
     await withShell(t, layout: ShellLayout.phone, (s) async {
-      await openSettingsTab(t, s.controller, SettingsTab.agent);
+      await openSettingsTab(
+        t,
+        s.controller,
+        SettingsTab.agent,
+        sectionKey: 'agent',
+      );
       final pRow = _k('tool_perm_row_web_search');
       await t.ensureVisible(pRow);
       await t.pumpAndSettle(const Duration(milliseconds: 250));
@@ -188,7 +193,12 @@ void main() {
         await withShell(t, layout: layout, gw: gw, (s) async {
           Finder f(L10nKey k) => find.text(s.t(k));
           await s.controller.setWorkspaceRootPath('C:/work/repo');
-          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'agent',
+          );
           await scrollSettingsTo(
             t,
             find.text(bidiIsolateLtr('cargo fmt --check')),
@@ -466,7 +476,12 @@ void main() {
       final sem = t.ensureSemantics();
       try {
         await withShell(t, (s) async {
-          await openSettingsTab(t, s.controller, SettingsTab.agent);
+          await openSettingsTab(
+            t,
+            s.controller,
+            SettingsTab.agent,
+            sectionKey: 'agent',
+          );
           for (final (toolId, nameKey) in const <(String, L10nKey)>[
             ('read_file', L10nKey.settingsAgentToolReadFile),
             ('edit_file', L10nKey.settingsAgentToolEditFile),

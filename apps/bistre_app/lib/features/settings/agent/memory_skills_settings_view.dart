@@ -27,10 +27,14 @@ class MemorySkillsSettingsView extends StatefulWidget {
     super.key,
     required this.controller,
     this.embedded = false,
+    this.showMemory = true,
+    this.showSkills = true,
   });
 
   final FolioController controller;
   final bool embedded;
+  final bool showMemory;
+  final bool showSkills;
 
   @override
   State<MemorySkillsSettingsView> createState() =>
@@ -79,123 +83,130 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         jobs = ctrl.cronJobs;
 
     final content = bistreColumn([
-      // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
-      // by a 1px divider (zero nested card cages).
-      BistreSettingsSection(
-        anchorKey: 'agent.memory',
-        title: l10n.t(L10nKey.memoryTitle),
-        children: [
-          SharedMemoryList(
-            controller: ctrl,
-            entries: memories,
-            placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
-            emptyMessage: l10n.t(L10nKey.memoryEmpty),
-            withDividers: true,
-            divideInput: true,
-          ),
-        ],
-      ), // 2. Scheduled Tasks (Automations)
-      BistreSettingsSection(
-        anchorKey: 'agent.automations',
-        title: l10n.t(L10nKey.automationsTitle),
-        children: [
-          SharedScheduleList(controller: ctrl, jobs: jobs, withDividers: true),
-        ],
-      ), // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
-      BistreSettingsSection(
-        anchorKey: 'agent.skills',
-        title: l10n.t(L10nKey.skillsTitle),
-        children: [
-          if (skills.isEmpty)
-            _pad16.pad(
-              bistreColumn(
-                [
-                  InkText.compact(
-                    l10n.t(L10nKey.skillsEmpty),
-                    color: theme.inkMuted,
-                  ),
-                  EngravedButton(
-                    label: l10n.t(L10nKey.settingsAgentChooseFolder),
-                    compact: true,
-                    onPressed: () async {
-                      final picked = await BistreDesktopHost.pickLocalFolder(
-                        title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
-                      );
-                      if (picked != null && picked.isNotEmpty) {
-                        await ctrl.setWorkspaceRootPath(picked);
-                        await ctrl.refreshMemorySkillsAndCron(
-                          workspaceRootPath: picked,
+      if (widget.showMemory) ...[
+        // 1. Cross-Chat Saved Memory: creation form cleanly separated from saved rows
+        // by a 1px divider (zero nested card cages).
+        BistreSettingsSection(
+          anchorKey: 'agent.memory',
+          title: l10n.t(L10nKey.memoryTitle),
+          children: [
+            SharedMemoryList(
+              controller: ctrl,
+              entries: memories,
+              placeholder: l10n.t(L10nKey.memoryAddPlaceholder),
+              emptyMessage: l10n.t(L10nKey.memoryEmpty),
+              withDividers: true,
+              divideInput: true,
+            ),
+          ],
+        ), // 2. Scheduled Tasks (Automations)
+        BistreSettingsSection(
+          anchorKey: 'agent.automations',
+          title: l10n.t(L10nKey.automationsTitle),
+          children: [
+            SharedScheduleList(
+              controller: ctrl,
+              jobs: jobs,
+              withDividers: true,
+            ),
+          ],
+        ),
+      ],
+      if (widget.showSkills) ...[
+        // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
+        BistreSettingsSection(
+          anchorKey: 'agent.skills',
+          title: l10n.t(L10nKey.skillsTitle),
+          children: [
+            if (skills.isEmpty)
+              _pad16.pad(
+                bistreColumn(
+                  [
+                    InkText.compact(
+                      l10n.t(L10nKey.skillsEmpty),
+                      color: theme.inkMuted,
+                    ),
+                    EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentChooseFolder),
+                      compact: true,
+                      onPressed: () async {
+                        final picked = await BistreDesktopHost.pickLocalFolder(
+                          title: l10n.t(L10nKey.settingsAgentWorkspaceDir),
                         );
-                      }
-                    },
-                  ),
-                ],
-                spacing: 10,
-                start: true,
-              ),
-            )
-          else
-            for (final sk in skills)
-              BistreSpacing.xy(BistreSpacing.s16, 14).pad(
-                bistreColumn([
-                  bistreRow(
-                    [
-                      PressFeedback(
-                        pressScale: kRowPressScale,
-                        hoverScale: 1,
-                        child: PressableArea(
-                          label: joinSemanticsLabel(sk.name, sk.description),
-                          expanded: _expandedSkillPath == sk.path,
-                          onPressed: () => unawaited(_toggleSkill(sk)),
-                          child: bistreRow(
-                            [
-                              bistreColumn(
-                                [
-                                  InkText.label(sk.name),
-                                  if (sk.description.isNotEmpty)
-                                    InkText.caption(
-                                      sk.description,
-                                      color: theme.inkSecondary,
-                                    ),
-                                ],
-                                spacing: 2,
-                                start: true,
-                              ).exp,
-                              (_expandedSkillPath == sk.path
-                                      ? BistreUiIcon.chevronUp
-                                      : BistreUiIcon.chevronDown)
-                                  .glyph(13, theme.inkMuted),
-                            ],
-                            spacing: 8,
-                            max: true,
+                        if (picked != null && picked.isNotEmpty) {
+                          await ctrl.setWorkspaceRootPath(picked);
+                          await ctrl.refreshMemorySkillsAndCron(
+                            workspaceRootPath: picked,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                  spacing: 10,
+                  start: true,
+                ),
+              )
+            else
+              for (final sk in skills)
+                BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+                  bistreColumn([
+                    Row(
+                      spacing: 12,
+                      children: [
+                        PressFeedback(
+                          pressScale: kRowPressScale,
+                          hoverScale: 1,
+                          child: PressableArea(
+                            label: joinSemanticsLabel(sk.name, sk.description),
+                            expanded: _expandedSkillPath == sk.path,
+                            onPressed: () => unawaited(_toggleSkill(sk)),
+                            child: Row(
+                              spacing: 8,
+                              children: [
+                                bistreColumn(
+                                  [
+                                    InkText.label(sk.name),
+                                    if (sk.description.isNotEmpty)
+                                      InkText.caption(
+                                        sk.description,
+                                        color: theme.inkSecondary,
+                                      ),
+                                  ],
+                                  spacing: 2,
+                                  start: true,
+                                ).exp,
+                                (_expandedSkillPath == sk.path
+                                        ? BistreUiIcon.chevronUp
+                                        : BistreUiIcon.chevronDown)
+                                    .glyph(13, theme.inkMuted),
+                              ],
+                            ),
                           ),
-                        ),
-                      ).exp,
-                      buildSkillEnableSwitch(ctrl, l10n, sk.name),
-                    ],
-                    spacing: 12,
-                    max: true,
-                  ),
-                  DisclosureReveal(
-                    open:
-                        _expandedSkillPath == sk.path &&
-                        _expandedSkillBody.isNotEmpty,
-                    child: bistreColumn([
-                      BistreSpacing.xy(0, 8).pad(const FolioDivider()),
-                      SingleChildScrollView(
-                        child: InkText(
-                          _expandedSkillBody,
-                          role: InkTextRole.codeBlock,
-                          color: theme.inkSecondary,
-                        ),
-                      ).constrain(maxHeight: 200),
-                    ]),
-                  ),
-                ], start: true),
-              ),
-        ],
-      ),
-      AppSkillsSection(controller: ctrl),
+                        ).exp,
+                        buildSkillEnableSwitch(ctrl, l10n, sk.name),
+                      ],
+                    ),
+                    DisclosureReveal(
+                      open:
+                          _expandedSkillPath == sk.path &&
+                          _expandedSkillBody.isNotEmpty,
+                      child: bistreColumn([
+                        BistreSpacing.xy(0, 8).pad(const FolioDivider()),
+                        SingleChildScrollView(
+                          child: InkText(
+                            _expandedSkillBody,
+                            role: InkTextRole.codeBlock,
+                            color: theme.inkSecondary,
+                          ),
+                        ).constrain(maxHeight: 200),
+                      ]),
+                    ),
+                  ], start: true),
+                ),
+          ],
+        ),
+        AppSkillsSection(controller: ctrl),
+      ],
     ], spacing: BistreSpacing.s24);
     return settingsScrollPage(
       context,

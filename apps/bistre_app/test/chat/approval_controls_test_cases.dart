@@ -338,7 +338,12 @@ void registerApprovalControlsTests() {
           '/repo/two': ['npm test'],
         });
       await withShell(t, gw: gw, (s) async {
-        await openSettingsTab(t, s.controller, SettingsTab.agent);
+        await openSettingsTab(
+          t,
+          s.controller,
+          SettingsTab.agent,
+          sectionKey: 'agent',
+        );
         await scrollSettingsTo(t, find.text('cargo test'));
         for (final p in const ['cargo test', 'git status', 'npm test']) {
           expect(find.text(p), findsOneWidget);

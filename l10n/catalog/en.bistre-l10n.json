@@ -6483,6 +6483,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_hub_hint": {
+      "message": "MCP servers, sleep policy, device controls",
+      "context": "Subtitle on the MCP hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.mcp_import_action": {
       "message": "Import",
       "context": "Primary action button in the MCP JSON import dialog",
@@ -6724,6 +6731,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.agent.memory_hub_hint": {
+      "message": "Saved memory and scheduled tasks",
+      "context": "Subtitle on the Memory hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.agent.no_folders": {
       "message": "No workspace folder selected.",
       "context": "Empty state when no workspace folder is chosen",
@@ -6891,6 +6905,13 @@
       "context": "Section title in Agent & Tools settings for locally saved shell command prefixes",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.skills_hub_hint": {
+      "message": "Workspace and app skills",
+      "context": "Subtitle on the Skills hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
       "placeholders": {}
     },
     "settings.agent.termux_copy_cmd": {
@@ -7089,6 +7110,13 @@
       "max_chars": 32,
       "placeholders": {}
     },
+    "settings.agent.workspace_hub_hint": {
+      "message": "Folders, tool permissions, hooks, web search",
+      "context": "Subtitle on the Workspace hub row in Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.appearance.accent": {
       "message": "Accent color",
       "context": "Label for primary accent color customization",
@@ -7136,6 +7164,13 @@
       "context": "Switch keeping custom colors adjusted to WCAG AA readability",
       "tone": "calm_editorial",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.appearance.chat_density": {
+      "message": "Chat density",
+      "context": "Settings row label for selecting chat chrome density (Compact, Balanced, Detailed)",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "settings.appearance.code_wrap": {
@@ -7205,11 +7240,39 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.appearance.custom_surfaces_hint": {
+      "message": "Fine-tune canvas, sidebar, and ink values.",
+      "context": "Subtitle on the Custom surface colors drill-down row in Appearance settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.appearance.customize_surfaces": {
       "message": "Customize colors",
       "context": "Disclosure row expanding per-surface custom theme colors",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.appearance.density_balanced": {
+      "message": "Balanced",
+      "context": "Default chat density option with balanced message chrome",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.density_compact": {
+      "message": "Minimal",
+      "context": "Chat density option showing minimal message chrome",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.density_detailed": {
+      "message": "Detailed",
+      "context": "Chat density option showing full message metadata including timestamps",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.enter_sends": {
@@ -7303,6 +7366,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.appearance.layout_section": {
+      "message": "Chat layout",
+      "context": "Section heading in Appearance settings for message style, density, code wrapping, and motion",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.appearance.line_spacing": {
       "message": "Line spacing",
       "context": "Settings > Appearance: name of a text layout setting (its value shows beside it)",
@@ -7315,13 +7385,6 @@
       "context": "Label for local monospace code font selector",
       "tone": "calm_editorial",
       "max_chars": 44,
-      "placeholders": {}
-    },
-    "settings.appearance.more_options": {
-      "message": "More display options",
-      "context": "Collapsible disclosure label for secondary appearance toggles",
-      "tone": "concise_action",
-      "max_chars": 40,
       "placeholders": {}
     },
     "settings.appearance.motion": {
@@ -8149,6 +8212,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.data.storage_hub_hint": {
+      "message": "Export, local folder, backup, diagnostics",
+      "context": "Subtitle on the Storage hub row in Data settings",
+      "tone": "calm_editorial",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "settings.default_models.auto_compact": {
       "message": "Shorten automatically at",
       "context": "Settings > Default models > Shorten conversation: label of the slider and number box setting how full (percent of the model's context window) a chat may get before it is shortened automatically",
@@ -8490,6 +8560,13 @@
       "context": "Privacy note in Storage & Engine tab",
       "tone": "calm_editorial",
       "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.general.shortcuts_hint": {
+      "message": "Customize keyboard shortcuts",
+      "context": "Subtitle on the Shortcuts drill-down row in General settings",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "settings.history_limit": {
@@ -8991,13 +9068,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "settings.prefs.display_heading": {
-      "message": "Chat display",
-      "context": "Chat display preferences heading",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
     "settings.prefs.follow_replies": {
       "message": "Follow replies while they are written",
       "context": "Behavior toggle: the chat scrolls along while a reply is written",
@@ -9073,69 +9143,6 @@
       "context": "Rendering preferences section heading",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.prefs.show_chat_dates": {
-      "message": "Show date groups in sidebar",
-      "context": "Show date buckets in sidebar toggle",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "settings.prefs.show_model_icon": {
-      "message": "Show the model icon",
-      "context": "Appearance toggle: the model icon beside each reply",
-      "tone": "concise_action",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.prefs.show_model_name": {
-      "message": "Show model name on replies",
-      "context": "Show model name toggle",
-      "tone": "calm_editorial",
-      "max_chars": 38,
-      "placeholders": {}
-    },
-    "settings.prefs.show_provider_model": {
-      "message": "Show provider name after model",
-      "context": "Show provider after model toggle",
-      "tone": "calm_editorial",
-      "max_chars": 42,
-      "placeholders": {}
-    },
-    "settings.prefs.show_sent_files": {
-      "message": "Show files you sent",
-      "context": "Appearance toggle: show the files you attached under your messages",
-      "tone": "calm_editorial",
-      "max_chars": 23,
-      "placeholders": {}
-    },
-    "settings.prefs.show_thinking": {
-      "message": "Show thinking summaries",
-      "context": "Show thinking cards toggle",
-      "tone": "calm_editorial",
-      "max_chars": 35,
-      "placeholders": {}
-    },
-    "settings.prefs.show_timestamps": {
-      "message": "Show message times",
-      "context": "Switch in Appearance display settings to show the time next to each message.",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.prefs.show_tools": {
-      "message": "Show tool step checklists",
-      "context": "Show tool cards toggle",
-      "tone": "calm_editorial",
-      "max_chars": 37,
-      "placeholders": {}
-    },
-    "settings.prefs.show_user_name": {
-      "message": "Show your name",
-      "context": "Appearance toggle: show your name above your messages",
-      "tone": "calm_editorial",
-      "max_chars": 18,
       "placeholders": {}
     },
     "settings.prefs.syntax_theme": {
@@ -10264,7 +10271,7 @@
       "placeholders": {}
     },
     "settings.sub.appearance": {
-      "message": "Your name, theme, fonts, and reading width",
+      "message": "Theme, typography, chat layout",
       "context": "Phone settings: one-line summary under a page in the page list",
       "tone": "calm_editorial",
       "max_chars": 64,
@@ -10281,6 +10288,13 @@
           "example": "2"
         }
       }
+    },
+    "settings.sub.general": {
+      "message": "Profile, language, shortcuts, notifications",
+      "context": "Phone settings: one-line summary under the General page in the page list",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
     },
     "settings.sub.projects": {
       "message": "{count, plural, =0{Group chats with a folder and instructions} one{1 project} other{{count} projects}}",
@@ -10337,20 +10351,6 @@
     "settings.subtab.agent.workspace_tools": {
       "message": "Workspace",
       "context": "Sub-tab label in Agent, Tools & Schedules settings for workspace folders, tool permissions, hooks, and web search",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.subtab.appearance.profile_language": {
-      "message": "Profile",
-      "context": "Sub-tab label in Appearance & Language settings for user profile and interface language",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.subtab.appearance.typography_theme": {
-      "message": "Theme",
-      "context": "Sub-tab label in Appearance & Language settings for fonts, theme presets, accents, and chat layout",
       "tone": "concise_action",
       "max_chars": 28,
       "placeholders": {}
@@ -10624,11 +10624,25 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.tab.data": {
+      "message": "Data",
+      "context": "Settings navigation tab for local storage, backups, snapshot sync, and app updates",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.tab.default_models": {
       "message": "Default Models",
       "context": "Settings tab label for Default Models",
       "tone": "calm_editorial",
       "max_chars": 26,
+      "placeholders": {}
+    },
+    "settings.tab.general": {
+      "message": "General",
+      "context": "Settings navigation tab for profile, language, shortcuts, chat behavior, and notifications",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "settings.tab.memory": {
@@ -10664,13 +10678,6 @@
       "context": "Settings tab label for permissions and spend limits",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.tab.updates": {
-      "message": "System",
-      "context": "Settings navigation tab combining OTA updates and local storage",
-      "tone": "concise_action",
-      "max_chars": 40,
       "placeholders": {}
     },
     "settings.title": {

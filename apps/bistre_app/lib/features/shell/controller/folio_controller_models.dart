@@ -58,13 +58,14 @@ class SplitDiffTarget {
 }
 
 enum SettingsTab {
+  general,
+  appearance,
   providers,
   assistants,
   projects,
-  appearance,
   trust,
   agent,
-  updates,
+  data,
 }
 
 /// First-load progress of the shell.

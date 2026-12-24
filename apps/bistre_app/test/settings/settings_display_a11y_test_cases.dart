@@ -42,22 +42,12 @@ void registerSettingsDisplayA11yTests() {
           _quillWithLabel(s.t(L10nKey.settingsAppearanceFontSize)),
           findsOneWidget,
         );
-        await openSettingsTab(
-          t,
-          c,
-          SettingsTab.appearance,
-          sectionKey: 'profile',
-        );
+        await openSettingsTab(t, c, SettingsTab.general);
         expect(
           _quillWithLabel(s.t(L10nKey.settingsProfileName)),
           findsOneWidget,
         );
-        await openSettingsTab(
-          t,
-          c,
-          SettingsTab.appearance,
-          sectionKey: 'appearance',
-        );
+        await openSettingsTab(t, c, SettingsTab.appearance);
 
         final hexInput = _quillWithLabel(
           s.t(L10nKey.settingsAppearanceCustomAccentHex),

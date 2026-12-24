@@ -329,18 +329,40 @@ def inspect_git_diff_flags(
     }
 
 
+MAIN_FULL_TRIGGER_FILES: Set[str] = {
+    "Cargo.toml",
+    "Cargo.lock",
+    "pubspec.yaml",
+    "pubspec.lock",
+    ".github/workflows/ci.yml",
+}
+
+
 def plan_single_pr(
     files: List[str],
     flags: Dict[str, bool],
     rust_crates: Dict[str, Dict[str, Any]] | None = None,
+    *,
+    is_main_commit: bool = False,
 ) -> Dict[str, Any]:
+    crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
+
+    if is_main_commit and any(f in MAIN_FULL_TRIGGER_FILES for f in files):
+        return {
+            "selected_jobs": list(ALL_JOBS),
+            "impacted_crates": sorted(crates_graph.keys()),
+            "dart_guard": True,
+            "rust_full_workspace": True,
+        }
+
     if files and all(is_non_guarded_doc(f) for f in files):
         return {
             "selected_jobs": [],
             "impacted_crates": [],
+            "dart_guard": False,
+            "rust_full_workspace": False,
         }
 
-    crates_graph = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
     rev = build_reverse_crate_graph(crates_graph)
 
     crate_dir_map = sorted(
@@ -370,23 +392,33 @@ def plan_single_pr(
     has_desktop_windows = False
     has_android = False
     has_guard_lint = False
+    has_dart_guard = False
+    has_rust_full_workspace = flags["touches_lockfile"]
     has_ffi_boundary = flags["touches_ffi_abi"]
     extra_jobs: Set[str] = set()
 
     for f in files:
         if is_guarded_doc(f):
             has_guard_lint = True
+            has_dart_guard = True
         if f.startswith(".github/"):
             has_github = True
             has_guard_lint = True
             if f == ".github/workflows/ci.yml":
                 extra_jobs.update(ALL_JOBS)
+                has_dart_guard = True
+                has_rust_full_workspace = True
             elif f.startswith(".github/scripts/"):
-                extra_jobs.update(GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS))
+                script_jobs = GITHUB_SCRIPT_JOBS.get(f, ALL_JOBS)
+                extra_jobs.update(script_jobs)
+                if len(script_jobs) == len(ALL_JOBS):
+                    has_dart_guard = True
+                    has_rust_full_workspace = True
         if f.startswith(".config/"):
             has_rust_linux = True
             has_rust_windows = True
             has_guard_lint = True
+            has_rust_full_workspace = True
         if f.startswith("packaging/"):
             has_packaging = True
             has_guard_lint = True
@@ -400,6 +432,7 @@ def plan_single_pr(
             has_supply_chain = has_rust_linux = has_rust_windows = True
             has_flutter_ui = has_desktop_linux = has_desktop_windows = True
             has_android = has_guard_lint = has_ffi_boundary = True
+            has_dart_guard = has_rust_full_workspace = True
         if (
             f.startswith("crates/")
             or f.startswith("apps/bistre_app/lib/bridge/")
@@ -418,6 +451,7 @@ def plan_single_pr(
         if f.startswith("apps/bistre_app/android/"):
             has_android = True
             has_guard_lint = True
+            has_dart_guard = True
             if f in ANDROID_KOTLIN_SERVICE_FILES:
                 has_flutter_ui = True
         if f.startswith("apps/bistre_app/windows/") or f.startswith("packaging/windows/"):
@@ -438,21 +472,27 @@ def plan_single_pr(
         ):
             has_guard_lint = True
             has_flutter_ui = True
+            has_dart_guard = True
+        if f.endswith(".dart"):
+            has_dart_guard = True
         if f.startswith("l10n/") or f == "docs/DESIGN.md" or "/features/" in f:
             has_flutter_ui = True
             has_guard_lint = True
+            has_dart_guard = True
         if f in (
             "tools/bistre_guard/lib/perf_runner.dart",
             "apps/bistre_app/integration_test/streaming_perf_test.dart",
         ) or f.startswith("apps/bistre_app/test_driver/"):
             has_desktop_linux = True
             has_desktop_windows = True
+            has_dart_guard = True
             if f == "tools/bistre_guard/lib/perf_runner.dart":
                 has_android = True
 
     if has_ffi_boundary:
         has_guard_lint = has_rust_linux = has_rust_windows = has_flutter_ui = True
         has_desktop_linux = has_desktop_windows = has_android = True
+        has_dart_guard = True
 
     if directly_touched_crates:
         has_guard_lint = True
@@ -473,6 +513,7 @@ def plan_single_pr(
         selected_jobs_set.add("ffi-roundtrip")
     if has_flutter_ui or has_ffi_boundary:
         selected_jobs_set.add("flutter-test-linux")
+        has_dart_guard = True
     if has_desktop_linux:
         selected_jobs_set.add("flutter-desktop-linux")
     if has_desktop_windows:
@@ -483,9 +524,15 @@ def plan_single_pr(
         selected_jobs_set.add("guard-and-lint")
     selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
 
+    rust_selected = "rust-linux" in selected_jobs_set or "rust-windows" in selected_jobs_set
+    if rust_selected and not impacted_crates:
+        has_rust_full_workspace = True
+
     return {
         "selected_jobs": selected_jobs,
         "impacted_crates": sorted(impacted_crates),
+        "dart_guard": has_dart_guard,
+        "rust_full_workspace": has_rust_full_workspace,
     }
 
 
@@ -503,6 +550,9 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         *([ "ubuntu-24.04" ] if desktop_linux else []),
         *([ "windows-2025" ] if desktop_windows else []),
     ]
+    dart_guard = bool(plan.get("dart_guard", True))
+    rust_full_workspace = bool(plan.get("rust_full_workspace", True))
+    impacted = [] if rust_full_workspace else list(plan.get("impacted_crates", []))
     return {
         "security": str("workflow-security" in jobs).lower(),
         "packaging": str("packaging-validate" in jobs).lower(),
@@ -515,6 +565,9 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "desktop_windows": str(desktop_windows).lower(),
         "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
         "android": str("android-arm64-16kb" in jobs).lower(),
+        "dart_guard": str(dart_guard).lower(),
+        "rust_full_workspace": str(rust_full_workspace).lower(),
+        "impacted_crates": json.dumps(impacted, separators=(",", ":")),
     }
 
 
@@ -531,13 +584,17 @@ def should_plan_selectively(
     ref: str = "",
     base_ref: str = "",
     pr_number: str = "",
+    *,
+    full: bool = False,
 ) -> bool:
+    if full:
+        return False
     if event == "pull_request":
         return True
+    normalized_ref = ref.strip()
+    if event == "push":
+        return normalized_ref == "refs/heads/main"
     if event == "workflow_dispatch":
-        normalized_ref = ref.strip()
-        if normalized_ref == "refs/heads/main":
-            return False
         if base_ref or pr_number:
             return is_pr_scoped_dispatch(event, base_ref, pr_number)
         return bool(normalized_ref)
@@ -553,6 +610,7 @@ def main() -> int:
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
     parser.add_argument("--changed-file", default="")
+    parser.add_argument("--full", action="store_true")
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
     args = parser.parse_args()
 
@@ -565,12 +623,15 @@ def main() -> int:
             args.ref,
             base_ref=args.base_ref,
             pr_number=args.pr_number,
+            full=args.full,
         )
         or not args.changed_file
     ):
         plan = {
             "selected_jobs": list(ALL_JOBS),
             "impacted_crates": sorted(rust_crates.keys()),
+            "dart_guard": True,
+            "rust_full_workspace": True,
         }
     else:
         files = [
@@ -578,6 +639,10 @@ def main() -> int:
             for line in pathlib.Path(args.changed_file).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        is_main_commit = (
+            args.event in ("push", "workflow_dispatch")
+            and args.ref.strip() == "refs/heads/main"
+        )
         flags = inspect_git_diff_flags(
             args.base_sha,
             args.head_sha,
@@ -585,7 +650,12 @@ def main() -> int:
             repo_root=repo_root,
             rust_crates=rust_crates,
         )
-        plan = plan_single_pr(files, flags, rust_crates=rust_crates)
+        plan = plan_single_pr(
+            files,
+            flags,
+            rust_crates=rust_crates,
+            is_main_commit=is_main_commit,
+        )
 
     outputs = format_outputs(plan)
     if args.github_output:

@@ -54,13 +54,7 @@ void main() {
         t.view.physicalSize = lo.size;
         await apply(const UiDisplayPrefs());
         expect(find.byType(UnifiedThinkingToolDrawer), findsOneWidget);
-        await apply(
-          const UiDisplayPrefs(
-            showThinkingCards: false,
-            showToolCards: false,
-            showModelName: false,
-          ),
-        );
+        await apply(const UiDisplayPrefs(chatDensity: ChatDensity.compact));
         expect(find.byType(UnifiedThinkingToolDrawer), findsNothing);
         final wp = s.t(L10nKey.shellModelOnProvider, {
           'model': s.l10n.isolate(kTestChatModel),
@@ -70,13 +64,13 @@ void main() {
         final bare = t.widgetList(_rich(kTestChatModel)).length;
         await apply(const UiDisplayPrefs());
         expect(t.widgetList(_rich(wp)).length, base + 1);
-        await apply(const UiDisplayPrefs(showProviderAfterModel: false));
+        await apply(const UiDisplayPrefs(chatDensity: ChatDensity.compact));
         expect(
           (
             t.widgetList(_rich(wp)).length,
             t.widgetList(_rich(kTestChatModel)).length,
           ),
-          (base, bare + 1),
+          (base, bare),
         );
         final more = iconButtonByLabel(s.t(L10nKey.chatActionMore)).last;
         if (lo == ShellLayout.desktop) {
@@ -116,22 +110,22 @@ void main() {
 
       await apply(
         const UiDisplayPrefs(
+          chatDensity: ChatDensity.compact,
           renderUserMarkdown: false,
           renderMathFormulas: false,
           autoCollapseCodeBlocks: true,
           autoCollapseThinking: false,
-          showChatListDates: false,
         ),
       );
-      for (final f in [
-        _rich('What is **side** squared?'),
-        _rich(r'$x^2$'),
-        _rich(kPrefsThinking),
-      ]) {
+      for (final f in [_rich('What is **side** squared?'), _rich(r'$x^2$')]) {
         expect(f, findsOneWidget);
       }
+      expect(_rich(kPrefsThinking), findsNothing);
       expect(_rich(kPrefsCode).hitTestable(), findsNothing);
       expect(find.text(today), findsNothing);
+
+      await apply(const UiDisplayPrefs(autoCollapseThinking: false));
+      expect(_rich(kPrefsThinking), findsOneWidget);
 
       await apply(const UiDisplayPrefs(), lc: 'ar');
       final spk = s.controller.activeAssistant!.name;
@@ -178,12 +172,12 @@ void main() {
         expect(_inFeed(_rich(you)), findsWidgets);
         expect(_inFeed(find.textContaining('notes.pdf')), findsOneWidget);
         await f.controller.saveUiPrefs(
-          const UiDisplayPrefs(showUserName: false, showSentFiles: false),
+          const UiDisplayPrefs(chatDensity: ChatDensity.compact),
           quiet: true,
         );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(_inFeed(_rich(you)), findsNothing);
-        expect(_inFeed(find.textContaining('notes.pdf')), findsNothing);
+        expect(_inFeed(find.textContaining('notes.pdf')), findsOneWidget);
         expect(_inFeed(find.textContaining('summary.pdf')), findsOneWidget);
         expect(_inFeed(find.text('Sum this up')), findsOneWidget);
       }
@@ -212,7 +206,7 @@ void main() {
         await openSettingsTab(
           t,
           c,
-          SettingsTab.appearance,
+          SettingsTab.general,
           sectionKey: 'shortcuts',
         );
         await tapScrolled(
@@ -247,11 +241,12 @@ void main() {
           (c.settings.theme, c.settings.accentPreset, c.isDark),
           ('night_blue', 'preset', true),
         );
-        await tapScrolled(t, f(L10nKey.settingsAppearanceMoreOptions));
         await tapScrolled(
           t,
-          switchByLabel(s.t(L10nKey.settingsPrefsShowTimestamps)),
+          find.byKey(const ValueKey('appearance_chat_density_dropdown')),
         );
+        await tapSettled(t, f(L10nKey.settingsAppearanceDensityDetailed));
+        expect(c.uiPrefs.chatDensity, ChatDensity.detailed);
         expect(c.uiPrefs.showUserTimestamp, isTrue);
 
         t.view.physicalSize = const Size(390, 844);
@@ -262,7 +257,7 @@ void main() {
         s.l10n.setLocale('en');
         t.platformDispatcher.textScaleFactorTestValue = 1.0;
         t.view.physicalSize = const Size(1280, 820);
-        await openSettingsTab(t, c, SettingsTab.updates, sectionKey: 'storage');
+        await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'storage');
         await scrollSettingsTo(t, delAll);
         expect(delAll, findsOneWidget);
       });
@@ -297,14 +292,14 @@ void main() {
 
     ctrl.dismissToast();
     await ctrl.saveUiPrefs(
-      initialUi.copyWith(showUserTimestamp: !initialUi.showUserTimestamp),
+      initialUi.copyWith(chatDensity: ChatDensity.detailed),
     );
     expect(ctrl.uiPrefs, initialUi);
     expect(ctrl.toast.value?.key, L10nKey.diagStorageDiskFull);
 
     ctrl.dismissToast();
     await ctrl.saveUiPrefs(
-      initialUi.copyWith(showUserName: !initialUi.showUserName),
+      initialUi.copyWith(chatDensity: ChatDensity.compact),
       quiet: true,
     );
     expect(ctrl.uiPrefs, initialUi);
@@ -563,4 +558,53 @@ void main() {
       }
     },
   );
+
+  test('UiDisplayPrefs deterministically migrates legacy density flags', () {
+    expect(
+      UiDisplayPrefs.fromJson(const <String, Object?>{}).chatDensity,
+      ChatDensity.balanced,
+    );
+    expect(
+      UiDisplayPrefs.fromJson(const <String, Object?>{
+        'showUserTimestamp': true,
+      }).chatDensity,
+      ChatDensity.detailed,
+    );
+    expect(
+      UiDisplayPrefs.fromJson(const <String, Object?>{'showUserName': false})
+          .chatDensity,
+      ChatDensity.compact,
+    );
+    expect(
+      UiDisplayPrefs.fromJson(const <String, Object?>{
+        'showUserTimestamp': true,
+        'showModelIcon': false,
+      }).chatDensity,
+      ChatDensity.detailed,
+    );
+    expect(
+      UiDisplayPrefs.fromJson(const <String, Object?>{
+        'chatDensity': 'compact',
+        'showUserTimestamp': true,
+      }).chatDensity,
+      ChatDensity.compact,
+    );
+    const compact = UiDisplayPrefs(chatDensity: ChatDensity.compact);
+    expect(
+      (
+        compact.showUserName,
+        compact.showUserTimestamp,
+        compact.showModelIcon,
+        compact.showModelName,
+        compact.showProviderAfterModel,
+        compact.showThinkingCards,
+        compact.showToolCards,
+        compact.showSentFiles,
+        compact.showChatListDates,
+      ),
+      (false, false, false, true, false, false, false, true, false),
+    );
+    const detailed = UiDisplayPrefs(chatDensity: ChatDensity.detailed);
+    expect((detailed.showUserTimestamp, detailed.showModelIcon), (true, true));
+  });
 }

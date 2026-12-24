@@ -213,7 +213,7 @@ void main() {
       await openSettingsTab(
         t,
         s.controller,
-        SettingsTab.appearance,
+        SettingsTab.general,
         sectionKey: 'shortcuts',
       );
       await scrollSettingsTo(t, find.byType(ShortcutsSettingsView));
@@ -238,7 +238,7 @@ void main() {
       );
       await tapScrolled(
         t,
-        find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
+        find.text(s.t(L10nKey.settingsAppearanceCustomizeSurfaces)),
       );
       final syntaxDd = _k('prefs_syntax_theme_dropdown');
       await scrollSettingsTo(t, syntaxDd);
@@ -290,7 +290,7 @@ void main() {
     (t) async {
       await withShell(t, scale: 2.0, (s) async {
         final c = s.controller;
-        c.openSettingsAt(SettingsTab.appearance, sectionKey: 'shortcuts');
+        c.openSettingsAt(SettingsTab.general, sectionKey: 'shortcuts');
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(c.pendingSettingsSectionKey, isNull);
         final shortcuts = find.byType(ShortcutsSettingsView);
@@ -339,7 +339,7 @@ void main() {
         await openSettingsTab(
           t,
           c,
-          SettingsTab.appearance,
+          SettingsTab.general,
           sectionKey: 'shortcuts',
         );
         final row = _k('shortcut_row_sidebar');
@@ -555,7 +555,7 @@ void main() {
         await openSettingsTab(t, c, SettingsTab.appearance);
         await tapScrolled(
           t,
-          find.text(s.t(L10nKey.settingsAppearanceMoreOptions)),
+          find.text(s.t(L10nKey.settingsAppearanceCustomizeSurfaces)),
         );
         final syntaxDd = _k('prefs_syntax_theme_dropdown');
         await scrollSettingsTo(t, syntaxDd);

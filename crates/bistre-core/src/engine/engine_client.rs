@@ -214,7 +214,7 @@ macro_rules! with_engine_rpc_table {
             ) -> PowerGuardStatus;
             Reply Mutating fn resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord;
             Reply Idempotent fn replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord>;
-            Reply Idempotent fn latest_event_cursor() -> u64;
+            Reply Idempotent fn latest_event_cursor() -> bistre_protocol::EventStreamCursor;
             Reply Idempotent fn model_context_tokens(provider_id: String, model: String) -> Option<u32>;
             Work Idempotent fn context_breakdown(
                 thread_id: String,

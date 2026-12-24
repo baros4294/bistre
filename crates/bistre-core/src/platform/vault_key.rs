@@ -29,7 +29,7 @@ fn vault_err(detail: &'static str) -> BistreError {
 /// Canonical lookup path for Secret Service keyring attributes.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn canonical_vault_dir_key(data_dir: &Path) -> String {
-    crate::ipc_client::canonical_data_dir(data_dir)
+    bistre_protocol::canonical_data_dir(data_dir)
         .to_string_lossy()
         .into_owned()
 }

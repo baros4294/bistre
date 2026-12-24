@@ -6,11 +6,14 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import 'settings_rows.dart' show SettingsDrilldownRow, SettingsSubpageHeader;
 
 export 'settings_master_detail.dart'
     show SettingsEntityTile, SettingsMasterDetailPane, buildSettingsHoverTile;
@@ -341,6 +344,133 @@ class SettingsDirtyBar extends StatelessWidget {
           center: true,
         ),
       ),
+    );
+  }
+}
+
+/// Shared vertical drill-down state, back handler, and section/anchor routing for Settings hubs.
+mixin SettingsHubMixin<W extends StatefulWidget, P>
+    on State<W>, SettingsControllerListenerMixin<W> {
+  final ScrollController hubScroll = ScrollController();
+  final FocusNode subpageHeadingFocus = FocusNode();
+  P? activeSubpage;
+  int _hubNavSeq = -1;
+
+  FolioController get hubController;
+  SettingsTab get hubTab;
+  @override
+  Listenable get listenedController => hubController;
+  P? resolveHubPage(String? sec, String? anc);
+
+  @override
+  bool Function()? get registeredBackHandler => () {
+    if (!mounted || activeSubpage == null) return false;
+    closeSubpage();
+    return true;
+  };
+
+  void openSubpage(P page) {
+    if (activeSubpage == page) return;
+    setState(() => activeSubpage = page);
+    scrollHubTop();
+    restoreFocusNextFrame(subpageHeadingFocus);
+  }
+
+  void closeSubpage() {
+    if (activeSubpage == null) return;
+    setState(() => activeSubpage = null);
+    scrollHubTop();
+  }
+
+  void scrollHubTop() {
+    if (hubScroll.hasClients && hubScroll.position.pixels > 0) {
+      hubScroll.jumpTo(0.0);
+    }
+  }
+
+  void syncHubTarget({bool fromInit = false}) {
+    final c = hubController, p = c.prefs;
+    if (c.settingsTab != hubTab) return;
+    final sec = c.pendingSettingsSectionKey, anc = p.pendingSettingsAnchorKey;
+    if (p.settingsNavigationSeq == _hubNavSeq && sec == null && anc == null) {
+      return;
+    }
+    _hubNavSeq = p.settingsNavigationSeq;
+    final next = resolveHubPage(sec, anc);
+    if (sec != null) c.clearPendingSettingsSectionKey();
+    if (next == null || next == activeSubpage) return;
+    if (fromInit) {
+      activeSubpage = next;
+    } else if (mounted) {
+      setState(() => activeSubpage = next);
+      if (anc == null) scrollHubTop();
+    }
+  }
+
+  void disposeHub() =>
+      disposeNotifiers(<ChangeNotifier>[hubScroll, subpageHeadingFocus]);
+
+  Widget buildHubScrollView(
+    BuildContext context, {
+    required List<Widget> children,
+    double top = 22,
+    double bottom = 36,
+  }) => SettingsScrollAnchorHost(
+    controller: hubScroll,
+    child: ScrollEdgeFade(
+      fadeColor: BistreTheme.of(context).bgCanvas,
+      child: SingleChildScrollView(
+        controller: hubScroll,
+        padding: settingsPagePadding(context, top: top, bottom: bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    ),
+  );
+
+  Widget buildHubPageView(
+    BuildContext context, {
+    required L10nKey hubTitle,
+    required List<(String, BistreUiIcon, L10nKey, L10nKey, P)> items,
+    required List<Widget> Function(P page) buildPage,
+    double bottom = 36,
+  }) {
+    final l10n = BistreLocalizations.of(context), page = activeSubpage;
+    return buildHubScrollView(
+      context,
+      bottom: bottom,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s16,
+          children: page == null
+              ? [
+                  BistreSettingsSection(
+                    title: l10n.t(hubTitle),
+                    children: [
+                      for (final (k, icon, label, hint, target) in items)
+                        SettingsDrilldownRow(
+                          key: ValueKey<String>(k),
+                          icon: icon,
+                          label: l10n.t(label),
+                          description: l10n.t(hint),
+                          onTap: () => openSubpage(target),
+                        ),
+                    ],
+                  ),
+                ]
+              : [
+                  SettingsSubpageHeader(
+                    title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
+                    onBack: closeSubpage,
+                    headingFocusNode: subpageHeadingFocus,
+                  ),
+                  ...buildPage(page),
+                ],
+        ),
+      ],
     );
   }
 }

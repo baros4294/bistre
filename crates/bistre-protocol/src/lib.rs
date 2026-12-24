@@ -47,7 +47,8 @@ mod generation;
 pub use generation::{GenerationParams, ReasoningEffort};
 pub mod path_utils;
 pub use path_utils::{
-    canonicalize_existing_ancestor, normalize_path_lexical, normalize_windows_verbatim,
+    canonical_data_dir, canonicalize_existing_ancestor, normalize_path_lexical,
+    normalize_windows_verbatim,
 };
 pub mod presets;
 pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_for_endpoint};
@@ -544,8 +545,8 @@ pub use settings::TrustPreset;
 pub mod events;
 pub use events::{
     BackgroundTaskRecord, BackgroundTaskStatus, CursorEventRecord, DaemonEventFrame,
-    DaemonRpcRequest, DaemonRpcResponse, EngineEvent, GoalStatus, IPC_PROTOCOL_VERSION,
-    SequencedEngineEvent, ToolApprovalDecision, ToolApprovalResponse,
+    DaemonRpcRequest, DaemonRpcResponse, EngineEvent, EventStreamCursor, GoalStatus,
+    IPC_PROTOCOL_VERSION, SequencedEngineEvent, ToolApprovalDecision, ToolApprovalResponse,
 };
 
 /// Locks `mutex`, recovering the inner value if a previous holder panicked (`clippy.toml` bans raw `Mutex::lock`).

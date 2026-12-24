@@ -30,6 +30,7 @@ macro_rules! with_rewind_rpc_table {
         }
     };
 }
+#[cfg(feature = "desktop-ipc")]
 pub(crate) use with_rewind_rpc_table;
 
 macro_rules! rewind_trait_and_dispatch {
