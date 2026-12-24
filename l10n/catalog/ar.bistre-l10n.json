@@ -12725,6 +12725,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "toast.notification_sound_failed": {
+      "message": "تعذر تشغيل صوت الإشعار؛ تحقق من جهاز إخراج الصوت",
+      "context": "Error toast when Settings notification sound preview fails to play",
+      "tone": "calm_editorial",
+      "max_chars": 84,
+      "placeholders": {}
+    },
     "toast.pinned": {
       "message": "تم تثبيت المحادثة",
       "context": "Toast after pinning chat",

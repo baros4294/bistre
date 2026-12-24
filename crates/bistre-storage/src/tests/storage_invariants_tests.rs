@@ -39,6 +39,7 @@ fn checkpoint_truncate_drains_idle_readers_when_wal_is_busy() -> TestResult {
     let db_path = dir.path().join("ckpt_drain.sqlite");
     let storage = StorageHandle::open(&db_path)?;
     let _thread = storage.create_thread(None, "WalThread", ThreadMode::Act, None, None)?;
+    drop(storage.open_reader()?);
     assert!(storage.read_pool.counts().0 > 0);
 
     let blocker = Connection::open(&db_path)?;

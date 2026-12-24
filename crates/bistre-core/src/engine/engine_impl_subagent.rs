@@ -138,9 +138,12 @@ impl InProcessEngine {
             .as_deref()
             .filter(|p| !p.trim().is_empty())
             .map_or_else(default_wt, PathBuf::from);
-        let base = run.base_commit_sha.clone();
-        let state =
-            worktree::SubagentWorktreeState::new(sub_run_id, &repo_root, &wt_dir, base, true);
+        let state = worktree::SubagentWorktreeState {
+            sub_run_id: sub_run_id.to_owned(),
+            source_root: repo_root.display().to_string(),
+            worktree_path: wt_dir.display().to_string(),
+            base_commit_sha: worktree::require_base_commit_sha(run.base_commit_sha.as_deref())?,
+        };
         Ok((run, state))
     }
 
@@ -230,7 +233,7 @@ impl InProcessEngine {
     ) -> BistreResult<WorktreeConflictResult> {
         use worktree::WorktreeApplyOutcome as Outcome;
         let (_, state) = self.resolve_subagent_worktree(&sub_run_id, false)?;
-        let (diff, msg) = match worktree::apply_worktree_diff(&state).await? {
+        let (diff, msg) = match worktree::apply_or_check_worktree_diff(&state, true).await? {
             Outcome::Clean { unified_diff } => {
                 (Some(unified_diff), "Applied subagent worktree diff.")
             }
