@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Unit tests for `.github/scripts/ci_summary.py`, `render_release_notes.py`, and `verify_release_manifest.py`."""
+"""Unit tests for `.github/scripts/ci_summary.py`, `prune_caches.py`, `render_release_notes.py`, and `verify_release_manifest.py`."""
 
 from __future__ import annotations
 
+import concurrent.futures
 import hashlib
 import io
 import json
 import os
 import pathlib
 import re
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
+import types
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent.parent
@@ -22,8 +28,235 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import ci_summary  # noqa: E402
+import prune_caches  # noqa: E402
 import render_release_notes  # noqa: E402
 import verify_release_manifest  # noqa: E402
+
+_MAX_SIM_WORKERS = min(4, os.cpu_count() or 4)
+_GH_ACTIVE_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
+_GH_ALLOWED_EVENTS = {"pull_request", "workflow_dispatch"}
+_GH_CUTOFF_RE = re.compile(r'\(\(\.created_at // ""\) >= "([^"]+)"\)')
+
+
+def _gh_qs_get(endpoint: str, key: str) -> str:
+    if "?" not in endpoint:
+        return ""
+    for part in endpoint.split("?", 1)[1].split("&"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k == key:
+                return v
+    return ""
+
+
+def _gh_load_state(path: str):
+    with open(path, encoding="utf-8") as sf:
+        return json.load(sf)
+
+
+def _gh_mutate_state(path: str, fn):
+    with open(path, encoding="utf-8") as sf:
+        st = json.load(sf)
+    fn(st)
+    tmp = f"{path}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp, "w", encoding="utf-8") as tf:
+        json.dump(st, tf)
+    os.replace(tmp, path)
+    return st
+
+
+def _gh_append_line(path: str, line: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, (line + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def _gh_fast_jq(obj, expr: str) -> str | None:
+    if expr == ".behind_by // -1":
+        v = obj.get("behind_by") if isinstance(obj, dict) else None
+        return f"{-1 if (v is None or v is False) else v}\n"
+    if expr == '.object.sha // ""':
+        v = ((obj.get("object") or {}).get("sha")) if isinstance(obj, dict) else None
+        return f"{'' if (v is None or v is False) else v}\n"
+    if expr == '.head.sha // ""':
+        v = ((obj.get("head") or {}).get("sha")) if isinstance(obj, dict) else None
+        return f"{'' if (v is None or v is False) else v}\n"
+    if 'sort_by(.created_at) | reverse | first | if . == null then "missing"' in expr:
+        runs = [
+            r
+            for r in ((obj.get("workflow_runs") or []) if isinstance(obj, dict) else [])
+            if r.get("event") in _GH_ALLOWED_EVENTS
+        ]
+        if not runs:
+            return "missing\n"
+        runs.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+        top = runs[0]
+        if top.get("status") != "completed":
+            return "pending\n"
+        return f"{top.get('conclusion') or 'unknown'}\n"
+    if "| first | .id // empty" in expr and ".workflow_runs[]" in expr:
+        need_ev = '.event == "pull_request"' in expr
+        m_cut = _GH_CUTOFF_RE.search(expr)
+        cutoff = m_cut.group(1) if m_cut else ""
+        for r in ((obj.get("workflow_runs") or []) if isinstance(obj, dict) else []):
+            if need_ev and r.get("event") not in _GH_ALLOWED_EVENTS:
+                continue
+            if r.get("status") not in _GH_ACTIVE_STATUSES:
+                continue
+            if cutoff and (r.get("created_at") or "") < cutoff:
+                continue
+            rid = r.get("id")
+            return f"{rid}\n" if (rid is not None and rid is not False) else ""
+        return ""
+    return None
+
+
+class _ReuseThreadingTCPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 256
+
+
+@contextmanager
+def _fake_gh_server(bin_dir: pathlib.Path, stub_body: str):
+    """Serve fake `gh` invocations in-process over loopback `/dev/tcp` to avoid per-call Python startup."""
+    compiled = compile(stub_body, "<fake-gh-stub>", "exec")
+    lock = threading.Lock()
+
+    def _fake_exit(code=0):
+        raise SystemExit(code)
+
+    class _Handler(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            gh_token = self.rfile.readline().rstrip(b"\n").decode("utf-8", errors="replace")
+            fake_gh_dir = self.rfile.readline().rstrip(b"\n").decode("utf-8", errors="replace")
+            argc_line = self.rfile.readline().strip()
+            if not argc_line:
+                return
+            argc = int(argc_line)
+            args = [
+                self.rfile.readline().rstrip(b"\n").decode("utf-8", errors="replace").replace("\x01", "\n")
+                for _ in range(argc)
+            ]
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+
+            def _emit(obj, call_args) -> None:
+                if "--jq" in call_args:
+                    expr = call_args[call_args.index("--jq") + 1]
+                    fast = None if "--slurp" in call_args else _gh_fast_jq(obj, expr)
+                    if fast is not None:
+                        out_buf.write(fast)
+                        return
+                    raw = json.dumps([obj] if "--slurp" in call_args else obj)
+                    proc = subprocess.run(["jq", "-r", expr], input=raw, text=True, capture_output=True, check=True)
+                    out_buf.write(proc.stdout)
+                else:
+                    out_buf.write(json.dumps([obj] if "--slurp" in call_args else obj))
+
+            ns = {
+                "__name__": "__main__",
+                "json": json,
+                "pathlib": pathlib,
+                "re": re,
+                "os": types.SimpleNamespace(
+                    environ={"GH_TOKEN": gh_token, "FAKE_GH_DIR": fake_gh_dir},
+                    path=os.path,
+                    open=os.open,
+                    write=os.write,
+                    close=os.close,
+                    replace=os.replace,
+                    getpid=os.getpid,
+                ),
+                "sys": types.SimpleNamespace(
+                    argv=["gh", *args],
+                    stdout=out_buf,
+                    stderr=err_buf,
+                    exit=_fake_exit,
+                ),
+                "_qs_get": _gh_qs_get,
+                "_load_state": _gh_load_state,
+                "_mutate_state": _gh_mutate_state,
+                "_append_line": _gh_append_line,
+                "_fast_jq": _gh_fast_jq,
+                "_emit": _emit,
+            }
+            rc = 0
+            try:
+                with lock:
+                    exec(compiled, ns)
+            except SystemExit as exc:
+                if exc.code is None or exc.code == 0:
+                    rc = 0
+                elif isinstance(exc.code, int):
+                    rc = exc.code
+                else:
+                    rc = 1
+                    err_buf.write(f"{exc.code}\n")
+            except Exception:
+                rc = 1
+                err_buf.write(traceback.format_exc())
+
+            payload = out_buf.getvalue() if rc == 0 else err_buf.getvalue()
+            self.wfile.write(f"{rc}\n".encode("utf-8") + payload.encode("utf-8"))
+            self.wfile.flush()
+
+    server = _ReuseThreadingTCPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    gh_stub = bin_dir / "gh"
+    gh_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        "connected=0\n"
+        "for _attempt in 1 2 3 4 5; do\n"
+        f"  if exec 3<>/dev/tcp/127.0.0.1/{port} 2>/dev/null; then\n"
+        "    connected=1\n"
+        "    break\n"
+        "  fi\n"
+        "  /bin/sleep 0.02\n"
+        "done\n"
+        "if [ \"$connected\" -ne 1 ]; then\n"
+        f"  exec 3<>/dev/tcp/127.0.0.1/{port}\n"
+        "fi\n"
+        "printf '%s\\n%s\\n%d\\n' \"${GH_TOKEN:-}\" \"${FAKE_GH_DIR:-}\" \"$#\" >&3\n"
+        "for a in \"$@\"; do\n"
+        "  a=\"${a//$'\\r'/}\"\n"
+        "  printf '%s\\n' \"${a//$'\\n'/$'\\x01'}\" >&3\n"
+        "done\n"
+        "IFS= read -r rc <&3\n"
+        "if [ \"$rc\" = \"0\" ]; then\n"
+        "  cat <&3\n"
+        "else\n"
+        "  cat <&3 >&2\n"
+        "fi\n"
+        "exec 3<&- 3>&-\n"
+        "exit \"${rc:-1}\"\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    gh_stub.chmod(0o755)
+    try:
+        yield
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1.0)
+
+
+def _write_sleep_stub(bin_dir: pathlib.Path) -> None:
+    sleep_stub = bin_dir / "sleep"
+    sleep_stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+    sleep_stub.chmod(0o755)
+
+
+def _run_parallel(fn, items: list) -> list:
+    if len(items) <= 1:
+        return [fn(item) for item in items]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(_MAX_SIM_WORKERS, len(items))) as pool:
+        return list(pool.map(fn, items))
 
 
 class CiSummaryTests(unittest.TestCase):
@@ -699,17 +932,20 @@ class ScriptHygieneTests(unittest.TestCase):
                 forbidden = (0x2600 <= cp <= 0x27BF) or (0x1F300 <= cp <= 0x1FAFF)
                 self.assertFalse(forbidden, f"{script_name} contains forbidden rune U+{cp:04X}")
 
-    def test_windows_unzip_shim_matches_unconditional_flutter_setup_in_rust_and_ffi(self) -> None:
+    def test_windows_unzip_shim_matches_flutter_setup_in_rust_jobs(self) -> None:
         ci_yml = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        marker = "  rust-and-ffi:\n"
-        self.assertIn(marker, ci_yml)
-        rust_job = ci_yml.split(marker, 1)[1].split("\n  flutter-test:\n", 1)[0]
-        shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
-        flutter_idx = rust_job.index("uses: subosito/flutter-action@")
-        self.assertLess(shim_idx, flutter_idx)
-        shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
-        self.assertIn("if: runner.os == 'Windows'\n", shim_block)
-        self.assertNotIn("ffi_roundtrip", shim_block)
+        for marker, next_marker in (
+            ("  rust-lint:\n", "\n  rust-test:\n"),
+            ("  rust-test:\n", "\n  flutter-test:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            rust_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            shim_idx = rust_job.index("bash .github/scripts/ensure-windows-unzip.sh")
+            flutter_idx = rust_job.index("uses: subosito/flutter-action@")
+            self.assertLess(shim_idx, flutter_idx)
+            shim_block = rust_job[rust_job.rfind("- name: Ensure unzip shim", 0, shim_idx) : shim_idx]
+            self.assertIn("if: runner.os == 'Windows'\n", shim_block)
+            self.assertNotIn("ffi_roundtrip", shim_block)
 
 
 class PolicyGateWorkflowContractTests(unittest.TestCase):
@@ -1306,7 +1542,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
             # Verify GraphQL pre-filter accepts only valid golden-sync PRs and isolates commit authors per PR kind.
             wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
-            gql_filter_src = self._extract_stitch_automerge_python(wf, 'python3 - "$gql_file" <<\'PY\'\n')
+            gql_filter_src = self._extract_stitch_automerge_python(wf, 'cat <<\'PY\' > "$gql_filter_py"\n')
 
             def make_gql_node(
                 number: int,
@@ -1441,7 +1677,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             gql_path = tmp / "gql-golden.json"
             gql_path.write_text(json.dumps(gql_payload), encoding="utf-8", newline="\n")
             gql_proc = subprocess.run(
-                [sys.executable, "-c", gql_filter_src, str(gql_path)],
+                [sys.executable, "-c", gql_filter_src, "ready", str(gql_path)],
                 env={**os.environ, "REPO": "baros4294/bistre"},
                 capture_output=True,
                 text=True,
@@ -1605,6 +1841,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.actor.login == 'github-actions[bot]'", stitch_wf)
         self.assertIn("startsWith(github.event.workflow_run.head_branch, 'chore/sync-linux-goldens-')", stitch_wf)
         self.assertIn('workflows: ["CI", "CodeQL"]', dep_wf)
+        self.assertIn('branches: ["dependabot/**"]', dep_wf.split("\njobs:\n", 1)[0])
         self.assertNotIn("list_open_stitch_prs", stitch_wf)
 
         val_job, merge_job = dep_wf.split("\n  merge:\n", 1)
@@ -1793,16 +2030,13 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
                     encoding="utf-8",
                 )
-                gh_stub = bin_dir / "gh"
-                gh_stub.write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json, os, subprocess, sys\n"
+                _write_sleep_stub(bin_dir)
+                gh_stub_body = (
                     "args = sys.argv[1:]\n"
                     "td = os.environ['FAKE_GH_DIR']\n"
-                    "with open(os.path.join(td, 'gh_calls.log'), 'a', encoding='utf-8') as f:\n"
-                    "    f.write(' '.join(args[:3]) + '\\n')\n"
+                    "_append_line(os.path.join(td, 'gh_calls.log'), ' '.join(args[:3]))\n"
                     "if args[:2] == ['api', 'graphql']:\n"
-                    "    sys.stdout.write(open(os.path.join(td, 'gql.json'), encoding='utf-8').read())\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'gql.json').read_text(encoding='utf-8'))\n"
                     "elif args[0] == 'api':\n"
                     "    api_args = args[1:]\n"
                     "    i = 0\n"
@@ -1817,10 +2051,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        ep = api_args[i]\n"
                     "        break\n"
                     "    if '/contents/.github/workflows/mutants.yml?ref=main' in ep:\n"
-                    "        sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "        sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
                     "        sys.exit(0)\n"
                     "    sha101 = f'{101:040x}'\n"
                     "    sha105 = f'{105:040x}'\n"
+                    "    sha108 = f'{108:040x}'\n"
                     "    sha157 = f'{157:040x}'\n"
                     "    sha158 = f'{158:040x}'\n"
                     "    sha159 = f'{159:040x}'\n"
@@ -1828,6 +2063,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        payload = [{'number': 101, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha105}/pulls' in ep:\n"
                     "        payload = [{'number': 105, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
+                    "    elif f'/commits/{sha108}/pulls' in ep:\n"
+                    "        payload = [{'number': 108, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'google-labs-stitch[bot]'}, 'head': {'ref': 'stitch/pending-ci', 'sha': sha108, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha157}/pulls' in ep:\n"
                     "        payload = [{'number': 157, 'state': 'open', 'draft': False, 'base': {'ref': 'main'}, 'user': {'login': 'github-actions[bot]'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}}]\n"
                     "    elif f'/commits/{sha158}/pulls' in ep:\n"
@@ -1837,54 +2074,53 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "    elif ep.endswith('/pulls/101'):\n"
                     "        payload = {'number': 101, 'state': 'open', 'draft': False, 'title': 'fix: scoped change', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/scoped-change', 'sha': sha101, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/101/commits' in ep:\n"
-                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "        payload = [{'author': {'login': 'google-labs-stitch[bot]'}}]\n"
                     "    elif '/pulls/101/files' in ep:\n"
-                    "        payload = [[{'filename': 'docs/notes.md', 'patch': '+ok'}]]\n"
+                    "        payload = [{'filename': 'docs/notes.md', 'patch': '+ok'}]\n"
                     "    elif ep.endswith('/pulls/105'):\n"
                     "        payload = {'number': 105, 'state': 'open', 'draft': False, 'title': 'chore: release v2.8.0', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/release-v2.8.0', 'sha': sha105, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/105/commits' in ep:\n"
-                    "        payload = [[{'author': {'login': 'google-labs-stitch[bot]'}}]]\n"
+                    "        payload = [{'author': {'login': 'google-labs-stitch[bot]'}}]\n"
                     "    elif '/pulls/105/files' in ep:\n"
-                    "        payload = [[{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]]\n"
+                    "        payload = [{'filename': 'Cargo.toml', 'patch': '@@ -1,2 +1,2 @@\\n-version = \"2.7.0\"\\n+version = \"2.8.0\"'}, {'filename': 'apps/bistre_app/pubspec.yaml', 'patch': '@@ -1,2 +1,2 @@\\n-version: 2.7.0\\n+version: 2.8.0'}, {'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1,3 @@\\n+## v2.8.0\\n+- Release notes'}]\n"
+                    "    elif ep.endswith('/pulls/108'):\n"
+                    "        payload = {'number': 108, 'state': 'open', 'draft': False, 'title': 'fix: pending ci', 'user': {'login': 'google-labs-stitch[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'stitch/pending-ci', 'sha': sha108, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
+                    "    elif '/pulls/108/commits' in ep:\n"
+                    "        payload = [{'author': {'login': 'google-labs-stitch[bot]'}}]\n"
+                    "    elif '/pulls/108/files' in ep:\n"
+                    "        payload = [{'filename': 'docs/pending.md', 'patch': '+pending'}]\n"
                     "    elif ep.endswith('/pulls/157'):\n"
                     "        payload = {'number': 157, 'state': 'open', 'draft': False, 'title': 'chore(goldens): sync Linux UI gallery baselines (1 PNGs)', 'user': {'login': 'github-actions[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'chore/sync-linux-goldens-a1b2c3d', 'sha': sha157, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/157/commits' in ep:\n"
-                    "        payload = [[{'author': {'login': 'github-actions[bot]'}}]]\n"
+                    "        payload = [{'author': {'login': 'github-actions[bot]'}}]\n"
                     "    elif '/pulls/157/files' in ep:\n"
-                    "        payload = [[{'filename': 'apps/bistre_app/test/goldens/linux/chat_light_desktop.png'}]]\n"
+                    "        payload = [{'filename': 'apps/bistre_app/test/goldens/linux/chat_light_desktop.png'}]\n"
                     "    elif ep.endswith('/pulls/159'):\n"
                     "        payload = {'number': 159, 'state': 'open', 'draft': False, 'title': 'chore(goldens): tampered golden-sync PR', 'user': {'login': 'github-actions[bot]'}, 'base': {'ref': 'main'}, 'head': {'ref': 'chore/sync-linux-goldens-1234567', 'sha': sha159, 'repo': {'full_name': 'baros4294/bistre'}}, 'labels': [], 'mergeable': True, 'mergeable_state': 'clean'}\n"
                     "    elif '/pulls/159/commits' in ep:\n"
-                    "        payload = [[{'author': {'login': 'github-actions[bot]'}}]]\n"
+                    "        payload = [{'author': {'login': 'github-actions[bot]'}}]\n"
                     "    elif '/pulls/159/files' in ep:\n"
-                    "        payload = [[{'filename': '.github/workflows/ci.yml', 'patch': '+bad'}]]\n"
+                    "        payload = [{'filename': '.github/workflows/ci.yml', 'patch': '+bad'}]\n"
                     "    elif '/compare/main...' in ep:\n"
                     "        payload = {'behind_by': 0}\n"
                     "    elif ep == 'repos/baros4294/bistre/git/ref/heads/main':\n"
                     "        payload = {'object': {'sha': 'f' * 40}}\n"
                     "    elif '/actions/workflows/ci.yml/runs?branch=main' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
+                    "    elif f'/actions/workflows/ci.yml/runs?head_sha={sha108}' in ep:\n"
+                    "        payload = {'workflow_runs': [{'created_at': '2026-12-22T20:00:00Z', 'event': 'pull_request', 'status': 'in_progress', 'conclusion': None}]}\n"
                     "    elif '/actions/workflows/mutants.yml/runs' in ep:\n"
                     "        payload = {'workflow_runs': []}\n"
                     "    elif '/actions/workflows/' in ep:\n"
                     "        payload = {'workflow_runs': [{'created_at': '2026-12-22T20:00:00Z', 'event': 'pull_request', 'status': 'completed', 'conclusion': 'success'}]}\n"
                     "    else:\n"
                     "        raise SystemExit(f'unexpected gh api endpoint: {ep}')\n"
-                    "    raw = json.dumps(payload)\n"
-                    "    if '--jq' in args:\n"
-                    "        expr = args[args.index('--jq') + 1]\n"
-                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
-                    "        sys.stdout.write(proc.stdout)\n"
-                    "    else:\n"
-                    "        sys.stdout.write(raw)\n"
+                    "    _emit(payload, args)\n"
                     "elif args[:2] == ['pr', 'merge'] or args[:2] == ['workflow', 'run']:\n"
                     "    sys.exit(0)\n"
                     "else:\n"
-                    "    raise SystemExit(f'unexpected gh command: {args}')\n",
-                    encoding="utf-8",
-                    newline="\n",
+                    "    raise SystemExit(f'unexpected gh command: {args}')\n"
                 )
-                gh_stub.chmod(0o755)
                 env = {
                     **os.environ,
                     "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -1895,57 +2131,93 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "TESTED_SHA": tested_sha,
                     "INPUT_PR_NUMBER": "",
                 }
-                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
                 calls = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
                 return proc, calls
 
-        # 1. schedule sweep: 1 GraphQL query across 55 PRs, serialized to 1 merge (#101) per sweep, 1 CI dispatch
-        sched_proc, sched_calls = run_stitch("schedule")
+        # Run all 7 independent scenarios in parallel and verify every assertion on the main thread.
+        (
+            (sched_proc, sched_calls),
+            (wf_proc, wf_calls),
+            (rel_proc, rel_calls),
+            (gold_proc, gold_calls),
+            (bad_branch_proc, bad_branch_calls),
+            (bad_file_proc, bad_file_calls),
+            (unready_proc, unready_calls),
+        ) = _run_parallel(
+            lambda spec: run_stitch(spec[0], tested_sha=spec[1]),
+            [
+                ("schedule", ""),
+                ("workflow_run", f"{101:040x}"),
+                ("workflow_run", f"{105:040x}"),
+                ("workflow_run", f"{157:040x}"),
+                ("workflow_run", f"{158:040x}"),
+                ("workflow_run", f"{159:040x}"),
+                ("workflow_run", f"{108:040x}"),
+            ],
+        )
+
+        # 1. schedule sweep: 1 GraphQL query across 58 PRs; batches disjoint #101 + #157, defers solo-only #105, rejects #159, 1 CI dispatch
         self.assertEqual(sched_proc.returncode, 0, msg=sched_proc.stderr)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("api graphql")), 1)
-        self.assertEqual(sum(1 for c in sched_calls if "/files" in c), 1)
-        self.assertTrue(any("/pulls/101/files" in c for c in sched_calls))
+        self.assertEqual(sum(1 for c in sched_calls if "/pulls/101/files" in c), 1)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 157")), 1)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 105")), 0)
+        self.assertEqual(sum(1 for c in sched_calls if c.startswith("pr merge 159")), 0)
         self.assertEqual(sum(1 for c in sched_calls if c.startswith("workflow run ci.yml")), 1)
-        self.assertLess(len(sched_calls), 20)
 
-        # 2. workflow_run: scoped strictly to TESTED_SHA, zero GraphQL calls, merges #101 and dispatches CI once
-        wf_proc, wf_calls = run_stitch("workflow_run", tested_sha=f"{101:040x}")
+        # 2. workflow_run: prioritizes TESTED_SHA (#101) without duplicates, sweeps via GraphQL once, batches disjoint #101 + #157, defers solo-only #105, dispatches CI once
         self.assertEqual(wf_proc.returncode, 0, msg=wf_proc.stderr)
-        self.assertEqual(sum(1 for c in wf_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in wf_calls if f"/commits/{101:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in wf_calls if "/pulls/101/files" in c), 1)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 157")), 1)
+        self.assertEqual(sum(1 for c in wf_calls if c.startswith("pr merge 105")), 0)
         self.assertEqual(sum(1 for c in wf_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 3. workflow_run for metadata-only release PR #105: merges cleanly and dispatches CI once
-        rel_proc, rel_calls = run_stitch("workflow_run", tested_sha=f"{105:040x}")
+        # 3. workflow_run for metadata-only release PR #105: solo-only guardrail merges #105 alone and stops batching
         self.assertEqual(rel_proc.returncode, 0, msg=rel_proc.stderr)
-        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in rel_calls if f"/commits/{105:040x}/pulls" in c), 1)
+        self.assertEqual(sum(1 for c in rel_calls if "/pulls/105/files" in c), 1)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 105")), 1)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 101")), 0)
+        self.assertEqual(sum(1 for c in rel_calls if c.startswith("pr merge 157")), 0)
         self.assertEqual(sum(1 for c in rel_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 4. workflow_run for valid github-actions[bot] golden-sync PR #157: merges cleanly and dispatches CI once
-        gold_proc, gold_calls = run_stitch("workflow_run", tested_sha=f"{157:040x}")
+        # 4. workflow_run for valid github-actions[bot] golden-sync PR #157: prioritized first, batches with disjoint #101, defers solo-only #105
         self.assertEqual(gold_proc.returncode, 0, msg=gold_proc.stderr)
-        self.assertEqual(sum(1 for c in gold_calls if c.startswith("api graphql")), 0)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("api graphql")), 1)
         self.assertEqual(sum(1 for c in gold_calls if f"/commits/{157:040x}/pulls" in c), 1)
         self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 157")), 1)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in gold_calls if c.startswith("pr merge 105")), 0)
         self.assertEqual(sum(1 for c in gold_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 5. workflow_run for github-actions[bot] PR #158 on non-golden branch: filtered out before REST fetch
-        bad_branch_proc, bad_branch_calls = run_stitch("workflow_run", tested_sha=f"{158:040x}")
+        # 5. workflow_run for github-actions[bot] PR #158 on non-golden branch: #158 filtered out before REST fetch, fallback sweeps #101
         self.assertEqual(bad_branch_proc.returncode, 0, msg=bad_branch_proc.stderr)
-        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("pr merge")), 0)
         self.assertEqual(sum(1 for c in bad_branch_calls if "/pulls/158" in c), 0)
+        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in bad_branch_calls if c.startswith("workflow run ci.yml")), 1)
 
-        # 6. workflow_run for github-actions[bot] golden-sync PR #159 touching workflow file: rejected by REST validator
-        bad_file_proc, bad_file_calls = run_stitch("workflow_run", tested_sha=f"{159:040x}")
+        # 6. workflow_run for tampered golden-sync PR #159: rejected by REST validator, then sweep falls back and merges #101
         self.assertEqual(bad_file_proc.returncode, 0, msg=bad_file_proc.stderr)
         self.assertIn("REJECT:golden-sync PR modifies disallowed file '.github/workflows/ci.yml'", bad_file_proc.stdout)
-        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge")), 0)
-        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("workflow run ci.yml")), 0)
+        self.assertEqual(sum(1 for c in bad_file_calls if "/pulls/159/files" in c), 1)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge 159")), 0)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in bad_file_calls if c.startswith("workflow run ci.yml")), 1)
+
+        # 7. Surviving workflow_run on unready PR #108 (e.g. CodeQL completed while CI is in_progress) still merges green CLEAN PR #101
+        self.assertEqual(unready_proc.returncode, 0, msg=unready_proc.stderr)
+        self.assertIn("Waiting for ci.yml to succeed on PR #108", unready_proc.stdout)
+        self.assertEqual(sum(1 for c in unready_calls if "/pulls/108/files" in c), 1)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("pr merge 108")), 0)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("pr merge 101")), 1)
+        self.assertEqual(sum(1 for c in unready_calls if c.startswith("workflow run ci.yml")), 1)
 
     def test_stitch_automerge_enforces_freshness_serializes_merges_and_coalesces_main_ci(self) -> None:
         if os.name == "nt":
@@ -1987,31 +2259,18 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-                sleep_stub = bin_dir / "sleep"
-                sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
-                sleep_stub.chmod(0o755)
+                _write_sleep_stub(bin_dir)
 
-                gh_stub = bin_dir / "gh"
-                gh_stub.write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json, os, re, subprocess, sys\n"
+                gh_stub_body = (
                     "args = sys.argv[1:]\n"
                     "td = os.environ['FAKE_GH_DIR']\n"
-                    "state = json.load(open(os.path.join(td, 'state.json'), encoding='utf-8'))\n"
+                    "state_file = os.path.join(td, 'state.json')\n"
+                    "state = _load_state(state_file)\n"
                     "log_path = os.path.join(td, 'actions.jsonl')\n"
                     "def log(entry):\n"
-                    "    with open(log_path, 'a', encoding='utf-8') as f:\n"
-                    "        f.write(json.dumps(entry) + '\\n')\n"
+                    "    _append_line(log_path, json.dumps(entry))\n"
                     "def emit(obj):\n"
-                    "    raw = json.dumps(obj)\n"
-                    "    if '--slurp' in args:\n"
-                    "        raw = json.dumps([obj])\n"
-                    "    if '--jq' in args:\n"
-                    "        expr = args[args.index('--jq') + 1]\n"
-                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
-                    "        sys.stdout.write(proc.stdout)\n"
-                    "    else:\n"
-                    "        sys.stdout.write(raw)\n"
+                    "    _emit(obj, args)\n"
                     "if args[:2] == ['pr', 'merge']:\n"
                     "    log({'op': 'merge', 'pr': int(args[2]), 'token': os.environ.get('GH_TOKEN', '')})\n"
                     "    sys.exit(0)\n"
@@ -2055,7 +2314,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        break\n"
                     "endpoint = args[idx]\n"
                     "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
-                    "    sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
                     "    sys.exit(0)\n"
                     "prs_by_num = {p['number']: p for p in state['prs']}\n"
                     "if re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
@@ -2080,9 +2339,11 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "    pr_entry = prs_by_num[num]\n"
                     "    new_sha = pr_entry.get('post_update_sha')\n"
                     "    if new_sha:\n"
-                    "        pr_entry['head']['sha'] = new_sha\n"
-                    "        with open(os.path.join(td, 'state.json'), 'w', encoding='utf-8') as f:\n"
-                    "            json.dump(state, f)\n"
+                    "        def _upd(st):\n"
+                    "            for p in st['prs']:\n"
+                    "                if p['number'] == num:\n"
+                    "                    p['head']['sha'] = new_sha\n"
+                    "        _mutate_state(state_file, _upd)\n"
                     "elif '/actions/workflows/mutants.yml/runs?' in endpoint:\n"
                     "    emit({'workflow_runs': []})\n"
                     "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
@@ -2096,11 +2357,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
                     "    emit({'object': {'sha': state['main_sha']}})\n"
                     "else:\n"
-                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n",
-                    encoding="utf-8",
-                    newline="\n",
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
                 )
-                gh_stub.chmod(0o755)
 
                 env = {
                     **os.environ,
@@ -2113,7 +2371,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "TESTED_SHA": "",
                     "INPUT_PR_NUMBER": "",
                 }
-                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
                 actions = (
                     [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
                     if actions_log.exists()
@@ -2151,36 +2410,61 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 pr["post_update_sha"] = post_update_sha
             return pr
 
-        # Case 1: Blocked/stale PRs never merge; at most 1 stale PR is refreshed with UPDATE_BRANCH_TOKEN.
-        proc, actions = run_sweep(
+        (
+            (proc1, actions1),
+            (proc2, actions2),
+            (proc3, actions3),
+            (proc4, actions4),
+        ) = _run_parallel(
+            lambda fn: fn(),
             [
-                make_pr(101, "1", mergeable=True, state="blocked", behind_by=0),
-                make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
-                make_pr(103, "3", mergeable=True, state="clean", behind_by=1),
+                lambda: run_sweep(
+                    [
+                        make_pr(101, "1", mergeable=True, state="blocked", behind_by=0),
+                        make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
+                        make_pr(103, "3", mergeable=True, state="clean", behind_by=1),
+                    ],
+                    update_token="pat-update-token",
+                ),
+                lambda: run_sweep(
+                    [make_pr(102, "2", mergeable=True, state="behind", behind_by=2, post_update_sha="a" * 40)],
+                    update_token="",
+                ),
+                lambda: run_sweep(
+                    [
+                        make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
+                        make_pr(104, "4", mergeable=True, state="clean", behind_by=0),
+                        make_pr(105, "5", mergeable=True, state="clean", behind_by=0),
+                    ],
+                    update_token="pat-update-token",
+                    main_active_runs=[],
+                ),
+                lambda: run_sweep(
+                    [make_pr(104, "4", mergeable=True, state="clean", behind_by=0)],
+                    main_active_runs=[{"id": 999, "status": "queued"}],
+                ),
             ],
-            update_token="pat-update-token",
         )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+
+        # Case 1: Blocked/stale PRs never merge; non-BEHIND (#103) is evaluated ahead of BEHIND (#102),
+        # and overlapping stale PR #102 (same file docs/example.md) is skipped so only #103 refreshes.
+        self.assertEqual(proc1.returncode, 0, msg=proc1.stderr)
         self.assertEqual(
-            actions,
+            actions1,
             [
                 {
                     "op": "update_branch",
-                    "pr": 102,
+                    "pr": 103,
                     "token": "pat-update-token",
-                    "fields": {"expected_head_sha": "2" * 40},
+                    "fields": {"expected_head_sha": "3" * 40},
                 }
             ],
         )
 
         # Case 2: Without UPDATE_BRANCH_TOKEN, stale PR refreshes via GITHUB_TOKEN and dispatches ci.yml + codeql.yml.
-        proc, actions = run_sweep(
-            [make_pr(102, "2", mergeable=True, state="behind", behind_by=2, post_update_sha="a" * 40)],
-            update_token="",
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
         self.assertEqual(
-            actions,
+            actions2,
             [
                 {
                     "op": "update_branch",
@@ -2194,18 +2478,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         )
 
         # Case 3: Two clean PRs + one stale PR -> merge only the first clean PR, skip refresh, dispatch main CI once.
-        proc, actions = run_sweep(
-            [
-                make_pr(102, "2", mergeable=True, state="behind", behind_by=2),
-                make_pr(104, "4", mergeable=True, state="clean", behind_by=0),
-                make_pr(105, "5", mergeable=True, state="clean", behind_by=0),
-            ],
-            update_token="pat-update-token",
-            main_active_runs=[],
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(proc3.returncode, 0, msg=proc3.stderr)
         self.assertEqual(
-            actions,
+            actions3,
             [
                 {"op": "merge", "pr": 104, "token": "gh-default-token"},
                 {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
@@ -2213,13 +2488,9 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         )
 
         # Case 4: Active main CI run for current main SHA coalesces duplicate workflow_dispatch.
-        proc, actions = run_sweep(
-            [make_pr(104, "4", mergeable=True, state="clean", behind_by=0)],
-            main_active_runs=[{"id": 999, "status": "queued"}],
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(actions, [{"op": "merge", "pr": 104, "token": "gh-default-token"}])
-        self.assertIn("skipping duplicate workflow_dispatch", proc.stdout)
+        self.assertEqual(proc4.returncode, 0, msg=proc4.stderr)
+        self.assertEqual(actions4, [{"op": "merge", "pr": 104, "token": "gh-default-token"}])
+        self.assertIn("skipping duplicate workflow_dispatch", proc4.stdout)
 
     def test_stitch_automerge_workflow_dispatch_checks_and_queue_serialization(self) -> None:
         if os.name == "nt":
@@ -2237,6 +2508,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             event_name: str = "workflow_run",
             tested_sha: str = "",
             update_token: str = "",
+            advance_main_on_merge: bool = False,
         ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
             with tempfile.TemporaryDirectory() as td:
                 td_path = pathlib.Path(td)
@@ -2244,38 +2516,41 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 bin_dir.mkdir()
                 actions_log = td_path / "actions.jsonl"
                 state_path = td_path / "state.json"
-                state_path.write_text(json.dumps({"prs": prs, "main_sha": "f" * 40}), encoding="utf-8", newline="\n")
+                state_path.write_text(
+                    json.dumps(
+                        {
+                            "prs": prs,
+                            "main_sha": "f" * 40,
+                            "advance_main_on_merge": advance_main_on_merge,
+                        }
+                    ),
+                    encoding="utf-8",
+                    newline="\n",
+                )
                 (td_path / "mutants.yml").write_text(
                     (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
                     encoding="utf-8",
                 )
-                sleep_stub = bin_dir / "sleep"
-                sleep_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
-                sleep_stub.chmod(0o755)
-                gh_stub = bin_dir / "gh"
-                gh_stub.write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json, os, re, subprocess, sys, urllib.parse\n"
+                _write_sleep_stub(bin_dir)
+                gh_stub_body = (
                     "args = sys.argv[1:]\n"
                     "td = os.environ['FAKE_GH_DIR']\n"
                     "state_file = os.path.join(td, 'state.json')\n"
-                    "state = json.load(open(state_file, encoding='utf-8'))\n"
+                    "state = _load_state(state_file)\n"
                     "log_path = os.path.join(td, 'actions.jsonl')\n"
                     "def log(entry):\n"
-                    "    with open(log_path, 'a', encoding='utf-8') as f:\n"
-                    "        f.write(json.dumps(entry) + '\\n')\n"
+                    "    _append_line(log_path, json.dumps(entry))\n"
                     "def emit(obj):\n"
-                    "    raw = json.dumps(obj)\n"
-                    "    if '--slurp' in args:\n"
-                    "        raw = json.dumps([obj])\n"
-                    "    if '--jq' in args:\n"
-                    "        expr = args[args.index('--jq') + 1]\n"
-                    "        proc = subprocess.run(['jq', '-r', expr], input=raw, text=True, capture_output=True, check=True)\n"
-                    "        sys.stdout.write(proc.stdout)\n"
-                    "    else:\n"
-                    "        sys.stdout.write(raw)\n"
+                    "    _emit(obj, args)\n"
                     "if args[:2] == ['pr', 'merge']:\n"
-                    "    log({'op': 'merge', 'pr': int(args[2]), 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    merged_num = int(args[2])\n"
+                    "    log({'op': 'merge', 'pr': merged_num, 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    if state.get('advance_main_on_merge'):\n"
+                    "        def _adv(st):\n"
+                    "            for p in st['prs']:\n"
+                    "                if p['number'] != merged_num:\n"
+                    "                    p['behind_by'] = p['behind_by'] + 1\n"
+                    "        _mutate_state(state_file, _adv)\n"
                     "    sys.exit(0)\n"
                     "if args[:2] == ['workflow', 'run']:\n"
                     "    log({'op': 'workflow_run', 'args': args[2:]})\n"
@@ -2321,7 +2596,7 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "        break\n"
                     "endpoint = args[idx]\n"
                     "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
-                    "    sys.stdout.write(open(os.path.join(td, 'mutants.yml'), encoding='utf-8').read())\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
                     "    sys.exit(0)\n"
                     "prs_by_num = {p['number']: p for p in state['prs']}\n"
                     "prs_by_sha = {p['head']['sha']: p for p in state['prs']}\n"
@@ -2350,15 +2625,17 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "            i += 1\n"
                     "    log({'op': 'update_branch', 'pr': num, 'token': os.environ.get('GH_TOKEN', ''), 'fields': fields})\n"
                     "    if prs_by_num[num].get('post_update_sha'):\n"
-                    "        prs_by_num[num]['head']['sha'] = prs_by_num[num]['post_update_sha']\n"
-                    "        with open(state_file, 'w', encoding='utf-8') as f:\n"
-                    "            json.dump(state, f)\n"
+                    "        new_sha = prs_by_num[num]['post_update_sha']\n"
+                    "        def _upd(st):\n"
+                    "            for p in st['prs']:\n"
+                    "                if p['number'] == num:\n"
+                    "                    p['head']['sha'] = new_sha\n"
+                    "        _mutate_state(state_file, _upd)\n"
                     "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
                     "    emit({'workflow_runs': []})\n"
                     "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
                     "    wf_name = endpoint.split('/actions/workflows/', 1)[1].split('/runs?', 1)[0]\n"
-                    "    qs = urllib.parse.parse_qs(endpoint.split('?', 1)[1])\n"
-                    "    sha = (qs.get('head_sha') or [''])[0]\n"
+                    "    sha = _qs_get(endpoint, 'head_sha')\n"
                     "    pr_entry = prs_by_sha.get(sha)\n"
                     "    runs = (pr_entry.get('workflow_runs') or {}).get(wf_name, []) if pr_entry else []\n"
                     "    emit({'workflow_runs': runs})\n"
@@ -2368,11 +2645,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
                     "    emit({'object': {'sha': state['main_sha']}})\n"
                     "else:\n"
-                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n",
-                    encoding="utf-8",
-                    newline="\n",
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
                 )
-                gh_stub.chmod(0o755)
                 env = {
                     **os.environ,
                     "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -2384,7 +2658,8 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                     "TESTED_SHA": tested_sha,
                     "INPUT_PR_NUMBER": "",
                 }
-                proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
                 actions = (
                     [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
                     if actions_log.exists()
@@ -2470,168 +2745,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
                 pr["post_update_sha"] = post_update_sha
             return pr
 
-        # 1. Schedule sweep accepts passing workflow_dispatch checks on exact head_sha and merges.
-        proc, actions = run_scenario([make_scenario_pr(201, "1")], event_name="schedule")
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(
-            actions,
-            [
-                {"op": "merge", "pr": 201, "token": "gh-default-token"},
-                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
-            ],
-        )
-
-        # 2. Newer failing pull_request run overrides older passing workflow_dispatch run; untrusted push runs are ignored.
-        proc, actions = run_scenario(
-            [
-                make_scenario_pr(
-                    202,
-                    "2",
-                    workflow_runs={
-                        "ci.yml": [
-                            {
-                                "id": 1,
-                                "created_at": "2026-12-22T20:05:00Z",
-                                "event": "workflow_dispatch",
-                                "status": "completed",
-                                "conclusion": "success",
-                            },
-                            {
-                                "id": 2,
-                                "created_at": "2026-12-22T20:10:00Z",
-                                "event": "pull_request",
-                                "status": "completed",
-                                "conclusion": "failure",
-                            },
-                        ],
-                        "codeql.yml": [
-                            {
-                                "id": 3,
-                                "created_at": "2026-12-22T20:05:00Z",
-                                "event": "push",
-                                "status": "completed",
-                                "conclusion": "success",
-                            }
-                        ],
-                        "mutants.yml": [],
-                    },
-                )
-            ],
-            event_name="workflow_run",
-            tested_sha="2" * 40,
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(actions, [])
-
-        # 3. Stale mutants-touching PR with no other fresh/active PRs refreshes via GITHUB_TOKEN and dispatches all 3 workflows.
-        proc, actions = run_scenario(
-            [
-                make_scenario_pr(
-                    203,
-                    "3",
-                    state="behind",
-                    behind_by=2,
-                    files=[{"filename": "crates/bistre-storage/src/schema.rs", "patch": "+// ok"}],
-                    workflow_runs={
-                        "ci.yml": [
-                            {
-                                "id": 31,
-                                "created_at": "2026-12-22T20:05:00Z",
-                                "event": "pull_request",
-                                "status": "completed",
-                                "conclusion": "success",
-                            }
-                        ],
-                        "codeql.yml": [
-                            {
-                                "id": 32,
-                                "created_at": "2026-12-22T20:05:00Z",
-                                "event": "pull_request",
-                                "status": "completed",
-                                "conclusion": "success",
-                            }
-                        ],
-                        "mutants.yml": [
-                            {
-                                "id": 33,
-                                "created_at": "2026-12-22T20:05:00Z",
-                                "event": "pull_request",
-                                "status": "completed",
-                                "conclusion": "success",
-                            }
-                        ],
-                    },
-                    post_update_sha="b" * 40,
-                ),
-                make_scenario_pr(204, "4", state="behind", behind_by=3),
-            ],
-            event_name="workflow_run",
-            tested_sha="3" * 40,
-            update_token="",
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(
-            actions,
-            [
-                {
-                    "op": "update_branch",
-                    "pr": 203,
-                    "token": "gh-default-token",
-                    "fields": {"expected_head_sha": "3" * 40},
-                },
-                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"]},
-                {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"]},
-                {"op": "workflow_run", "args": ["mutants.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"]},
-            ],
-        )
-
-        # 4. Queue serialization skips update-branch on workflow_run when another PR is already clean & behind_by == 0.
-        proc, actions = run_scenario(
-            [
-                make_scenario_pr(205, "5", state="behind", behind_by=2, post_update_sha="c" * 40),
-                make_scenario_pr(206, "6", state="clean", behind_by=0),
-            ],
-            event_name="workflow_run",
-            tested_sha="5" * 40,
-            update_token="pat-update-token",
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(actions, [])
-        self.assertIn("Queue serialization: PR #206", proc.stdout)
-
-        # 5. Queue serialization skips update-branch when another refreshed PR has an active workflow_dispatch run.
-        proc, actions = run_scenario(
-            [
-                make_scenario_pr(207, "7", state="behind", behind_by=2, post_update_sha="d" * 40),
-                make_scenario_pr(
-                    208,
-                    "8",
-                    state="blocked",
-                    behind_by=0,
-                    gql_contexts=[],
-                    workflow_runs={
-                        "ci.yml": [
-                            {
-                                "id": 88,
-                                "created_at": "2026-12-22T20:10:00Z",
-                                "event": "workflow_dispatch",
-                                "status": "queued",
-                                "conclusion": None,
-                            }
-                        ],
-                        "codeql.yml": [],
-                        "mutants.yml": [],
-                    },
-                ),
-            ],
-            event_name="schedule",
-            update_token="",
-        )
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(actions, [])
-        self.assertIn("Queue serialization: PR #208", proc.stdout)
-
-        # 6. Verified golden_sync PR with workflow_dispatch CI and no CodeQL merges on both schedule and workflow_run.
         golden_ci_only_contexts: list[dict[str, object]] = [
             {
                 "__typename": "CheckRun",
@@ -2665,32 +2778,12 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             gql_contexts=golden_ci_only_contexts,
             workflow_runs=golden_ci_only_runs,
         )
-        for ev, sha in (("schedule", ""), ("workflow_run", "9" * 40)):
-            with self.subTest(golden_sync_event=ev):
-                proc, actions = run_scenario([golden_pr], event_name=ev, tested_sha=sha)
-                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertEqual(
-                    actions,
-                    [
-                        {"op": "merge", "pr": 209, "token": "gh-default-token"},
-                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
-                    ],
-                )
-
-        # 7. Stitch PR without CodeQL remains strictly blocked on both schedule and workflow_run.
         stitch_no_codeql = make_scenario_pr(
             210,
             "a",
             gql_contexts=golden_ci_only_contexts,
             workflow_runs=golden_ci_only_runs,
         )
-        for ev, sha in (("schedule", ""), ("workflow_run", "a" * 40)):
-            with self.subTest(stitch_missing_codeql_event=ev):
-                proc, actions = run_scenario([stitch_no_codeql], event_name=ev, tested_sha=sha)
-                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-                self.assertEqual(actions, [])
-
-        # 8. Stale golden_sync PR refreshed via GITHUB_TOKEN fallback dispatches only ci.yml (no codeql.yml).
         stale_golden_pr = make_scenario_pr(
             211,
             "e",
@@ -2703,25 +2796,6 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             workflow_runs=golden_ci_only_runs,
             post_update_sha="0" * 40,
         )
-        proc, actions = run_scenario([stale_golden_pr], event_name="workflow_run", tested_sha="e" * 40, update_token="")
-        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-        self.assertEqual(
-            actions,
-            [
-                {
-                    "op": "update_branch",
-                    "pr": 211,
-                    "token": "gh-default-token",
-                    "fields": {"expected_head_sha": "e" * 40},
-                },
-                {
-                    "op": "workflow_run",
-                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "chore/sync-linux-goldens-1234567"],
-                },
-            ],
-        )
-
-        # 9. Verified golden_sync PR with a failing/pending codeql.yml run on the head SHA is still blocked.
         golden_failed_codeql_contexts = golden_ci_only_contexts + [
             {
                 "__typename": "CheckRun",
@@ -2755,11 +2829,1226 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
             gql_contexts=golden_failed_codeql_contexts,
             workflow_runs=golden_failed_codeql_runs,
         )
-        for ev, sha in (("schedule", ""), ("workflow_run", "f" * 40)):
-            with self.subTest(golden_sync_failed_codeql_event=ev):
-                proc, actions = run_scenario([golden_failed_codeql_pr], event_name=ev, tested_sha=sha)
+
+        (
+            (proc1, actions1),
+            (proc2, actions2),
+            (proc3, actions3),
+            (proc4, actions4),
+            (proc4b, actions4b),
+            (proc4c, actions4c),
+            (proc5, actions5),
+            (proc6_sched, actions6_sched),
+            (proc6_wf, actions6_wf),
+            (proc7_sched, actions7_sched),
+            (proc7_wf, actions7_wf),
+            (proc8, actions8),
+            (proc9_sched, actions9_sched),
+            (proc9_wf, actions9_wf),
+        ) = _run_parallel(
+            lambda fn: fn(),
+            [
+                lambda: run_scenario([make_scenario_pr(201, "1")], event_name="schedule"),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(
+                            202,
+                            "2",
+                            workflow_runs={
+                                "ci.yml": [
+                                    {
+                                        "id": 1,
+                                        "created_at": "2026-12-22T20:05:00Z",
+                                        "event": "workflow_dispatch",
+                                        "status": "completed",
+                                        "conclusion": "success",
+                                    },
+                                    {
+                                        "id": 2,
+                                        "created_at": "2026-12-22T20:10:00Z",
+                                        "event": "pull_request",
+                                        "status": "completed",
+                                        "conclusion": "failure",
+                                    },
+                                ],
+                                "codeql.yml": [
+                                    {
+                                        "id": 3,
+                                        "created_at": "2026-12-22T20:05:00Z",
+                                        "event": "push",
+                                        "status": "completed",
+                                        "conclusion": "success",
+                                    }
+                                ],
+                                "mutants.yml": [],
+                            },
+                        )
+                    ],
+                    event_name="workflow_run",
+                    tested_sha="2" * 40,
+                ),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(
+                            203,
+                            "3",
+                            state="behind",
+                            behind_by=2,
+                            files=[{"filename": "crates/bistre-storage/src/schema.rs", "patch": "+// ok"}],
+                            workflow_runs={
+                                "ci.yml": [
+                                    {
+                                        "id": 31,
+                                        "created_at": "2026-12-22T20:05:00Z",
+                                        "event": "pull_request",
+                                        "status": "completed",
+                                        "conclusion": "success",
+                                    }
+                                ],
+                                "codeql.yml": [
+                                    {
+                                        "id": 32,
+                                        "created_at": "2026-12-22T20:05:00Z",
+                                        "event": "pull_request",
+                                        "status": "completed",
+                                        "conclusion": "success",
+                                    }
+                                ],
+                                "mutants.yml": [
+                                    {
+                                        "id": 33,
+                                        "created_at": "2026-12-22T20:05:00Z",
+                                        "event": "pull_request",
+                                        "status": "completed",
+                                        "conclusion": "success",
+                                    }
+                                ],
+                            },
+                            post_update_sha="b" * 40,
+                        ),
+                        make_scenario_pr(204, "4", state="behind", behind_by=3),
+                    ],
+                    event_name="workflow_run",
+                    tested_sha="3" * 40,
+                    update_token="",
+                ),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(205, "5", state="behind", behind_by=2, post_update_sha="c" * 40),
+                        make_scenario_pr(206, "6", state="clean", behind_by=0),
+                    ],
+                    event_name="workflow_run",
+                    tested_sha="5" * 40,
+                    update_token="pat-update-token",
+                ),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(205, "5", state="behind", behind_by=2, post_update_sha="c" * 40),
+                        make_scenario_pr(206, "6", state="clean", behind_by=0),
+                        make_scenario_pr(213, "c", state="clean", behind_by=0),
+                    ],
+                    event_name="workflow_run",
+                    tested_sha="5" * 40,
+                    update_token="pat-update-token",
+                ),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(214, "4", state="clean", behind_by=0),
+                        make_scenario_pr(215, "5", state="clean", behind_by=0, post_update_sha="d" * 40),
+                    ],
+                    event_name="workflow_run",
+                    tested_sha="4" * 40,
+                    update_token="",
+                    advance_main_on_merge=True,
+                ),
+                lambda: run_scenario(
+                    [
+                        make_scenario_pr(207, "7", state="behind", behind_by=2, post_update_sha="d" * 40),
+                        make_scenario_pr(
+                            208,
+                            "8",
+                            state="blocked",
+                            behind_by=0,
+                            gql_contexts=[],
+                            workflow_runs={
+                                "ci.yml": [
+                                    {
+                                        "id": 88,
+                                        "created_at": "2026-12-22T20:10:00Z",
+                                        "event": "workflow_dispatch",
+                                        "status": "queued",
+                                        "conclusion": None,
+                                    }
+                                ],
+                                "codeql.yml": [],
+                                "mutants.yml": [],
+                            },
+                        ),
+                    ],
+                    event_name="schedule",
+                    update_token="",
+                ),
+                lambda: run_scenario([golden_pr], event_name="schedule", tested_sha=""),
+                lambda: run_scenario([golden_pr], event_name="workflow_run", tested_sha="9" * 40),
+                lambda: run_scenario([stitch_no_codeql], event_name="schedule", tested_sha=""),
+                lambda: run_scenario([stitch_no_codeql], event_name="workflow_run", tested_sha="a" * 40),
+                lambda: run_scenario(
+                    [stale_golden_pr], event_name="workflow_run", tested_sha="e" * 40, update_token=""
+                ),
+                lambda: run_scenario([golden_failed_codeql_pr], event_name="schedule", tested_sha=""),
+                lambda: run_scenario([golden_failed_codeql_pr], event_name="workflow_run", tested_sha="f" * 40),
+            ],
+        )
+
+        # 1. Schedule sweep accepts passing workflow_dispatch checks on exact head_sha and merges.
+        self.assertEqual(proc1.returncode, 0, msg=proc1.stderr)
+        self.assertEqual(
+            actions1,
+            [
+                {"op": "merge", "pr": 201, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+            ],
+        )
+
+        # 2. Newer failing pull_request run overrides older passing workflow_dispatch run; untrusted push runs are ignored.
+        self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
+        self.assertEqual(actions2, [])
+
+        # 3. Disjoint stale PRs (#203 mutants-touching + #204 docs-only) refresh in parallel via GITHUB_TOKEN fallback;
+        # #203 dispatches all 3 workflows (post_update_sha advances) while #204 updates branch (no post_update_sha).
+        self.assertEqual(proc3.returncode, 0, msg=proc3.stderr)
+        update_ops = sorted(
+            (a["pr"], a["token"], a["fields"]["expected_head_sha"])
+            for a in actions3
+            if a["op"] == "update_branch"
+        )
+        self.assertEqual(
+            update_ops,
+            [
+                (203, "gh-default-token", "3" * 40),
+                (204, "gh-default-token", "4" * 40),
+            ],
+        )
+        wf_ops = [a["args"] for a in actions3 if a["op"] == "workflow_run"]
+        self.assertEqual(
+            wf_ops,
+            [
+                ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"],
+                ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-203"],
+                [
+                    "mutants.yml",
+                    "--repo",
+                    "baros4294/bistre",
+                    "--ref",
+                    "stitch/pr-203",
+                    "-f",
+                    f"base_sha={'f' * 40}",
+                    "-f",
+                    f"head_sha={'b' * 40}",
+                ],
+            ],
+        )
+
+        # 4. workflow_run on stale PR #205 sweeps queue, merges clean PR #206, dispatches main CI, and hands off by refreshing #205.
+        self.assertEqual(proc4.returncode, 0, msg=proc4.stderr)
+        self.assertEqual(
+            actions4,
+            [
+                {"op": "merge", "pr": 206, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                {
+                    "op": "update_branch",
+                    "pr": 205,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": "5" * 40},
+                },
+            ],
+        )
+
+        # 4b. Post-merge handoff skips refresh when another eligible PR (besides the merged PR) is already fresh or actively testing.
+        self.assertEqual(proc4b.returncode, 0, msg=proc4b.stderr)
+        self.assertEqual(
+            actions4b,
+            [
+                {"op": "merge", "pr": 206, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+            ],
+        )
+        self.assertIn("Queue serialization: PR #213", proc4b.stdout)
+
+        # 4c. Post-merge handoff scans remaining green PRs after merging the first clean PR and refreshes the next stale candidate via GITHUB_TOKEN fallback.
+        self.assertEqual(proc4c.returncode, 0, msg=proc4c.stderr)
+        self.assertEqual(
+            actions4c,
+            [
+                {"op": "merge", "pr": 214, "token": "gh-default-token"},
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                {
+                    "op": "update_branch",
+                    "pr": 215,
+                    "token": "gh-default-token",
+                    "fields": {"expected_head_sha": "5" * 40},
+                },
+                {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
+                {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/pr-215"]},
+            ],
+        )
+
+        # 5. Queue serialization skips update-branch when another refreshed PR has an active workflow_dispatch run.
+        self.assertEqual(proc5.returncode, 0, msg=proc5.stderr)
+        self.assertEqual(actions5, [])
+        self.assertIn("Queue serialization: PR #208", proc5.stdout)
+
+        # 6. Verified golden_sync PR with workflow_dispatch CI and no CodeQL merges on both schedule and workflow_run.
+        for ev, proc, actions in (("schedule", proc6_sched, actions6_sched), ("workflow_run", proc6_wf, actions6_wf)):
+            with self.subTest(golden_sync_event=ev):
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 209, "token": "gh-default-token"},
+                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                    ],
+                )
+
+        # 7. Stitch PR without CodeQL remains strictly blocked on both schedule and workflow_run.
+        for ev, proc, actions in (("schedule", proc7_sched, actions7_sched), ("workflow_run", proc7_wf, actions7_wf)):
+            with self.subTest(stitch_missing_codeql_event=ev):
                 self.assertEqual(proc.returncode, 0, msg=proc.stderr)
                 self.assertEqual(actions, [])
+
+        # 8. Stale golden_sync PR refreshed via GITHUB_TOKEN fallback dispatches only ci.yml (no codeql.yml).
+        self.assertEqual(proc8.returncode, 0, msg=proc8.stderr)
+        self.assertEqual(
+            actions8,
+            [
+                {
+                    "op": "update_branch",
+                    "pr": 211,
+                    "token": "gh-default-token",
+                    "fields": {"expected_head_sha": "e" * 40},
+                },
+                {
+                    "op": "workflow_run",
+                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "chore/sync-linux-goldens-1234567"],
+                },
+            ],
+        )
+
+        # 9. Verified golden_sync PR with a failing/pending codeql.yml run on the head SHA is still blocked.
+        for ev, proc, actions in (("schedule", proc9_sched, actions9_sched), ("workflow_run", proc9_wf, actions9_wf)):
+            with self.subTest(golden_sync_failed_codeql_event=ev):
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(actions, [])
+
+    def test_stitch_automerge_disjoint_file_batching_and_solo_guardrails(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_src = "\n".join(
+            ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()
+        ) + "\n"
+
+        def run_batch(
+            prs: list[dict[str, object]],
+            *,
+            event_name: str = "schedule",
+            tested_sha: str = "",
+            update_token: str = "pat-update-token",
+            fail_merge_prs: list[int] | None = None,
+            advance_main_on_merge: bool = True,
+            main_active_runs_by_sha: dict[str, list[dict[str, object]]] | None = None,
+        ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                actions_log = td_path / "actions.jsonl"
+                state_path = td_path / "state.json"
+                state_path.write_text(
+                    json.dumps(
+                        {
+                            "prs": prs,
+                            "main_sha": "0" * 40,
+                            "merge_seq": 0,
+                            "fail_merge_prs": fail_merge_prs or [],
+                            "advance_main_on_merge": advance_main_on_merge,
+                            "main_active_runs_by_sha": main_active_runs_by_sha or {},
+                        }
+                    ),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+                _write_sleep_stub(bin_dir)
+                gh_stub_body = (
+                    "args = sys.argv[1:]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "state_file = os.path.join(td, 'state.json')\n"
+                    "state = _load_state(state_file)\n"
+                    "log_path = os.path.join(td, 'actions.jsonl')\n"
+                    "def log(entry):\n"
+                    "    _append_line(log_path, json.dumps(entry))\n"
+                    "def emit(obj):\n"
+                    "    _emit(obj, args)\n"
+                    "if args[:2] == ['pr', 'merge']:\n"
+                    "    merged_num = int(args[2])\n"
+                    "    head_sha = args[args.index('--match-head-commit') + 1] if '--match-head-commit' in args else ''\n"
+                    "    if merged_num in state['fail_merge_prs']:\n"
+                    "        log({'op': 'merge_failed', 'pr': merged_num, 'head_sha': head_sha})\n"
+                    "        sys.exit(1)\n"
+                    "    log({'op': 'merge', 'pr': merged_num, 'head_sha': head_sha})\n"
+                    "    if state.get('advance_main_on_merge'):\n"
+                    "        def _adv(st):\n"
+                    "            st['merge_seq'] += 1\n"
+                    "            st['main_sha'] = f\"{st['merge_seq']:040x}\"\n"
+                    "            for p in st['prs']:\n"
+                    "                if p['number'] != merged_num:\n"
+                    "                    p['behind_by'] = p['behind_by'] + 1\n"
+                    "        _mutate_state(state_file, _adv)\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['workflow', 'run']:\n"
+                    "    log({'op': 'workflow_run', 'args': args[2:], 'main_sha': state['main_sha']})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['api', 'graphql']:\n"
+                    "    gql_nodes = []\n"
+                    "    for p in state['prs']:\n"
+                    "        gql_nodes.append({\n"
+                    "            'number': p['number'],\n"
+                    "            'state': 'OPEN',\n"
+                    "            'title': p['title'],\n"
+                    "            'isDraft': False,\n"
+                    "            'baseRefName': 'main',\n"
+                    "            'headRefName': p['head']['ref'],\n"
+                    "            'headRefOid': p['head']['sha'],\n"
+                    "            'headRepository': {'nameWithOwner': 'baros4294/bistre'},\n"
+                    "            'author': {'__typename': 'Bot', 'login': 'google-labs-stitch'},\n"
+                    "            'labels': {'nodes': []},\n"
+                    "            'mergeable': 'MERGEABLE',\n"
+                    "            'mergeStateStatus': p['mergeable_state'].upper(),\n"
+                    "            'commits': {'totalCount': 1, 'nodes': [{'commit': {'author': {'name': 'google-labs-stitch[bot]', 'email': '315546542+google-labs-stitch[bot]@users.noreply.github.com', 'user': None}}}]},\n"
+                    "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': [\n"
+                    "                {'__typename': 'CheckRun', 'name': 'CI Gate', 'status': 'COMPLETED', 'conclusion': 'SUCCESS', 'startedAt': '2026-12-22T20:00:00Z', 'completedAt': '2026-12-22T20:05:00Z', 'checkSuite': {'workflowRun': {'event': 'pull_request', 'workflow': {'name': 'CI'}}}},\n"
+                    "                {'__typename': 'CheckRun', 'name': 'Analyze (rust)', 'status': 'COMPLETED', 'conclusion': 'SUCCESS', 'startedAt': '2026-12-22T20:00:00Z', 'completedAt': '2026-12-22T20:05:00Z', 'checkSuite': {'workflowRun': {'event': 'pull_request', 'workflow': {'name': 'CodeQL'}}}},\n"
+                    "            ]}}}}]},\n"
+                    "        })\n"
+                    "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
+                    "    sys.exit(0)\n"
+                    "assert args and args[0] == 'api', args\n"
+                    "method = 'GET'\n"
+                    "idx = 1\n"
+                    "while idx < len(args):\n"
+                    "    if args[idx] == '-X':\n"
+                    "        method = args[idx + 1]\n"
+                    "        idx += 2\n"
+                    "    elif args[idx] in ('-H', '--header'):\n"
+                    "        idx += 2\n"
+                    "    else:\n"
+                    "        break\n"
+                    "endpoint = args[idx]\n"
+                    "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
+                    "    sys.exit(0)\n"
+                    "prs_by_num = {p['number']: p for p in state['prs']}\n"
+                    "prs_by_sha = {p['head']['sha']: p for p in state['prs']}\n"
+                    "m_commits = re.fullmatch(r'repos/baros4294/bistre/commits/([0-9a-f]{40})/pulls', endpoint)\n"
+                    "if m_commits:\n"
+                    "    sha = m_commits.group(1)\n"
+                    "    emit([p for p in state['prs'] if p['head']['sha'] == sha])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
+                    "    emit(prs_by_num[int(endpoint.rsplit('/', 1)[1])])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
+                    "    emit([{'author': {'login': 'google-labs-stitch[bot]'}}])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    emit(prs_by_num[num]['files'])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/update-branch', endpoint) and method == 'PUT':\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    fields = {}\n"
+                    "    i = idx + 1\n"
+                    "    while i < len(args):\n"
+                    "        if args[i] == '-f' and i + 1 < len(args):\n"
+                    "            k, v = args[i + 1].split('=', 1)\n"
+                    "            fields[k] = v\n"
+                    "            i += 2\n"
+                    "        else:\n"
+                    "            i += 1\n"
+                    "    log({'op': 'update_branch', 'pr': num, 'token': os.environ.get('GH_TOKEN', ''), 'fields': fields})\n"
+                    "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
+                    "    sha = _qs_get(endpoint, 'head_sha')\n"
+                    "    log({'op': 'check_main_ci', 'head_sha': sha})\n"
+                    "    emit({'workflow_runs': state['main_active_runs_by_sha'].get(sha, [])})\n"
+                    "elif '/actions/workflows/mutants.yml/runs?' in endpoint:\n"
+                    "    emit({'workflow_runs': []})\n"
+                    "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
+                    "    emit({'workflow_runs': [{'created_at': '2026-12-22T20:05:00Z', 'event': 'pull_request', 'status': 'completed', 'conclusion': 'success'}]})\n"
+                    "elif '/compare/main...' in endpoint:\n"
+                    "    sha = endpoint.split('...', 1)[1]\n"
+                    "    emit({'behind_by': prs_by_sha[sha]['behind_by']})\n"
+                    "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                    "    emit({'object': {'sha': state['main_sha']}})\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
+                )
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "gh-default-token",
+                    "UPDATE_BRANCH_TOKEN": update_token,
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": event_name,
+                    "TESTED_SHA": tested_sha,
+                    "INPUT_PR_NUMBER": "",
+                }
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                actions = (
+                    [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    if actions_log.exists()
+                    else []
+                )
+                return proc, actions
+
+        def make_batch_pr(
+            number: int,
+            files: list[dict[str, str]],
+            *,
+            state: str = "clean",
+            behind_by: int = 0,
+            changed_files: int | None = None,
+        ) -> dict[str, object]:
+            pr: dict[str, object] = {
+                "number": number,
+                "state": "open",
+                "draft": False,
+                "title": f"fix: batch pr {number}",
+                "user": {"login": "google-labs-stitch[bot]"},
+                "base": {"ref": "main"},
+                "head": {
+                    "ref": f"stitch/pr-{number}",
+                    "sha": f"{number:040x}",
+                    "repo": {"full_name": "baros4294/bistre"},
+                },
+                "labels": [],
+                "mergeable": True,
+                "mergeable_state": state,
+                "behind_by": behind_by,
+                "changed_files": len(files) if changed_files is None else changed_files,
+                "files": files,
+            }
+            return pr
+
+        # 1-5. Run all independent e2e batching scenarios in parallel, and directly verify all 7 solo-only
+        # classifier rules against the extracted workflow Python block.
+        six_disjoint = [
+            make_batch_pr(300 + i, [{"filename": f"docs/batch_{i}.md", "patch": "+ok"}])
+            for i in range(1, 7)
+        ]
+        overlap_prs = [
+            make_batch_pr(311, [{"filename": "docs/shared.md", "patch": "+a"}]),
+            make_batch_pr(312, [{"filename": "docs/shared.md", "patch": "+b"}]),
+            make_batch_pr(
+                313,
+                [
+                    {
+                        "filename": "docs/renamed.md",
+                        "previous_filename": "docs/shared.md",
+                        "status": "renamed",
+                        "patch": "+c",
+                    }
+                ],
+            ),
+            make_batch_pr(314, [{"filename": "docs/independent.md", "patch": "+d"}]),
+        ]
+        solo_cases: list[tuple[str, list[dict[str, str]], int | None]] = [
+            ("workflow", [{"filename": ".github/workflows/ci.yml", "patch": "+# ok"}], None),
+            ("cargo_toml", [{"filename": "Cargo.toml", "patch": "+# dep comment"}], None),
+            ("cargo_lock", [{"filename": "Cargo.lock", "patch": "+# lock"}], None),
+            ("pubspec", [{"filename": "apps/bistre_app/pubspec.yaml", "patch": "+# dep"}], None),
+            ("justfile", [{"filename": "justfile", "patch": "+# recipe"}], None),
+            (
+                "removed_shared_config",
+                [{"filename": "clippy.toml", "status": "removed", "patch": "-x = 1"}],
+                None,
+            ),
+            (
+                "truncated_file_list",
+                [{"filename": "docs/partial_1.md", "patch": "+ok"}],
+                5,
+            ),
+        ]
+
+        # Directly verify all 7 solo_cases (plus a non-solo control) against the extracted eval classifier block.
+        eval_marker = 'python3 - "$pr_file" "$files_file" "$eval_file" "$eval_kind" "$number" "$head_sha" "$head_ref" "$mutants_required" "$is_golden_sync" <<\'PY\'\n'
+        self.assertIn(eval_marker, script_src)
+        eval_py_src = script_src.split(eval_marker, 1)[1].split("\nPY\n", 1)[0]
+        eval_code = compile(eval_py_src, "<stitch-automerge-eval>", "exec")
+        with tempfile.TemporaryDirectory() as eval_td:
+            eval_td_path = pathlib.Path(eval_td)
+            pr_json_path = eval_td_path / "pr.json"
+            files_json_path = eval_td_path / "files.json"
+            eval_out_path = eval_td_path / "eval.json"
+            orig_argv = sys.argv
+            try:
+                for label, solo_files, changed_files_override in [
+                    *solo_cases,
+                    ("non_solo_control", [{"filename": "docs/other.md", "patch": "+ok"}], None),
+                ]:
+                    pr_obj = make_batch_pr(320, solo_files, changed_files=changed_files_override)
+                    pr_json_path.write_text(json.dumps(pr_obj), encoding="utf-8")
+                    files_json_path.write_text(json.dumps(solo_files), encoding="utf-8")
+                    if eval_out_path.exists():
+                        eval_out_path.unlink()
+                    sys.argv = [
+                        "<stitch-automerge-eval>",
+                        str(pr_json_path),
+                        str(files_json_path),
+                        str(eval_out_path),
+                        "ready",
+                        "320",
+                        f"{320:040x}",
+                        "stitch/pr-320",
+                        "0",
+                        "0",
+                    ]
+                    exec(eval_code, {"__name__": "__main__"})
+                    result_obj = json.loads(eval_out_path.read_text(encoding="utf-8"))
+                    with self.subTest(solo_classifier=label):
+                        if label == "non_solo_control":
+                            self.assertEqual(result_obj["solo_reason"], "")
+                        else:
+                            self.assertTrue(result_obj["solo_reason"], f"expected solo_reason for {label}")
+            finally:
+                sys.argv = orig_argv
+
+        # Run representative solo_first / solo_second e2e bash simulations alongside Cases 1, 2, 4, and 5 in parallel.
+        e2e_solo_cases = [c for c in solo_cases if c[0] in {"workflow", "truncated_file_list"}]
+        e2e_tasks: list[tuple[str, object]] = [
+            ("case1_disjoint", lambda: run_batch(six_disjoint)),
+            ("case2_overlap", lambda: run_batch(overlap_prs)),
+            *[
+                (
+                    f"solo_first:{label}",
+                    (
+                        lambda sf=solo_files, cf=changed_files_override: run_batch(
+                            [
+                                make_batch_pr(321, sf, changed_files=cf),
+                                make_batch_pr(322, [{"filename": "docs/other.md", "patch": "+ok"}]),
+                            ]
+                        )
+                    ),
+                )
+                for label, solo_files, changed_files_override in e2e_solo_cases
+            ],
+            *[
+                (
+                    f"solo_second:{label}",
+                    (
+                        lambda sf=solo_files, cf=changed_files_override: run_batch(
+                            [
+                                make_batch_pr(323, [{"filename": "docs/first.md", "patch": "+ok"}]),
+                                make_batch_pr(324, sf, changed_files=cf),
+                                make_batch_pr(325, [{"filename": "docs/third.md", "patch": "+ok"}]),
+                            ]
+                        )
+                    ),
+                )
+                for label, solo_files, changed_files_override in e2e_solo_cases
+            ],
+            (
+                "case4_mid_batch_fail",
+                lambda: run_batch(
+                    [
+                        make_batch_pr(331, [{"filename": "docs/m1.md", "patch": "+1"}]),
+                        make_batch_pr(332, [{"filename": "docs/m2.md", "patch": "+2"}]),
+                        make_batch_pr(333, [{"filename": "docs/m3.md", "patch": "+3"}]),
+                        make_batch_pr(334, [{"filename": "docs/m4.md", "patch": "+4"}], state="behind", behind_by=2),
+                    ],
+                    fail_merge_prs=[332],
+                ),
+            ),
+            (
+                "case5_coalesce_main_ci",
+                lambda: run_batch(
+                    [
+                        make_batch_pr(341, [{"filename": "docs/c1.md", "patch": "+1"}]),
+                        make_batch_pr(342, [{"filename": "docs/c2.md", "patch": "+2"}]),
+                        make_batch_pr(343, [{"filename": "docs/c3.md", "patch": "+3"}], state="behind", behind_by=2),
+                    ],
+                    advance_main_on_merge=False,
+                    main_active_runs_by_sha={"0" * 40: [{"id": 777, "status": "in_progress"}]},
+                ),
+            ),
+        ]
+        e2e_results = dict(zip([name for name, _ in e2e_tasks], _run_parallel(lambda item: item[1](), e2e_tasks)))
+
+        # 1. Disjoint-file batching merges up to cap of 5 PRs, dispatches main CI once at final main SHA, and refreshes #306.
+        proc, actions = e2e_results["case1_disjoint"]
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 301, "head_sha": f"{301:040x}"},
+                {"op": "merge", "pr": 302, "head_sha": f"{302:040x}"},
+                {"op": "merge", "pr": 303, "head_sha": f"{303:040x}"},
+                {"op": "merge", "pr": 304, "head_sha": f"{304:040x}"},
+                {"op": "merge", "pr": 305, "head_sha": f"{305:040x}"},
+                {"op": "check_main_ci", "head_sha": f"{5:040x}"},
+                {
+                    "op": "workflow_run",
+                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                    "main_sha": f"{5:040x}",
+                },
+                {
+                    "op": "update_branch",
+                    "pr": 306,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": f"{306:040x}"},
+                },
+            ],
+        )
+
+        # 2. Overlapping-file exclusion (direct filename and rename previous_filename) skips overlapping PRs while batching disjoint ones.
+        proc, actions = e2e_results["case2_overlap"]
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 311, "head_sha": f"{311:040x}"},
+                {"op": "merge", "pr": 314, "head_sha": f"{314:040x}"},
+                {"op": "check_main_ci", "head_sha": f"{2:040x}"},
+                {
+                    "op": "workflow_run",
+                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                    "main_sha": f"{2:040x}",
+                },
+                {
+                    "op": "update_branch",
+                    "pr": 312,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": f"{312:040x}"},
+                },
+            ],
+        )
+
+        # 3. Solo-only guardrails e2e: solo PR first stops batching; solo PR after non-solo PR is skipped and refreshed for next sweep.
+        for label, _, _ in e2e_solo_cases:
+            proc, actions = e2e_results[f"solo_first:{label}"]
+            with self.subTest(solo_first=label):
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 321, "head_sha": f"{321:040x}"},
+                        {"op": "check_main_ci", "head_sha": f"{1:040x}"},
+                        {
+                            "op": "workflow_run",
+                            "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                            "main_sha": f"{1:040x}",
+                        },
+                        {
+                            "op": "update_branch",
+                            "pr": 322,
+                            "token": "pat-update-token",
+                            "fields": {"expected_head_sha": f"{322:040x}"},
+                        },
+                    ],
+                )
+            proc, actions = e2e_results[f"solo_second:{label}"]
+            with self.subTest(solo_second=label):
+                self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+                self.assertEqual(
+                    actions,
+                    [
+                        {"op": "merge", "pr": 323, "head_sha": f"{323:040x}"},
+                        {"op": "merge", "pr": 325, "head_sha": f"{325:040x}"},
+                        {"op": "check_main_ci", "head_sha": f"{2:040x}"},
+                        {
+                            "op": "workflow_run",
+                            "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                            "main_sha": f"{2:040x}",
+                        },
+                        {
+                            "op": "update_branch",
+                            "pr": 324,
+                            "token": "pat-update-token",
+                            "fields": {"expected_head_sha": f"{324:040x}"},
+                        },
+                    ],
+                )
+
+        # 4. Graceful stop on mid-batch merge failure: #331 merges, #332 fails, #333 is not attempted;
+        # main CI dispatches once and all 3 disjoint remaining stale PRs (#332, #333, #334) refresh in parallel.
+        proc, actions = e2e_results["case4_mid_batch_fail"]
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions[:4],
+            [
+                {"op": "merge", "pr": 331, "head_sha": f"{331:040x}"},
+                {"op": "merge_failed", "pr": 332, "head_sha": f"{332:040x}"},
+                {"op": "check_main_ci", "head_sha": f"{1:040x}"},
+                {
+                    "op": "workflow_run",
+                    "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"],
+                    "main_sha": f"{1:040x}",
+                },
+            ],
+        )
+        refreshed = sorted(
+            (a["pr"], a["token"], a["fields"]["expected_head_sha"])
+            for a in actions[4:]
+            if a["op"] == "update_branch"
+        )
+        self.assertEqual(
+            refreshed,
+            [
+                (332, "pat-update-token", f"{332:040x}"),
+                (333, "pat-update-token", f"{333:040x}"),
+                (334, "pat-update-token", f"{334:040x}"),
+            ],
+        )
+
+        # 5. queue_has_fresh_or_active_pr excludes ALL merged PRs even when cached GraphQL still lists them CLEAN,
+        # and coalesces main CI against the final main SHA.
+        proc, actions = e2e_results["case5_coalesce_main_ci"]
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(
+            actions,
+            [
+                {"op": "merge", "pr": 341, "head_sha": f"{341:040x}"},
+                {"op": "merge", "pr": 342, "head_sha": f"{342:040x}"},
+                {"op": "check_main_ci", "head_sha": "0" * 40},
+                {
+                    "op": "update_branch",
+                    "pr": 343,
+                    "token": "pat-update-token",
+                    "fields": {"expected_head_sha": f"{343:040x}"},
+                },
+            ],
+        )
+        self.assertIn("skipping duplicate workflow_dispatch", proc.stdout)
+
+    def test_stitch_automerge_parallel_batch_refresh_coalescing_and_early_stop(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        import datetime
+
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_src = "\n".join(
+            ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()
+        ) + "\n"
+
+        def run_opt(
+            prs: list[dict[str, object]],
+            *,
+            event_name: str = "schedule",
+            tested_sha: str = "",
+            wf_conclusion: str = "success",
+            update_token: str = "pat-update-token",
+        ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]], list[str]]:
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                actions_log = td_path / "actions.jsonl"
+                api_log = td_path / "api_calls.log"
+                state_path = td_path / "state.json"
+                state_path.write_text(
+                    json.dumps({"prs": prs, "main_sha": "f" * 40}),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                (td_path / "mutants.yml").write_text(
+                    (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+                _write_sleep_stub(bin_dir)
+                gh_stub_body = (
+                    "args = sys.argv[1:]\n"
+                    "td = os.environ['FAKE_GH_DIR']\n"
+                    "state_file = os.path.join(td, 'state.json')\n"
+                    "state = _load_state(state_file)\n"
+                    "def log_action(entry):\n"
+                    "    _append_line(os.path.join(td, 'actions.jsonl'), json.dumps(entry))\n"
+                    "def log_api(line):\n"
+                    "    _append_line(os.path.join(td, 'api_calls.log'), line)\n"
+                    "def emit(obj):\n"
+                    "    _emit(obj, args)\n"
+                    "if args[:2] == ['pr', 'merge']:\n"
+                    "    log_action({'op': 'merge', 'pr': int(args[2])})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['workflow', 'run']:\n"
+                    "    log_action({'op': 'workflow_run', 'args': args[2:]})\n"
+                    "    sys.exit(0)\n"
+                    "if args[:2] == ['api', 'graphql']:\n"
+                    "    log_api('graphql')\n"
+                    "    gql_nodes = []\n"
+                    "    for p in state['prs']:\n"
+                    "        gql_commits = p.get('gql_commits') or [{'commit': {'author': {'name': 'google-labs-stitch[bot]', 'email': '315546542+google-labs-stitch[bot]@users.noreply.github.com', 'user': None}}}]\n"
+                    "        gql_nodes.append({\n"
+                    "            'number': p['number'],\n"
+                    "            'state': 'OPEN',\n"
+                    "            'title': p['title'],\n"
+                    "            'isDraft': False,\n"
+                    "            'baseRefName': 'main',\n"
+                    "            'headRefName': p['head']['ref'],\n"
+                    "            'headRefOid': p['head']['sha'],\n"
+                    "            'headRepository': {'nameWithOwner': 'baros4294/bistre'},\n"
+                    "            'author': {'__typename': 'Bot', 'login': 'google-labs-stitch'},\n"
+                    "            'labels': {'nodes': []},\n"
+                    "            'mergeable': 'MERGEABLE',\n"
+                    "            'mergeStateStatus': p['mergeable_state'].upper(),\n"
+                    "            'commits': {'totalCount': len(gql_commits), 'nodes': gql_commits},\n"
+                    "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': p['gql_contexts']}}}}]},\n"
+                    "        })\n"
+                    "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
+                    "    sys.exit(0)\n"
+                    "method = 'GET'\n"
+                    "idx = 1\n"
+                    "while idx < len(args):\n"
+                    "    if args[idx] == '-X':\n"
+                    "        method = args[idx + 1]\n"
+                    "        idx += 2\n"
+                    "    elif args[idx] in ('-H', '--header'):\n"
+                    "        idx += 2\n"
+                    "    else:\n"
+                    "        break\n"
+                    "endpoint = args[idx]\n"
+                    "log_api(f'{method} {endpoint}')\n"
+                    "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                    "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
+                    "    sys.exit(0)\n"
+                    "prs_by_num = {p['number']: p for p in state['prs']}\n"
+                    "prs_by_sha = {p['head']['sha']: p for p in state['prs']}\n"
+                    "m_commits = re.fullmatch(r'repos/baros4294/bistre/commits/([0-9a-f]{40})/pulls', endpoint)\n"
+                    "if m_commits:\n"
+                    "    sha = m_commits.group(1)\n"
+                    "    emit([p for p in state['prs'] if p['head']['sha'] == sha])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
+                    "    emit(prs_by_num[int(endpoint.rsplit('/', 1)[1])])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
+                    "    emit([{'author': {'login': 'google-labs-stitch[bot]'}}])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    emit(prs_by_num[num]['files'])\n"
+                    "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/update-branch', endpoint) and method == 'PUT':\n"
+                    "    num = int(endpoint.split('/')[-2])\n"
+                    "    log_action({'op': 'update_branch', 'pr': num, 'token': os.environ.get('GH_TOKEN', '')})\n"
+                    "    if prs_by_num[num].get('post_update_sha'):\n"
+                    "        new_sha = prs_by_num[num]['post_update_sha']\n"
+                    "        def _upd(st):\n"
+                    "            for p in st['prs']:\n"
+                    "                if p['number'] == num:\n"
+                    "                    p['head']['sha'] = new_sha\n"
+                    "        _mutate_state(state_file, _upd)\n"
+                    "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
+                    "    emit({'workflow_runs': []})\n"
+                    "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
+                    "    m_wf = re.search(r'/actions/workflows/([^/]+)/runs\\?head_sha=([0-9a-f]{40})', endpoint)\n"
+                    "    if m_wf and m_wf.group(2) in prs_by_sha and 'workflow_runs' in prs_by_sha[m_wf.group(2)]:\n"
+                    "        emit({'workflow_runs': prs_by_sha[m_wf.group(2)]['workflow_runs'].get(m_wf.group(1), [])})\n"
+                    "    elif '/actions/workflows/mutants.yml/runs?' in endpoint:\n"
+                    "        emit({'workflow_runs': []})\n"
+                    "    else:\n"
+                    "        emit({'workflow_runs': [{'created_at': '2026-12-22T20:05:00Z', 'event': 'pull_request', 'status': 'completed', 'conclusion': 'success'}]})\n"
+                    "elif '/compare/main...' in endpoint:\n"
+                    "    sha = endpoint.split('...', 1)[1]\n"
+                    "    emit({'behind_by': prs_by_sha[sha]['behind_by']})\n"
+                    "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                    "    emit({'object': {'sha': state['main_sha']}})\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
+                )
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "gh-default-token",
+                    "UPDATE_BRANCH_TOKEN": update_token,
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": event_name,
+                    "TESTED_SHA": tested_sha,
+                    "WORKFLOW_RUN_CONCLUSION": wf_conclusion,
+                    "INPUT_PR_NUMBER": "",
+                }
+                with _fake_gh_server(bin_dir, gh_stub_body):
+                    proc = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                actions = (
+                    [json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+                    if actions_log.exists()
+                    else []
+                )
+                api_calls = api_log.read_text(encoding="utf-8").splitlines() if api_log.exists() else []
+                return proc, actions, api_calls
+
+        def make_opt_pr(
+            number: int,
+            files: list[dict[str, str]],
+            *,
+            state: str = "behind",
+            behind_by: int = 2,
+            ci_status: str = "COMPLETED",
+            ci_conclusion: str | None = "SUCCESS",
+            started_at: str | None = "2026-12-22T20:00:00Z",
+            post_update_sha: str | None = None,
+            gql_commits: list[dict[str, object]] | None = None,
+            workflow_runs: dict[str, list[dict[str, object]]] | None = None,
+        ) -> dict[str, object]:
+            contexts: list[dict[str, object]] = [
+                {
+                    "__typename": "CheckRun",
+                    "name": "CI Gate",
+                    "status": ci_status,
+                    "conclusion": ci_conclusion,
+                    "startedAt": started_at,
+                    "completedAt": started_at if ci_status == "COMPLETED" else None,
+                    "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CI"}}},
+                },
+                {
+                    "__typename": "CheckRun",
+                    "name": "Analyze (rust)",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "startedAt": started_at,
+                    "completedAt": started_at,
+                    "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CodeQL"}}},
+                },
+            ]
+            pr: dict[str, object] = {
+                "number": number,
+                "state": "open",
+                "draft": False,
+                "title": f"fix: pr {number}",
+                "user": {"login": "google-labs-stitch[bot]"},
+                "base": {"ref": "main"},
+                "head": {
+                    "ref": f"stitch/pr-{number}",
+                    "sha": f"{number:040x}",
+                    "repo": {"full_name": "baros4294/bistre"},
+                },
+                "labels": [],
+                "mergeable": True,
+                "mergeable_state": state,
+                "behind_by": behind_by,
+                "changed_files": len(files),
+                "files": files,
+                "gql_contexts": contexts,
+            }
+            if post_update_sha is not None:
+                pr["post_update_sha"] = post_update_sha
+            if gql_commits is not None:
+                pr["gql_commits"] = gql_commits
+            if workflow_runs is not None:
+                pr["workflow_runs"] = workflow_runs
+            return pr
+
+        forty_five_stale = [
+            make_opt_pr(400 + i, [{"filename": f"docs/stale_{i}.md", "patch": "+ok"}])
+            for i in range(1, 46)
+        ]
+        solo_first = [
+            make_opt_pr(451, [{"filename": "justfile", "patch": "+# solo"}]),
+            make_opt_pr(452, [{"filename": "docs/a.md", "patch": "+a"}]),
+            make_opt_pr(453, [{"filename": "docs/b.md", "patch": "+b"}]),
+        ]
+        solo_and_overlap = [
+            make_opt_pr(461, [{"filename": "docs/shared.md", "patch": "+1"}]),
+            make_opt_pr(462, [{"filename": "Cargo.toml", "patch": "+# solo"}]),
+            make_opt_pr(463, [{"filename": "docs/shared.md", "patch": "+2"}]),
+            make_opt_pr(464, [{"filename": "docs/unique.md", "patch": "+3"}]),
+        ]
+        mixed_queue = [
+            make_opt_pr(500 + i, [{"filename": f"docs/old_{i}.md", "patch": "+ok"}], state="behind", behind_by=2)
+            for i in range(1, 21)
+        ] + [
+            make_opt_pr(541, [{"filename": "docs/clean_1.md", "patch": "+ok"}], state="clean", behind_by=0),
+            make_opt_pr(542, [{"filename": "docs/clean_2.md", "patch": "+ok"}], state="clean", behind_by=0),
+        ]
+        recent_ts = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=2)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        coalesce_prs = [
+            make_opt_pr(601, [{"filename": "docs/c1.md", "patch": "+1"}], state="clean", behind_by=0),
+            make_opt_pr(
+                602,
+                [{"filename": "docs/c2.md", "patch": "+2"}],
+                state="blocked",
+                behind_by=0,
+                ci_status="IN_PROGRESS",
+                ci_conclusion=None,
+                started_at=recent_ts,
+            ),
+        ]
+        failed_sibling_prs = [
+            make_opt_pr(601, [{"filename": "docs/c1.md", "patch": "+1"}], state="clean", behind_by=0),
+            make_opt_pr(
+                602,
+                [{"filename": "docs/c2.md", "patch": "+2"}],
+                state="blocked",
+                behind_by=0,
+                ci_status="COMPLETED",
+                ci_conclusion="FAILURE",
+                started_at=recent_ts,
+            ),
+        ]
+        fallback_refreshed_sibling_prs = [
+            make_opt_pr(601, [{"filename": "docs/c1.md", "patch": "+1"}], state="clean", behind_by=0),
+            make_opt_pr(
+                603,
+                [{"filename": "docs/c3.md", "patch": "+3"}],
+                state="blocked",
+                behind_by=0,
+                ci_status="IN_PROGRESS",
+                ci_conclusion=None,
+                started_at=recent_ts,
+                gql_commits=[
+                    {
+                        "commit": {
+                            "parents": {"totalCount": 1},
+                            "author": {
+                                "name": "google-labs-stitch[bot]",
+                                "email": "315546542+google-labs-stitch[bot]@users.noreply.github.com",
+                                "user": None,
+                            },
+                            "committer": {"user": {"login": "web-flow"}},
+                            "signature": {"isValid": True},
+                        }
+                    },
+                    {
+                        "commit": {
+                            "parents": {"totalCount": 2},
+                            "author": {
+                                "name": "github-actions[bot]",
+                                "email": "41898282+github-actions[bot]@users.noreply.github.com",
+                                "user": {"login": "github-actions[bot]"},
+                            },
+                            "committer": {"user": {"login": "web-flow"}},
+                            "signature": {"isValid": True},
+                        }
+                    },
+                ],
+            ),
+        ]
+        queued_null_start_prs = [
+            make_opt_pr(601, [{"filename": "docs/c1.md", "patch": "+1"}], state="clean", behind_by=0),
+            make_opt_pr(
+                604,
+                [{"filename": "docs/c4.md", "patch": "+4"}],
+                state="blocked",
+                behind_by=0,
+                ci_status="QUEUED",
+                ci_conclusion=None,
+                started_at=None,
+                workflow_runs={
+                    "ci.yml": [
+                        {
+                            "id": 6041,
+                            "created_at": recent_ts,
+                            "event": "workflow_dispatch",
+                            "status": "queued",
+                            "conclusion": None,
+                        }
+                    ],
+                    "codeql.yml": [],
+                    "mutants.yml": [],
+                },
+            ),
+        ]
+
+        (
+            (proc1, actions1, api_calls1),
+            (proc2a, actions2a, _),
+            (proc2b, actions2b, _),
+            (proc3, actions3, _),
+            (proc4a, actions4a, _),
+            (proc4b, actions4b, _),
+            (proc4c, actions4c, api_calls4c),
+            (proc4d, actions4d, _),
+            (proc4e, actions4e, _),
+        ) = _run_parallel(
+            lambda fn: fn(),
+            [
+                lambda: run_opt(forty_five_stale, event_name="schedule"),
+                lambda: run_opt(solo_first, event_name="schedule"),
+                lambda: run_opt(solo_and_overlap, event_name="schedule"),
+                lambda: run_opt(mixed_queue, event_name="schedule"),
+                lambda: run_opt(coalesce_prs, event_name="workflow_run", tested_sha=f"{601:040x}"),
+                lambda: run_opt(coalesce_prs, event_name="schedule"),
+                lambda: run_opt(
+                    failed_sibling_prs,
+                    event_name="workflow_run",
+                    tested_sha=f"{602:040x}",
+                    wf_conclusion="failure",
+                ),
+                lambda: run_opt(
+                    fallback_refreshed_sibling_prs,
+                    event_name="workflow_run",
+                    tested_sha=f"{601:040x}",
+                ),
+                lambda: run_opt(
+                    queued_null_start_prs,
+                    event_name="workflow_run",
+                    tested_sha=f"{601:040x}",
+                ),
+            ],
+        )
+
+        # 1. 45 disjoint stale PRs: Wave 1 evaluates only 6 PRs, batch-refreshes 5, and stops early without touching PRs #7..#45.
+        self.assertEqual(proc1.returncode, 0, msg=proc1.stderr)
+        refreshed_prs = sorted(a["pr"] for a in actions1 if a["op"] == "update_branch")
+        self.assertEqual(refreshed_prs, [401, 402, 403, 404, 405])
+        fetched_pull_nums = {
+            int(c.rsplit("/", 1)[1])
+            for c in api_calls1
+            if re.fullmatch(r"GET repos/baros4294/bistre/pulls/\d+", c)
+        }
+        self.assertEqual(fetched_pull_nums, {401, 402, 403, 404, 405, 406})
+        self.assertIn("stopping sweep early", proc1.stdout)
+
+        # 2. Solo-only stale PR first refreshes alone; solo-only stale PR second is skipped while disjoint PRs batch-refresh.
+        self.assertEqual(proc2a.returncode, 0, msg=proc2a.stderr)
+        self.assertEqual([a["pr"] for a in actions2a if a["op"] == "update_branch"], [451])
+
+        self.assertEqual(proc2b.returncode, 0, msg=proc2b.stderr)
+        self.assertEqual(sorted(a["pr"] for a in actions2b if a["op"] == "update_branch"), [461, 464])
+
+        # 3. Priority ordering: CLEAN PRs (#541, #542) after 20 BEHIND PRs (#501..#520) are evaluated and merged first.
+        self.assertEqual(proc3.returncode, 0, msg=proc3.stderr)
+        self.assertEqual([a["pr"] for a in actions3 if a["op"] == "merge"], [541, 542])
+
+        # 4. Active sibling coalescing: on workflow_run, partial non-solo batch holds while a recent active fresh sibling runs CI.
+        self.assertEqual(proc4a.returncode, 0, msg=proc4a.stderr)
+        self.assertEqual(actions4a, [])
+        self.assertIn("Coalescing disjoint batch", proc4a.stdout)
+
+        # 4b. On schedule, same queue merges immediately without coalescing delay.
+        self.assertEqual(proc4b.returncode, 0, msg=proc4b.stderr)
+        self.assertEqual([a["pr"] for a in actions4b if a["op"] == "merge"], [601])
+
+        # 4c. On workflow_run failure completion (sibling #602 failed so no longer active), #601 merges immediately.
+        self.assertEqual(proc4c.returncode, 0, msg=proc4c.stderr)
+        self.assertEqual([a["pr"] for a in actions4c if a["op"] == "merge"], [601])
+        self.assertFalse(any("/commits/" in c for c in api_calls4c))
+
+        # 4d. Coalescing preserves sibling refreshed via GITHUB_TOKEN update-branch fallback (verified github-actions[bot] + web-flow merge commit).
+        self.assertEqual(proc4d.returncode, 0, msg=proc4d.stderr)
+        self.assertEqual(actions4d, [])
+        self.assertIn("Coalescing disjoint batch", proc4d.stdout)
+        self.assertIn("#603", proc4d.stdout)
+
+        # 4e. Coalescing falls back to REST created_at when a queued CheckRun has null/empty startedAt.
+        self.assertEqual(proc4e.returncode, 0, msg=proc4e.stderr)
+        self.assertEqual(actions4e, [])
+        self.assertIn("Coalescing disjoint batch", proc4e.stdout)
+        self.assertIn("#604", proc4e.stdout)
 
     def test_sync_goldens_supports_main_pr_and_feature_branch_dispatch(self) -> None:
         wf = (REPO_ROOT / ".github" / "workflows" / "sync-goldens.yml").read_text(encoding="utf-8")
@@ -2835,15 +4124,736 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
 
         self.assertIn("name: cargo-mutants (PR diff shard ${{ matrix.shard }})", pr_job)
         self.assertIn(
-            "if: github.event_name == 'pull_request' && needs.validate-manifest.outputs.run_linux == 'true'",
+            "(github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '' && inputs.head_sha != '')) &&",
             pr_job,
         )
+        self.assertIn("needs.validate-manifest.outputs.run_linux == 'true'", pr_job)
         self.assertIn("fail-fast: false", pr_job)
         self.assertIn("shard: [0, 1, 2, 3]", pr_job)
         self.assertIn("timeout-minutes: 60", pr_job)
         self.assertIn("SHARD_INDEX: ${{ matrix.shard }}", pr_job)
         self.assertIn('SHARD_TOTAL: "4"', pr_job)
         self.assertIn('--shard "${SHARD_INDEX}/${SHARD_TOTAL}"', pr_job)
+
+    def test_stitch_automerge_fallback_merge_commit_end_to_end_and_negative_guards(self) -> None:
+        if os.name == "nt":
+            self.skipTest("bash workflow simulation runs on POSIX hosts")
+        wf = (REPO_ROOT / ".github" / "workflows" / "stitch-automerge.yml").read_text(encoding="utf-8")
+        marker = "        run: |\n"
+        start = wf.index(marker) + len(marker)
+        script_src = "\n".join(
+            ln[10:] if ln.startswith(" " * 10) else ln for ln in wf[start:].splitlines()
+        ) + "\n"
+
+        main_sha = "f" * 40
+        old_sha = "1" * 40
+        refreshed_sha = "2" * 40
+        diverged_sha = "d" * 40
+
+        def make_gql_stitch_commit() -> dict[str, object]:
+            return {
+                "commit": {
+                    "parents": {"totalCount": 1},
+                    "author": {
+                        "name": "google-labs-stitch[bot]",
+                        "email": "315546542+google-labs-stitch[bot]@users.noreply.github.com",
+                        "user": None,
+                    },
+                    "committer": {"name": "GitHub", "email": "noreply@github.com", "user": {"login": "web-flow"}},
+                    "signature": {"isValid": True},
+                }
+            }
+
+        def make_gql_merge_commit(
+            *,
+            parent_count: int = 2,
+            is_valid: bool = True,
+            committer_login: str | None = "web-flow",
+        ) -> dict[str, object]:
+            return {
+                "commit": {
+                    "parents": {"totalCount": parent_count},
+                    "author": {
+                        "name": "github-actions[bot]",
+                        "email": "41898282+github-actions[bot]@users.noreply.github.com",
+                        "user": {"login": "github-actions[bot]"},
+                    },
+                    "committer": {
+                        "name": "GitHub",
+                        "email": "noreply@github.com",
+                        "user": {"login": committer_login} if committer_login else None,
+                    },
+                    "signature": {"isValid": is_valid},
+                }
+            }
+
+        def make_rest_merge_commit(
+            *,
+            parent2_sha: str = main_sha,
+            parents: list[dict[str, str]] | None = None,
+            verified: bool = True,
+            committer_login: str = "web-flow",
+        ) -> dict[str, object]:
+            return {
+                "author": {"login": "github-actions[bot]"},
+                "committer": {"login": committer_login},
+                "parents": parents if parents is not None else [{"sha": old_sha}, {"sha": parent2_sha}],
+                "commit": {"verification": {"verified": verified}},
+            }
+
+        def build_gh_stub(bin_dir: pathlib.Path):
+            _write_sleep_stub(bin_dir)
+            gh_stub_body = (
+                "args = sys.argv[1:]\n"
+                "td = os.environ['FAKE_GH_DIR']\n"
+                "state_file = os.path.join(td, 'state.json')\n"
+                "state = _load_state(state_file)\n"
+                "log_path = os.path.join(td, 'actions.jsonl')\n"
+                "def log(entry):\n"
+                "    _append_line(log_path, json.dumps(entry))\n"
+                "def emit(obj):\n"
+                "    _emit(obj, args)\n"
+                "if args[:2] == ['pr', 'merge']:\n"
+                "    log({'op': 'merge', 'pr': int(args[2]), 'token': os.environ.get('GH_TOKEN', '')})\n"
+                "    sys.exit(0)\n"
+                "if args[:2] == ['workflow', 'run']:\n"
+                "    log({'op': 'workflow_run', 'args': args[2:]})\n"
+                "    sys.exit(0)\n"
+                "if args[:2] == ['api', 'graphql']:\n"
+                "    gql_nodes = []\n"
+                "    for p in state['prs']:\n"
+                "        gql_nodes.append({\n"
+                "            'number': p['number'],\n"
+                "            'state': 'OPEN',\n"
+                "            'title': p['title'],\n"
+                "            'isDraft': p['draft'],\n"
+                "            'baseRefName': p['base']['ref'],\n"
+                "            'headRefName': p['head']['ref'],\n"
+                "            'headRefOid': p['head']['sha'],\n"
+                "            'headRepository': {'nameWithOwner': p['head']['repo']['full_name']},\n"
+                "            'author': {'__typename': 'Bot', 'login': 'google-labs-stitch'},\n"
+                "            'labels': {'nodes': p['labels']},\n"
+                "            'mergeable': 'MERGEABLE' if p['mergeable'] else 'CONFLICTING',\n"
+                "            'mergeStateStatus': p['mergeable_state'].upper(),\n"
+                "            'commits': {'totalCount': len(p['gql_commits']), 'nodes': p['gql_commits']},\n"
+                "            'headCommit': {'nodes': [{'commit': {'statusCheckRollup': {'contexts': {'nodes': p['gql_contexts']}}}}]},\n"
+                "        })\n"
+                "    emit({'data': {'repository': {'pullRequests': {'pageInfo': {'hasNextPage': False, 'endCursor': None}, 'nodes': gql_nodes}}}})\n"
+                "    sys.exit(0)\n"
+                "assert args and args[0] == 'api', args\n"
+                "method = 'GET'\n"
+                "idx = 1\n"
+                "while idx < len(args):\n"
+                "    if args[idx] == '-X':\n"
+                "        method = args[idx + 1]\n"
+                "        idx += 2\n"
+                "    elif args[idx] in ('-H', '--header'):\n"
+                "        idx += 2\n"
+                "    else:\n"
+                "        break\n"
+                "endpoint = args[idx]\n"
+                "if '/contents/.github/workflows/mutants.yml?ref=main' in endpoint:\n"
+                "    sys.stdout.write(pathlib.Path(td, 'mutants.yml').read_text(encoding='utf-8'))\n"
+                "    sys.exit(0)\n"
+                "prs_by_num = {p['number']: p for p in state['prs']}\n"
+                "prs_by_sha = {p['head']['sha']: p for p in state['prs']}\n"
+                "if re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)', endpoint):\n"
+                "    emit(prs_by_num[int(endpoint.rsplit('/', 1)[1])])\n"
+                "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/commits.*', endpoint):\n"
+                "    num = int(endpoint.split('/')[-2])\n"
+                "    emit(prs_by_num[num]['rest_commits'])\n"
+                "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/files.*', endpoint):\n"
+                "    num = int(endpoint.split('/')[-2])\n"
+                "    emit(prs_by_num[num]['files'])\n"
+                "elif re.fullmatch(r'repos/baros4294/bistre/pulls/(\\d+)/update-branch', endpoint) and method == 'PUT':\n"
+                "    num = int(endpoint.split('/')[-2])\n"
+                "    fields = {}\n"
+                "    i = idx + 1\n"
+                "    while i < len(args):\n"
+                "        if args[i] == '-f' and i + 1 < len(args):\n"
+                "            k, v = args[i + 1].split('=', 1)\n"
+                "            fields[k] = v\n"
+                "            i += 2\n"
+                "        else:\n"
+                "            i += 1\n"
+                "    log({'op': 'update_branch', 'pr': num, 'token': os.environ.get('GH_TOKEN', ''), 'fields': fields})\n"
+                "    pr_entry = prs_by_num[num]\n"
+                "    if pr_entry.get('post_update_sha'):\n"
+                "        def _upd(st):\n"
+                "            pe = next(p for p in st['prs'] if p['number'] == num)\n"
+                "            old_head = pe['head']['sha']\n"
+                "            pe['head']['sha'] = pe['post_update_sha']\n"
+                "            pe['behind_by'] = 0\n"
+                "            pe['mergeable_state'] = 'clean'\n"
+                "            pe['gql_commits'].append({\n"
+                "                'commit': {\n"
+                "                    'parents': {'totalCount': 2},\n"
+                "                    'author': {\n"
+                "                        'name': 'github-actions[bot]',\n"
+                "                        'email': '41898282+github-actions[bot]@users.noreply.github.com',\n"
+                "                        'user': {'login': 'github-actions[bot]'},\n"
+                "                    },\n"
+                "                    'committer': {'name': 'GitHub', 'email': 'noreply@github.com', 'user': {'login': 'web-flow'}},\n"
+                "                    'signature': {'isValid': True},\n"
+                "                }\n"
+                "            })\n"
+                "            pe['rest_commits'].append({\n"
+                "                'author': {'login': 'github-actions[bot]'},\n"
+                "                'committer': {'login': 'web-flow'},\n"
+                "                'parents': [{'sha': old_head}, {'sha': st['main_sha']}],\n"
+                "                'commit': {'verification': {'verified': True}},\n"
+                "            })\n"
+                "        _mutate_state(state_file, _upd)\n"
+                "elif '/actions/workflows/ci.yml/runs?branch=main' in endpoint:\n"
+                "    emit({'workflow_runs': []})\n"
+                "elif '/actions/workflows/' in endpoint and '/runs?' in endpoint:\n"
+                "    wf_name = endpoint.split('/actions/workflows/', 1)[1].split('/runs?', 1)[0]\n"
+                "    sha = _qs_get(endpoint, 'head_sha')\n"
+                "    pr_entry = prs_by_sha.get(sha)\n"
+                "    runs = (pr_entry.get('workflow_runs') or {}).get(wf_name, []) if pr_entry else []\n"
+                "    emit({'workflow_runs': runs})\n"
+                "elif '/compare/main...' in endpoint:\n"
+                "    sha = endpoint.split('...', 1)[1]\n"
+                "    emit({'behind_by': prs_by_sha[sha]['behind_by']})\n"
+                "elif re.fullmatch(r'repos/baros4294/bistre/compare/([0-9a-f]{40})\\.\\.\\.main', endpoint):\n"
+                "    p2 = endpoint.split('/compare/', 1)[1].split('...', 1)[0]\n"
+                "    cmp_map = state.get('parent2_compare') or {}\n"
+                "    if p2 in cmp_map:\n"
+                "        emit(cmp_map[p2])\n"
+                "    elif p2 == state['main_sha']:\n"
+                "        emit({'behind_by': 0, 'status': 'identical'})\n"
+                "    else:\n"
+                "        emit({'behind_by': 1, 'status': 'diverged'})\n"
+                "elif endpoint == 'repos/baros4294/bistre/git/ref/heads/main':\n"
+                "    emit({'object': {'sha': state['main_sha']}})\n"
+                "else:\n"
+                "    raise SystemExit(f'unexpected gh api call: {method} {endpoint}')\n"
+            )
+            return _fake_gh_server(bin_dir, gh_stub_body)
+
+        passing_contexts: list[dict[str, object]] = [
+            {
+                "__typename": "CheckRun",
+                "name": "CI Gate",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-22T20:00:00Z",
+                "completedAt": "2026-12-22T20:05:00Z",
+                "checkSuite": {"workflowRun": {"event": "workflow_dispatch", "workflow": {"name": "CI"}}},
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "Analyze (rust)",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-22T20:00:00Z",
+                "completedAt": "2026-12-22T20:05:00Z",
+                "checkSuite": {"workflowRun": {"event": "workflow_dispatch", "workflow": {"name": "CodeQL"}}},
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "cargo-mutants (PR diff shard 0)",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-22T20:00:00Z",
+                "completedAt": "2026-12-22T20:05:00Z",
+                "checkSuite": {
+                    "workflowRun": {
+                        "event": "workflow_dispatch",
+                        "workflow": {"name": "Mutation Testing (Diff-Scoped)"},
+                    }
+                },
+            },
+        ]
+        passing_runs: dict[str, list[dict[str, object]]] = {
+            "ci.yml": [
+                {
+                    "id": 101,
+                    "created_at": "2026-12-22T20:05:00Z",
+                    "event": "workflow_dispatch",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+            "codeql.yml": [
+                {
+                    "id": 102,
+                    "created_at": "2026-12-22T20:05:00Z",
+                    "event": "workflow_dispatch",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+            "mutants.yml": [
+                {
+                    "id": 103,
+                    "created_at": "2026-12-22T20:05:00Z",
+                    "event": "workflow_dispatch",
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            ],
+        }
+
+        # 1. End-to-end two-sweep simulation: stale PR refreshes via GITHUB_TOKEN, appends verified
+        # github-actions[bot] merge commit, dispatches scoped mutants.yml, and merges on next sweep.
+        with tempfile.TemporaryDirectory() as td:
+            td_path = pathlib.Path(td)
+            bin_dir = td_path / "bin"
+            bin_dir.mkdir()
+            (td_path / "mutants.yml").write_text(
+                (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            state_path = td_path / "state.json"
+            actions_log = td_path / "actions.jsonl"
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "main_sha": main_sha,
+                        "prs": [
+                            {
+                                "number": 301,
+                                "state": "open",
+                                "draft": False,
+                                "title": "fix: stale stitch pr",
+                                "user": {"login": "google-labs-stitch[bot]"},
+                                "base": {"ref": "main"},
+                                "head": {
+                                    "ref": "stitch/stale-fallback",
+                                    "sha": old_sha,
+                                    "repo": {"full_name": "baros4294/bistre"},
+                                },
+                                "labels": [],
+                                "mergeable": True,
+                                "mergeable_state": "behind",
+                                "behind_by": 2,
+                                "post_update_sha": refreshed_sha,
+                                "files": [{"filename": "crates/bistre-storage/src/schema.rs", "patch": "+// ok"}],
+                                "gql_commits": [make_gql_stitch_commit()],
+                                "rest_commits": [{"author": {"login": "google-labs-stitch[bot]"}}],
+                                "gql_contexts": passing_contexts,
+                                "workflow_runs": passing_runs,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "FAKE_GH_DIR": str(td_path),
+                "GH_TOKEN": "gh-default-token",
+                "UPDATE_BRANCH_TOKEN": "",
+                "REPO": "baros4294/bistre",
+                "EVENT_NAME": "schedule",
+                "TESTED_SHA": "",
+                "INPUT_PR_NUMBER": "",
+            }
+            with build_gh_stub(bin_dir):
+                sweep1 = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+                self.assertEqual(sweep1.returncode, 0, msg=sweep1.stderr)
+                sweep1_actions = [
+                    json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+                self.assertEqual(
+                    sweep1_actions,
+                    [
+                        {
+                            "op": "update_branch",
+                            "pr": 301,
+                            "token": "gh-default-token",
+                            "fields": {"expected_head_sha": old_sha},
+                        },
+                        {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "stitch/stale-fallback"]},
+                        {"op": "workflow_run", "args": ["codeql.yml", "--repo", "baros4294/bistre", "--ref", "stitch/stale-fallback"]},
+                        {
+                            "op": "workflow_run",
+                            "args": [
+                                "mutants.yml",
+                                "--repo",
+                                "baros4294/bistre",
+                                "--ref",
+                                "stitch/stale-fallback",
+                                "-f",
+                                f"base_sha={main_sha}",
+                                "-f",
+                                f"head_sha={refreshed_sha}",
+                            ],
+                        },
+                    ],
+                )
+                actions_log.unlink()
+
+                sweep2 = subprocess.run(["bash", "-c", script_src], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(sweep2.returncode, 0, msg=sweep2.stderr)
+            sweep2_actions = [
+                json.loads(line) for line in actions_log.read_text(encoding="utf-8").splitlines() if line.strip()
+            ]
+            self.assertEqual(
+                sweep2_actions,
+                [
+                    {"op": "merge", "pr": 301, "token": "gh-default-token"},
+                    {"op": "workflow_run", "args": ["ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]},
+                ],
+            )
+
+        # 2. Negative tests: both GraphQL prefilter and REST guard reject unauthorized github-actions[bot] commits.
+        negative_cases = [
+            (
+                "single_parent",
+                make_gql_merge_commit(parent_count=1),
+                make_rest_merge_commit(parents=[{"sha": old_sha}]),
+                "REJECT:disallowed non-merge commit from github-actions[bot]",
+            ),
+            (
+                "unverified_signature",
+                make_gql_merge_commit(is_valid=False),
+                make_rest_merge_commit(verified=False),
+                "REJECT:unverified or non-web-flow merge commit from github-actions[bot]",
+            ),
+            (
+                "non_web_flow_committer",
+                make_gql_merge_commit(committer_login="github-actions[bot]"),
+                make_rest_merge_commit(committer_login="github-actions[bot]"),
+                "REJECT:unverified or non-web-flow merge commit from github-actions[bot]",
+            ),
+            (
+                "parent2_not_main_ancestor",
+                make_gql_merge_commit(),
+                make_rest_merge_commit(parent2_sha=diverged_sha),
+                "REJECT:github-actions[bot] merge commit second parent is not an ancestor of main",
+            ),
+        ]
+        mutants_yml_text = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+
+        def run_negative_case(case: tuple[str, dict[str, object], dict[str, object], str]):
+            label, bad_gql_commit, bad_rest_commit, _expected_rest_reject = case
+            with tempfile.TemporaryDirectory() as td:
+                td_path = pathlib.Path(td)
+                bin_dir = td_path / "bin"
+                bin_dir.mkdir()
+                (td_path / "mutants.yml").write_text(mutants_yml_text, encoding="utf-8")
+                state_path = td_path / "state.json"
+                actions_log = td_path / "actions.jsonl"
+                state_path.write_text(
+                    json.dumps(
+                        {
+                            "main_sha": main_sha,
+                            "parent2_compare": {diverged_sha: {"behind_by": 1, "status": "diverged"}},
+                            "prs": [
+                                {
+                                    "number": 302,
+                                    "state": "open",
+                                    "draft": False,
+                                    "title": f"fix: negative {label}",
+                                    "user": {"login": "google-labs-stitch[bot]"},
+                                    "base": {"ref": "main"},
+                                    "head": {
+                                        "ref": "stitch/negative-case",
+                                        "sha": refreshed_sha,
+                                        "repo": {"full_name": "baros4294/bistre"},
+                                    },
+                                    "labels": [],
+                                    "mergeable": True,
+                                    "mergeable_state": "clean",
+                                    "behind_by": 0,
+                                    "files": [{"filename": "docs/example.md", "patch": "+ok"}],
+                                    "gql_commits": [make_gql_stitch_commit(), bad_gql_commit],
+                                    "rest_commits": [
+                                        {"author": {"login": "google-labs-stitch[bot]"}},
+                                        bad_rest_commit,
+                                    ],
+                                    "gql_contexts": passing_contexts,
+                                    "workflow_runs": passing_runs,
+                                }
+                            ],
+                        }
+                    ),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                base_env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "FAKE_GH_DIR": str(td_path),
+                    "GH_TOKEN": "gh-default-token",
+                    "UPDATE_BRANCH_TOKEN": "",
+                    "REPO": "baros4294/bistre",
+                    "TESTED_SHA": "",
+                }
+                with build_gh_stub(bin_dir):
+                    sched_proc = subprocess.run(
+                        ["bash", "-c", script_src],
+                        env={**base_env, "EVENT_NAME": "schedule", "INPUT_PR_NUMBER": ""},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    sched_actions_exists = actions_log.exists()
+                    rest_proc = subprocess.run(
+                        ["bash", "-c", script_src],
+                        env={**base_env, "EVENT_NAME": "workflow_dispatch", "INPUT_PR_NUMBER": "302"},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    rest_actions_exists = actions_log.exists()
+                return sched_proc, sched_actions_exists, rest_proc, rest_actions_exists
+
+        negative_results = _run_parallel(run_negative_case, negative_cases)
+        for (label, _, _, expected_rest_reject), (
+            sched_proc,
+            sched_actions_exists,
+            rest_proc,
+            rest_actions_exists,
+        ) in zip(negative_cases, negative_results):
+            with self.subTest(negative_case=label):
+                self.assertEqual(sched_proc.returncode, 0, msg=sched_proc.stderr)
+                self.assertFalse(sched_actions_exists, f"{label} must not merge on schedule")
+                if label != "parent2_not_main_ancestor":
+                    self.assertIn("No open Stitch PRs to process; skipping.", sched_proc.stdout)
+
+                self.assertEqual(rest_proc.returncode, 0, msg=rest_proc.stderr)
+                self.assertIn(expected_rest_reject, rest_proc.stdout)
+                self.assertFalse(rest_actions_exists, f"{label} must not merge via REST guard")
+
+    def test_mutants_workflow_dispatch_if_conditions_and_sha_validation(self) -> None:
+        mutants_yml = (REPO_ROOT / ".github" / "workflows" / "mutants.yml").read_text(encoding="utf-8")
+
+        # Verify workflow_dispatch inputs and safe concurrency grouping.
+        dispatch_block = mutants_yml.split("\n  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("inputs:", dispatch_block)
+        self.assertIn("base_sha:", dispatch_block)
+        self.assertIn("head_sha:", dispatch_block)
+        self.assertIn("group: mutants-${{ github.event.pull_request.number || github.ref }}", mutants_yml)
+
+        # Parse actual job-level `if:` expressions from mutants.yml without PyYAML.
+        def extract_job_if(job_name: str) -> str:
+            lines = mutants_yml.splitlines()
+            in_job = False
+            i = 0
+            while i < len(lines):
+                line = lines[i]
+                if line == f"  {job_name}:":
+                    in_job = True
+                    i += 1
+                    continue
+                if in_job:
+                    if re.match(r"^  [a-zA-Z0-9_-]+:", line):
+                        break
+                    if line.startswith("    if:"):
+                        val = line.split("if:", 1)[1].strip()
+                        if val in (">-", ">", "|", "|-"):
+                            block: list[str] = []
+                            i += 1
+                            while i < len(lines) and (lines[i].startswith("      ") or not lines[i].strip()):
+                                if lines[i].strip():
+                                    block.append(lines[i].strip())
+                                i += 1
+                            return " ".join(block)
+                        return val
+                i += 1
+            raise AssertionError(f"Missing if: expression for job {job_name}")
+
+        def eval_gha_expr(expr: str, ctx: dict[str, object]) -> bool:
+            tokens = re.findall(r"==|!=|&&|\|\||!|\(|\)|'[^']*'|[a-zA-Z_][a-zA-Z0-9_.-]*(?:\(\))?", expr)
+            pos = 0
+
+            def peek() -> str | None:
+                return tokens[pos] if pos < len(tokens) else None
+
+            def consume(expected: str | None = None) -> str:
+                nonlocal pos
+                tok = tokens[pos]
+                if expected is not None and tok != expected:
+                    raise AssertionError(f"Expected {expected}, got {tok}")
+                pos += 1
+                return tok
+
+            def resolve(ident: str) -> object:
+                if ident == "failure()":
+                    return bool(ctx.get("failure", False))
+                if ident == "cancelled()":
+                    return bool(ctx.get("cancelled", False))
+                cur: object = ctx
+                for part in ident.split("."):
+                    if isinstance(cur, dict):
+                        cur = cur.get(part, "")
+                    else:
+                        return ""
+                return cur
+
+            def parse_or() -> object:
+                left = parse_and()
+                while peek() == "||":
+                    consume("||")
+                    right = parse_and()
+                    left = bool(left) or bool(right)
+                return left
+
+            def parse_and() -> object:
+                left = parse_eq()
+                while peek() == "&&":
+                    consume("&&")
+                    right = parse_eq()
+                    left = bool(left) and bool(right)
+                return left
+
+            def parse_eq() -> object:
+                left = parse_unary()
+                while peek() in ("==", "!="):
+                    op = consume()
+                    right = parse_unary()
+                    left = (left == right) if op == "==" else (left != right)
+                return left
+
+            def parse_unary() -> object:
+                if peek() == "!":
+                    consume("!")
+                    return not bool(parse_unary())
+                if peek() == "(":
+                    consume("(")
+                    val = parse_or()
+                    consume(")")
+                    return val
+                tok = consume()
+                if tok.startswith("'") and tok.endswith("'"):
+                    return tok[1:-1]
+                return resolve(tok)
+
+            result = bool(parse_or())
+            self.assertEqual(pos, len(tokens), f"Unparsed tokens in expression: {tokens[pos:]}")
+            return result
+
+        job_ifs = {
+            name: extract_job_if(name)
+            for name in ("cargo-mutants", "cargo-mutants-nightly", "detect-windows-diff", "cargo-mutants-windows")
+        }
+        sha_a = "a" * 40
+        sha_b = "b" * 40
+
+        # Context 1: pull_request
+        pr_ctx = {
+            "github": {"event_name": "pull_request"},
+            "inputs": {"base_sha": "", "head_sha": ""},
+            "needs": {
+                "validate-manifest": {"outputs": {"run_linux": "true"}},
+                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+            },
+        }
+        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], pr_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], pr_ctx))
+        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], pr_ctx))
+        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_ctx))
+
+        pr_no_diff_ctx = {
+            **pr_ctx,
+            "needs": {
+                "validate-manifest": {"outputs": {"run_linux": "false"}},
+                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+            },
+        }
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], pr_no_diff_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], pr_no_diff_ctx))
+
+        # Context 2: parameterized workflow_dispatch with base_sha and head_sha
+        param_wd_ctx = {
+            "github": {"event_name": "workflow_dispatch"},
+            "inputs": {"base_sha": sha_a, "head_sha": sha_b},
+            "needs": {
+                "validate-manifest": {"outputs": {"run_linux": "true"}},
+                "detect-windows-diff": {"outputs": {"run_windows": "false"}},
+            },
+        }
+        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], param_wd_ctx))
+        self.assertTrue(eval_gha_expr(job_ifs["detect-windows-diff"], param_wd_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], param_wd_ctx))
+
+        param_wd_win_ctx = {
+            **param_wd_ctx,
+            "needs": {
+                "validate-manifest": {"outputs": {"run_linux": "false"}},
+                "detect-windows-diff": {"outputs": {"run_windows": "true"}},
+            },
+        }
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], param_wd_win_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], param_wd_win_ctx))
+        self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], param_wd_win_ctx))
+
+        # Context 3: unparameterized workflow_dispatch and schedule
+        for ev in ("workflow_dispatch", "schedule"):
+            full_ctx = {
+                "github": {"event_name": ev},
+                "inputs": {"base_sha": "", "head_sha": ""},
+                "needs": {
+                    "validate-manifest": {"outputs": {"run_linux": ""}},
+                    "detect-windows-diff": {"outputs": {"run_windows": ""}},
+                },
+            }
+            with self.subTest(full_event=ev):
+                self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], full_ctx))
+                self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-nightly"], full_ctx))
+                self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], full_ctx))
+                self.assertTrue(eval_gha_expr(job_ifs["cargo-mutants-windows"], full_ctx))
+
+        # Context 4: half-parameterized workflow_dispatch never triggers nightly or full Windows
+        partial_ctx = {
+            "github": {"event_name": "workflow_dispatch"},
+            "inputs": {"base_sha": sha_a, "head_sha": ""},
+            "needs": {
+                "validate-manifest": {"outputs": {"run_linux": ""}},
+                "detect-windows-diff": {"outputs": {"run_windows": ""}},
+            },
+        }
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants"], partial_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-nightly"], partial_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["detect-windows-diff"], partial_ctx))
+        self.assertFalse(eval_gha_expr(job_ifs["cargo-mutants-windows"], partial_ctx))
+
+        # Verify fail-closed SHA validation in detect-linux when head_sha != github.sha or malformed
+        if os.name != "nt":
+            detect_marker = "      - name: Detect Linux manifest diff\n"
+            detect_block = mutants_yml.split(detect_marker, 1)[1].split("\n  cargo-mutants:\n", 1)[0]
+            run_marker = "        run: |\n"
+            detect_script = "\n".join(
+                ln[10:] if ln.startswith(" " * 10) else ln
+                for ln in detect_block.split(run_marker, 1)[1].splitlines()
+            )
+            mismatch_proc = subprocess.run(
+                ["bash", "-c", detect_script],
+                env={
+                    **os.environ,
+                    "EVENT_NAME": "workflow_dispatch",
+                    "BASE_SHA": sha_a,
+                    "HEAD_SHA": sha_b,
+                    "GITHUB_SHA_ACTUAL": "c" * 40,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(mismatch_proc.returncode, 0)
+            self.assertIn("does not match github.sha", mismatch_proc.stderr)
+
+            bad_sha_proc = subprocess.run(
+                ["bash", "-c", detect_script],
+                env={
+                    **os.environ,
+                    "EVENT_NAME": "workflow_dispatch",
+                    "BASE_SHA": "not-a-sha",
+                    "HEAD_SHA": sha_b,
+                    "GITHUB_SHA_ACTUAL": sha_b,
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bad_sha_proc.returncode, 0)
+            self.assertIn("invalid workflow_dispatch base_sha or head_sha", bad_sha_proc.stderr)
 
     def test_android_unit_tests_retries_only_robolectric_maven_network_errors(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -2974,15 +4984,65 @@ class PolicyGateWorkflowContractTests(unittest.TestCase):
         self.assertIn("buildscript.repositories", init_script)
 
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        marker = "  android-arm64-16kb:\n"
-        self.assertIn(marker, ci_yml)
-        android_job = ci_yml.split(marker, 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        install_cmd = (
+            'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
+            '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
+        )
+        for marker, next_marker in (
+            ("  android-apk-verify:\n", "\n  android-emulator-perf:\n"),
+            ("  android-emulator-perf:\n", "\n  packaging-validate:\n"),
+        ):
+            self.assertIn(marker, ci_yml)
+            android_job = ci_yml.split(marker, 1)[1].split(next_marker, 1)[0]
+            self.assertIn(install_cmd, android_job)
+            self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+
+    def test_release_workflow_restores_caches_on_tag_dispatch_and_installs_gradle_mirror(self) -> None:
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+        desktop_job = release_yml.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "\n  verify-daemon-reproducible:\n", 1
+        )[0]
+        android_job = release_yml.split("  build-android:\n", 1)[1].split("\n  sign-android:\n", 1)[0]
+        sign_job = release_yml.split("  sign-android:\n", 1)[1].split("\n  sbom-cyclonedx:\n", 1)[0]
+
+        ci_android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split(
+            "\n  android-emulator-perf:\n", 1
+        )[0]
+        ci_android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split(
+            "\n  packaging-validate:\n", 1
+        )[0]
+        gradle_key = (
+            "key: setup-java-${{ runner.os }}-x64-gradle-"
+            "${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', "
+            "'apps/bistre_app/android/gradle/verification-metadata.xml') }}"
+        )
+        gradle_restore_prefix = "setup-java-${{ runner.os }}-x64-gradle-"
+        self.assertIn(gradle_key, ci_android_apk_job)
+        self.assertIn(gradle_key, ci_android_perf_job)
+        self.assertIn(gradle_key, android_job)
+        self.assertIn(f"restore-keys: |\n            {gradle_restore_prefix}", android_job)
+        self.assertIn("~/.gradle/caches\n            ~/.gradle/wrapper", android_job)
+        self.assertNotIn("cache-dependency-path:", android_job)
+        self.assertNotIn("actions/cache/save@", release_yml)
+
         install_cmd = (
             'cp .github/scripts/gradle-maven-mirror.init.gradle.kts '
             '"${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"'
         )
         self.assertIn(install_cmd, android_job)
         self.assertLess(android_job.index(install_cmd), android_job.index("flutter build apk"))
+
+        self.assertIn("pub-cache: ${{ github.ref_type == 'tag' }}", desktop_job)
+        self.assertIn("pub-cache: ${{ github.ref_type == 'tag' }}", android_job)
+        self.assertNotIn("github.event_name != 'workflow_dispatch'", desktop_job)
+        self.assertNotIn("github.event_name != 'workflow_dispatch'", android_job)
+
+        self.assertIn("cache: false", sign_job)
+        self.assertIn("pub-cache: false", sign_job)
+        self.assertNotIn("actions/cache/restore@", sign_job)
+        self.assertNotIn("cache: gradle", sign_job)
 
 
 class ReleaseOtaManifestVerifyTests(unittest.TestCase):
@@ -3307,9 +5367,16 @@ class CiTieringAndPlannerTests(unittest.TestCase):
         cfg_plan = ci_planner.plan_single_pr(
             ["crates/bistre-core/src/platform/vault_key.rs"], empty_flags
         )
-        self.assertIn("rust-windows", cfg_plan["selected_jobs"])
-        self.assertIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
-        self.assertIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+        self.assertEqual(cfg_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertNotIn("rust-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("flutter-desktop-windows", cfg_plan["selected_jobs"])
+        self.assertNotIn("android-arm64-16kb", cfg_plan["selected_jobs"])
+
+        ffi_plan = ci_planner.plan_single_pr(
+            ["crates/bistre-ffi/src/lib.rs"], {**empty_flags, "touches_ffi_abi": True}
+        )
+        for job in ("rust-linux", "rust-windows", "ffi-roundtrip", "flutter-desktop-windows", "android-arm64-16kb"):
+            self.assertIn(job, ffi_plan["selected_jobs"])
 
         cargo_plan = ci_planner.plan_single_pr(["Cargo.toml"], {**empty_flags, "touches_lockfile": True})
         for job in ("rust-linux", "rust-windows", "flutter-desktop-linux", "flutter-desktop-windows", "android-arm64-16kb"):
@@ -3318,38 +5385,398 @@ class CiTieringAndPlannerTests(unittest.TestCase):
     def test_ci_workflow_tiers_callgrind_enables_flutter_cache_and_raises_prune_cap(self) -> None:
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("schedule:\n    - cron:", ci_yml)
+        self.assertIn("format('{0}-{1}', github.event_name, github.ref)", ci_yml)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", ci_yml)
 
-        rust_job = ci_yml.split("  rust-and-ffi:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
-        self.assertNotIn("valgrind --tool=callgrind", rust_job)
-        self.assertNotIn("Bounded-Memory Stress", rust_job)
+        plan_job = ci_yml.split("  plan:\n", 1)[1].split("\n  guard-and-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", plan_job)
+        self.assertNotIn("fetch-depth: 0", plan_job)
+
+        guard_job = ci_yml.split("  guard-and-lint:\n", 1)[1].split("\n  rust-lint:\n", 1)[0]
+        self.assertIn("fetch-depth: 1", guard_job)
+        self.assertNotIn("fetch-depth: 0", guard_job)
+        self.assertIn("bistre-lint-ast-bin-v1-", guard_job)
+        self.assertIn("hashFiles('tools/bistre-lint-ast/**', 'Cargo.lock')", guard_job)
+
+        rust_lint_job = ci_yml.split("  rust-lint:\n", 1)[1].split("\n  rust-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_lint_job)
+        self.assertIn("cargo fmt --all -- --check", rust_lint_job)
+        self.assertIn("ffi-isolation", rust_lint_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_lint_job)
+
+        rust_test_job = ci_yml.split("  rust-test:\n", 1)[1].split("\n  flutter-test:\n", 1)[0]
+        self.assertIn("cache-workspace-crates: true", rust_test_job)
+        self.assertIn("if: needs.plan.outputs.ffi_roundtrip == 'true'", rust_test_job)
+        self.assertNotIn("valgrind --tool=callgrind", rust_test_job)
+        self.assertNotIn("Bounded-Memory Stress", rust_test_job)
+
+        android_apk_job = ci_yml.split("  android-apk-verify:\n", 1)[1].split("\n  android-emulator-perf:\n", 1)[0]
+        self.assertIn("verify-android-apk.sh", android_apk_job)
+        self.assertIn("Run Android Kotlin unit tests", android_apk_job)
+        self.assertNotIn("run-android-emulator-perf.sh", android_apk_job)
+
+        android_perf_job = ci_yml.split("  android-emulator-perf:\n", 1)[1].split("\n  packaging-validate:\n", 1)[0]
+        self.assertIn("--target-platform android-x64", android_perf_job)
+        self.assertIn("run-android-emulator-perf.sh", android_perf_job)
+        self.assertNotIn("verify-android-apk.sh", android_perf_job)
 
         bench_job = ci_yml.split("  rust-bench-stress:\n", 1)[1].split("\n  ci-gate:\n", 1)[0]
         self.assertIn("github.event_name == 'push'", bench_job)
         self.assertIn("github.event_name == 'merge_group'", bench_job)
-        self.assertIn("github.event_name == 'workflow_dispatch'", bench_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            bench_job,
+        )
         self.assertIn("github.event_name == 'schedule'", bench_job)
         self.assertIn("valgrind --tool=callgrind", bench_job)
         self.assertIn("Bounded-Memory Stress", bench_job)
 
         gate_job = ci_yml.split("  ci-gate:\n", 1)[1].split("\n  prune-caches:\n", 1)[0]
-        self.assertIn("- rust-bench-stress", gate_job)
+        for needed in ("- rust-lint", "- rust-test", "- rust-bench-stress", "- android-apk-verify", "- android-emulator-perf"):
+            self.assertIn(needed, gate_job)
+        self.assertIn(
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+            gate_job,
+        )
+        self.assertIn('optional rust-lint "$PLAN_RUST" "$RES_RUST_LINT"', gate_job)
+        self.assertIn('optional rust-test "$PLAN_RUST" "$RES_RUST_TEST"', gate_job)
         self.assertIn('optional rust-bench-stress "$PLAN_BENCH_STRESS" "$RES_BENCH_STRESS"', gate_job)
+        self.assertIn('optional android-apk-verify "$PLAN_ANDROID" "$RES_ANDROID_APK"', gate_job)
+        self.assertIn('optional android-emulator-perf "$PLAN_ANDROID" "$RES_ANDROID_PERF"', gate_job)
 
         flutter_action_blocks = re.findall(
             r"uses: subosito/flutter-action@[0-9a-f]{40}.*?(?=\n      - name:|\Z)",
             ci_yml,
             flags=re.DOTALL,
         )
-        self.assertEqual(len(flutter_action_blocks), 5)
+        self.assertEqual(len(flutter_action_blocks), 7)
         for block in flutter_action_blocks:
             self.assertIn("cache: true", block)
             self.assertNotIn("cache: false", block)
 
         prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
+        prune_script = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
         self.assertNotIn("is_legacy_flutter_sdk", prune_job)
+        self.assertNotIn("is_legacy_flutter_sdk", prune_script)
+        self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+        self.assertIn("bistre-lint-ast-bin-v", prune_script)
         self.assertIn("7.5 * 1024 * 1024 * 1024", prune_job)
+        self.assertIn("7.5 * 1024 * 1024 * 1024", prune_script)
         self.assertIn("7.50 GiB", prune_job)
         self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_job)
+        self.assertNotIn("2.2 * 1024 * 1024 * 1024", prune_script)
+
+    @staticmethod
+    def _extract_step_run_script(workflow_text: str, step_name: str) -> str:
+        marker = f"      - name: {step_name}\n"
+        block = workflow_text.split(marker, 1)[1]
+        run_marker = "        run: |\n"
+        idx = block.index(run_marker) + len(run_marker)
+        lines = []
+        for ln in block[idx:].splitlines():
+            if ln.startswith("          "):
+                lines.append(ln[10:])
+            elif ln == "":
+                lines.append("")
+            else:
+                break
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _parse_github_output(path: pathlib.Path) -> dict[str, str]:
+        parsed: dict[str, str] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                parsed[k] = v
+        return parsed
+
+    def test_ci_planner_scopes_non_main_workflow_dispatch_and_keeps_main_full(self) -> None:
+        ci_planner = self._load_planner()
+        self.assertTrue(ci_planner.should_plan_selectively("pull_request", ""))
+        self.assertTrue(
+            ci_planner.should_plan_selectively(
+                "workflow_dispatch", "refs/heads/chore/sync-linux-goldens-1234567"
+            )
+        )
+        self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", "refs/heads/main"))
+        self.assertFalse(ci_planner.should_plan_selectively("workflow_dispatch", ""))
+        self.assertFalse(ci_planner.should_plan_selectively("push", "refs/heads/feature"))
+
+        with tempfile.TemporaryDirectory() as td:
+            changed = pathlib.Path(td) / "changed.txt"
+            changed.write_text(
+                "apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png\n",
+                encoding="utf-8",
+            )
+            planner_path = REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"
+
+            non_main = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--ref",
+                    "refs/heads/chore/sync-linux-goldens-1234567",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            non_main_data = json.loads(non_main.stdout)
+            self.assertEqual(
+                non_main_data["plan"]["selected_jobs"],
+                ["guard-and-lint", "flutter-test-linux"],
+            )
+            self.assertEqual(non_main_data["outputs"]["flutter"], "true")
+            self.assertEqual(non_main_data["outputs"]["rust_linux"], "false")
+            self.assertEqual(non_main_data["outputs"]["android"], "false")
+
+            main_dispatch = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--ref",
+                    "refs/heads/main",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            main_data = json.loads(main_dispatch.stdout)
+            self.assertEqual(main_data["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+
+            omitted_ref = subprocess.run(
+                [
+                    sys.executable,
+                    str(planner_path),
+                    "--event",
+                    "workflow_dispatch",
+                    "--changed-file",
+                    str(changed),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(
+                json.loads(omitted_ref.stdout)["plan"]["selected_jobs"],
+                list(ci_planner.ALL_JOBS),
+            )
+
+    def test_ci_and_codeql_plan_steps_scope_non_main_workflow_dispatch_against_origin_main(
+        self,
+    ) -> None:
+        ci_planner = self._load_planner()
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        codeql_yml = (REPO_ROOT / ".github" / "workflows" / "codeql.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GITHUB_REF: ${{ github.ref }}", ci_yml)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", ci_yml)
+        self.assertIn("GITHUB_REF: ${{ github.ref }}", codeql_yml)
+        self.assertIn(
+            "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
+            codeql_yml,
+        )
+
+        ci_plan_script = self._extract_step_run_script(
+            ci_yml, "Plan affected jobs from changed paths"
+        )
+        codeql_plan_script = self._extract_step_run_script(
+            codeql_yml, "Select CodeQL languages from changed paths"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            repo = tmp / "repo"
+            repo.mkdir()
+            planner_dst = repo / "tools" / "bistre_guard" / "scripts" / "ci_planner.py"
+            planner_dst.parent.mkdir(parents=True)
+            planner_dst.write_bytes(
+                (REPO_ROOT / "tools" / "bistre_guard" / "scripts" / "ci_planner.py").read_bytes()
+            )
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+
+            def git(*args: str) -> str:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return res.stdout.strip()
+
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            git("add", ".")
+            git("commit", "-m", "init")
+            main_sha = git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", main_sha)
+
+            def run_plan(script: str, env_extra: dict[str, str]) -> dict[str, str]:
+                out_file = tmp / f"gh_out_{len(list(tmp.glob('gh_out_*')))}.txt"
+                out_file.write_text("", encoding="utf-8")
+                runner_tmp = tmp / "runner_tmp"
+                runner_tmp.mkdir(exist_ok=True)
+                env = {
+                    **os.environ,
+                    "GITHUB_OUTPUT": str(out_file),
+                    "RUNNER_TEMP": str(runner_tmp),
+                    "REPO": "baros4294/bistre",
+                    "GH_TOKEN": "",
+                    "BASE_SHA": "",
+                    **env_extra,
+                }
+                subprocess.run(
+                    ["bash", "-c", script],
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                return self._parse_github_output(out_file)
+
+            # 1. Non-main PNG-only golden-sync branch
+            git("checkout", "-b", "chore/sync-linux-goldens-1234567")
+            png = repo / "apps" / "bistre_app" / "test" / "goldens" / "linux" / "sample.png"
+            png.parent.mkdir(parents=True)
+            png.write_bytes(b"\x89PNG\r\n\x1a\n")
+            git("add", ".")
+            git("commit", "-m", "update golden")
+            golden_sha = git("rev-parse", "HEAD")
+
+            ci_golden = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(ci_golden["flutter"], "true")
+            self.assertEqual(ci_golden["rust_linux"], "false")
+            self.assertEqual(ci_golden["rust_windows"], "false")
+            self.assertEqual(ci_golden["desktop_linux"], "false")
+            self.assertEqual(ci_golden["desktop_windows"], "false")
+            self.assertEqual(ci_golden["android"], "false")
+            self.assertEqual(ci_golden["packaging"], "false")
+            self.assertEqual(ci_golden["security"], "false")
+
+            codeql_golden = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(codeql_golden["languages"], "[]")
+
+            # 2. Non-main Rust-only branch -> CodeQL selects only rust
+            git("checkout", "main")
+            git("checkout", "-b", "feat/rust-change")
+            rs = repo / "crates" / "bistre-core" / "src" / "sample.rs"
+            rs.parent.mkdir(parents=True)
+            rs.write_text("pub fn sample() {}\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "rust change")
+            rust_sha = git("rev-parse", "HEAD")
+
+            codeql_rust = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/rust-change",
+                    "HEAD_SHA": rust_sha,
+                },
+            )
+            self.assertEqual(codeql_rust["languages"], '["rust"]')
+
+            # 3. refs/heads/main dispatch -> full matrix for both CI and CodeQL
+            ci_main = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/main",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(ci_main["rust_linux"], "true")
+            self.assertEqual(ci_main["rust_windows"], "true")
+            self.assertEqual(ci_main["android"], "true")
+            plan_json = json.loads(
+                (tmp / "runner_tmp" / "bistre-ci" / "plan.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(plan_json["plan"]["selected_jobs"], list(ci_planner.ALL_JOBS))
+
+            codeql_main = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/main",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(codeql_main["languages"], '["rust","actions"]')
+
+            # 4. Empty diff on non-main dispatch -> fail closed to full matrix
+            ci_empty = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/no-diff",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(ci_empty["rust_windows"], "true")
+            self.assertEqual(ci_empty["android"], "true")
+
+            codeql_empty = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/feat/no-diff",
+                    "HEAD_SHA": main_sha,
+                },
+            )
+            self.assertEqual(codeql_empty["languages"], '["rust","actions"]')
+
+            # 5. Missing origin/main -> fail closed to full matrix
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            ci_no_base = run_plan(
+                ci_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(ci_no_base["rust_windows"], "true")
+            self.assertEqual(ci_no_base["android"], "true")
+
+            codeql_no_base = run_plan(
+                codeql_plan_script,
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "GITHUB_REF": "refs/heads/chore/sync-linux-goldens-1234567",
+                    "HEAD_SHA": golden_sha,
+                },
+            )
+            self.assertEqual(codeql_no_base["languages"], '["rust","actions"]')
 
 
 class ReleaseTagWorkflowTests(unittest.TestCase):
@@ -3678,6 +6105,249 @@ sys.exit(2)
         self.assertNotEqual(proc_exhausted.returncode, 0)
         exhausted_calls = [c for c in calls_exhausted if c[:2] == ["workflow", "run"]]
         self.assertEqual(len(exhausted_calls), 5)
+
+
+class PruneCachesTests(unittest.TestCase):
+    def test_family_for_matches_lowercase_and_legacy_flutter_sdk_keys(self) -> None:
+        self.assertEqual(
+            prune_caches.family_for(
+                "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7"
+            ),
+            "flutter-linux-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for(
+                "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7"
+            ),
+            "flutter-windows-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-macos-stable-3.50.1-arm64-deadbeef"),
+            "flutter-macos-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-Linux-stable-3.49.0-x64-deadbeef"),
+            "flutter-linux-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-Windows-stable-3.49.0-x64-deadbeef"),
+            "flutter-windows-stable",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-macOS-beta-3.50.1-arm64-deadbeef"),
+            "flutter-macos-beta",
+        )
+        self.assertEqual(
+            prune_caches.family_for("flutter-pub-Linux-abc123"),
+            "flutter-pub-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("v0-rust-rust-fortress-v2-12345678-89abcdef"),
+            "v0-rust-rust-fortress",
+        )
+        self.assertEqual(
+            prune_caches.family_for("setup-java-Linux-x64-gradle-abc123"),
+            "setup-java-Linux-x64-gradle",
+        )
+        self.assertEqual(
+            prune_caches.family_for("android-sdk-v3-Linux-abc123"),
+            "android-sdk-v3-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("bistre-lint-ast-bin-v1-Linux-abc123"),
+            "bistre-lint-ast-bin-Linux",
+        )
+        self.assertEqual(
+            prune_caches.family_for("noto-arabic-font-v1"),
+            "noto-arabic-font",
+        )
+        self.assertEqual(prune_caches.family_for("unclassified-custom-key"), "")
+
+    def test_flutter_sdk_dedup_groups_lowercase_and_legacy_keys(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        caches = [
+            {
+                "id": 101,
+                "ref": "refs/heads/main",
+                "key": "flutter-Linux-stable-3.49.0-x64-1111111111111111111111111111111111111111",
+                "size_in_bytes": 1_675_000_000,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 102,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_675_037_245,
+                "created_at": "2026-12-24T01:00:00Z",
+                "last_accessed_at": "2026-12-24T02:00:00Z",
+            },
+            {
+                "id": 201,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.49.0-x64-2222222222222222222222222222222222222222",
+                "size_in_bytes": 1_868_000_000,
+                "created_at": "2026-12-21T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 202,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_868_310_822,
+                "created_at": "2026-12-24T01:30:00Z",
+                "last_accessed_at": "2026-12-24T02:30:00Z",
+            },
+        ]
+        plan = prune_caches.plan_prune(caches, now=now)
+        self.assertEqual(plan["delete_ids"], [101, 201])
+        self.assertEqual(plan["deleted_count"], 2)
+        self.assertEqual(plan["total_after"], 1_675_037_245 + 1_868_310_822)
+
+    def test_two_stage_cap_eviction_evicts_pr_before_main_and_caps_main_only(self) -> None:
+        now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+        gib = 1024 * 1024 * 1024
+
+        # Main-only 13-entry inventory totaling 8,897,356,064 bytes (8.29 GiB), zero refs/pull/ caches.
+        main_inventory = [
+            ("flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7", 1_675_037_245, "2026-12-24T08:00:00Z"),
+            ("flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7", 1_868_310_822, "2026-12-24T07:00:00Z"),
+            ("v0-rust-rust-fortress-11111111-22222222", 1_100_000_000, "2026-12-24T06:00:00Z"),
+            ("v0-rust-flutter-desktop-linux-11111111-22222222", 950_000_000, "2026-12-24T05:00:00Z"),
+            ("v0-rust-flutter-desktop-windows-11111111-22222222", 900_000_000, "2026-12-24T04:00:00Z"),
+            ("v0-rust-android-arm64-11111111-22222222", 750_000_000, "2026-12-24T03:00:00Z"),
+            ("v0-rust-rust-ast-lint-11111111-22222222", 450_000_000, "2026-12-22T01:00:00Z"),
+            ("android-sdk-v3-Linux-aaa111", 400_000_000, "2026-12-21T01:00:00Z"),
+            ("setup-java-Linux-x64-gradle-aaa111", 320_000_000, "2026-12-24T02:00:00Z"),
+            ("flutter-pub-Linux-aaa111", 210_000_000, "2026-12-24T01:30:00Z"),
+            ("flutter-pub-Windows-aaa111", 190_000_000, "2026-12-24T01:00:00Z"),
+            ("noto-arabic-font-v1", 50_000_000, "2026-12-20T01:00:00Z"),
+            ("v0-rust-bench-stress-11111111-22222222", 34_007_997, "2026-12-24T00:30:00Z"),
+        ]
+        caches = [
+            {
+                "id": idx,
+                "ref": "refs/heads/main",
+                "key": key,
+                "size_in_bytes": size,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": accessed,
+            }
+            for idx, (key, size, accessed) in enumerate(main_inventory, start=1)
+        ]
+        self.assertEqual(sum(c["size_in_bytes"] for c in caches), 8_897_356_064)
+        for c in caches:
+            self.assertNotEqual(prune_caches.family_for(c["key"]), "", c["key"])
+
+        plan_main_only = prune_caches.plan_prune(caches, now=now)
+        self.assertLessEqual(plan_main_only["total_after"], prune_caches.CAP_BYTES)
+        # Oldest last_accessed_at on main: id 12 (Dec 20, 50 MB), id 8 (Dec 21, 400 MB), id 7 (Dec 22, 450 MB).
+        self.assertEqual(plan_main_only["delete_ids"], [7, 8, 12])
+
+        # Stage 1 evicts refs/pull/ before touching refs/heads/main.
+        mixed = [
+            {
+                "id": 1,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 4 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 2,
+                "ref": "refs/heads/main",
+                "key": "flutter-windows-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 3 * gib,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-23T00:00:00Z",
+            },
+            {
+                "id": 3,
+                "ref": "refs/pull/42/merge",
+                "key": "pr-cache-a",
+                "size_in_bytes": 1 * gib,
+                "created_at": "2026-12-23T00:00:00Z",
+                "last_accessed_at": "2026-12-23T12:00:00Z",
+            },
+        ]
+        plan_pr_first = prune_caches.plan_prune(mixed, now=now)
+        self.assertEqual(plan_pr_first["delete_ids"], [3])
+        self.assertLessEqual(plan_pr_first["total_after"], prune_caches.CAP_BYTES)
+
+    def test_prune_caches_cli_and_ci_workflow_contract(self) -> None:
+        sample = [
+            {
+                "id": 10,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.49.0-x64-0000000000000000000000000000000000000000",
+                "size_in_bytes": 1_500_000_000,
+                "created_at": "2026-12-20T00:00:00Z",
+                "last_accessed_at": "2026-12-20T00:00:00Z",
+            },
+            {
+                "id": 11,
+                "ref": "refs/heads/main",
+                "key": "flutter-linux-stable-3.50.1-x64-ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+                "size_in_bytes": 1_675_037_245,
+                "created_at": "2026-12-24T00:00:00Z",
+                "last_accessed_at": "2026-12-24T01:00:00Z",
+            },
+        ]
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "prune_caches.py")],
+            env={**os.environ, "CACHES_JSON": json.dumps(sample) + "\n"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        plan = json.loads(proc.stdout)
+        self.assertEqual(plan["delete_ids"], [10])
+        self.assertEqual(plan["deleted_count"], 1)
+        self.assertEqual(plan["total_after"], 1_675_037_245)
+
+        ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        prune_job = ci_yml.split("  prune-caches:\n", 1)[1].split("\n  trigger-release-tag:\n", 1)[0]
+        self.assertIn("actions: write", prune_job)
+        self.assertIn("contents: read", prune_job)
+        self.assertIn("persist-credentials: false", prune_job)
+        self.assertIn("sparse-checkout: .github/scripts", prune_job)
+        self.assertIn("python3 .github/scripts/prune_caches.py", prune_job)
+
+
+class TestWorkflowRunBlockSize(unittest.TestCase):
+    def test_workflow_run_blocks_stay_below_actionlint_pipe_limit(self) -> None:
+        # actionlint writes inline `run:` blocks (plus a short header) to shellcheck's
+        # stdin pipe; exceeding Linux's 65,536-byte pipe buffer deadlocks actionlint
+        # when shellcheck is present. Keep 1 KiB of headroom below 64 KiB.
+        max_bytes = 64512
+        workflows_dir = REPO_ROOT / ".github" / "workflows"
+        for wf_path in sorted(workflows_dir.glob("*.yml")):
+            lines = wf_path.read_text(encoding="utf-8").splitlines()
+            i = 0
+            while i < len(lines):
+                stripped = lines[i].lstrip()
+                if stripped.startswith("run: |") or stripped.startswith("run: >"):
+                    indent = len(lines[i]) - len(stripped)
+                    start_line = i + 1
+                    body_lines: list[str] = []
+                    i += 1
+                    while i < len(lines):
+                        line = lines[i]
+                        if line.strip() == "" or (len(line) - len(line.lstrip())) > indent:
+                            body_lines.append(line[indent + 2 :] if len(line) >= indent + 2 else "")
+                            i += 1
+                        else:
+                            break
+                    size = len(("\n".join(body_lines) + "\n").encode("utf-8"))
+                    self.assertLess(
+                        size,
+                        max_bytes,
+                        f"{wf_path.name}:{start_line} run block is {size} bytes (>= {max_bytes} B Linux pipe buffer limit for actionlint+shellcheck)",
+                    )
+                else:
+                    i += 1
 
 
 if __name__ == "__main__":

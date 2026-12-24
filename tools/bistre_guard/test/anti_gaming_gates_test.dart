@@ -250,8 +250,9 @@ Run `just guard` and `just phantom-recipe`.
   Map<String, dynamic> runCiPlanner(
     Directory tmp,
     String event,
-    List<String> paths,
-  ) {
+    List<String> paths, {
+    String? ref,
+  }) {
     final repoRoot = File('../../AGENTS.md').existsSync()
         ? Directory('../..')
         : Directory('.');
@@ -263,6 +264,7 @@ Run `just guard` and `just phantom-recipe`.
         'tools/bistre_guard/scripts/ci_planner.py',
         '--event',
         event,
+        if (ref != null) ...<String>['--ref', ref],
         '--changed-file',
         changed.path,
       ],
@@ -478,6 +480,54 @@ Run `just guard` and `just phantom-recipe`.
     expect(
       (windowsEdit['plan'] as Map<String, dynamic>)['selected_jobs'],
       <String>['guard-and-lint', 'flutter-desktop-windows'],
+    );
+  });
+
+  test('ci_planner.py scopes non-main workflow_dispatch to branch diffs and keeps main full', () {
+    final tmp = Directory.systemTemp.createTempSync('bistre_planner_dispatch_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final goldenOnly = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ], ref: 'refs/heads/chore/sync-linux-goldens-1234567');
+    expect(
+      (goldenOnly['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>['guard-and-lint', 'flutter-test-linux'],
+    );
+    final goldenOut = goldenOnly['outputs'] as Map<String, dynamic>;
+    expect(goldenOut['flutter'], 'true');
+    expect(goldenOut['rust_linux'], 'false');
+    expect(goldenOut['rust_windows'], 'false');
+    expect(goldenOut['desktop_linux'], 'false');
+    expect(goldenOut['desktop_windows'], 'false');
+    expect(goldenOut['android'], 'false');
+    expect(goldenOut['packaging'], 'false');
+
+    final mainDispatch = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ], ref: 'refs/heads/main');
+    expect(
+      (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
+      <String>[
+        'guard-and-lint',
+        'workflow-security',
+        'packaging-validate',
+        'rust-linux',
+        'rust-windows',
+        'ffi-roundtrip',
+        'flutter-test-linux',
+        'flutter-desktop-linux',
+        'flutter-desktop-windows',
+        'android-arm64-16kb',
+      ],
+    );
+
+    final omittedRef = runCiPlanner(tmp, 'workflow_dispatch', <String>[
+      'apps/bistre_app/test/goldens/linux/matrix-chat-day-desktop-100-en.png',
+    ]);
+    expect(
+      (omittedRef['plan'] as Map<String, dynamic>)['selected_jobs'],
+      (mainDispatch['plan'] as Map<String, dynamic>)['selected_jobs'],
     );
   });
 }
