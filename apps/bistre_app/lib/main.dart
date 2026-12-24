@@ -52,12 +52,12 @@ Future<(Directory, bool)> resolveBistreDataDir() async {
     if (repoRoot != null) {
       return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
     }
-    if (localAppData.isNotEmpty) {
-      return ensure(Directory('$localAppData\\Bistre-Dev'), true);
-    }
   }
   if (localAppData.isNotEmpty) {
-    return ensure(Directory('$localAppData\\Bistre'), false);
+    return ensure(
+      Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
+      kDebugMode,
+    );
   }
   final supportDir = await getApplicationSupportDirectory();
   return ensure(Directory('${supportDir.path}/bistre_data'), kDebugMode);
