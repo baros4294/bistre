@@ -119,3 +119,70 @@ pub struct ContinuationSegment {
     #[serde(default)]
     pub created_at_ms: i64,
 }
+
+/// Injectable time source for deterministic run execution.
+pub trait RuntimeClock: Send + Sync {
+    fn now_unix_ms(&self) -> i64;
+    fn advance_ms(&self, _delta_ms: i64) -> bool {
+        false
+    }
+}
+
+/// Deterministic manual clock with zero wall-clock drift.
+#[derive(Debug)]
+pub struct ManualClock {
+    now_ms: std::sync::atomic::AtomicI64,
+}
+
+impl ManualClock {
+    #[must_use]
+    pub const fn new(initial_unix_ms: i64) -> Self {
+        Self {
+            now_ms: std::sync::atomic::AtomicI64::new(initial_unix_ms),
+        }
+    }
+}
+
+impl RuntimeClock for ManualClock {
+    fn now_unix_ms(&self) -> i64 {
+        self.now_ms.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn advance_ms(&self, delta_ms: i64) -> bool {
+        let _prev = self
+            .now_ms
+            .fetch_add(delta_ms, std::sync::atomic::Ordering::SeqCst);
+        true
+    }
+}
+
+/// Captured request metadata passed to an injected replay stream transport.
+#[derive(Debug, Clone)]
+pub struct ProviderStreamRequest {
+    pub is_subagent: bool,
+    pub run_id: String,
+    pub thread_id: String,
+    pub request_id: String,
+    pub provider_id: String,
+    pub dialect: ProviderDialect,
+    pub model: String,
+    pub system_prompt: String,
+    pub history: Vec<crate::NodeRecord>,
+    pub continuation_tier: Option<String>,
+    pub continuation_token: Option<String>,
+    pub previous_server_id: Option<String>,
+}
+
+/// Canonical label for a planned [`super::ContinuationTier`] recorded on replay requests.
+#[must_use]
+pub const fn continuation_tier_label(tier: &super::ContinuationTier) -> &'static str {
+    match tier {
+        super::ContinuationTier::Tier0TransportResume { .. } => "tier0_transport_resume",
+        super::ContinuationTier::GeminiContinuationToken { .. } => "gemini_continuation_token",
+        super::ContinuationTier::Tier1AServerChain { .. } => "tier1a_server_chain",
+        super::ContinuationTier::Tier1BCStatelessReplay { .. } => "tier1bc_stateless_replay",
+        super::ContinuationTier::Tier1DCleanRetry => "tier1d_clean_retry",
+        super::ContinuationTier::Tier1DUnsignedCarryover { .. } => "tier1d_unsigned_carryover",
+        super::ContinuationTier::Stop => "stop",
+    }
+}

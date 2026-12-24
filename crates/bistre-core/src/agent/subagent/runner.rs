@@ -115,7 +115,7 @@ impl Helper<'_> {
             role,
             content,
             meta.map(|m| m.to_string()),
-            crate::engine_runs::utc_now_unix_ms(),
+            self.services.now_unix_ms(),
         )
     }
 

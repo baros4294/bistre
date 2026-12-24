@@ -86,6 +86,22 @@ pub(crate) struct StreamServices {
     pub(crate) subagent_scheduler: crate::agent::subagent::AdaptiveScheduler,
     /// Parent-scoped negative-cache registry for workspace environment probes.
     pub(crate) workspace_env: crate::agent::subagent::WorkspaceEnvRegistry,
+    /// Optional deterministic clock seam (`None` in production builds).
+    pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
+    /// Optional scripted provider stream transport seam (`None` in production builds).
+    pub(crate) stream_transport: Option<Arc<dyn crate::run_machine::ProviderStreamTransport>>,
+}
+
+impl StreamServices {
+    pub(crate) fn now_unix_ms(&self) -> i64 {
+        self.clock
+            .as_ref()
+            .map_or_else(utc_now_unix_ms, |c| c.now_unix_ms())
+    }
+
+    pub(crate) fn advance_replay_clock(&self, delta_ms: i64) -> bool {
+        self.clock.as_ref().is_some_and(|c| c.advance_ms(delta_ms))
+    }
 }
 
 /// Chat ids allowed one run of unpriced requests (`allow_unpriced_once`); cleared when the run ends.
