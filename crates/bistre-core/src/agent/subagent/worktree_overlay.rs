@@ -68,6 +68,12 @@ pub(super) fn parse_git_status_porcelain_z(stdout: &[u8]) -> GitDirtyPaths {
     dirty
 }
 
+fn is_pruned_dir(name: &std::ffi::OsStr) -> bool {
+    PRUNED_OVERLAY_DIRS
+        .split_ascii_whitespace()
+        .any(|d| d == name.to_string_lossy().as_ref())
+}
+
 fn is_allowed_overlay_path(src_root: Option<&Path>, rel: &Path) -> bool {
     let mut normal_count = 0_usize;
     let mut cur = src_root.map(Path::to_path_buf);
@@ -75,10 +81,7 @@ fn is_allowed_overlay_path(src_root: Option<&Path>, rel: &Path) -> bool {
         match comp {
             Component::Normal(part) => {
                 normal_count = normal_count.saturating_add(1);
-                if PRUNED_OVERLAY_DIRS
-                    .split_ascii_whitespace()
-                    .any(|d| d == part.to_string_lossy().as_ref())
-                {
+                if is_pruned_dir(part) {
                     return false;
                 }
                 if let Some(path) = cur.as_mut() {
@@ -174,10 +177,7 @@ pub(crate) fn overlay_dirty_tree(
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if PRUNED_OVERLAY_DIRS
-            .split_ascii_whitespace()
-            .any(|d| d == name.to_string_lossy().as_ref())
-        {
+        if is_pruned_dir(&name) {
             continue;
         }
         let from = entry.path();

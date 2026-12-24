@@ -17,12 +17,12 @@ use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 
 use crate::agent::delegate::{HelperConfig, HelperContext, HelperRunOutcome};
-use crate::agent::subagent::journal::{
-    journal_subagent_tool_finish, journal_subagent_tool_start, new_subagent_machine,
-    step_subagent_stream_completed, step_subagent_tool_batch,
-};
+use crate::agent::subagent::journal::{journal_subagent_tool_finish, journal_subagent_tool_start};
 use crate::agent::subagent::runtime::persist_run_state;
-use crate::engine::run_machine::{AgentRunMachine, RunEvent};
+use crate::engine::run_machine::{
+    AgentRunMachine, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
+    ToolBatchResult,
+};
 use crate::{
     agent_tools::ActiveToolCatalog,
     compaction::{compact_subagent_history_summary, format_subagent_task_prompt},
@@ -206,7 +206,7 @@ impl Helper<'_> {
         }
     }
 
-    fn is_cancelled(&self, stop_scope: &ChildStopScope<'_>) -> bool {
+    pub(crate) fn is_cancelled(&self, stop_scope: &ChildStopScope<'_>) -> bool {
         self.ctx.cancel_flag.load(Ordering::SeqCst) || stop_scope.stop.load(Ordering::SeqCst)
     }
 
@@ -321,11 +321,14 @@ impl Helper<'_> {
         );
         let max_steps = self.cfg.max_steps.max(start_step.saturating_add(1));
         let deadline = Instant::now() + self.cfg.deadline.unwrap_or(HELPER_WALL_CLOCK_DEADLINE);
-        let mut machine = new_subagent_machine(
-            stop_scope.scope.to_owned(),
-            self.thread_id.to_owned(),
+        let mut machine = RunMachineState::new(RunMachineConfig {
+            run_id: stop_scope.scope.to_owned(),
+            thread_id: self.thread_id.to_owned(),
+            kind: RunKind::Subagent,
             max_steps,
-        );
+            max_transport_retries: 0,
+            max_consecutive_tool_failures: 3,
+        });
 
         for step in start_step..max_steps {
             if self.is_cancelled(stop_scope) {
@@ -347,15 +350,16 @@ impl Helper<'_> {
                 .stream_one_step(&step_env, stop_scope, history, sb, total_cost)
                 .await?;
             let is_stopped = res.cancelled || self.is_cancelled(stop_scope);
-            let calls = res.tool_calls.clone();
-            machine = step_subagent_stream_completed(
-                machine,
-                stop_scope.scope,
-                step,
-                calls,
-                is_stopped,
-                step_cost,
-            );
+            let hop = StreamHopResult {
+                assistant_node_id: Some(format!("{}:asst:{step}", stop_scope.scope)),
+                pending_tool_calls: res.tool_calls.clone(),
+                paused_turn: false,
+                cancelled: is_stopped,
+                cost_delta: step_cost,
+                incomplete_reason: None,
+                continuation_plan: None,
+            };
+            machine = AgentRunMachine::step(machine, RunEvent::StreamCompleted(hop)).0;
             if is_stopped {
                 self.persist_reconciled_stop(history, None, next);
                 return Err(cancelled());
@@ -369,12 +373,13 @@ impl Helper<'_> {
             let (stopped, any_ok, all_failed) = self
                 .append_tool_results(history, res.tool_calls, next, stop_scope)
                 .await;
-            machine = step_subagent_tool_batch(
-                machine,
-                any_ok,
+            let batch = ToolBatchResult {
+                any_succeeded: any_ok,
                 all_failed,
-                stopped || self.is_cancelled(stop_scope),
-            );
+                cancelled: stopped || self.is_cancelled(stop_scope),
+                waiting_for_user: false,
+            };
+            machine = AgentRunMachine::step(machine, RunEvent::ToolBatchCompleted(batch)).0;
             if stopped {
                 self.persist_reconciled_stop(history, Some(""), next);
                 return Err(cancelled());

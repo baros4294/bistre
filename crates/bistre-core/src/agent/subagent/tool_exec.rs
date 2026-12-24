@@ -69,11 +69,6 @@ impl Helper<'_> {
         stop_scope: &ChildStopScope<'_>,
         remaining: Duration,
     ) -> BistreResult<crate::wire_stream::StreamOutcome> {
-        let (pc, cc, comb) = (
-            Arc::clone(self.ctx.cancel_flag),
-            Arc::clone(stop_scope.stop),
-            Arc::clone(&stop_scope.combined),
-        );
         let stop_notified = stop_scope.notify.notified();
         tokio::pin!(stop_notified);
         let stream_fut = crate::providers::stream_completion_with_options(
@@ -90,11 +85,11 @@ impl Helper<'_> {
             |_| {},
             |_| {},
         );
-        let poll = async move {
-            while !pc.load(Ordering::SeqCst) && !cc.load(Ordering::SeqCst) {
+        let poll = async {
+            while !self.is_cancelled(stop_scope) {
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
-            comb.store(true, Ordering::SeqCst);
+            stop_scope.combined.store(true, Ordering::SeqCst);
         };
         tokio::select! {
             res = stream_fut => res,

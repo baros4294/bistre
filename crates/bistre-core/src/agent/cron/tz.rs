@@ -1,6 +1,6 @@
 //! Pure-Rust timezone, DST transition, and Gregorian calendar helpers for cron scheduling (`D4-7`).
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 
 use crate::platform::civil_date::{civil_from_days, days_from_civil};
 
@@ -51,7 +51,9 @@ impl CronTimezone {
         }
         lookup_iana_dst(&lower)
             .or_else(|| lookup_iana_fixed(&lower))
-            .ok_or_else(|| crate::tool_spill::err_invalid("unknown_timezone"))
+            .ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "unknown_timezone")
+            })
     }
 
     fn dst_bounds_utc_minutes(
@@ -205,38 +207,57 @@ fn parse_u32_opt(raw: &str) -> Option<u32> {
 }
 
 fn lookup_iana_dst(lower: &str) -> Option<CronTimezone> {
-    const DST: &str = "america/new_york=-300,u america/toronto=-300,u us/eastern=-300,u america/chicago=-360,u america/winnipeg=-360,u us/central=-360,u america/denver=-420,u america/edmonton=-420,u us/mountain=-420,u america/los_angeles=-480,u america/vancouver=-480,u us/pacific=-480,u america/anchorage=-540,u america/halifax=-240,u america/st_johns=-210,u europe/london=0,e europe/dublin=0,e europe/lisbon=0,e europe/paris=60,e europe/berlin=60,e europe/rome=60,e europe/madrid=60,e europe/amsterdam=60,e europe/brussels=60,e europe/vienna=60,e europe/zurich=60,e europe/stockholm=60,e europe/warsaw=60,e europe/prague=60,e europe/budapest=60,e europe/oslo=60,e europe/copenhagen=60,e europe/athens=120,e europe/helsinki=120,e europe/bucharest=120,e europe/sofia=120,e europe/kyiv=120,e europe/kiev=120,e australia/sydney=600,a australia/melbourne=600,a australia/hobart=600,a australia/adelaide=570,a pacific/auckland=720,n";
-    let (_, spec) = DST
-        .split_ascii_whitespace()
-        .find_map(|e| e.split_once('=').filter(|(k, _)| *k == lower))?;
-    let (off, tag) = spec.split_once(',')?;
-    let Ok(std_offset_min) = off.parse::<i32>() else {
-        return None;
-    };
-    let rule = match tag {
-        "u" => DstRule::UsCanada,
-        "e" => DstRule::EuropeUtc,
-        "a" => DstRule::Australia,
-        "n" => DstRule::NewZealand,
+    use CronTimezone::Dst;
+    use DstRule::{Australia, EuropeUtc, NewZealand, UsCanada};
+    let (std_offset_min, dst_offset_min, rule) = match lower {
+        "america/new_york" | "america/toronto" | "us/eastern" => (-300, -240, UsCanada),
+        "america/chicago" | "america/winnipeg" | "us/central" => (-360, -300, UsCanada),
+        "america/denver" | "america/edmonton" | "us/mountain" => (-420, -360, UsCanada),
+        "america/los_angeles" | "america/vancouver" | "us/pacific" => (-480, -420, UsCanada),
+        "america/anchorage" => (-540, -480, UsCanada),
+        "america/halifax" => (-240, -180, UsCanada),
+        "america/st_johns" => (-210, -150, UsCanada),
+        "europe/london" | "europe/dublin" | "europe/lisbon" => (0, 60, EuropeUtc),
+        "europe/paris" | "europe/berlin" | "europe/rome" | "europe/madrid" | "europe/amsterdam"
+        | "europe/brussels" | "europe/vienna" | "europe/zurich" | "europe/stockholm"
+        | "europe/warsaw" | "europe/prague" | "europe/budapest" | "europe/oslo"
+        | "europe/copenhagen" => (60, 120, EuropeUtc),
+        "europe/athens" | "europe/helsinki" | "europe/bucharest" | "europe/sofia"
+        | "europe/kyiv" | "europe/kiev" => (120, 180, EuropeUtc),
+        "australia/sydney" | "australia/melbourne" | "australia/hobart" => (600, 660, Australia),
+        "australia/adelaide" => (570, 630, Australia),
+        "pacific/auckland" => (720, 780, NewZealand),
         _ => return None,
     };
-    Some(CronTimezone::Dst {
+    Some(Dst {
         std_offset_min,
-        dst_offset_min: std_offset_min + 60,
+        dst_offset_min,
         rule,
     })
 }
 
 fn lookup_iana_fixed(lower: &str) -> Option<CronTimezone> {
-    const FIXED: &str = "pacific/honolulu=-600 america/phoenix=-420 america/mexico_city=-360 america/bogota=-300 america/lima=-300 america/sao_paulo=-180 america/argentina/buenos_aires=-180 africa/lagos=60 africa/johannesburg=120 europe/moscow=180 europe/istanbul=180 asia/riyadh=180 africa/nairobi=180 asia/dubai=240 asia/karachi=300 asia/kolkata=330 asia/calcutta=330 asia/bangkok=420 asia/jakarta=420 asia/ho_chi_minh=420 asia/shanghai=480 asia/hong_kong=480 asia/singapore=480 asia/taipei=480 asia/manila=480 australia/perth=480 asia/tokyo=540 asia/seoul=540 australia/darwin=570 australia/brisbane=600";
-    FIXED
-        .split_ascii_whitespace()
-        .find_map(|e| e.split_once('=').filter(|(k, _)| *k == lower))
-        .and_then(|(_, v)| match v.parse::<i32>() {
-            Ok(min) => Some(min),
-            Err(_) => None,
-        })
-        .map(CronTimezone::FixedOffsetMinutes)
+    let mins = match lower {
+        "pacific/honolulu" => -600,
+        "america/phoenix" => -420,
+        "america/mexico_city" => -360,
+        "america/bogota" | "america/lima" => -300,
+        "america/sao_paulo" | "america/argentina/buenos_aires" => -180,
+        "africa/lagos" => 60,
+        "africa/johannesburg" => 120,
+        "europe/moscow" | "europe/istanbul" | "asia/riyadh" | "africa/nairobi" => 180,
+        "asia/dubai" => 240,
+        "asia/karachi" => 300,
+        "asia/kolkata" | "asia/calcutta" => 330,
+        "asia/bangkok" | "asia/jakarta" | "asia/ho_chi_minh" => 420,
+        "asia/shanghai" | "asia/hong_kong" | "asia/singapore" | "asia/taipei" | "asia/manila"
+        | "australia/perth" => 480,
+        "asia/tokyo" | "asia/seoul" => 540,
+        "australia/darwin" => 570,
+        "australia/brisbane" => 600,
+        _ => return None,
+    };
+    Some(CronTimezone::FixedOffsetMinutes(mins))
 }
 
 fn nth_weekday_of_month(year: i64, month: u32, target_wd: i64, n: i64) -> i64 {

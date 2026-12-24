@@ -8,10 +8,6 @@ use bistre_storage::{AgentRunUpdate, StorageHandle, ToolIntentState};
 use tokio::sync::broadcast;
 
 use crate::agent::subagent::runtime::persist_run_state;
-use crate::engine::run_machine::{
-    AgentRunMachine, RunEvent, RunKind, RunMachineConfig, RunMachineState, StreamHopResult,
-    ToolBatchResult,
-};
 use crate::events::note_write;
 use crate::replay_policy::StoredToolCall;
 use crate::subagents::cap_subagent_summary;
@@ -80,62 +76,6 @@ pub(crate) fn finish_helper_run_record(
         persist_run_state(storage, events_tx, id, patch, "finalize_helper_run");
     }
     (bg, summary)
-}
-
-pub(crate) fn new_subagent_machine(
-    run_id: String,
-    thread_id: String,
-    max_steps: u32,
-) -> RunMachineState {
-    RunMachineState::new(RunMachineConfig {
-        run_id,
-        thread_id,
-        kind: RunKind::Subagent,
-        max_steps,
-        max_transport_retries: 0,
-        max_consecutive_tool_failures: 3,
-    })
-}
-
-pub(crate) fn step_subagent_stream_completed(
-    machine: RunMachineState,
-    scope: &str,
-    step: u32,
-    pending_tool_calls: Vec<StoredToolCall>,
-    cancelled: bool,
-    cost_delta: MoneyMicros,
-) -> RunMachineState {
-    AgentRunMachine::step(
-        machine,
-        RunEvent::StreamCompleted(StreamHopResult {
-            assistant_node_id: Some(format!("{scope}:asst:{step}")),
-            pending_tool_calls,
-            paused_turn: false,
-            cancelled,
-            cost_delta,
-            incomplete_reason: None,
-            continuation_plan: None,
-        }),
-    )
-    .0
-}
-
-pub(crate) fn step_subagent_tool_batch(
-    machine: RunMachineState,
-    any_succeeded: bool,
-    all_failed: bool,
-    cancelled: bool,
-) -> RunMachineState {
-    AgentRunMachine::step(
-        machine,
-        RunEvent::ToolBatchCompleted(ToolBatchResult {
-            any_succeeded,
-            all_failed,
-            cancelled,
-            waiting_for_user: false,
-        }),
-    )
-    .0
 }
 
 pub(crate) fn journal_subagent_tool_start(

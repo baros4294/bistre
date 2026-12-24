@@ -30,8 +30,17 @@ const MAX_MCP_MEDIA_B64_BYTES: usize = (MAX_MCP_MEDIA_BLOB_BYTES / 3 + 2) * 4;
 
 /// JSON Schema keywords kept verbatim (when value shape is valid) across `OpenAI`, Anthropic, and
 /// Google Gemini function-calling dialects.
-const ALLOWED_SCALAR_KEYWORDS: &str =
-    "description format pattern minimum maximum minLength maxLength minItems maxItems";
+const ALLOWED_SCALAR_KEYWORDS: &[&str] = &[
+    "description",
+    "format",
+    "pattern",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+];
 
 struct SchemaBudget {
     nodes_left: usize,
@@ -106,7 +115,7 @@ fn copy_scalar_keywords(node: &Map<String, Value>, out: &mut Map<String, Value>)
     if let Some(ty) = node.get("type").and_then(normalize_schema_type) {
         out.insert("type".to_owned(), Value::String(ty));
     }
-    for key in ALLOWED_SCALAR_KEYWORDS.split_ascii_whitespace() {
+    for &key in ALLOWED_SCALAR_KEYWORDS {
         if let Some(val) = node.get(key)
             && (val.is_string() || val.is_number() || val.is_boolean())
         {

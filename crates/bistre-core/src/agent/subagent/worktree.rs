@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 
@@ -77,9 +77,7 @@ pub(crate) fn git_cmd(git_exe: &Path, repo: &Path) -> tokio::process::Command {
     cmd
 }
 
-pub(super) fn wt_err(detail: &str) -> BistreError {
-    crate::tool_spill::err_internal(detail)
-}
+pub(super) use crate::tool_spill::err_internal as wt_err;
 
 fn prepare_worktree_parent_sync(src_c: &Path, parent_c: &Path) -> BistreResult<bool> {
     if !std::fs::symlink_metadata(src_c).is_ok_and(|m| m.is_dir()) {
@@ -169,19 +167,10 @@ async fn run_git_stdout(
 }
 
 async fn commit_overlay_base(git_exe: &Path, worktree: &Path) -> BistreResult<String> {
-    const COMMIT_ARGS: &[&str] = &[
-        "-c",
-        "user.name=bistre-subagent",
-        "-c",
-        "user.email=subagent@bistre.local",
-        "commit",
-        "--allow-empty",
-        "--no-verify",
-        "-m",
-        "bistre-overlay-base",
-    ];
+    const COMMIT_ARGS: &str = "-c user.name=bistre-subagent -c user.email=subagent@bistre.local commit --allow-empty --no-verify -m bistre-overlay-base";
+    let commit_args: Vec<&str> = COMMIT_ARGS.split_ascii_whitespace().collect();
     run_git_best_effort(git_exe, worktree, &["add", "-A"], "overlay_add").await;
-    run_git_best_effort(git_exe, worktree, COMMIT_ARGS, "overlay_commit").await;
+    run_git_best_effort(git_exe, worktree, &commit_args, "overlay_commit").await;
     let sha = run_git_stdout(
         git_exe,
         worktree,
