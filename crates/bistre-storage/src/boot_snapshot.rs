@@ -9,7 +9,7 @@ use rusqlite::Connection;
 
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::map_sqlite_err;
-use crate::harness::list_pending_steering_on;
+use crate::schema_v23::pending_steering_on;
 use crate::thread_queries::{list_checkpoints_metadata_on, list_nodes_window_on, list_threads_on};
 use crate::wallet_repo::thread_spend_micros_on;
 use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
@@ -74,7 +74,7 @@ fn load_boot_snapshot_in_tx(
         if snap.active_has_earlier_nodes {
             snap.active_thread_spend_micros = Some(thread_spend_micros_on(conn, tid)?.as_micros());
         }
-        snap.active_pending_steering = list_pending_steering_on(conn, tid)?;
+        snap.active_pending_steering = pending_steering_on(conn, tid, None)?;
         snap.active_context_start_pin =
             get_kv_meta_on(conn, &format!("thread_context_start:{tid}"))?;
         snap.active_checkpoints =

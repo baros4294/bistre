@@ -58,15 +58,16 @@ mod subagent;
 mod sync;
 mod text_utils;
 pub use queries::{
-    BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, ThreadNodeSummary, TreeOutlineNode,
-    UI_HIDDEN_META_KEYS, UnreadDoneEntry, project_node_meta_single_pass, ui_node_meta,
+    BootSnapshot, CheckpointMetadata, ProjectedNodeMeta, SteeringLane, SteeringMessage,
+    ThreadNodeSummary, TreeOutlineNode, UI_HIDDEN_META_KEYS, UnreadDoneEntry,
+    project_node_meta_single_pass, ui_node_meta,
 };
 pub use records::{
     AgentRunRecord, AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
     MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, SteeringMessage,
-    StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
-    ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, StorageFileEntry,
+    StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary,
+    ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
 };
 pub use rewind::{
     RewindExecutionResult, RewindFileAction, RewindFilePreview, RewindMode, RewindPreview,

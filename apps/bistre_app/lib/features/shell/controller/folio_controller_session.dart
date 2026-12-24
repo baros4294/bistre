@@ -67,7 +67,12 @@ mixin FolioSessionMixin on FolioControllerBase {
       case RunStateChangedEvent() || PowerStatusChangedEvent():
         unawaited(refreshRunsAndPower());
       case SteeringQueueChangedEvent():
-        unawaited(_refreshPendingSteering(event.threadId));
+        unawaited(
+          nonFatalVoid(
+            'steering_refresh',
+            () => reloadSteering(event.threadId),
+          ),
+        );
       case NodeCommittedEvent():
         onStepCommitted(event.node);
         threadStore.bumpThreadRevision(event.node.threadId);
@@ -265,45 +270,6 @@ mixin FolioSessionMixin on FolioControllerBase {
         session.powerStatus = power;
         notify(StoreMask.session);
       });
-
-  Future<void> _refreshPendingSteering(String threadId) => nonFatalVoid(
-    'steering_refresh',
-    () => _reloadPendingSteering(threadId, onlyIfActive: true),
-  );
-
-  Future<bool> _reloadPendingSteering(
-    String tid, {
-    L10nKey? toast,
-    bool onlyIfActive = false,
-  }) async {
-    final list = await gateway.listPendingSteering(tid);
-    if (session.disposed) return false;
-    session.setPendingSteeringFor(tid, list);
-    if (toast != null) showToast(toast);
-    if (!onlyIfActive || threadStore.activeThread?.id == tid) {
-      notify(StoreMask.sessionComposer);
-    }
-    return true;
-  }
-
-  Future<bool> enqueueSteeringMessage(String rawText) async {
-    final clean = rawText.trim();
-    final tid = threadStore.activeThread?.id;
-    if (clean.isEmpty || tid == null) return false;
-    return guardOr(false, () async {
-      await gateway.enqueueSteering(threadId: tid, content: clean);
-      return _reloadPendingSteering(tid, toast: L10nKey.toastSteeringQueued);
-    }, threadId: tid);
-  }
-
-  Future<void> removeSteeringMessage(String steeringId) async {
-    final tid = threadStore.activeThread?.id;
-    if (tid == null) return;
-    await guardBool(() async {
-      await gateway.deleteSteering(steeringId);
-      await _reloadPendingSteering(tid);
-    }, threadId: tid);
-  }
 
   Future<void> resolveIndeterminateRun(
     String runId, {

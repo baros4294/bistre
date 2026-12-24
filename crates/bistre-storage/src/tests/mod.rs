@@ -10,6 +10,7 @@ mod restore_tests;
 mod schema_v19_tests;
 mod schema_v20_tests;
 mod schema_v21_tests;
+mod schema_v23_tests;
 mod search_filter_tests;
 mod storage_invariants_tests;
 mod thread_batch_tests;
