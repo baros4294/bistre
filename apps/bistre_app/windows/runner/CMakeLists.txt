@@ -9,6 +9,8 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "computer_use.cpp"
   "flutter_window.cpp"
+  "host_audio.cpp"
+  "host_audio_channel.cpp"
   "host_clipboard.cpp"
   "host_dialogs.cpp"
   "host_drop.cpp"
@@ -52,3 +54,16 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Native WASAPI audio unit & COM verification binary (built and run in Windows CI).
+add_executable(bistre_host_audio_test EXCLUDE_FROM_ALL
+  "host_audio.cpp"
+  "host_audio_test.cpp"
+)
+apply_standard_settings(bistre_host_audio_test)
+target_compile_definitions(bistre_host_audio_test PRIVATE "NOMINMAX")
+target_link_libraries(bistre_host_audio_test PRIVATE "ole32.lib")
+if(MSVC)
+  target_link_options(bistre_host_audio_test PRIVATE "/DEPENDENTLOADFLAG:0x0A00")
+endif()
+target_include_directories(bistre_host_audio_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

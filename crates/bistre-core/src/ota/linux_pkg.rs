@@ -217,137 +217,50 @@ pub(crate) fn package_command_for(
     Some(args)
 }
 
-/// POSIX shell helper waiting for old app/daemon PIDs (sending `SIGTERM` after 5 s grace so
-/// `bistre-daemon` drains IPC and SQLite WAL cleanly), then atomically swapping `$APPIMAGE`
-/// with `$APPIMAGE.bak` preservation and automatic rollback if launching the new image fails.
-#[cfg(any(not(any(windows, target_os = "android")), test))]
-const APPIMAGE_HANDOVER_SCRIPT: &str = r#"set -eu
-pids="$1"; next="$2"; target="$3"; backup="$4"; receipt="$5"
-i=0
-while [ "$i" -lt 75 ]; do
-  alive=0
-  for p in $pids; do
-    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
-      alive=1
-      if [ "$i" -eq 25 ]; then kill -TERM "$p" 2>/dev/null || true; fi
-    fi
-  done
-  [ "$alive" -eq 0 ] && break
-  sleep 0.2
-  i=$((i + 1))
-done
-mv -f -- "$target" "$backup"
-if ! mv -f -- "$next" "$target"; then
-  mv -f -- "$backup" "$target" || true
-  exit 1
-fi
-chmod 0755 -- "$target" || true
-"$target" >/dev/null 2>&1 &
-new_pid=$!
-sleep 2
-if ! kill -0 "$new_pid" 2>/dev/null; then
-  if ! wait "$new_pid"; then
-    mv -f -- "$backup" "$target" || true
-    rm -f -- "$receipt" || true
-    "$target" >/dev/null 2>&1 &
-    exit 1
-  fi
-fi
-"#;
-
-/// POSIX shell helper waiting for old app/daemon PIDs (with `SIGTERM` drain after 5 s grace)
-/// before launching the freshly installed `/opt/bistre/bistre_app`, preventing
-/// `daemon_version_mismatch` deadlocks (`3B-P0-4`).
-#[cfg(any(not(any(windows, target_os = "android")), test))]
-const PACKAGE_RELAUNCH_HANDOVER_SCRIPT: &str = r#"set -eu
-pids="$1"; app="$2"
-i=0
-while [ "$i" -lt 75 ]; do
-  alive=0
-  for p in $pids; do
-    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
-      alive=1
-      if [ "$i" -eq 25 ]; then kill -TERM "$p" 2>/dev/null || true; fi
-    fi
-  done
-  [ "$alive" -eq 0 ] && break
-  sleep 0.2
-  i=$((i + 1))
-done
-exec "$app" >/dev/null 2>&1
-"#;
-
-#[cfg(any(not(any(windows, target_os = "android")), test))]
-fn format_wait_pids(pids: &[u32]) -> String {
-    pids.iter()
-        .filter(|&&p| p > 0)
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Builds `/bin/sh` positional arguments for `AppImage` atomic handover + rollback (`3B-P0-4`).
-/// All paths are passed strictly as positional arguments (never interpolated into shell code).
-#[cfg(any(not(any(windows, target_os = "android")), test))]
-pub(crate) fn build_appimage_handover_args(
-    wait_pids: &[u32],
-    next_path: &Path,
-    target_path: &Path,
-    backup_path: &Path,
-    rollback_receipt: &Path,
-) -> Vec<OsString> {
-    vec![
-        OsString::from("-c"),
-        OsString::from(APPIMAGE_HANDOVER_SCRIPT),
-        OsString::from("bistre-ota-appimage-handover"),
-        OsString::from(format_wait_pids(wait_pids)),
-        next_path.as_os_str().to_owned(),
-        target_path.as_os_str().to_owned(),
-        backup_path.as_os_str().to_owned(),
-        rollback_receipt.as_os_str().to_owned(),
-    ]
-}
-
-/// Builds `/bin/sh` positional arguments for post-package-install handover relaunch (`3B-P0-4`).
-#[cfg(any(not(any(windows, target_os = "android")), test))]
-pub(crate) fn build_package_relaunch_handover_args(
-    wait_pids: &[u32],
-    relaunch_exe: &Path,
-) -> Vec<OsString> {
-    vec![
-        OsString::from("-c"),
-        OsString::from(PACKAGE_RELAUNCH_HANDOVER_SCRIPT),
-        OsString::from("bistre-ota-pkg-handover"),
-        OsString::from(format_wait_pids(wait_pids)),
-        relaunch_exe.as_os_str().to_owned(),
-    ]
-}
-
-/// RAII owner of a freshly staged randomized `.deb` directory (`3B-P0-4`).
+/// RAII owner of a freshly staged randomized package directory (`3B-P0-4`).
+/// Removes the directory on drop unless [`Self::disarm_cleanup`] transfers ownership to the
+/// detached handover helper after spawn succeeds.
 #[cfg(any(not(any(windows, target_os = "android")), test))]
 #[derive(Debug)]
 pub(crate) struct StagedDebDir {
     dir: PathBuf,
     deb_path: PathBuf,
+    cleanup_on_drop: bool,
 }
 
 #[cfg(any(not(any(windows, target_os = "android")), test))]
 impl StagedDebDir {
-    /// Absolute path of the verified `0644` staged `.deb` inside the `0755` traversal dir.
+    /// Constructs a new RAII-guarded staged package directory.
+    pub(crate) fn new(dir: PathBuf, deb_path: PathBuf) -> Self {
+        Self {
+            dir,
+            deb_path,
+            cleanup_on_drop: true,
+        }
+    }
+
+    /// Absolute path of the verified staged package inside the randomized directory.
     pub(crate) fn deb_path(&self) -> &Path {
         &self.deb_path
     }
 
-    #[cfg(test)]
+    /// Absolute path of the randomized staging directory owned by this guard.
     pub(crate) fn dir_path(&self) -> &Path {
         &self.dir
+    }
+
+    /// Transfers cleanup ownership to the detached handover helper after `spawn_detached` succeeds.
+    pub(crate) fn disarm_cleanup(mut self) {
+        self.cleanup_on_drop = false;
     }
 }
 
 #[cfg(any(not(any(windows, target_os = "android")), test))]
 impl Drop for StagedDebDir {
     fn drop(&mut self) {
-        if let Err(err) = remove_dir_all_with_sharing_retry_sync(&self.dir) {
+        if self.cleanup_on_drop
+            && let Err(err) = remove_dir_all_with_sharing_retry_sync(&self.dir)
+        {
             tracing::debug!(error = %err, "could not remove temporary apt staging dir");
         }
     }
@@ -412,10 +325,7 @@ pub(crate) fn stage_deb_for_apt(
         .create(&dir)
         .map_err(|_| io_err("ota_deb_stage_dir"))?;
     let deb_path = dir.join("bistre.deb");
-    let staged = StagedDebDir {
-        dir: dir.clone(),
-        deb_path: deb_path.clone(),
-    };
+    let staged = StagedDebDir::new(dir.clone(), deb_path.clone());
 
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
